@@ -149,30 +149,7 @@ export function GlobalSpatialBackground() {
 
     scene.add(ringsGroup);
 
-    // 4. Floating Geometric Data Nodes (Drifting Wireframe Icosahedrons)
-    const nodeCount = window.innerWidth < 768 ? 4 : 8;
-    const nodes: THREE.Mesh[] = [];
-    const nodeGeo = new THREE.IcosahedronGeometry(2.8, 1);
 
-    for (let i = 0; i < nodeCount; i++) {
-      const isGold = i % 3 === 0;
-      const nodeMat = new THREE.MeshBasicMaterial({
-        color: isGold ? 0xffe57f : 0x818cf8,
-        wireframe: true,
-        transparent: true,
-        opacity: isGold ? 0.22 : 0.18,
-      });
-
-      const mesh = new THREE.Mesh(nodeGeo, nodeMat);
-      mesh.position.set(
-        (Math.random() - 0.5) * 110,
-        (Math.random() - 0.5) * 110,
-        (Math.random() - 0.5) * 50
-      );
-      mesh.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, 0);
-      scene.add(mesh);
-      nodes.push(mesh);
-    }
 
     // 5. Mouse Parallax & Dynamic Scroll Reactivity
     let mouseX = 0;
@@ -235,12 +212,6 @@ export function GlobalSpatialBackground() {
       ring3.rotation.y = elapsed * 0.035;
       ring3.rotation.x = elapsed * 0.018;
 
-      // Rotate and float geometric data nodes
-      nodes.forEach((node, idx) => {
-        node.rotation.x += 0.004 * (idx % 2 === 0 ? 1 : -1);
-        node.rotation.y += 0.005 * (idx % 2 === 0 ? -1 : 1);
-        node.position.y += Math.sin(elapsed * 0.6 + idx * 1.5) * 0.03;
-      });
 
       if (renderer) {
         renderer.render(scene, camera);
@@ -269,8 +240,6 @@ export function GlobalSpatialBackground() {
       ring2Mat.dispose();
       ring3Geo.dispose();
       ring3Mat.dispose();
-      nodeGeo.dispose();
-      nodes.forEach((n) => (n.material as THREE.Material).dispose());
     };
   }, []);
 
