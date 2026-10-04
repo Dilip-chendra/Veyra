@@ -1,6 +1,8 @@
 # Veyra AI — Google Cloud Zero-Downtime Migration Plan
 
-This document establishes the step-by-step procedure to migrate Veyra AI from its current operational architecture (Vercel + Neon PostgreSQL) to a native Google Cloud environment (Google Cloud Run + Cloud SQL / GCS) without downtime or data disruption.
+**Date**: October 2026 (v1.0)  
+**Current Active Production**: Vercel Serverless + Neon PostgreSQL + Cartesia Sonic  
+**Target Architecture**: Google Cloud Run + Cloud SQL + GCS  
 
 ---
 

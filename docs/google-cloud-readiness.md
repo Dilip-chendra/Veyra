@@ -1,6 +1,7 @@
 # Veyra AI — Google Cloud Technical Readiness & AI-First Architecture
 
-## 1. Product Overview
+**Date**: October 2026 (v1.0)  
+**Status**: Technical Architecture & Capability Specification  
 
 **Veyra** is an AI-native human technical interviewer platform designed for real-time architectural, coding, and system-design assessments. Rather than utilizing static multiple-choice questions or rigid timer-based linear question scripts, Veyra conducts dynamic, natural spoken technical dialogues that adapt to candidate statements, probe architectural trade-offs, and generate verifiable, evidence-backed evaluation scorecards.
 

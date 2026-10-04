@@ -36,7 +36,7 @@ export class GeminiProvider {
   }
 
   public static getActiveModel(): string {
-    return process.env.GEMINI_MODEL || "gemini-2.0-flash";
+    return process.env.GEMINI_MODEL || "gemini-3.8-flash";
   }
 
   public static getProjectId(): string | undefined {
@@ -201,7 +201,7 @@ export class GeminiProvider {
       const result = await this.generateContent({
         systemPrompt: "You are a health checker.",
         userPrompt: "Respond with PONG.",
-        maxTokens: 5,
+        maxTokens: 50,
       });
 
       return {
