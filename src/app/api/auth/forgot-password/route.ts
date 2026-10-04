@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { normalizeEmail } from "@/lib/auth";
 import crypto from "crypto";
 
 // Serverless in-memory sliding window rate limiter for auth endpoints
@@ -41,7 +42,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const cleanEmail = email.toLowerCase().trim();
+    const cleanEmail = normalizeEmail(email);
 
     if (!checkRateLimit(`forgot_pwd_email_${cleanEmail}`, 5)) {
       return NextResponse.json(

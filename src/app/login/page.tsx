@@ -1,17 +1,30 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Lock, Mail, AlertCircle } from "lucide-react";
+import { ArrowRight, Lock, Mail, AlertCircle, Check } from "lucide-react";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 
 export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [rememberEmail, setRememberEmail] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const savedEmail = localStorage.getItem("veyra_remembered_email");
+        if (savedEmail) {
+          setEmail(savedEmail);
+          setRememberEmail(true);
+        }
+      } catch (e) {}
+    }
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -19,10 +32,11 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
+      const cleanEmail = email.trim().toLowerCase();
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email: cleanEmail, password }),
       });
 
       const data = await res.json();
@@ -30,9 +44,17 @@ export default function LoginPage() {
         throw new Error(data.error || "Login failed");
       }
 
-      if (typeof window !== "undefined" && data.user) {
+      if (typeof window !== "undefined") {
         try {
-          localStorage.setItem("veyra_user", JSON.stringify(data.user));
+          if (data.user) {
+            localStorage.setItem("veyra_user", JSON.stringify(data.user));
+          }
+          if (rememberEmail) {
+            localStorage.setItem("veyra_remembered_email", cleanEmail);
+          } else {
+            localStorage.removeItem("veyra_remembered_email");
+          }
+          window.dispatchEvent(new Event("veyra_auth_change"));
         } catch (e) {}
       }
 
@@ -76,13 +98,18 @@ export default function LoginPage() {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} action="javascript:void(0);" className="space-y-4">
+        <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-slate-300">Email Address</label>
+            <label htmlFor="login-email" className="text-xs font-semibold text-slate-300">Email Address</label>
             <div className="relative">
               <Mail className="w-4 h-4 absolute left-3.5 top-3 text-slate-500" />
               <input
+                id="login-email"
+                name="email"
                 type="email"
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck="false"
                 required
                 placeholder="you@company.com"
                 value={email}
@@ -94,7 +121,7 @@ export default function LoginPage() {
 
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
-              <label className="text-xs font-semibold text-slate-300">Password</label>
+              <label htmlFor="login-password" className="text-xs font-semibold text-slate-300">Password</label>
               <Link
                 href={`/forgot-password${email ? `?email=${encodeURIComponent(email)}` : ""}`}
                 className="text-[11px] font-medium text-indigo-400 hover:text-indigo-300 transition-colors"
@@ -105,7 +132,10 @@ export default function LoginPage() {
             <div className="relative">
               <Lock className="w-4 h-4 absolute left-3.5 top-3 text-slate-500" />
               <input
+                id="login-password"
+                name="password"
                 type="password"
+                autoComplete="current-password"
                 required
                 placeholder="••••••••••••"
                 value={password}
@@ -115,10 +145,22 @@ export default function LoginPage() {
             </div>
           </div>
 
+          <div className="flex items-center justify-between text-xs pt-1">
+            <label className="flex items-center gap-2 cursor-pointer select-none text-slate-400 hover:text-slate-200">
+              <input
+                type="checkbox"
+                checked={rememberEmail}
+                onChange={(e) => setRememberEmail(e.target.checked)}
+                className="w-4 h-4 rounded border-slate-700 bg-slate-950 text-indigo-600 focus:ring-indigo-500 focus:ring-offset-0 cursor-pointer"
+              />
+              <span className="text-[11px] font-medium text-slate-300">Remember email on this device</span>
+            </label>
+          </div>
+
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl shadow-lg shadow-indigo-600/20 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+            className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl shadow-lg shadow-indigo-600/20 transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
           >
             <span>{loading ? "Verifying Credentials..." : "Sign In to Account"}</span>
             <ArrowRight className="w-4 h-4" />

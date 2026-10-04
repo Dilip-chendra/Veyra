@@ -10,6 +10,10 @@ function getJwtSecret(): Uint8Array {
 
 const SESSION_COOKIE = "veyra_session";
 
+export function normalizeEmail(email: string): string {
+  return (email || "").trim().toLowerCase();
+}
+
 export async function hashPassword(password: string): Promise<string> {
   return bcrypt.hash(password, 12);
 }
@@ -72,6 +76,7 @@ export function setSessionCookie(token: string) {
     sameSite: "lax" as const,
     path: "/",
     maxAge: 60 * 60 * 24 * 7, // 7 days
+    expires: new Date(Date.now() + 60 * 60 * 24 * 7 * 1000),
   };
 }
 
@@ -84,6 +89,7 @@ export function clearSessionCookie() {
     sameSite: "lax" as const,
     path: "/",
     maxAge: 0,
+    expires: new Date(0),
   };
 }
 

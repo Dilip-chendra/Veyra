@@ -21,15 +21,26 @@ export default function SignupPage() {
     setLoading(true);
 
     try {
+      const cleanEmail = email.trim().toLowerCase();
       const res = await fetch("/api/auth/signup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, password, role }),
+        body: JSON.stringify({ name: name.trim(), email: cleanEmail, password, role }),
       });
 
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.error || "Signup failed");
+      }
+
+      if (typeof window !== "undefined") {
+        try {
+          if (data.user) {
+            localStorage.setItem("veyra_user", JSON.stringify(data.user));
+          }
+          localStorage.setItem("veyra_remembered_email", cleanEmail);
+          window.dispatchEvent(new Event("veyra_auth_change"));
+        } catch (e) {}
       }
 
       router.push("/onboarding");
@@ -83,13 +94,16 @@ export default function SignupPage() {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} action="javascript:void(0);" className="space-y-4">
+        <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-slate-300">Full Name</label>
+            <label htmlFor="signup-name" className="text-xs font-semibold text-slate-300">Full Name</label>
             <div className="relative">
               <User className="w-4 h-4 absolute left-3.5 top-3 text-slate-500" />
               <input
+                id="signup-name"
+                name="name"
                 type="text"
+                autoComplete="name"
                 required
                 placeholder="Alex Morgan"
                 value={name}
@@ -100,11 +114,16 @@ export default function SignupPage() {
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-slate-300">Email Address</label>
+            <label htmlFor="signup-email" className="text-xs font-semibold text-slate-300">Email Address</label>
             <div className="relative">
               <Mail className="w-4 h-4 absolute left-3.5 top-3 text-slate-500" />
               <input
+                id="signup-email"
+                name="email"
                 type="email"
+                autoComplete="email"
+                autoCapitalize="none"
+                spellCheck="false"
                 required
                 placeholder="you@domain.com"
                 value={email}
@@ -115,11 +134,14 @@ export default function SignupPage() {
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-slate-300">Password</label>
+            <label htmlFor="signup-password" className="text-xs font-semibold text-slate-300">Password</label>
             <div className="relative">
               <Lock className="w-4 h-4 absolute left-3.5 top-3 text-slate-500" />
               <input
+                id="signup-password"
+                name="password"
                 type="password"
+                autoComplete="new-password"
                 required
                 minLength={8}
                 placeholder="Minimum 8 characters"

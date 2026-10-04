@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { hashPassword, createSessionToken, setSessionCookie } from "@/lib/auth";
+import { hashPassword, createSessionToken, setSessionCookie, normalizeEmail } from "@/lib/auth";
 import crypto from "crypto";
 
 // Track failed verification attempts per email to prevent brute-force (max 5 failed attempts)
@@ -24,7 +24,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const cleanEmail = email.toLowerCase().trim();
+    const cleanEmail = normalizeEmail(email);
     const cleanCode = code.toString().trim();
 
     // Check brute-force lockout

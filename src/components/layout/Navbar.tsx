@@ -63,10 +63,26 @@ export const Navbar: React.FC = () => {
       .catch(() => {});
   }, [pathname]);
 
+  useEffect(() => {
+    const handleAuthChange = () => {
+      try {
+        const saved = localStorage.getItem("veyra_user");
+        setSession(saved ? JSON.parse(saved) : null);
+      } catch (e) {}
+    };
+    window.addEventListener("storage", handleAuthChange);
+    window.addEventListener("veyra_auth_change", handleAuthChange);
+    return () => {
+      window.removeEventListener("storage", handleAuthChange);
+      window.removeEventListener("veyra_auth_change", handleAuthChange);
+    };
+  }, []);
+
   const handleLogout = async () => {
     await fetch("/api/auth/logout", { method: "POST" });
     try {
       localStorage.removeItem("veyra_user");
+      window.dispatchEvent(new Event("veyra_auth_change"));
     } catch (e) {}
     setSession(null);
     router.push("/");

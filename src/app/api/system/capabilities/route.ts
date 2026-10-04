@@ -56,7 +56,7 @@ export async function GET() {
         status: "READY",
       },
       database: {
-        active: "SQLITE_PRISMA",
+        active: "POSTGRESQL_NEON",
         status: "CONNECTED",
       },
     },

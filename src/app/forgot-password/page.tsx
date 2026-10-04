@@ -152,11 +152,16 @@ function ForgotPasswordContent() {
         {step === 1 && (
           <form onSubmit={handleRequestCode} className="space-y-4">
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-300">Registered Email Address</label>
+              <label htmlFor="recovery-email" className="text-xs font-semibold text-slate-300">Registered Email Address</label>
               <div className="relative">
                 <Mail className="w-4 h-4 absolute left-3.5 top-3 text-slate-500" />
                 <input
+                  id="recovery-email"
+                  name="email"
                   type="email"
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  spellCheck="false"
                   required
                   placeholder="you@company.com"
                   value={email}
@@ -224,12 +229,16 @@ function ForgotPasswordContent() {
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-300">New Password (min 6 characters)</label>
+              <label htmlFor="recovery-new-password" className="text-xs font-semibold text-slate-300">New Password (min 8 characters)</label>
               <div className="relative">
                 <Lock className="w-4 h-4 absolute left-3.5 top-3 text-slate-500" />
                 <input
+                  id="recovery-new-password"
+                  name="newPassword"
                   type={showPassword ? "text" : "password"}
+                  autoComplete="new-password"
                   required
+                  minLength={8}
                   placeholder="Enter new password"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
@@ -238,7 +247,7 @@ function ForgotPasswordContent() {
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-3 text-slate-500 hover:text-slate-300"
+                  className="absolute right-3 top-3 text-slate-500 hover:text-slate-300 cursor-pointer"
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -246,12 +255,16 @@ function ForgotPasswordContent() {
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-300">Confirm New Password</label>
+              <label htmlFor="recovery-confirm-password" className="text-xs font-semibold text-slate-300">Confirm New Password</label>
               <div className="relative">
                 <Lock className="w-4 h-4 absolute left-3.5 top-3 text-slate-500" />
                 <input
+                  id="recovery-confirm-password"
+                  name="confirmPassword"
                   type={showPassword ? "text" : "password"}
+                  autoComplete="new-password"
                   required
+                  minLength={8}
                   placeholder="Repeat new password"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
