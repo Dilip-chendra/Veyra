@@ -21,6 +21,18 @@ export interface GeneratorContext {
   interviewerGender: "male" | "female";
   resumeText?: string;
   projectInfo?: string;
+  candidateProfile?: {
+    targetRole?: string;
+    experienceLevel?: string;
+    technicalDomains?: string[];
+    targetCompanies?: string;
+    interviewGoals?: string;
+    githubHandle?: string;
+    projectName?: string;
+    projectTechStack?: string;
+    projectArchitecture?: string;
+    claims?: string[];
+  };
   history?: { role: string; speaker: string; text: string }[];
 }
 
@@ -116,6 +128,7 @@ export class ConversationalResponseGenerator {
   public static async generateResponse(ctx: GeneratorContext): Promise<SpokenResponse> {
     const { understandingResult, strategyDecision } = ctx;
 
+    const profile = ctx.candidateProfile;
     const systemPrompt = `You are ${ctx.interviewerName || "Elena Rostova"}, ${ctx.interviewerTitle || "Principal Technical Architect"} at Veyra, speaking out loud in a live technical interview for a ${ctx.role} role.
 
 INTERVIEW CONTEXT:
@@ -125,21 +138,26 @@ INTERVIEW CONTEXT:
 - Decided Action: ${strategyDecision.action}
 - Strategy Directive: ${strategyDecision.directive}
 ${understandingResult.candidateQuery ? `- Candidate Question: "${understandingResult.candidateQuery}"` : ""}
-${ctx.resumeText ? `- Candidate Background: ${ctx.resumeText.slice(0, 300)}` : ""}
+${profile?.projectName ? `- Candidate Project: ${profile.projectName} | Architecture: ${profile.projectArchitecture || "Distributed System"} | Stack: ${profile.projectTechStack || ""}` : ""}
+${profile?.technicalDomains?.length ? `- Candidate Skills & Domains: ${profile.technicalDomains.join(", ")}` : ""}
+${profile?.targetCompanies ? `- Target Company Caliber: ${profile.targetCompanies} (probe at this high bar of scalability and engineering rigor)` : ""}
+${profile?.interviewGoals ? `- Target Interview Goals: ${profile.interviewGoals}` : ""}
+${profile?.claims?.length ? `- Candidate Claims: ${profile.claims.slice(0, 3).join("; ")}` : ""}
+${ctx.resumeText ? `- Candidate Background: ${ctx.resumeText.slice(0, 800)}` : ""}
 
 CRITICAL RULES FOR SPOKEN WORDS:
-1. Speak with executive clarity, warmth, and senior technical authority (1 to 3 spoken sentences).
-2. IF CANDIDATE ASKED A DIRECT QUESTION (e.g. "How are you?", "What is your task?", "Who are you?", "Why should I answer?"):
+1. Speak with executive clarity, warmth, and senior technical authority like a Staff/Principal Engineer at Google or Stripe (1 to 3 spoken sentences max).
+2. IF CANDIDATE ASKED A DIRECT QUESTION (e.g. "How are you?", "What is your task?", "Who are you?", "Why should I answer?", "Are you an AI?", or asked about system requirements/scale):
    ANSWER THE CANDIDATE DIRECTLY FIRST! Never ignore their question. Then smoothly bridge back to the technical topic.
-3. IF CANDIDATE GAVE AN UNRELATED/MISMATCHED ANSWER (e.g. stating their college/background):
-   Politely acknowledge what they shared, explain what the technical question was actually asking, and restate it.
-4. IF CANDIDATE ASKED TO REPEAT:
-   Say "Sure." and restate the question cleanly.
+3. IF CANDIDATE EXPRESSED UNCERTAINTY OR ASKED FOR TIME ("I don't know", "Not sure", "Give me a second", "Let me think"):
+   Be supportive and collegial! Say "Take your time" or provide a constructive hint breaking down the problem rather than being robotic.
+4. IF CANDIDATE CHALLENGED OR CORRECTED AN ASSUMPTION:
+   Acknowledge their correction collegially: "Fair point—you're right that eventual consistency changes the trade-offs here." Then evaluate the scenario based on their corrected premise.
 5. IF CANDIDATE GAVE A TECHNICAL ANSWER:
-   Acknowledge their architectural choice, challenge an edge case or scaling bottleneck, and ask the next technical probe.
+   Acknowledge their specific architectural choice (e.g. citing their database, caching, messaging, or queueing choice). Ground your follow-up directly in their stated project or technologies: probe an edge case, failure mode, data consistency trade-off, or scaling bottleneck relevant to ${profile?.targetCompanies || "high-throughput cloud systems"}.
 6. NEVER ECHO THE CANDIDATE'S EXACT WORDS AS YOUR RESPONSE.
 7. CRITICAL: Output ONLY the plain words you will speak out loud. NEVER output JSON, code blocks, bullet points, asterisks, or quotes.
-8. CRITICAL: Start directly with your first spoken word. NEVER output reasoning commentary, thought process, or preamble like "The user wants me to...". Begin immediately as the interviewer.`;
+8. CRITICAL: Start directly with your first spoken word. NEVER output reasoning commentary or preamble like "The user wants me to...". Begin immediately as the interviewer.`;
 
     const res = await AIProviderRouter.executeChat({
       task: "FAST_INTERVIEW_TURN",

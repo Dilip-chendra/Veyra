@@ -135,26 +135,76 @@ export async function POST(
       }
     }
 
+    // Load candidate profile, fallback project, fallback resume, and claims
+    const candidateProfile = await db.candidateProfile.findUnique({
+      where: { userId: interview.userId },
+    });
+
+    let effectiveProject = interview.project;
+    if (!effectiveProject) {
+      effectiveProject = await db.project.findFirst({
+        where: { userId: interview.userId },
+        include: { repositories: true },
+        orderBy: { createdAt: "desc" },
+      });
+    }
+
+    let effectiveResume = interview.resume;
+    if (!effectiveResume) {
+      effectiveResume = await db.resume.findFirst({
+        where: { userId: interview.userId },
+        orderBy: { createdAt: "desc" },
+      });
+    }
+
+    const candidateClaims = await db.candidateClaim.findMany({
+      where: {
+        OR: [
+          { interviewId: interview.id },
+          { userId: interview.userId },
+        ],
+      },
+      take: 10,
+    });
+
+    let technicalDomains: string[] = [];
+    try {
+      technicalDomains = JSON.parse(candidateProfile?.technicalDomains || "[]");
+    } catch {}
+
+    const richCandidateProfile = {
+      targetRole: interview.role || candidateProfile?.targetRole || "Senior Full Stack Engineer",
+      experienceLevel: candidateProfile?.experienceLevel || "Senior",
+      technicalDomains,
+      targetCompanies: candidateProfile?.targetCompanies || "",
+      interviewGoals: candidateProfile?.interviewGoals || "",
+      githubHandle: candidateProfile?.githubHandle || "",
+      projectName: effectiveProject?.name || "",
+      projectTechStack: effectiveProject?.techStack || "[]",
+      projectArchitecture: effectiveProject?.architectureSummary || "",
+      claims: candidateClaims.map(c => c.claimText),
+    };
+
     // Parse Project Defense items if project / repository is attached
     let projectDefenseItems: any[] = [];
-    if (interview.project) {
+    if (effectiveProject) {
       let techStack: string[] = [];
       try {
-        techStack = JSON.parse(interview.project.techStack || "[]");
+        techStack = JSON.parse(effectiveProject.techStack || "[]");
       } catch {}
 
-      const repo = interview.project.repositories?.[0];
+      const repo = effectiveProject.repositories?.[0];
       const repoAnalysis = repo
         ? {
             owner: repo.owner,
             repoName: repo.repoName,
-            description: interview.project.description,
+            description: effectiveProject.description,
             stars: 0,
             languages: JSON.parse(repo.languages || "{}"),
             primaryLanguage: Object.keys(JSON.parse(repo.languages || "{}"))[0] || "TypeScript",
             tree: [],
             readme: repo.readmeContent || "",
-            architectureSummary: interview.project.architectureSummary || repo.structureSummary,
+            architectureSummary: effectiveProject.architectureSummary || repo.structureSummary,
             dependencySummary: JSON.parse(repo.dependencySummary || "{}"),
             detectedFrameworks: techStack,
             testSuitesFound: [],
@@ -163,7 +213,7 @@ export async function POST(
         : null;
 
       projectDefenseItems = ProjectDefenseService.generateDefensePlan(
-        interview.project.name,
+        effectiveProject.name,
         repoAnalysis,
         techStack
       );
@@ -182,7 +232,7 @@ export async function POST(
     const understanding = await ConversationUnderstandingService.understandUtterance({
       candidateTranscript: candidateAnswer,
       conversationHistory: history,
-      candidateProfile: { targetRole: interview.role },
+      candidateProfile: richCandidateProfile,
       currentQuestion: activeQuestionText,
       interviewType: interview.role,
     });
@@ -205,8 +255,9 @@ export async function POST(
       interviewerName,
       interviewerTitle: "Principal Technical Architect",
       interviewerGender,
-      resumeText: interview.resume?.rawText || undefined,
-      projectInfo: projectDefenseItems?.[0]?.question || undefined,
+      resumeText: effectiveResume?.rawText || undefined,
+      projectInfo: projectDefenseItems?.[0]?.question || (effectiveProject ? `${effectiveProject.name}: ${effectiveProject.description} (Stack: ${effectiveProject.techStack})` : undefined),
+      candidateProfile: richCandidateProfile,
       history,
     });
 

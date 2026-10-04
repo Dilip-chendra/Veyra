@@ -150,3 +150,41 @@ export async function verifyCartesiaKey(): Promise<{
     return { ok: false, error: String(err) };
   }
 }
+
+/**
+ * Generate a scoped, short-lived Cartesia access token for browser-side STT.
+ * This allows direct client WebSocket connection without exposing the primary CARTESIA_API_KEY.
+ */
+export async function createCartesiaSTTAccessToken(expiresInSeconds = 3600): Promise<string> {
+  const apiKey = getCartesiaAPIKey();
+  const response = await fetch(`${CARTESIA_BASE_URL}/access-token`, {
+    method: "POST",
+    headers: {
+      "Authorization": `Bearer ${apiKey}`,
+      "Cartesia-Version": CARTESIA_API_VERSION,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      grants: { stt: true },
+      expires_in: expiresInSeconds,
+    }),
+  });
+
+  if (response.status === 401) {
+    throw new CartesiaAuthError("Cartesia authentication failed. Check CARTESIA_API_KEY.");
+  }
+  if (response.status === 429) {
+    throw new CartesiaQuotaError("Cartesia rate limit or quota exceeded.");
+  }
+  if (!response.ok) {
+    const errorText = await response.text().catch(() => "Unknown error");
+    throw new Error(`Cartesia access token error (${response.status}): ${errorText}`);
+  }
+
+  const data = await response.json();
+  if (!data?.token) {
+    throw new Error("Cartesia access token response did not contain a token.");
+  }
+
+  return data.token;
+}

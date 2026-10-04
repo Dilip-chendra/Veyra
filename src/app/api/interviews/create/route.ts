@@ -26,15 +26,56 @@ export async function POST(req: NextRequest) {
       projectId,
     } = await req.json();
 
-    // Verify server-side ownership of all attached resources (Phase 1)
+    // 0. Auto-resolve latest candidate resources if not explicitly passed
+    let resolvedResumeId = resumeId || null;
+    let resolvedProjectId = projectId || null;
+    let resolvedJobDescriptionId = jobDescriptionId || null;
+
+    if (!resolvedResumeId) {
+      const latestResume = await db.resume.findFirst({
+        where: { userId: session.userId },
+        orderBy: { createdAt: "desc" },
+        select: { id: true },
+      });
+      if (latestResume) resolvedResumeId = latestResume.id;
+    }
+
+    if (!resolvedProjectId) {
+      const latestProject = await db.project.findFirst({
+        where: { userId: session.userId },
+        orderBy: { createdAt: "desc" },
+        select: { id: true },
+      });
+      if (latestProject) resolvedProjectId = latestProject.id;
+    }
+
+    if (!resolvedJobDescriptionId) {
+      const latestJd = await db.jobDescription.findFirst({
+        where: { userId: session.userId },
+        orderBy: { createdAt: "desc" },
+        select: { id: true },
+      });
+      if (latestJd) resolvedJobDescriptionId = latestJd.id;
+    }
+
+    // Verify server-side ownership of all attached resources
     await AuthorizationService.validateResourceOwnership(session, {
-      resumeId,
-      projectId,
-      jobDescriptionId,
+      resumeId: resolvedResumeId || undefined,
+      projectId: resolvedProjectId || undefined,
+      jobDescriptionId: resolvedJobDescriptionId || undefined,
     });
 
+    // Query candidate profile
+    const candidateProfile = await db.candidateProfile.findUnique({
+      where: { userId: session.userId },
+    });
+
+    const effectiveRole = role || candidateProfile?.targetRole || "Senior Full Stack Engineer";
+    const effectiveStyle = interviewerStyle || candidateProfile?.interviewerStyle || "PROFESSIONAL";
+    const effectiveDifficulty = difficulty || candidateProfile?.defaultDifficulty || "ADAPTIVE";
+
     const resolvedGender = gender === "male" ? "male" : "female";
-    const resolvedName = interviewerName || (resolvedGender === "male" ? "Marcus Vance" : "Elena Rostova");
+    const resolvedName = interviewerName || candidateProfile?.preferredInterviewer || (resolvedGender === "male" ? "Marcus Vance" : "Elena Rostova");
     const resolvedTitle =
       interviewerTitle ||
       (resolvedGender === "male"
@@ -42,21 +83,21 @@ export async function POST(req: NextRequest) {
         : "VP of Engineering & Principal Technical Architect");
 
     // 1. Fetch real Job Description if provided
-    let jdText = `Role: ${role}\nTarget seniority: Senior\nFocus: Architecture, System Design, Scalability, and Code Execution`;
-    if (jobDescriptionId) {
-      const realJd = await db.jobDescription.findUnique({ where: { id: jobDescriptionId } });
+    let jdText = `Role: ${effectiveRole}\nTarget seniority: ${candidateProfile?.experienceLevel || "Senior"}\nFocus: Architecture, System Design, Scalability, and Code Execution`;
+    if (resolvedJobDescriptionId) {
+      const realJd = await db.jobDescription.findUnique({ where: { id: resolvedJobDescriptionId } });
       if (realJd?.rawText) {
         jdText = realJd.rawText;
       }
     }
 
     // 2. Generate dynamic blueprint
-    const parsedJD = JobDescriptionService.parseJobDescription(jdText, role);
+    const parsedJD = JobDescriptionService.parseJobDescription(jdText, effectiveRole);
     const blueprint = JobDescriptionService.generateBlueprint(
       parsedJD,
       durationMinutes,
-      interviewerStyle,
-      difficulty
+      effectiveStyle,
+      effectiveDifficulty
     );
 
     (blueprint as any).interviewerGender = resolvedGender;
@@ -67,7 +108,7 @@ export async function POST(req: NextRequest) {
     const existingRecent = await db.interview.findFirst({
       where: {
         userId: session.userId,
-        role,
+        role: effectiveRole,
         status: "SCHEDULED",
         createdAt: {
           gte: new Date(Date.now() - 15000),
@@ -89,17 +130,17 @@ export async function POST(req: NextRequest) {
       data: {
         userId: session.userId,
         orgId: session.orgId || null,
-        title: `${role} Interview with ${resolvedName}`,
-        role,
+        title: `${effectiveRole} Interview with ${resolvedName}`,
+        role: effectiveRole,
         interviewType,
         durationMinutes,
-        difficulty,
-        interviewerStyle,
+        difficulty: effectiveDifficulty,
+        interviewerStyle: effectiveStyle,
         status: "SCHEDULED",
         blueprint: JSON.stringify(blueprint),
-        jobDescriptionId: jobDescriptionId || null,
-        resumeId: resumeId || null,
-        projectId: projectId || null,
+        jobDescriptionId: resolvedJobDescriptionId || null,
+        resumeId: resolvedResumeId || null,
+        projectId: resolvedProjectId || null,
       },
     });
 
@@ -120,22 +161,34 @@ export async function POST(req: NextRequest) {
     }
 
     // 5. Seed initial question in database
-    // Personalize based on resume if available
+    // Fetch attached project and resume for personalized opener
+    const project = resolvedProjectId
+      ? await db.project.findUnique({ where: { id: resolvedProjectId }, include: { repositories: true } })
+      : null;
+    const resume = resolvedResumeId
+      ? await db.resume.findUnique({ where: { id: resolvedResumeId } })
+      : null;
+
+    let topSkills: string[] = [];
+    if (resume) {
+      try {
+        const parsed = JSON.parse(resume.parsedData || "{}");
+        if (Array.isArray(parsed.skills)) topSkills = parsed.skills;
+      } catch {}
+    }
+    if (topSkills.length === 0 && candidateProfile?.technicalDomains) {
+      try {
+        topSkills = JSON.parse(candidateProfile.technicalDomains);
+      } catch {}
+    }
+
     let initialQuestionText = blueprint.initialQuestion;
-    if (resumeId) {
-      // Resume was attached — generate a personalized opener
-      const resume = await db.resume.findUnique({ where: { id: resumeId } });
-      if (resume) {
-        let parsedResumeData: any = {};
-        try { parsedResumeData = JSON.parse(resume.parsedData || "{}"); } catch {}
-        const skills = parsedResumeData.skills || [];
-        const topSkill = skills[0] || "";
-        if (topSkill) {
-          initialQuestionText = `Welcome. I've reviewed your background for this ${role} role and I can see you have experience with ${topSkill}. Walk me through the most architecturally challenging system you've built recently — specifically what technical trade-offs you made and how they played out in production.`;
-        } else {
-          initialQuestionText = `Welcome. I've reviewed your resume for this ${role} role. Walk me through the most architecturally challenging project you've led recently — what decisions you made and how they performed in production.`;
-        }
-      }
+    if (project && topSkills.length > 0) {
+      initialQuestionText = `Welcome. I've reviewed your background for this ${effectiveRole} role, including your work with ${topSkills.slice(0, 2).join(" and ")} and your project ${project.name}. Walk me through the architecture of ${project.name}—specifically what technical trade-offs you made and how you designed it for scale in production.`;
+    } else if (project) {
+      initialQuestionText = `Welcome. I've reviewed your background for this ${effectiveRole} role and noticed your project ${project.name}. Walk me through the core architectural decisions you made while building ${project.name}—what technologies you selected, what bottlenecks you anticipated, and why.`;
+    } else if (topSkills.length > 0) {
+      initialQuestionText = `Welcome. I've reviewed your background for this ${effectiveRole} role, noting your experience in ${topSkills.slice(0, 3).join(", ")}. Walk me through the most technically demanding system you've built recently—what specific architectural decisions you made and how they held up in production.`;
     }
 
     await db.interviewQuestion.create({
@@ -145,38 +198,71 @@ export async function POST(req: NextRequest) {
         objective: "initial_introduction_and_background",
         questionText: initialQuestionText,
         difficulty: "EASY",
-        followUpReason: "Personalized initial question based on candidate resume and target role",
-        expectedEvidence: JSON.stringify(["Technical introduction", "Background overview", "Recent project context"]),
+        followUpReason: "Personalized initial question anchored in candidate profile, projects, and target role",
+        expectedEvidence: JSON.stringify(["Technical introduction", "Background overview", "Project context"]),
         order: 1,
       },
     });
 
-    // Store personalized initial question in blueprint for LiveRoom
+    // Store personalized initial question and candidate context in blueprint for LiveRoom
     (blueprint as any).initialQuestion = initialQuestionText;
+    (blueprint as any).candidateContext = {
+      targetRole: effectiveRole,
+      experienceLevel: candidateProfile?.experienceLevel || "Senior",
+      technicalDomains: topSkills,
+      targetCompanies: candidateProfile?.targetCompanies || "",
+      interviewGoals: candidateProfile?.interviewGoals || "",
+      projectName: project?.name || "",
+      projectTechStack: project?.techStack || "[]",
+      projectArchitecture: project?.architectureSummary || "",
+    };
 
-    // 6. Ingest resume claims into CandidateClaim table if resumeId attached
-    if (resumeId) {
-      const resume = await db.resume.findUnique({ where: { id: resumeId } });
-      if (resume) {
-        let parsedResumeData: any = {};
-        try {
-          parsedResumeData = JSON.parse(resume.parsedData || "{}");
-        } catch {}
+    // Update interview blueprint in database with personalized question and candidateContext
+    await db.interview.update({
+      where: { id: interview.id },
+      data: { blueprint: JSON.stringify(blueprint) },
+    });
 
-        const claimsToSeed = parsedResumeData.claims || [];
-        for (const claimText of claimsToSeed.slice(0, 10)) {
-          await db.candidateClaim.create({
-            data: {
-              userId: session.userId,
-              interviewId: interview.id,
-              claimText,
-              domain: "RESUME_ACHIEVEMENT",
-              source: "RESUME",
-              status: "UNTESTED",
-              evidenceNotes: "Extracted from candidate resume",
-            },
-          });
-        }
+    // 6. Ingest claims into CandidateClaim table from both resume and project
+    if (resume) {
+      let parsedResumeData: any = {};
+      try {
+        parsedResumeData = JSON.parse(resume.parsedData || "{}");
+      } catch {}
+
+      const claimsToSeed = parsedResumeData.claims || [];
+      for (const claimText of claimsToSeed.slice(0, 5)) {
+        await db.candidateClaim.create({
+          data: {
+            userId: session.userId,
+            interviewId: interview.id,
+            claimText,
+            domain: "RESUME_ACHIEVEMENT",
+            source: "RESUME",
+            status: "UNTESTED",
+            evidenceNotes: "Extracted from candidate resume",
+          },
+        });
+      }
+    }
+
+    if (project?.claims) {
+      let projectClaims: string[] = [];
+      try {
+        projectClaims = JSON.parse(project.claims || "[]");
+      } catch {}
+      for (const claimText of projectClaims.slice(0, 5)) {
+        await db.candidateClaim.create({
+          data: {
+            userId: session.userId,
+            interviewId: interview.id,
+            claimText,
+            domain: "PROJECT_ARCHITECTURE",
+            source: "PROJECT",
+            status: "UNTESTED",
+            evidenceNotes: `Extracted from project ${project.name}`,
+          },
+        });
       }
     }
 

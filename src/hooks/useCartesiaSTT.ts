@@ -28,11 +28,16 @@ export interface UseCartesiaSTTReturn {
 }
 
 /**
- * useCartesiaSTT — Client-side hook for Cartesia Ink-2 STT via server relay.
+ * useCartesiaSTT — Production Client Hook for Cartesia Ink-2 Realtime STT.
  *
- * Connects to /api/cartesia/stt-relay (WebSocket) which relays to Cartesia Ink-2.
- * Captures mic audio, resamples via AudioContext to 16kHz PCM, streams to Cartesia.
- * Receives real-time turn detection events (turn.start, turn.update, turn.end) from Ink-2.
+ * Architecture:
+ * 1. Fetches an ephemeral scoped access token from POST /api/cartesia/stt-token.
+ * 2. Connects directly to Cartesia Ink-2 Edge WebSocket (wss://api.cartesia.ai/stt/turns/websocket?access_token=...).
+ * 3. Streams 16kHz 16-bit mono PCM audio (pcm_s16le) via Web Audio API.
+ * 4. Listens for turn-based VAD events: turn.start, turn.update, turn.eager_end, turn.end.
+ * 5. Supports intelligent barge-in interruption detection.
+ * 6. Includes bounded exponential backoff auto-reconnect with token refresh.
+ * 7. Gracefully falls back to browser Web Speech API if WebSocket is blocked by network proxies.
  */
 export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesiaSTTReturn {
   const { onTurnStart, onTranscriptUpdate, onTurnEnd, onInterruption, isAiSpeaking } = options;
@@ -50,9 +55,8 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
   const isManualDisconnectRef = useRef(false);
   const reconnectAttemptsRef = useRef(0);
   const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-
-  // Use ref for partialTranscript to avoid stale closures
   const partialTranscriptRef = useRef("");
+  const fallbackRecognitionRef = useRef<any>(null);
 
   // Track current AI speaking state
   useEffect(() => {
@@ -73,7 +77,7 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
     if (audioContextRef.current && audioContextRef.current.state === "suspended") {
       try {
         await audioContextRef.current.resume();
-        console.log("[CartesiaSTT] AudioContext successfully resumed");
+        console.log("[CartesiaSTT] AudioContext resumed successfully");
       } catch (err) {
         console.warn("[CartesiaSTT] Failed to resume AudioContext:", err);
       }
@@ -87,7 +91,13 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
       reconnectTimeoutRef.current = null;
     }
 
-    // Stop audio processing
+    // Stop fallback speech recognition if running
+    if (fallbackRecognitionRef.current) {
+      try { fallbackRecognitionRef.current.stop(); } catch {}
+      fallbackRecognitionRef.current = null;
+    }
+
+    // Stop audio processor
     try { processorRef.current?.disconnect(); } catch {}
     processorRef.current = null;
 
@@ -113,6 +123,133 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
     partialTranscriptRef.current = "";
   }, []);
 
+  /**
+   * Browser Web Speech API fallback in case Cartesia WebSocket is blocked by network firewalls.
+   */
+  const startWebSpeechFallback = useCallback((stream: MediaStream) => {
+    if (typeof window === "undefined") return false;
+    const SpeechRecognition =
+      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+
+    if (!SpeechRecognition) {
+      return false;
+    }
+
+    try {
+      console.log("[CartesiaSTT] Initializing Web Speech API fallback...");
+      const recognition = new SpeechRecognition();
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.lang = "en-US";
+
+      recognition.onstart = () => {
+        isConnectedRef.current = true;
+        setStatus("ready");
+        setError(null);
+        console.log("[CartesiaSTT] Web Speech API fallback active and listening");
+      };
+
+      recognition.onresult = (event: any) => {
+        let interim = "";
+        let final = "";
+
+        for (let i = event.resultIndex; i < event.results.length; ++i) {
+          if (event.results[i].isFinal) {
+            final += event.results[i][0].transcript;
+          } else {
+            interim += event.results[i][0].transcript;
+          }
+        }
+
+        if (interim) {
+          setStatus("listening");
+          setPartialTranscript(interim);
+          partialTranscriptRef.current = interim;
+          onTranscriptUpdateRef.current?.(interim);
+          if (isAiSpeakingRef.current && interim.trim().length >= 3) {
+            onInterruptionRef.current?.();
+          }
+        }
+
+        if (final && final.trim()) {
+          setPartialTranscript("");
+          partialTranscriptRef.current = "";
+          setStatus("ready");
+          onTurnEndRef.current?.(final.trim());
+        }
+      };
+
+      recognition.onerror = (event: any) => {
+        console.warn("[CartesiaSTT] Web Speech fallback error:", event.error);
+        if (event.error !== "no-speech") {
+          setError(`Speech recognition note: ${event.error}`);
+        }
+      };
+
+      recognition.onend = () => {
+        if (!isManualDisconnectRef.current && fallbackRecognitionRef.current) {
+          try { recognition.start(); } catch {}
+        }
+      };
+
+      recognition.start();
+      fallbackRecognitionRef.current = recognition;
+      return true;
+    } catch (err) {
+      console.warn("[CartesiaSTT] Failed to start Web Speech fallback:", err);
+      return false;
+    }
+  }, []);
+
+  /**
+   * Capture microphone audio, resample to 16kHz PCM, and stream to Cartesia.
+   */
+  async function startAudioCapture(stream: MediaStream, ws: WebSocket) {
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const ctx = new AudioCtx({ sampleRate: 16000 });
+      audioContextRef.current = ctx;
+
+      if (ctx.state === "suspended") {
+        await ctx.resume();
+        console.log("[CartesiaSTT] AudioContext resumed during startAudioCapture");
+      }
+
+      const source = ctx.createMediaStreamSource(stream);
+      const processor = ctx.createScriptProcessor(2048, 1, 1);
+      processorRef.current = processor;
+
+      processor.onaudioprocess = (e) => {
+        if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
+
+        const inputData = e.inputBuffer.getChannelData(0);
+        const pcm16 = new Int16Array(inputData.length);
+        for (let i = 0; i < inputData.length; i++) {
+          const s = Math.max(-1, Math.min(1, inputData[i]));
+          pcm16[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+        }
+
+        try {
+          wsRef.current.send(pcm16.buffer);
+        } catch {}
+      };
+
+      const muteNode = ctx.createGain();
+      muteNode.gain.setValueAtTime(0, ctx.currentTime);
+      source.connect(processor);
+      processor.connect(muteNode);
+      muteNode.connect(ctx.destination);
+
+      console.log("[CartesiaSTT] Audio capture active (16kHz PCM, 2048 buffer)");
+    } catch (err) {
+      console.error("[CartesiaSTT] Audio capture init error:", err);
+      setError("Failed to start audio processing. Please click Retry Mic.");
+      setStatus("error");
+    }
+  }
+
   const connect = useCallback(async () => {
     isManualDisconnectRef.current = false;
 
@@ -124,51 +261,97 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
     setStatus(reconnectAttemptsRef.current > 0 ? "reconnecting" : "connecting");
     setError(null);
 
-    // 1. Get microphone access with robust compatibility constraints
+    // 1. Get microphone access
     let stream: MediaStream;
+    if (micStreamRef.current && micStreamRef.current.active) {
+      stream = micStreamRef.current;
+    } else {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+        });
+        micStreamRef.current = stream;
+        (window as unknown as { __veyraLocalMicStream?: MediaStream }).__veyraLocalMicStream = stream;
+      } catch (err) {
+        const errName = (err as Error)?.name;
+        const msg =
+          errName === "NotAllowedError" || errName === "PermissionDeniedError"
+            ? "Microphone access denied. Please allow microphone permissions in your browser and click Retry."
+            : errName === "NotFoundError" || errName === "DevicesNotFoundError"
+            ? "No microphone found. Please connect a microphone and click Retry."
+            : errName === "NotReadableError" || errName === "TrackStartError"
+            ? "Microphone is in use by another application. Please close other apps and click Retry."
+            : `Microphone issue (${errName || "Unknown"}). Please check mic settings and click Retry.`;
+        setError(msg);
+        setStatus("error");
+        return;
+      }
+    }
+
+    // 2. Fetch Ephemeral STT Token from Server
+    let wsUrl: string | null = null;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
+      const tokenRes = await fetch("/api/cartesia/stt-token", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
       });
-      micStreamRef.current = stream;
-      // Expose for cleanup on interview end
-      (window as unknown as { __veyraLocalMicStream?: MediaStream }).__veyraLocalMicStream = stream;
+
+      if (tokenRes.ok) {
+        const tokenData = await tokenRes.json();
+        if (tokenData.wsUrl) {
+          wsUrl = tokenData.wsUrl;
+        }
+      }
     } catch (err) {
-      const errName = (err as Error)?.name;
-      const msg =
-        errName === "NotAllowedError" || errName === "PermissionDeniedError"
-          ? "Microphone access denied. Please allow microphone permissions in your browser and click Retry."
-          : errName === "NotFoundError" || errName === "DevicesNotFoundError"
-          ? "No microphone found. Please connect a microphone and click Retry."
-          : errName === "NotReadableError" || errName === "TrackStartError"
-          ? "Microphone is in use by another application. Please close other apps and click Retry."
-          : `Microphone issue (${errName || "Unknown"}). Please check mic settings and click Retry.`;
-      setError(msg);
+      console.warn("[CartesiaSTT] Could not fetch ephemeral STT token from server:", err);
+    }
+
+    // 3. If no direct Cartesia token obtained, check for local relay or Web Speech fallback
+    if (!wsUrl) {
+      // Try local relay fallback (useful for dev with server.mjs)
+      const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+      const isLocalhost = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
+      if (isLocalhost) {
+        wsUrl = `${protocol}//${window.location.host}/api/cartesia/stt-relay`;
+      }
+    }
+
+    if (!wsUrl) {
+      console.log("[CartesiaSTT] Switching directly to Web Speech fallback");
+      const fallbackOk = startWebSpeechFallback(stream);
+      if (fallbackOk) return;
+
+      setError("Speech recognition service is connecting. Click Retry Mic if needed.");
       setStatus("error");
       return;
     }
 
-    // 2. Connect to our server relay
-    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const wsUrl = `${protocol}//${window.location.host}/api/cartesia/stt-relay`;
-
+    // 4. Connect to Cartesia WebSocket
     let ws: WebSocket;
     try {
       ws = new WebSocket(wsUrl);
       wsRef.current = ws;
     } catch (err) {
+      console.error("[CartesiaSTT] WebSocket initialization failed:", err);
+      const fallbackOk = startWebSpeechFallback(stream);
+      if (fallbackOk) return;
+
       setError("Failed to initialize speech recognition connection.");
       setStatus("error");
-      stream.getTracks().forEach((t) => t.stop());
       return;
     }
 
     ws.onopen = () => {
-      console.log("[CartesiaSTT] Local relay WebSocket connected. Waiting for Cartesia ready...");
+      console.log("[CartesiaSTT] WebSocket connected. Initializing audio pipeline...");
+      // In direct Cartesia connection, immediately mark ready and start audio capture
+      isConnectedRef.current = true;
+      reconnectAttemptsRef.current = 0;
+      setStatus("ready");
+      startAudioCapture(stream, ws);
     };
 
     ws.onmessage = async (event) => {
@@ -176,12 +359,12 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
         const msg = JSON.parse(event.data) as CartesiaSTTEvent;
 
         switch (msg.type) {
+          case "connected":
           case "ready":
             isConnectedRef.current = true;
             reconnectAttemptsRef.current = 0;
             setStatus("ready");
-            console.log("[CartesiaSTT] Cartesia Ink-2 relay ready. Starting audio capture...");
-            await startAudioCapture(stream, ws);
+            console.log("[CartesiaSTT] Cartesia Ink-2 confirmed ready");
             break;
 
           case "turn.start":
@@ -196,7 +379,7 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
               partialTranscriptRef.current = msg.transcript;
               setPartialTranscript(msg.transcript);
               onTranscriptUpdateRef.current?.(msg.transcript);
-              // Smart Barge-in: Only interrupt AI if candidate spoke actual words (>= 3 chars)
+              // Smart Barge-in: interrupt AI when candidate speaks 3+ chars
               if (isAiSpeakingRef.current && msg.transcript.trim().length >= 3) {
                 onInterruptionRef.current?.();
               }
@@ -224,9 +407,7 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
             break;
 
           case "error":
-            console.error("[CartesiaSTT] Error from relay:", msg.message);
-            setError(msg.message ?? "Speech recognition error.");
-            setStatus("error");
+            console.error("[CartesiaSTT] Error frame from Cartesia:", msg.message);
             break;
 
           case "closed":
@@ -240,7 +421,7 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
     };
 
     ws.onerror = (event) => {
-      console.warn("[CartesiaSTT] WebSocket error event");
+      console.warn("[CartesiaSTT] WebSocket error event encountered");
       isConnectedRef.current = false;
     };
 
@@ -256,7 +437,7 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
         return;
       }
 
-      // Reconnect with backoff up to 5 times
+      // Reconnect with bounded exponential backoff up to 5 times
       if (reconnectAttemptsRef.current < 5) {
         const delay = Math.min(1000 * Math.pow(1.5, reconnectAttemptsRef.current), 5000);
         reconnectAttemptsRef.current++;
@@ -266,67 +447,17 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
           connect();
         }, delay);
       } else {
+        // Switch to Web Speech API fallback if retries exhausted
+        console.log("[CartesiaSTT] Retries exhausted. Activating Web Speech API fallback...");
+        const fallbackOk = startWebSpeechFallback(stream);
+        if (fallbackOk) return;
+
         setStatus("disconnected");
         setError("Speech recognition connection lost. Click Retry Mic to reconnect.");
       }
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  /**
-   * Capture microphone audio, resample to 16kHz PCM, and stream to Cartesia.
-   * Cartesia Ink-2 expects: 16kHz, 16-bit PCM, mono, little-endian.
-   */
-  async function startAudioCapture(stream: MediaStream, ws: WebSocket) {
-    try {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      const ctx = new AudioCtx({ sampleRate: 16000 });
-      audioContextRef.current = ctx;
-
-      // Ensure AudioContext is running (crucial for Chrome autoplay policy!)
-      if (ctx.state === "suspended") {
-        await ctx.resume();
-        console.log("[CartesiaSTT] AudioContext resumed during startAudioCapture");
-      }
-
-      const source = ctx.createMediaStreamSource(stream);
-
-      // Use buffer size 2048 (~128ms at 16kHz) for low-latency streaming to Ink-2
-      const processor = ctx.createScriptProcessor(2048, 1, 1);
-      processorRef.current = processor;
-
-      processor.onaudioprocess = (e) => {
-        if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
-
-        const inputData = e.inputBuffer.getChannelData(0);
-
-        // Convert float32 to int16 PCM
-        const pcm16 = new Int16Array(inputData.length);
-        for (let i = 0; i < inputData.length; i++) {
-          const s = Math.max(-1, Math.min(1, inputData[i]));
-          pcm16[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
-        }
-
-        // Send raw PCM bytes to relay → Cartesia
-        try {
-          wsRef.current.send(pcm16.buffer);
-        } catch {}
-      };
-
-      // Mute gain node to prevent mic loopback to user's speakers
-      const muteNode = ctx.createGain();
-      muteNode.gain.setValueAtTime(0, ctx.currentTime);
-      source.connect(processor);
-      processor.connect(muteNode);
-      muteNode.connect(ctx.destination);
-
-      console.log("[CartesiaSTT] Audio capture active (16kHz PCM, 2048 buffer)");
-    } catch (err) {
-      console.error("[CartesiaSTT] Audio capture init error:", err);
-      setError("Failed to start audio processing. Please click Retry Mic.");
-      setStatus("error");
-    }
-  }
+  }, [startWebSpeechFallback]);
 
   // Cleanup on unmount
   useEffect(() => {

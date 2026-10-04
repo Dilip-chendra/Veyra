@@ -63,7 +63,11 @@ Your role is to classify the candidate's spoken utterance into precise semantic 
 CURRENT INTERVIEW CONTEXT:
 - Active Question Asked to Candidate: "${input.currentQuestion}"
 - Interview Type: ${input.interviewType || "TECHNICAL"}
-${input.candidateProfile?.targetRole ? `- Candidate Target Role: ${input.candidateProfile.targetRole}` : ""}
+${input.candidateProfile?.targetRole ? `- Candidate Target Role: ${input.candidateProfile.targetRole} (${input.candidateProfile.experienceLevel || "Senior"})` : ""}
+${input.candidateProfile?.technicalDomains?.length ? `- Candidate Stated Domains: ${input.candidateProfile.technicalDomains.join(", ")}` : ""}
+${input.candidateProfile?.projectName ? `- Relevant Candidate Project: ${input.candidateProfile.projectName} (Stack: ${input.candidateProfile.projectTechStack || ""})` : ""}
+${input.candidateProfile?.targetCompanies ? `- Target Company Standards: ${input.candidateProfile.targetCompanies}` : ""}
+${input.candidateProfile?.interviewGoals ? `- Candidate Goals for Session: ${input.candidateProfile.interviewGoals}` : ""}
 
 INTENT DEFINITIONS:
 - "greeting": Casual pleasantries ("Hello", "Hi", "Good morning", "How are you?").
