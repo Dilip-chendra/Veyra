@@ -42,7 +42,7 @@ export default function SignupPage() {
   };
 
   return (
-    <div className="flex-1 flex items-center justify-center px-4 py-16">
+    <div className="flex-1 flex items-center justify-center px-4 pt-24 pb-16">
       <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-8 shadow-2xl space-y-6">
         <div className="text-center space-y-2">
           <div className="inline-flex p-3 rounded-2xl bg-indigo-600/10 border border-indigo-500/20 mb-2">

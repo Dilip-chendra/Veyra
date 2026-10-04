@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { PhotorealisticAvatar } from "@/components/avatar/PhotorealisticAvatar";
 import { CodeEditorPane } from "@/components/coding/CodeEditorPane";
@@ -83,6 +83,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
 
   // Speech & Dialog states
   const [isAiSpeaking, setIsAiSpeaking] = useState<boolean>(false);
+  const [isWelcomePlaying, setIsWelcomePlaying] = useState<boolean>(false);
   const [speechTextToPlay, setSpeechTextToPlay] = useState<string | null>(null);
   const [textInput, setTextInput] = useState<string>("");
   const [isProcessingTurn, setIsProcessingTurn] = useState<boolean>(false);
@@ -167,8 +168,12 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   const handleStartSession = () => {
     // Unfreeze audio engine and play chime
     playWebAudioChime();
+    try {
+      (window as unknown as { __veyraResumeAudio?: () => Promise<void> }).__veyraResumeAudio?.();
+    } catch {}
 
     setHasStartedSession(true);
+    setIsWelcomePlaying(true);
     sessionStartTimeRef.current = Date.now();
     setBehaviorState("INTRODUCING");
     setEmotion("warm");
@@ -177,64 +182,89 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
     setSpeechTextToPlay(initialQuestion);
   };
 
+  // Realtime Conversation Pipeline State
+  const [pipelineState, setPipelineState] = useState<
+    "WAITING_FOR_CANDIDATE" | "CANDIDATE_SPEAKING" | "UNDERSTANDING" | "RESPONDING" | "TTS_PLAYING" | "INTERRUPTED"
+  >("WAITING_FOR_CANDIDATE");
+
   // 4. Process Candidate Answer & Invoke Turn API
-  const handleCandidateAnswer = async (
-    answerText: string,
-    extraContext?: {
-      codeState?: { code?: string; testResults?: string; language?: string; hasErrors?: boolean };
-      whiteboardState?: { nodes?: any[]; edges?: any[] };
-    }
-  ) => {
-    const trimmed = answerText.trim();
-    if (!trimmed || isProcessingTurn) return;
-
-    setIsProcessingTurn(true);
-    setBehaviorState("THINKING");
-    setEmotion("thoughtful");
-    setGaze("UP_THINKING");
-
-    // Compute REAL elapsed seconds since session start
-    const realElapsedSeconds = Math.max(0, Math.floor((Date.now() - sessionStartTimeRef.current) / 1000));
-
-    // Add candidate turn to transcript
-    const candidateTurn: TranscriptItem = {
-      id: String(Date.now()),
-      role: "candidate",
-      speaker: "Candidate",
-      text: trimmed,
-      timestampSeconds: realElapsedSeconds,
-    };
-    setTranscript(prev => [...prev, candidateTurn]);
-    setTextInput("");
-
-    try {
-      const res = await fetch(`/api/interviews/${interviewId}/turn`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          candidateAnswer: trimmed,
-          elapsedSeconds: realElapsedSeconds,
-          codeState: extraContext?.codeState,
-          whiteboardState: extraContext?.whiteboardState,
-        }),
-      });
-
-      if (!res.ok) {
-        throw new Error("Failed to evaluate turn");
+  const handleCandidateAnswer = useCallback(
+    async (
+      answerText: string,
+      extraContext?: {
+        codeState?: { code?: string; testResults?: string; language?: string; hasErrors?: boolean };
+        whiteboardState?: { nodes?: any[]; edges?: any[] };
       }
+    ) => {
+      const trimmed = answerText.trim();
+      if (!trimmed || isProcessingTurn) return;
 
-      const data: InterviewTurnResponse = await res.json();
+      setIsProcessingTurn(true);
+      setPipelineState("UNDERSTANDING");
+      setBehaviorState("THINKING");
+      setEmotion("thoughtful");
+      setGaze("UP_THINKING");
 
-      // Apply Interviewer Behavior & Speak response
-      setBehaviorState(data.behavior.state);
-      setEmotion(data.behavior.emotion);
-      setGaze(data.behavior.gaze);
-      setGesture(data.behavior.gesture);
+      // Auto-recovery timeout in case network stalls (15s)
+      const recoveryTimer = setTimeout(() => {
+        setIsProcessingTurn(false);
+        setPipelineState("WAITING_FOR_CANDIDATE");
+      }, 15000);
 
-      // Play audio after the natural thinking pause
-      setTimeout(() => {
+      // Compute REAL elapsed seconds since session start
+      const realElapsedSeconds = Math.max(0, Math.floor((Date.now() - sessionStartTimeRef.current) / 1000));
+
+      // Add candidate turn to transcript
+      const candidateTurn: TranscriptItem = {
+        id: String(Date.now()),
+        role: "candidate",
+        speaker: "Candidate",
+        text: trimmed,
+        timestampSeconds: realElapsedSeconds,
+      };
+      setTranscript(prev => [...prev, candidateTurn]);
+      setTextInput("");
+
+      try {
+        const res = await fetch(`/api/interviews/${interviewId}/turn`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            candidateAnswer: trimmed,
+            elapsedSeconds: realElapsedSeconds,
+            codeState: extraContext?.codeState,
+            whiteboardState: extraContext?.whiteboardState,
+          }),
+        });
+
+        if (!res.ok) {
+          throw new Error("Failed to evaluate turn");
+        }
+
+        const data: InterviewTurnResponse = await res.json();
+
+        // Anti-JSON Guard for Spoken Question: Guarantee clean natural speech
+        let cleanSpokenText = data.question;
+        if (cleanSpokenText.startsWith("{") || cleanSpokenText.includes('"intent":')) {
+          console.warn("[LiveRoom] Intercepted raw JSON in turn response, extracting text:", cleanSpokenText);
+          try {
+            const parsed = JSON.parse(cleanSpokenText);
+            cleanSpokenText = parsed.spokenResponse || parsed.speech || parsed.question || "Let's continue with our technical discussion.";
+          } catch {
+            cleanSpokenText = cleanSpokenText.replace(/\{[\s\S]*\}/g, "").replace(/[{}"]/g, "").trim();
+          }
+        }
+
+        // Apply Interviewer Behavior
+        setBehaviorState(data.behavior.state);
+        setEmotion(data.behavior.emotion);
+        setGaze(data.behavior.gaze);
+        setGesture(data.behavior.gesture);
+
+        // Speak immediately — no artificial delay
+        setPipelineState("TTS_PLAYING");
         setIsAiSpeaking(true);
-        setSpeechTextToPlay(data.question);
+        setSpeechTextToPlay(cleanSpokenText);
 
         // Add to transcript
         setTranscript(prev => [
@@ -243,23 +273,22 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
             id: String(Date.now() + 1),
             role: "interviewer",
             speaker: data.speaker || currentInterviewerName,
-            text: data.question,
-            timestampSeconds: realElapsedSeconds + 2,
+            text: cleanSpokenText,
+            timestampSeconds: realElapsedSeconds + 1,
           },
         ]);
-      }, Math.min(1200, data.behavior.pauseBeforeSpeechMs || 600));
-
-      // Note: We NEVER automatically push to /report upon speech!
-      // Ending is only triggered via explicit user confirmation in handleConfirmEnd.
-    } catch (err) {
-      console.error(err);
-      setBehaviorState("QUESTIONING");
-      setEmotion("curious");
-      setSpeechTextToPlay("Thank you. Let's dig deeper into that — what specific trade-offs or constraints guided your architecture?");
-    } finally {
-      setIsProcessingTurn(false);
-    }
-  };
+      } catch (err) {
+        console.error("[LiveRoom] Turn processing error:", err);
+        setBehaviorState("QUESTIONING");
+        setEmotion("curious");
+        setSpeechTextToPlay("I apologize, I had trouble processing that. Could you please repeat your response?");
+      } finally {
+        clearTimeout(recoveryTimer);
+        setIsProcessingTurn(false);
+      }
+    },
+    [interviewId, isProcessingTurn, currentInterviewerName]
+  );
 
   // Stop all local media tracks (camera, screen, mic, Cartesia TTS/STT)
   const stopAllMediaTracks = () => {
@@ -316,6 +345,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
 
   const handleInterruption = () => {
     setIsAiSpeaking(false);
+    setIsWelcomePlaying(false);
     setSpeechTextToPlay(null);
     setBehaviorState("LISTENING");
     setEmotion("attentive");
@@ -366,43 +396,45 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
       )}
 
       {/* Top Header Bar */}
-      <header className="flex items-center justify-between px-6 py-3 bg-slate-900 border-b border-slate-800 z-20">
-        <div className="flex items-center gap-3">
+      <header className="flex items-center justify-between px-3 sm:px-6 py-2 sm:py-3 bg-slate-900 border-b border-slate-800 z-20 flex-wrap gap-2">
+        <div className="flex items-center gap-2 sm:gap-3">
           <div className="flex items-center gap-2 font-bold text-sm text-slate-100 tracking-tight">
-            <span className="w-2.5 h-2.5 rounded-full bg-indigo-500 animate-pulse" />
-            <span>Veyra Live</span>
+            <span className="w-2 h-2 rounded-full bg-indigo-500 animate-pulse" />
+            <span className="hidden sm:inline">Veyra Live</span>
+            <span className="sm:hidden">Live</span>
           </div>
-          <span className="text-slate-700">|</span>
-          <span className="text-xs text-slate-300 font-medium truncate max-w-[280px]">{roleTitle}</span>
+          <span className="text-slate-700 hidden sm:inline">|</span>
+          <span className="text-xs text-slate-300 font-medium truncate max-w-[120px] sm:max-w-[280px]">{roleTitle}</span>
         </div>
 
         {/* Center Workspace Mode Switcher */}
-        <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
+        <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800 order-3 sm:order-2 w-full sm:w-auto">
           {[
-            { id: "avatar", label: "Face-to-Face", icon: User },
-            { id: "coding", label: "Live Coding", icon: Code },
-            { id: "whiteboard", label: "System Design", icon: Layers },
+            { id: "avatar", label: "Face-to-Face", shortLabel: "Face", icon: User },
+            { id: "coding", label: "Live Coding", shortLabel: "Code", icon: Code },
+            { id: "whiteboard", label: "System Design", shortLabel: "Design", icon: Layers },
           ].map((tab) => {
             const Icon = tab.icon;
             return (
               <button
                 key={tab.id}
                 onClick={() => setActiveMode(tab.id as any)}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                className={`flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex-1 sm:flex-initial justify-center ${
                   activeMode === tab.id
                     ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/30"
                     : "text-slate-400 hover:text-slate-200"
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
-                <span>{tab.label}</span>
+                <span className="hidden sm:inline">{tab.label}</span>
+                <span className="sm:hidden">{tab.shortLabel}</span>
               </button>
             );
           })}
         </div>
 
         {/* Right Tools: Timer & End Session */}
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-2 sm:gap-4 order-2 sm:order-3">
           <TimerDisplay initialMinutes={durationMinutes} onTimeExpired={() => {}} />
 
           <button
@@ -417,10 +449,10 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
 
           <button
             onClick={() => setShowEndModal(true)}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 bg-rose-600/20 hover:bg-rose-600 border border-rose-500/40 text-rose-300 hover:text-white rounded-xl text-xs font-bold transition-all"
+            className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3.5 py-1.5 bg-rose-600/20 hover:bg-rose-600 border border-rose-500/40 text-rose-300 hover:text-white rounded-xl text-xs font-bold transition-all"
           >
             <PhoneOff className="w-3.5 h-3.5" />
-            <span>End Interview</span>
+            <span className="hidden sm:inline">End Interview</span>
           </button>
         </div>
       </header>
@@ -442,6 +474,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                 gesture={gesture}
                 audioAnalyser={audioAnalyser}
                 isAiSpeaking={isAiSpeaking}
+                currentQuestionText={speechTextToPlay || transcript[transcript.length - 1]?.text}
                 onPersonaToggle={() => setGender(g => g === "female" ? "male" : "female")}
                 onReplayAudio={() => triggerReplayRef.current?.()}
                 className="w-full h-full max-w-5xl"
@@ -472,7 +505,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
               </div>
 
               {/* Right 8 Cols: Monaco Code Editor */}
-              <div className="lg:col-span-8 h-full rounded-2xl overflow-hidden border border-slate-800 bg-slate-900 shadow-2xl">
+              <div className="lg:col-span-8 h-full rounded-2xl overflow-hidden border border-slate-800 bg-slate-900 shadow-2xl flex flex-col">
                 <CodeEditorPane
                   onCodeExecuted={(_code: string, _lang: string, res: CodeRunResult) => {
                     handleCandidateAnswer(`I executed my code. Output: ${res.stdout || res.stderr}`, {
@@ -640,8 +673,30 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
             <span>Replay Voice</span>
           </button>
           <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono text-slate-300">
-            <span className={`w-2 h-2 rounded-full ${isAiSpeaking ? "bg-emerald-400 animate-ping" : "bg-slate-600"}`} />
-            <span>{isAiSpeaking ? "Interviewer Speaking" : isProcessingTurn ? "Analyzing Response..." : "Listening to Candidate"}</span>
+            <span
+              className={`w-2 h-2 rounded-full ${
+                pipelineState === "TTS_PLAYING"
+                  ? "bg-emerald-400 animate-ping"
+                  : pipelineState === "UNDERSTANDING" || pipelineState === "RESPONDING"
+                  ? "bg-amber-400 animate-pulse"
+                  : pipelineState === "CANDIDATE_SPEAKING"
+                  ? "bg-sky-400 animate-ping"
+                  : "bg-slate-600"
+              }`}
+            />
+            <span>
+              {pipelineState === "TTS_PLAYING"
+                ? "Interviewer Speaking"
+                : pipelineState === "UNDERSTANDING"
+                ? "Understanding Response..."
+                : pipelineState === "RESPONDING"
+                ? "Formulating Next Probe..."
+                : pipelineState === "CANDIDATE_SPEAKING"
+                ? "Listening to You..."
+                : pipelineState === "INTERRUPTED"
+                ? "Interrupted"
+                : "Waiting for Candidate"}
+            </span>
           </div>
         </div>
       </footer>
@@ -650,12 +705,20 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
       {hasStartedSession && (
         <div className="px-6 py-2 bg-slate-950/90 border-t border-slate-800/80 z-20">
           <VoiceController
+            onCandidateSpeechStart={() => setPipelineState("CANDIDATE_SPEAKING")}
             onCandidateSpeechEnd={handleCandidateAnswer}
-            onInterruptionDetected={handleInterruption}
+            onInterruptionDetected={() => {
+              setPipelineState("INTERRUPTED");
+              handleInterruption();
+            }}
             isAiSpeaking={isAiSpeaking}
+            isWelcomePlaying={isWelcomePlaying}
+            isMicActive={isMicActive}
             onAiSpeechEnd={() => {
               setIsAiSpeaking(false);
+              setIsWelcomePlaying(false);
               setSpeechTextToPlay(null);
+              setPipelineState("WAITING_FOR_CANDIDATE");
               setBehaviorState("LISTENING");
               setEmotion("attentive");
               setGaze("CANDIDATE");

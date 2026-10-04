@@ -228,7 +228,22 @@ export interface CodeRunResult {
 
 export interface WhiteboardNode {
   id: string;
-  type: "client" | "gateway" | "service" | "database" | "cache" | "queue" | "load_balancer" | "storage";
+  type:
+    | "client"
+    | "gateway"
+    | "service"
+    | "database"
+    | "cache"
+    | "queue"
+    | "load_balancer"
+    | "storage"
+    | "cdn"
+    | "dns"
+    | "security"
+    | "worker"
+    | "serverless"
+    | "search"
+    | "custom";
   label: string;
   x: number;
   y: number;

@@ -34,6 +34,12 @@ app.prepare().then(() => {
   const httpServer = createServer(async (req, res) => {
     try {
       const parsedUrl = parse(req.url, true);
+      if (parsedUrl.pathname === "/api/cartesia/stt-relay") {
+        res.statusCode = 426;
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify({ error: "Upgrade Required. Connect via WebSocket." }));
+        return;
+      }
       await handle(req, res, parsedUrl);
     } catch (err) {
       console.error("[Server] Error handling request:", err);

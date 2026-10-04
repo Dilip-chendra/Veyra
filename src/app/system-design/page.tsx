@@ -35,7 +35,7 @@ export default function SystemDesignPage() {
   };
 
   return (
-    <div className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-8 space-y-6 flex flex-col h-[calc(100vh-4rem)]">
+    <div className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-24 pb-12 space-y-6 flex flex-col min-h-screen">
       <div className="space-y-1">
         <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-purple-950 border border-purple-800/80 text-[11px] font-mono text-purple-300">
           <Layers className="w-3.5 h-3.5 text-purple-400" />
@@ -57,7 +57,7 @@ export default function SystemDesignPage() {
         </div>
       )}
 
-      <div className="flex-1 min-h-[500px]">
+      <div className="flex-1 min-h-[560px] flex flex-col">
         <SystemDesignCanvas
           onArchitectureSubmitted={handleArchitectureSubmitted}
           onSimulationTriggered={handleSimulation}

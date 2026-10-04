@@ -33,6 +33,7 @@ export function useCartesiaTTS(onSpeechEnd?: () => void): UseCartesiaTTSReturn {
   const audioContextRef = useRef<AudioContext | null>(null);
   const activeSourcesRef = useRef<AudioBufferSourceNode[]>([]);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const completionTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const isPlayingRef = useRef(false);
   const onSpeechEndRef = useRef(onSpeechEnd);
   onSpeechEndRef.current = onSpeechEnd;
@@ -53,11 +54,17 @@ export function useCartesiaTTS(onSpeechEnd?: () => void): UseCartesiaTTSReturn {
   }, []);
 
   const stop = useCallback(() => {
-    // 1. Abort in-flight fetch stream
+    // 1. Clear any pending completion timeout
+    if (completionTimeoutRef.current) {
+      clearTimeout(completionTimeoutRef.current);
+      completionTimeoutRef.current = null;
+    }
+
+    // 2. Abort in-flight fetch stream
     abortControllerRef.current?.abort();
     abortControllerRef.current = null;
 
-    // 2. Stop all scheduled audio buffers
+    // 3. Stop all scheduled audio buffers
     for (const source of activeSourcesRef.current) {
       try {
         source.stop();
@@ -71,7 +78,27 @@ export function useCartesiaTTS(onSpeechEnd?: () => void): UseCartesiaTTSReturn {
 
   const speak = useCallback(
     async (text: string, gender: "male" | "female") => {
-      if (!text?.trim()) return;
+      if (!text?.trim()) {
+        onSpeechEndRef.current?.();
+        return;
+      }
+
+      // Guard against raw JSON leaking into TTS
+      let cleanText = text.trim();
+      if (cleanText.startsWith("{") || cleanText.includes('"intent":') || cleanText.includes('"action":')) {
+        console.warn("[useCartesiaTTS] Intercepted raw JSON object in TTS input:", cleanText);
+        try {
+          const parsed = JSON.parse(cleanText);
+          cleanText = parsed.spokenResponse || parsed.speech || parsed.question || "";
+        } catch {
+          cleanText = cleanText.replace(/\{[\s\S]*\}/g, "").replace(/[{}"]/g, "").trim();
+        }
+        if (!cleanText || cleanText.length < 3) {
+          console.error("[useCartesiaTTS] Discarded non-speech JSON payload.");
+          onSpeechEndRef.current?.();
+          return;
+        }
+      }
 
       // Stop any existing speech immediately
       stop();
@@ -87,7 +114,7 @@ export function useCartesiaTTS(onSpeechEnd?: () => void): UseCartesiaTTSReturn {
         const response = await fetch("/api/cartesia/tts", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: text.trim(), gender }),
+          body: JSON.stringify({ text: cleanText, gender }),
           signal: controller.signal,
         });
 
@@ -191,9 +218,24 @@ export function useCartesiaTTS(onSpeechEnd?: () => void): UseCartesiaTTSReturn {
           throw new Error("No audio data received from Cartesia voice service.");
         }
 
+        // Safety completion timer based on scheduled audio duration
+        const msUntilDone = Math.max(100, Math.ceil((nextPlayTime - ctx.currentTime) * 1000) + 120);
+        completionTimeoutRef.current = setTimeout(() => {
+          if (isPlayingRef.current) {
+            activeSourcesRef.current = [];
+            isPlayingRef.current = false;
+            setStatus("idle");
+            onSpeechEndRef.current?.();
+          }
+        }, msUntilDone);
+
         // Attach completion callback to the final scheduled audio chunk
         if (lastScheduledSource) {
           lastScheduledSource.onended = () => {
+            if (completionTimeoutRef.current) {
+              clearTimeout(completionTimeoutRef.current);
+              completionTimeoutRef.current = null;
+            }
             activeSourcesRef.current = [];
             isPlayingRef.current = false;
             setStatus("idle");
@@ -203,12 +245,16 @@ export function useCartesiaTTS(onSpeechEnd?: () => void): UseCartesiaTTSReturn {
       } catch (err: unknown) {
         if ((err as Error)?.name === "AbortError") {
           setStatus("stopped");
+          isPlayingRef.current = false;
+          onSpeechEndRef.current?.();
           return;
         }
         const message = err instanceof Error ? err.message : "Voice synthesis failed.";
+        console.error("[useCartesiaTTS] Synthesis error:", message);
         setError(message);
         setStatus("error");
         isPlayingRef.current = false;
+        onSpeechEndRef.current?.();
       }
     },
     [getAudioContext, stop]

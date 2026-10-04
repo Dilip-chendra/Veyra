@@ -1,6 +1,7 @@
 import React from "react";
 import Link from "next/link";
 import { Check, Sparkles, ArrowRight, Shield } from "lucide-react";
+import { Footer } from "@/components/layout/Footer";
 
 export default function PricingPage() {
   const tiers = [
@@ -55,7 +56,8 @@ export default function PricingPage() {
   ];
 
   return (
-    <div className="flex-1 max-w-6xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-16 space-y-12">
+    <div className="flex flex-col min-h-screen">
+      <div className="flex-1 max-w-6xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-28 pb-16 space-y-12">
       <div className="text-center space-y-3 max-w-2xl mx-auto">
         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-950 border border-indigo-800/80 text-xs font-semibold text-indigo-300">
           <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
@@ -120,6 +122,8 @@ export default function PricingPage() {
           </div>
         ))}
       </div>
+      </div>
+      <Footer />
     </div>
   );
 }

@@ -115,7 +115,7 @@ function ForgotPasswordContent() {
   };
 
   return (
-    <div className="flex-1 flex items-center justify-center px-4 py-16">
+    <div className="flex-1 flex items-center justify-center px-4 pt-24 pb-16">
       <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-8 shadow-2xl space-y-6">
         {/* Brand Logo & Heading */}
         <div className="text-center space-y-2">

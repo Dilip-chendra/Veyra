@@ -3,7 +3,11 @@ import { CodeExecutionService } from "@/lib/services/codeExecutionService";
 
 export async function POST(req: NextRequest) {
   try {
-    const { language = "python", code = "", stdin = "", testCases = [] } = await req.json();
+    const body = await req.json();
+    const language = body.language || "python";
+    const code = body.code || body.sourceCode || "";
+    const stdin = body.stdin || "";
+    const testCases = body.testCases || [];
 
     if (!code || !code.trim()) {
       return NextResponse.json({ error: "Source code cannot be empty" }, { status: 400 });

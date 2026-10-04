@@ -1,9 +1,26 @@
 "use client";
 
-import React, { useState } from "react";
-import Editor from "@monaco-editor/react";
-import { Play, RotateCcw, Send, CheckCircle2, XCircle, Clock, Terminal } from "lucide-react";
+import React, { useState, useRef, useEffect, useCallback } from "react";
+import dynamic from "next/dynamic";
+import {
+  Play,
+  RotateCcw,
+  Send,
+  CheckCircle2,
+  XCircle,
+  Clock,
+  Terminal,
+  Loader2,
+  Code2,
+  SlidersHorizontal,
+} from "lucide-react";
 import { CodeRunResult } from "@/types";
+
+// Monaco dynamically loaded with SSR disabled
+const MonacoEditor = dynamic(() => import("@monaco-editor/react"), {
+  ssr: false,
+  loading: () => null,
+});
 
 interface CodeEditorPaneProps {
   onCodeExecuted?: (code: string, language: string, result: CodeRunResult) => void;
@@ -19,10 +36,10 @@ const STARTER_CODE: Record<string, string> = {
     """
     seen = {}
     for i, num in enumerate(nums):
-      complement = target - num
-      if complement in seen:
-        return [seen[complement], i]
-      seen[num] = i
+        complement = target - num
+        if complement in seen:
+            return [seen[complement], i]
+        seen[num] = i
     return []
 
 # Test execution
@@ -57,6 +74,7 @@ console.log(twoSum([3, 2, 4], 6));
 }
 
 console.log(twoSum([2, 7, 11, 15], 9));
+console.log(twoSum([3, 2, 4], 6));
 `,
   go: `package main
 
@@ -89,6 +107,27 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
   const [code, setCode] = useState<string>(STARTER_CODE.python);
   const [isRunning, setIsRunning] = useState<boolean>(false);
   const [outputResult, setOutputResult] = useState<CodeRunResult | null>(null);
+  const [monacoLoaded, setMonacoLoaded] = useState<boolean>(false);
+  const [editorMode, setEditorMode] = useState<"monaco" | "text">("monaco");
+
+  const editorRef = useRef<any>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  // ResizeObserver to ensure Monaco always updates its layout to match container
+  useEffect(() => {
+    if (!containerRef.current) return;
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const { width, height } = entry.contentRect;
+        if (editorRef.current && height > 50) {
+          editorRef.current.layout({ width, height });
+        }
+      }
+    });
+    observer.observe(containerRef.current);
+    return () => observer.disconnect();
+  }, []);
 
   const handleLanguageChange = (newLang: string) => {
     setLanguage(newLang);
@@ -97,7 +136,9 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
   };
 
   const handleRunCode = async () => {
+    if (!code.trim()) return;
     setIsRunning(true);
+    setOutputResult(null);
     try {
       const res = await fetch("/api/code/execute", {
         method: "POST",
@@ -118,10 +159,10 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
       if (onCodeExecuted) {
         onCodeExecuted(code, language, data);
       }
-    } catch (err) {
+    } catch {
       setOutputResult({
         stdout: "",
-        stderr: "Failed to connect to execution sandbox.",
+        stderr: "Failed to connect to execution sandbox. Please verify connection and retry.",
         exitCode: 1,
         executionTimeMs: 0,
       });
@@ -136,28 +177,80 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
     }
   };
 
+  const handleEditorDidMount = useCallback((editor: any) => {
+    editorRef.current = editor;
+    setMonacoLoaded(true);
+    const update = () => {
+      if (containerRef.current) {
+        const { width, height } = containerRef.current.getBoundingClientRect();
+        if (height > 50) {
+          editor.layout({ width, height });
+        } else {
+          editor.layout();
+        }
+      }
+    };
+    update();
+    setTimeout(update, 50);
+    setTimeout(update, 200);
+    setTimeout(update, 600);
+  }, []);
+
+  // Handle Tab key in fallback textarea for natural code indentation
+  const handleTextareaKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Tab") {
+      e.preventDefault();
+      const ta = e.currentTarget;
+      const start = ta.selectionStart;
+      const end = ta.selectionEnd;
+      const newCode = code.substring(0, start) + "    " + code.substring(end);
+      setCode(newCode);
+      setTimeout(() => {
+        ta.selectionStart = ta.selectionEnd = start + 4;
+      }, 0);
+    }
+  };
+
+  const monacoLang =
+    language === "python" ? "python" :
+    language === "typescript" ? "typescript" :
+    language === "go" ? "go" :
+    "javascript";
+
+  const lineCount = code.split("\n").length;
+
   return (
-    <div className={`flex flex-col h-full bg-slate-950 border border-slate-800 rounded-2xl overflow-hidden shadow-2xl ${className}`}>
+    <div className={`flex flex-col h-full min-h-[520px] bg-slate-950 border border-slate-800 rounded-2xl overflow-hidden shadow-2xl ${className}`}>
       {/* Top Bar: Language Picker & Actions */}
-      <div className="flex items-center justify-between px-4 py-2.5 bg-slate-900 border-b border-slate-800 text-xs">
+      <div className="flex flex-wrap items-center justify-between px-4 py-2.5 bg-slate-900 border-b border-slate-800 text-xs shrink-0 gap-2">
         <div className="flex items-center gap-3">
           <span className="font-semibold text-slate-300">Language:</span>
           <select
             value={language}
             onChange={(e) => handleLanguageChange(e.target.value)}
-            className="bg-slate-800 text-slate-200 border border-slate-700 rounded-lg px-2.5 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            className="bg-slate-800 text-slate-200 border border-slate-700 rounded-lg px-2.5 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 font-medium cursor-pointer"
           >
             <option value="python">Python 3.10</option>
             <option value="javascript">JavaScript (Node 18)</option>
             <option value="typescript">TypeScript 5.0</option>
             <option value="go">Go 1.16</option>
           </select>
+
+          {/* Toggle between Monaco Pro and Fast Text mode */}
+          <button
+            onClick={() => setEditorMode(m => m === "monaco" ? "text" : "monaco")}
+            className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] border border-slate-700 transition-colors"
+            title="Switch editor mode"
+          >
+            <SlidersHorizontal className="w-3 h-3 text-indigo-400" />
+            <span>{editorMode === "monaco" ? "Monaco Mode" : "Fast Editor"}</span>
+          </button>
         </div>
 
         <div className="flex items-center gap-2">
           <button
-            onClick={() => setCode(STARTER_CODE[language] || "")}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800 transition-colors"
+            onClick={() => { setCode(STARTER_CODE[language] || ""); setOutputResult(null); }}
+            className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800 transition-colors cursor-pointer"
             title="Reset to starter problem"
           >
             <RotateCcw className="w-3.5 h-3.5" />
@@ -166,16 +259,16 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
 
           <button
             onClick={handleRunCode}
-            disabled={isRunning}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-medium rounded-lg transition-colors disabled:opacity-50"
+            disabled={isRunning || !code.trim()}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-medium rounded-lg transition-colors disabled:opacity-50 cursor-pointer shadow-sm shadow-emerald-600/20"
           >
-            <Play className="w-3.5 h-3.5 fill-current" />
+            {isRunning ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5 fill-current" />}
             <span>{isRunning ? "Running..." : "Run Code"}</span>
           </button>
 
           <button
             onClick={handleReviewCode}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-medium rounded-lg transition-colors"
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-medium rounded-lg transition-colors cursor-pointer shadow-sm shadow-indigo-600/20"
           >
             <Send className="w-3.5 h-3.5" />
             <span>Submit for Review</span>
@@ -184,27 +277,76 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
       </div>
 
       {/* Code Editor Body */}
-      <div className="flex-1 min-h-[280px]">
-        <Editor
-          height="100%"
-          language={language === "python" ? "python" : language === "typescript" ? "typescript" : language === "go" ? "go" : "javascript"}
-          theme="vs-dark"
-          value={code}
-          onChange={(val) => setCode(val || "")}
-          options={{
-            minimap: { enabled: false },
-            fontSize: 13,
-            lineNumbers: "on",
-            scrollBeyondLastLine: false,
-            automaticLayout: true,
-            tabSize: 2,
-          }}
-        />
+      <div ref={containerRef} className="relative flex-1 min-h-[340px] w-full bg-[#1e1e1e] overflow-hidden">
+        {editorMode === "monaco" ? (
+          <>
+            <div className="absolute inset-0">
+              <MonacoEditor
+                height="100%"
+                width="100%"
+                language={monacoLang}
+                theme="vs-dark"
+                value={code}
+                onChange={(val) => setCode(val || "")}
+                onMount={handleEditorDidMount}
+                options={{
+                  minimap: { enabled: false },
+                  fontSize: 13,
+                  fontFamily: "JetBrains Mono, Menlo, Monaco, 'Courier New', monospace",
+                  lineNumbers: "on",
+                  scrollBeyondLastLine: false,
+                  automaticLayout: true,
+                  tabSize: 4,
+                  wordWrap: "on",
+                  readOnly: false,
+                  formatOnPaste: true,
+                }}
+              />
+            </div>
+            {/* If Monaco is still initializing, display interactive fallback until mounted */}
+            {!monacoLoaded && (
+              <div className="absolute inset-0 flex flex-col bg-slate-950 font-mono text-sm">
+                <div className="flex-1 flex overflow-hidden">
+                  <div className="w-10 bg-slate-900 border-r border-slate-800 text-right pr-2 pt-3 text-slate-600 select-none text-xs leading-6">
+                    {Array.from({ length: Math.max(lineCount, 15) }).map((_, i) => (
+                      <div key={i}>{i + 1}</div>
+                    ))}
+                  </div>
+                  <textarea
+                    value={code}
+                    onChange={(e) => setCode(e.target.value)}
+                    onKeyDown={handleTextareaKeyDown}
+                    placeholder="Write code here..."
+                    className="flex-1 bg-transparent text-slate-100 p-3 outline-none resize-none font-mono text-xs leading-6 selection:bg-indigo-600/40"
+                    spellCheck={false}
+                  />
+                </div>
+              </div>
+            )}
+          </>
+        ) : (
+          /* Fast Lightweight Monospace Editor */
+          <div className="flex h-full w-full bg-slate-950 font-mono">
+            <div className="w-10 bg-slate-900 border-r border-slate-800 text-right pr-2 pt-3 text-slate-600 select-none text-xs leading-6">
+              {Array.from({ length: Math.max(lineCount, 15) }).map((_, i) => (
+                <div key={i}>{i + 1}</div>
+              ))}
+            </div>
+            <textarea
+              ref={textareaRef}
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              onKeyDown={handleTextareaKeyDown}
+              className="flex-1 bg-transparent text-slate-100 p-3 outline-none resize-none font-mono text-xs leading-6 selection:bg-indigo-600/40"
+              spellCheck={false}
+            />
+          </div>
+        )}
       </div>
 
       {/* Output Console / Test Results */}
-      <div className="h-44 bg-slate-900 border-t border-slate-800 flex flex-col">
-        <div className="flex items-center justify-between px-3 py-1.5 bg-slate-950/60 border-b border-slate-800 text-[11px] text-slate-400">
+      <div className="h-44 bg-slate-900 border-t border-slate-800 flex flex-col shrink-0">
+        <div className="flex items-center justify-between px-3 py-1.5 bg-slate-950/60 border-b border-slate-800 text-[11px] text-slate-400 shrink-0">
           <div className="flex items-center gap-2">
             <Terminal className="w-3.5 h-3.5 text-indigo-400" />
             <span className="font-semibold text-slate-300">Execution Output</span>
@@ -213,10 +355,10 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
             <div className="flex items-center gap-3">
               <span className="flex items-center gap-1 text-slate-400">
                 <Clock className="w-3 h-3" />
-                {outputResult.executionTimeMs} ms
+                {outputResult.executionTimeMs}ms
               </span>
               <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${outputResult.exitCode === 0 ? "bg-emerald-950 text-emerald-400" : "bg-rose-950 text-rose-400"}`}>
-                Exit Code {outputResult.exitCode}
+                Exit {outputResult.exitCode}
               </span>
             </div>
           )}
@@ -224,7 +366,7 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
 
         <div className="flex-1 p-3 overflow-y-auto font-mono text-xs text-slate-300 space-y-2">
           {!outputResult && !isRunning && (
-            <div className="text-slate-500 italic">Click &quot;Run Code&quot; to execute your solution against the live Piston runtime.</div>
+            <div className="text-slate-500 italic">Click &quot;Run Code&quot; to execute your solution in the live Piston sandbox.</div>
           )}
 
           {isRunning && (
@@ -237,7 +379,7 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
           {outputResult && (
             <>
               {outputResult.stdout && (
-                <div className="whitespace-pre-wrap">{outputResult.stdout}</div>
+                <div className="whitespace-pre-wrap text-emerald-300">{outputResult.stdout}</div>
               )}
               {outputResult.stderr && (
                 <div className="text-rose-400 whitespace-pre-wrap">{outputResult.stderr}</div>

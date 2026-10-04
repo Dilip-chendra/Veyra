@@ -31,6 +31,33 @@ export class CodeExecutionService {
 
     const startTime = Date.now();
 
+    let codeToExecute = sourceCode;
+
+    // Intelligent test harness injection if test cases provided and not manually invoked
+    if (testCases && testCases.length > 0) {
+      if (langKey === "python") {
+        const fnMatch = sourceCode.match(/def\s+([a-zA-Z0-9_]+)\s*\(/);
+        const fnName = fnMatch ? fnMatch[1] : null;
+        if (fnName) {
+          codeToExecute += "\n\n# --- Veyra Automated Test Harness ---\n";
+          testCases.forEach((tc, idx) => {
+            const callExpr = tc.input.includes("(") ? tc.input : `${fnName}(${tc.input})`;
+            codeToExecute += `try:\n    print("__TC_${idx}__:", ${callExpr})\nexcept Exception as _e:\n    print("__TC_${idx}__:", _e)\n`;
+          });
+        }
+      } else if (langKey === "javascript" || langKey === "typescript") {
+        const fnMatch = sourceCode.match(/function\s+([a-zA-Z0-9_]+)\s*\(/) || sourceCode.match(/(?:const|let|var)\s+([a-zA-Z0-9_]+)\s*=\s*\(/);
+        const fnName = fnMatch ? fnMatch[1] : null;
+        if (fnName) {
+          codeToExecute += "\n\n// --- Veyra Automated Test Harness ---\n";
+          testCases.forEach((tc, idx) => {
+            const callExpr = tc.input.includes("(") ? tc.input : `${fnName}(${tc.input})`;
+            codeToExecute += `try {\n  console.log("__TC_${idx}__:", ${callExpr});\n} catch (_e) {\n  console.log("__TC_${idx}__:", _e);\n}\n`;
+          });
+        }
+      }
+    }
+
     try {
       const response = await fetch(`${this.PISTON_URL}/execute`, {
         method: "POST",
@@ -41,7 +68,7 @@ export class CodeExecutionService {
           files: [
             {
               name: `solution.${this.getFileExtension(langKey)}`,
-              content: sourceCode,
+              content: codeToExecute,
             },
           ],
           stdin: stdin,
@@ -57,21 +84,39 @@ export class CodeExecutionService {
       const data = await response.json();
       const executionTimeMs = Date.now() - startTime;
 
-      const stdout = data.run?.stdout || "";
+      const rawStdout = data.run?.stdout || "";
       const stderr = data.run?.stderr || data.compile?.stderr || "";
       const exitCode = data.run?.code ?? (stderr ? 1 : 0);
 
       // Evaluate against test cases if provided
-      const testResults = testCases?.map((tc) => {
-        const passed = stdout.trim().includes(tc.expected.trim());
+      const testResults = testCases?.map((tc, idx) => {
+        const marker = `__TC_${idx}__:`;
+        let actual = "";
+        let passed = false;
+
+        if (rawStdout.includes(marker)) {
+          const line = rawStdout.split("\n").find((l: string) => l.includes(marker));
+          actual = line ? line.replace(marker, "").trim() : "";
+          passed = actual === tc.expected.trim() || actual.replace(/\s+/g, "") === tc.expected.replace(/\s+/g, "");
+        } else {
+          actual = rawStdout.trim();
+          passed = rawStdout.trim().includes(tc.expected.trim());
+        }
+
         return {
           testName: tc.name,
           passed,
           input: tc.input,
           expected: tc.expected,
-          actual: stdout.trim(),
+          actual,
         };
       });
+
+      // Clean stdout: strip internal __TC_ markers so candidate only sees clean output
+      const stdout = rawStdout
+        .split("\n")
+        .filter((l: string) => !l.startsWith("__TC_"))
+        .join("\n");
 
       return {
         stdout,
@@ -81,8 +126,8 @@ export class CodeExecutionService {
         testResults,
       };
     } catch (err: any) {
-      // Safe fallback sandbox for offline local execution of JS/Python
-      const fallbackResult = this.runFallbackSandbox(langKey, sourceCode, stdin, testCases);
+      // Safe fallback sandbox for local execution of JS/Python
+      const fallbackResult = this.runFallbackSandbox(langKey, codeToExecute, stdin, testCases);
       if (fallbackResult) {
         return fallbackResult;
       }
@@ -112,20 +157,33 @@ export class CodeExecutionService {
 
         const wrapped = new Function("console", code);
         wrapped(mockConsole);
-        const stdout = logs.join("\n");
+        const rawStdout = logs.join("\n");
+
+        const testResults = testCases?.map((tc, idx) => {
+          const marker = `__TC_${idx}__:`;
+          let actual = "";
+          let passed = false;
+
+          if (rawStdout.includes(marker)) {
+            const line = rawStdout.split("\n").find((l: string) => l.includes(marker));
+            actual = line ? line.replace(marker, "").trim() : "";
+            passed = actual === tc.expected.trim() || actual.replace(/\s+/g, "") === tc.expected.replace(/\s+/g, "");
+          } else {
+            actual = rawStdout.trim();
+            passed = rawStdout.trim().includes(tc.expected.trim());
+          }
+
+          return { testName: tc.name, passed, input: tc.input, expected: tc.expected, actual };
+        });
+
+        const stdout = rawStdout.split("\n").filter((l: string) => !l.startsWith("__TC_")).join("\n");
 
         return {
           stdout,
           stderr: "",
           exitCode: 0,
           executionTimeMs: 15,
-          testResults: testCases?.map((tc) => ({
-            testName: tc.name,
-            passed: stdout.includes(tc.expected),
-            input: tc.input,
-            expected: tc.expected,
-            actual: stdout,
-          })),
+          testResults,
         };
       } catch (err: any) {
         return {
@@ -145,22 +203,35 @@ export class CodeExecutionService {
           encoding: "utf-8",
         });
 
-        const stdout = proc.stdout || "";
+        const rawStdout = proc.stdout || "";
         const stderr = proc.stderr || (proc.error ? proc.error.message : "");
         const exitCode = proc.status ?? (proc.error ? 1 : 0);
+
+        const testResults = testCases?.map((tc, idx) => {
+          const marker = `__TC_${idx}__:`;
+          let actual = "";
+          let passed = false;
+
+          if (rawStdout.includes(marker)) {
+            const line = rawStdout.split("\n").find((l: string) => l.includes(marker));
+            actual = line ? line.replace(marker, "").trim() : "";
+            passed = actual === tc.expected.trim() || actual.replace(/\s+/g, "") === tc.expected.replace(/\s+/g, "");
+          } else {
+            actual = rawStdout.trim();
+            passed = rawStdout.trim().includes(tc.expected.trim());
+          }
+
+          return { testName: tc.name, passed, input: tc.input, expected: tc.expected, actual };
+        });
+
+        const stdout = rawStdout.split("\n").filter((l: string) => !l.startsWith("__TC_")).join("\n");
 
         return {
           stdout,
           stderr,
           exitCode,
           executionTimeMs: 30,
-          testResults: testCases?.map((tc) => ({
-            testName: tc.name,
-            passed: stdout.includes(tc.expected),
-            input: tc.input,
-            expected: tc.expected,
-            actual: stdout.trim(),
-          })),
+          testResults,
         };
       } catch (err: any) {
         return {

@@ -33,6 +33,10 @@ export interface InterviewBrainContext {
   interviewerName?: string;
   memoryState?: InterviewMemoryState;
   projectDefenseItems?: ProjectDefenseItem[];
+  // Context from resume / JD
+  resumeText?: string;
+  jobDescriptionText?: string;
+  candidateName?: string;
   codeState?: {
     code?: string;
     testResults?: string;
@@ -59,6 +63,7 @@ export class InterviewBrain {
     const lower = trimmed.toLowerCase();
     const memory = context.memoryState || InterviewMemory.parseMemory();
     const interviewerSpeaker = context.interviewerName || "Interviewer";
+    const candidateName = context.candidateName || "the candidate";
 
     // Extract last question asked by interviewer
     const priorInterviewerTurns = context.history.filter(h => h.role === "interviewer");
@@ -66,7 +71,28 @@ export class InterviewBrain {
       ? priorInterviewerTurns[priorInterviewerTurns.length - 1].text
       : "";
 
-    // ── 1. Candidate requests repeat of the previous question ──────────────
+    // ── 0. META-QUESTIONS: Who are you, introduce yourself, etc. ────────────
+    const isMetaQuestion = /(who are you|what are you|introduce yourself|tell me about yourself|what is veyra|what do you do|describe yourself|can you explain yourself|explain yourself|are you ai|are you a robot|are you human|what can you do)/i.test(lower);
+    if (isMetaQuestion) {
+      const behavior = BehaviorController.computeBehavior("QUESTIONING", context.style);
+      const veyraIntro = `I'm ${interviewerSpeaker}, your AI technical interviewer from Veyra. I've analyzed your background for the ${context.role} role and I'm here to evaluate your technical depth, architectural thinking, and problem-solving approach through a real adaptive conversation — no pre-scripted questions, no multiple choice. Every question I ask is generated in response to what you actually say. So let's make this valuable for you: ${
+        context.resumeText 
+          ? `I've reviewed your resume and I'm ready to probe the claims and experience you've documented there. Let's start — walk me through the most technically challenging system you've built in the last two years.`
+          : `Walk me through the most architecturally complex system you've built or contributed to recently.`
+      }`;
+      return {
+        speaker: interviewerSpeaker,
+        question: InterviewMemory.formatForSpeech(veyraIntro),
+        objective: "meta_veyra_introduction",
+        difficulty: "EASY",
+        followUpReason: "Candidate asked interviewer to introduce themselves; provided Veyra context and pivoted to first real question",
+        expectedEvidence: ["Candidate project context", "Technical background"],
+        behavior,
+        timeRemainingSeconds,
+      };
+    }
+
+
     const isRepeatRequest = /^(can\s+you|could\s+you|please)?\s*(repeat|say\s+that\s+again|pardon|what\s+was\s+the\s+question)/i.test(lower);
     if (isRepeatRequest && lastInterviewerTurn) {
       const behavior = BehaviorController.computeBehavior("QUESTIONING", context.style);

@@ -1,4 +1,5 @@
 import { GitHubAnalysis } from "@/types";
+import { AIProviderRouter } from "./aiProviderRouter";
 
 export class GitHubService {
   private static parseRepoUrl(url: string): { owner: string; repo: string } | null {
@@ -130,19 +131,51 @@ export class GitHubService {
     }
 
     // 6. Generate Contextual Project Defense Questions
-    const defenseQuestions: string[] = [];
-    if (detectedFrameworks.length > 0) {
-      defenseQuestions.push(`I see you used ${detectedFrameworks.slice(0, 2).join(" and ")} in this repository. What trade-offs guided that choice over other alternatives?`);
+    let defenseQuestions: string[] = [];
+    try {
+      const prompt = `You are a Principal Software Architect evaluating a candidate's GitHub repository.
+Repository: ${owner}/${repo}
+Primary Language: ${primaryLanguage}
+Detected Frameworks: ${detectedFrameworks.join(", ") || "Standard libraries"}
+Test Suites: ${testSuitesFound.join(", ") || "None"}
+README excerpt:
+${readme.slice(0, 1500) || "No readme provided"}
+
+Generate exactly 4 deep, challenging, technical project defense questions assessing the candidate's architecture choices, concurrency, state management, security boundaries, and scalability bottlenecks in this repository.
+Respond strictly in JSON format:
+{ "questions": ["question 1", "question 2", "question 3", "question 4"] }`;
+
+      const aiRes = await AIProviderRouter.executeChat({
+        task: "FAST_INTERVIEW_TURN",
+        systemPrompt: "You are an elite software engineering interviewer. Generate concise, highly penetrating project defense questions.",
+        userPrompt: prompt,
+        temperature: 0.3,
+        maxTokens: 1000,
+        jsonMode: true,
+      });
+
+      const parsedJson = JSON.parse(aiRes.content.replace(/```json|```/g, "").trim());
+      if (Array.isArray(parsedJson.questions) && parsedJson.questions.length >= 3) {
+        defenseQuestions = parsedJson.questions.slice(0, 4);
+      }
+    } catch (e: any) {
+      console.warn("[GitHubService] AI defense question generation fallback:", e.message);
     }
-    if (primaryLanguage && primaryLanguage !== "Unknown") {
-      defenseQuestions.push(`In your ${primaryLanguage} codebase, walk me through how you structured error handling and asynchronous operations.`);
+
+    if (defenseQuestions.length === 0) {
+      if (detectedFrameworks.length > 0) {
+        defenseQuestions.push(`I see you used ${detectedFrameworks.slice(0, 2).join(" and ")} in this repository. What trade-offs guided that choice over other alternatives?`);
+      }
+      if (primaryLanguage && primaryLanguage !== "Unknown") {
+        defenseQuestions.push(`In your ${primaryLanguage} codebase, walk me through how you structured error handling and asynchronous operations.`);
+      }
+      if (testSuitesFound.length > 0) {
+        defenseQuestions.push(`I noticed you implemented ${testSuitesFound[0]}. What is your testing strategy and how do you mock external dependencies?`);
+      } else {
+        defenseQuestions.push(`How do you verify correctness and test regression in this repository without automated test suites?`);
+      }
+      defenseQuestions.push(`If traffic to this project increased by a factor of 50 tomorrow, where would the primary architectural bottlenecks appear?`);
     }
-    if (testSuitesFound.length > 0) {
-      defenseQuestions.push(`I noticed you implemented ${testSuitesFound[0]}. What is your testing strategy and how do you mock external dependencies?`);
-    } else {
-      defenseQuestions.push(`How do you verify correctness and test regression in this repository without automated test suites?`);
-    }
-    defenseQuestions.push(`If traffic to this project increased by a factor of 50 tomorrow, where would the primary architectural bottlenecks appear?`);
 
     const architectureSummary = `${primaryLanguage} project containing ${tree.length} tracked files. Key frameworks: ${detectedFrameworks.join(", ") || "Custom architecture"}. Test coverage indicators: ${testSuitesFound.join(", ") || "None detected"}.`;
 

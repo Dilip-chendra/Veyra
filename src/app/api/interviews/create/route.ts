@@ -55,6 +55,27 @@ export async function POST(req: NextRequest) {
     (blueprint as any).interviewerName = resolvedName;
     (blueprint as any).interviewerTitle = resolvedTitle;
 
+    // Idempotency: Return existing session if created within the last 15 seconds for this user/role
+    const existingRecent = await db.interview.findFirst({
+      where: {
+        userId: session.userId,
+        role,
+        status: "SCHEDULED",
+        createdAt: {
+          gte: new Date(Date.now() - 15000),
+        },
+      },
+      select: { id: true },
+    });
+
+    if (existingRecent) {
+      console.log(`[Interview Create] Idempotent hit: Reusing recent scheduled session ${existingRecent.id}`);
+      return NextResponse.json({
+        interviewId: existingRecent.id,
+        blueprint,
+      });
+    }
+
     // 3. Create Interview record
     const interview = await db.interview.create({
       data: {
@@ -91,18 +112,39 @@ export async function POST(req: NextRequest) {
     }
 
     // 5. Seed initial question in database
+    // Personalize based on resume if available
+    let initialQuestionText = blueprint.initialQuestion;
+    if (resumeId) {
+      // Resume was attached — generate a personalized opener
+      const resume = await db.resume.findUnique({ where: { id: resumeId } });
+      if (resume) {
+        let parsedResumeData: any = {};
+        try { parsedResumeData = JSON.parse(resume.parsedData || "{}"); } catch {}
+        const skills = parsedResumeData.skills || [];
+        const topSkill = skills[0] || "";
+        if (topSkill) {
+          initialQuestionText = `Welcome. I've reviewed your background for this ${role} role and I can see you have experience with ${topSkill}. Walk me through the most architecturally challenging system you've built recently — specifically what technical trade-offs you made and how they played out in production.`;
+        } else {
+          initialQuestionText = `Welcome. I've reviewed your resume for this ${role} role. Walk me through the most architecturally challenging project you've led recently — what decisions you made and how they performed in production.`;
+        }
+      }
+    }
+
     await db.interviewQuestion.create({
       data: {
         interviewId: interview.id,
         stageId: firstStageId,
         objective: "initial_introduction_and_background",
-        questionText: blueprint.initialQuestion,
+        questionText: initialQuestionText,
         difficulty: "EASY",
-        followUpReason: "Standard initial question to open dialogue and welcome candidate",
-        expectedEvidence: JSON.stringify(["Technical introduction", "Background overview"]),
+        followUpReason: "Personalized initial question based on candidate resume and target role",
+        expectedEvidence: JSON.stringify(["Technical introduction", "Background overview", "Recent project context"]),
         order: 1,
       },
     });
+
+    // Store personalized initial question in blueprint for LiveRoom
+    (blueprint as any).initialQuestion = initialQuestionText;
 
     // 6. Ingest resume claims into CandidateClaim table if resumeId attached
     if (resumeId) {

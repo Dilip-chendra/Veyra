@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getSessionFromRequest } from "@/lib/auth";
 import { JobDescriptionService } from "@/lib/services/jobDescriptionService";
+import { AIProviderRouter } from "@/lib/services/aiProviderRouter";
 
 export async function POST(req: NextRequest) {
   const session = await getSessionFromRequest(req);
@@ -10,13 +11,31 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const { rawText, title, company, durationMinutes = 30, style = "PROFESSIONAL", difficulty = "ADAPTIVE" } = await req.json();
+    const { rawText, jobUrl, title, company, durationMinutes = 30, style = "PROFESSIONAL", difficulty = "ADAPTIVE" } = await req.json();
 
-    if (!rawText || !rawText.trim()) {
-      return NextResponse.json({ error: "Job description text is required" }, { status: 400 });
+    const targetUrl = (jobUrl && jobUrl.trim()) || (rawText && (rawText.trim().startsWith("http://") || rawText.trim().startsWith("https://")) ? rawText.trim() : null);
+
+    let effectiveRawText = rawText;
+    let scrapedWithFirecrawl = false;
+
+    if (targetUrl) {
+      try {
+        console.log(`[JobAnalyze] Scraping job description via Firecrawl: ${targetUrl}`);
+        effectiveRawText = await AIProviderRouter.scrapeUrlWithFirecrawl(targetUrl);
+        scrapedWithFirecrawl = true;
+      } catch (scrapeErr: any) {
+        console.warn(`[JobAnalyze] Firecrawl scrape failed, using fallback: ${scrapeErr.message}`);
+        if (!effectiveRawText || effectiveRawText === targetUrl) {
+          return NextResponse.json({ error: `Failed to scrape job URL: ${scrapeErr.message}` }, { status: 422 });
+        }
+      }
     }
 
-    const parsed = JobDescriptionService.parseJobDescription(rawText, title, company);
+    if (!effectiveRawText || !effectiveRawText.trim()) {
+      return NextResponse.json({ error: "Job description text or valid URL is required" }, { status: 400 });
+    }
+
+    const parsed = JobDescriptionService.parseJobDescription(effectiveRawText, title, company);
     const blueprint = JobDescriptionService.generateBlueprint(parsed, durationMinutes, style as any, difficulty as any);
 
     const jd = await db.jobDescription.create({
@@ -25,7 +44,7 @@ export async function POST(req: NextRequest) {
         orgId: session.orgId || null,
         title: parsed.title,
         company: parsed.company,
-        rawText,
+        rawText: effectiveRawText,
         role: parsed.role,
         seniority: parsed.seniority,
         requiredSkills: JSON.stringify(parsed.requiredSkills),
@@ -39,6 +58,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       success: true,
       jobDescriptionId: jd.id,
+      scraped: scrapedWithFirecrawl,
       parsed,
       blueprint,
     });

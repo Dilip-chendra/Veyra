@@ -1,0 +1,834 @@
+export type AITaskType =
+  | "FAST_INTERVIEW_TURN"
+  | "STANDARD_INTERVIEW_TURN"
+  | "DEEP_EVALUATION"
+  | "WEB_SCRAPE"
+  | "GITHUB_REPO_ANALYSIS"
+  | "TRANSACTIONAL_EMAIL"
+  | "FALLBACK_INFERENCE";
+
+export interface ProviderHealth {
+  provider: string;
+  configured: boolean;
+  status: "HEALTHY" | "DEGRADED" | "UNAVAILABLE" | "NOT_CONFIGURED";
+  latencyMs?: number;
+  lastChecked: string;
+  activeModel?: string;
+  error?: string;
+}
+
+export interface RouterDecision {
+  provider: "groq" | "openrouter" | "gemini" | "mistral" | "cloudflare" | "huggingface";
+  model: string;
+  isFree: boolean;
+  reason: string;
+}
+
+export class AIProviderRouter {
+  private static getCircuitBreakers(): Record<string, { failures: number; openUntil: number }> {
+    const g = globalThis as any;
+    if (!g.__veyraCircuitBreakers) {
+      g.__veyraCircuitBreakers = {
+        groq: { failures: 0, openUntil: 0 },
+        openrouter: { failures: 0, openUntil: 0 },
+        gemini: { failures: 0, openUntil: 0 },
+        mistral: { failures: 0, openUntil: 0 },
+        cloudflare: { failures: 0, openUntil: 0 },
+        huggingface: { failures: 0, openUntil: 0 },
+      };
+    }
+    return g.__veyraCircuitBreakers;
+  }
+
+  public static isFreeOnly(): boolean {
+    return process.env.FREE_ONLY === "true";
+  }
+
+  public static recordFailure(provider: string, isRateLimit = false) {
+    const cbs = this.getCircuitBreakers();
+    const cb = cbs[provider] || { failures: 0, openUntil: 0 };
+    cb.failures += 1;
+    if (isRateLimit || cb.failures >= 2) {
+      cb.openUntil = Date.now() + 30000; // Open circuit immediately for 30s on rate-limit
+      console.warn(`[AIProviderRouter] Circuit opened for ${provider} (${isRateLimit ? "rate-limit/temporary failure" : `${cb.failures} failures`}) until ${new Date(cb.openUntil).toLocaleTimeString()}.`);
+    }
+    cbs[provider] = cb;
+  }
+
+  public static recordSuccess(provider: string) {
+    const cbs = this.getCircuitBreakers();
+    const cb = cbs[provider];
+    if (cb) {
+      cb.failures = 0;
+      cb.openUntil = 0;
+    }
+  }
+
+  public static isCircuitOpen(provider: string): boolean {
+    const cbs = this.getCircuitBreakers();
+    const cb = cbs[provider];
+    if (!cb) return false;
+    if (cb.openUntil > Date.now()) return true;
+    if (cb.openUntil > 0 && cb.openUntil <= Date.now()) {
+      cb.failures = 0;
+      cb.openUntil = 0;
+      return false;
+    }
+    return false;
+  }
+
+  /**
+   * Asserts that a requested provider and model comply with FREE_ONLY policy.
+   * Throws an error to prevent outbound requests to paid models.
+   */
+  public static async assertModelIsFree(provider: string, model: string): Promise<void> {
+    if (!this.isFreeOnly()) return;
+
+    if (provider === "openrouter") {
+      const isKnownFree =
+        model === "openrouter/free" ||
+        model.endsWith(":free") ||
+        model === "stealth/space-bunny-alpha";
+
+      if (!isKnownFree) {
+        throw new Error(
+          `[FREE_ONLY_POLICY_VIOLATION] Blocked paid model "${model}" on ${provider}. FREE_ONLY mode prohibits paid models.`
+        );
+      }
+    }
+
+    if (provider === "huggingface") {
+      throw new Error(
+        `[FREE_ONLY_POLICY_VIOLATION] Hugging Face router incurs token micro-fees via DeepInfra; blocked in strict FREE_ONLY mode.`
+      );
+    }
+  }
+
+  /**
+   * Selects the optimal provider and model based on task, latency, and quota policy.
+   */
+  public static selectRoute(task: AITaskType): RouterDecision {
+    const hasGroq = Boolean(process.env.GROQ_API_KEY) && !this.isCircuitOpen("groq");
+    const hasOpenRouter = Boolean(process.env.OPENROUTER_API_KEY) && !this.isCircuitOpen("openrouter");
+    const hasMistral = Boolean(process.env.MISTRAL_API_KEY) && !this.isCircuitOpen("mistral");
+    const hasCloudflare = Boolean(process.env.CLOUDFLARE_API_KEY && process.env.CLOUDFLARE_ACCOUNT_ID) && !this.isCircuitOpen("cloudflare");
+    const hasGemini = Boolean(process.env.GEMINI_API_KEY) && !this.isCircuitOpen("gemini");
+
+    switch (task) {
+      case "FAST_INTERVIEW_TURN":
+        // Prioritize ultra-low latency (<200ms) for spoken candidate turns
+        if (hasGroq) {
+          return {
+            provider: "groq",
+            model: "qwen/qwen3.8-27b",
+            isFree: true,
+            reason: "Ultra-low latency inference (<200ms) on Groq LPU free developer tier",
+          };
+        }
+        if (hasGemini) {
+          return {
+            provider: "gemini",
+            model: "gemini-3.8-flash",
+            isFree: true,
+            reason: "Fast multimodal intelligence via Google Gemini 3.8 Flash",
+          };
+        }
+        if (hasCloudflare) {
+          return {
+            provider: "cloudflare",
+            model: "@cf/meta/llama-3.1-8b-instruct",
+            isFree: true,
+            reason: "Cloudflare Workers AI edge inference fallback",
+          };
+        }
+        if (hasOpenRouter) {
+          return {
+            provider: "openrouter",
+            model: "openrouter/free",
+            isFree: true,
+            reason: "Zero-cost conversational reasoning via OpenRouter Free Tier",
+          };
+        }
+        if (hasMistral) {
+          return {
+            provider: "mistral",
+            model: "ministral-8b-latest",
+            isFree: true,
+            reason: "Fast conversational fallback on Mistral",
+          };
+        }
+        break;
+
+      case "STANDARD_INTERVIEW_TURN":
+      case "DEEP_EVALUATION":
+        if (hasGemini) {
+          return {
+            provider: "gemini",
+            model: "gemini-3.8-flash",
+            isFree: true,
+            reason: "High reasoning capability on Google Gemini 3.8 Flash",
+          };
+        }
+        if (hasGroq) {
+          return {
+            provider: "groq",
+            model: "qwen/qwen3.8-27b",
+            isFree: true,
+            reason: "High-throughput evaluation on Groq LPU",
+          };
+        }
+        if (hasOpenRouter) {
+          return {
+            provider: "openrouter",
+            model: "openrouter/free",
+            isFree: true,
+            reason: "Verified free dynamic model via OpenRouter",
+          };
+        }
+        if (hasCloudflare) {
+          return {
+            provider: "cloudflare",
+            model: "@cf/meta/llama-3.1-8b-instruct",
+            isFree: true,
+            reason: "Cloudflare edge inference evaluation fallback",
+          };
+        }
+        if (hasMistral) {
+          return {
+            provider: "mistral",
+            model: "ministral-8b-latest",
+            isFree: true,
+            reason: "Solid evaluation fallback on Mistral",
+          };
+        }
+        break;
+
+      case "FALLBACK_INFERENCE":
+      default:
+        if (hasGemini) {
+          return {
+            provider: "gemini",
+            model: "gemini-3.8-flash",
+            isFree: true,
+            reason: "Universal fallback on Gemini 3.8 Flash",
+          };
+        }
+        if (hasCloudflare) {
+          return {
+            provider: "cloudflare",
+            model: "@cf/meta/llama-3.1-8b-instruct",
+            isFree: true,
+            reason: "Supporting inference on Cloudflare Workers AI",
+          };
+        }
+        if (hasGroq) {
+          return {
+            provider: "groq",
+            model: "qwen/qwen3.8-27b",
+            isFree: true,
+            reason: "Fast fallback on Groq",
+          };
+        }
+        if (hasOpenRouter) {
+          return {
+            provider: "openrouter",
+            model: "openrouter/free",
+            isFree: true,
+            reason: "Universal free fallback model on OpenRouter",
+          };
+        }
+        if (hasMistral) {
+          return {
+            provider: "mistral",
+            model: "ministral-8b-latest",
+            isFree: true,
+            reason: "Lightweight fallback on Mistral",
+          };
+        }
+    }
+
+    // Default primary
+    return {
+      provider: "groq",
+      model: "qwen/qwen3.8-27b",
+      isFree: true,
+      reason: "Universal primary model on Groq",
+    };
+  }
+
+  /**
+   * Executes unified Chat Completion across the routed provider.
+   */
+  public static async executeChat(params: {
+    task: AITaskType;
+    systemPrompt: string;
+    userPrompt: string;
+    temperature?: number;
+    maxTokens?: number;
+    jsonMode?: boolean;
+  }): Promise<{ content: string; provider: string; model: string; latencyMs: number }> {
+    const route = this.selectRoute(params.task);
+    const start = Date.now();
+
+    // 1. Try Primary Route
+    try {
+      if (this.isCircuitOpen(route.provider)) {
+        throw new Error(`Circuit open for primary provider ${route.provider}`);
+      }
+      const res = await this.callProvider(route.provider, route.model, params);
+      this.recordSuccess(route.provider);
+      return {
+        content: res,
+        provider: route.provider,
+        model: route.model,
+        latencyMs: Date.now() - start,
+      };
+    } catch (err: any) {
+      console.warn(`[AIProviderRouter] Route ${route.provider}/${route.model} failed:`, err.message);
+      const isRateLimit =
+        err.message.includes("429") ||
+        err.message.includes("503") ||
+        err.message.toLowerCase().includes("rate limit") ||
+        err.message.toLowerCase().includes("high demand");
+      this.recordFailure(route.provider, isRateLimit);
+
+      // 2. Automated Circuit Fallback in order of reliability & speed
+      const fallbacks: ("gemini" | "groq" | "cloudflare" | "openrouter" | "mistral")[] = [
+        "gemini",
+        "groq",
+        "cloudflare",
+        "openrouter",
+        "mistral",
+      ];
+      for (const fallback of fallbacks) {
+        if (fallback === route.provider || this.isCircuitOpen(fallback)) continue;
+        try {
+          const fallbackModel =
+            fallback === "groq"
+              ? "qwen/qwen3.8-27b"
+              : fallback === "gemini"
+              ? "gemini-3.8-flash"
+              : fallback === "cloudflare"
+              ? "@cf/meta/llama-3.1-8b-instruct"
+              : fallback === "openrouter"
+              ? "openrouter/free"
+              : "ministral-8b-latest";
+
+          console.log(`[AIProviderRouter] Falling back to ${fallback}/${fallbackModel}...`);
+          const res = await this.callProvider(fallback, fallbackModel, params);
+          this.recordSuccess(fallback);
+          return {
+            content: res,
+            provider: fallback,
+            model: fallbackModel,
+            latencyMs: Date.now() - start,
+          };
+        } catch (fbErr: any) {
+          console.warn(`[AIProviderRouter] Fallback ${fallback} failed:`, fbErr.message);
+          const isRateLimitFb =
+            fbErr.message.includes("429") ||
+            fbErr.message.includes("503") ||
+            fbErr.message.toLowerCase().includes("rate limit") ||
+            fbErr.message.toLowerCase().includes("high demand");
+          this.recordFailure(fallback, isRateLimitFb);
+        }
+      }
+
+      throw new Error(`[ALL_AI_PROVIDERS_UNAVAILABLE] All configured AI providers failed to process ${params.task}`);
+    }
+  }
+
+  private static async callProvider(
+    provider: string,
+    model: string,
+    params: {
+      systemPrompt: string;
+      userPrompt: string;
+      temperature?: number;
+      maxTokens?: number;
+      jsonMode?: boolean;
+    }
+  ): Promise<string> {
+    // Strict FREE_ONLY policy guard
+    await this.assertModelIsFree(provider, model);
+
+    const messages = [
+      { role: "system", content: params.systemPrompt },
+      { role: "user", content: params.userPrompt },
+    ];
+
+    if (provider === "groq") {
+      const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${process.env.GROQ_API_KEY}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model,
+          messages,
+          temperature: params.temperature ?? 0.3,
+          max_tokens: params.maxTokens ?? 1024,
+          response_format: params.jsonMode ? { type: "json_object" } : undefined,
+        }),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!res.ok) {
+        if (res.status === 429 || res.status === 503) this.recordFailure("groq", true);
+        throw new Error(`Groq HTTP ${res.status}: ${await res.text()}`);
+      }
+      const data = await res.json();
+      return data.choices?.[0]?.message?.content || "";
+    }
+
+    if (provider === "openrouter") {
+      const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`,
+          "Content-Type": "application/json",
+          "HTTP-Referer": "http://localhost:3000",
+          "X-Title": "Veyra AI Interviewer",
+        },
+        body: JSON.stringify({
+          model,
+          messages,
+          temperature: params.temperature ?? 0.3,
+          max_tokens: params.maxTokens ?? 1024,
+          response_format: params.jsonMode ? { type: "json_object" } : undefined,
+        }),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!res.ok) {
+        if (res.status === 429 || res.status === 503) this.recordFailure("openrouter", true);
+        throw new Error(`OpenRouter HTTP ${res.status}: ${await res.text()}`);
+      }
+      const data = await res.json();
+      const content = data.choices?.[0]?.message?.content || data.choices?.[0]?.message?.reasoning || "";
+      return content;
+    }
+
+    if (provider === "mistral") {
+      const res = await fetch("https://api.mistral.ai/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${process.env.MISTRAL_API_KEY}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model,
+          messages,
+          temperature: params.temperature ?? 0.3,
+          max_tokens: params.maxTokens ?? 1024,
+          response_format: params.jsonMode ? { type: "json_object" } : undefined,
+        }),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!res.ok) {
+        if (res.status === 429 || res.status === 503) this.recordFailure("mistral", true);
+        throw new Error(`Mistral HTTP ${res.status}: ${await res.text()}`);
+      }
+      const data = await res.json();
+      return data.choices?.[0]?.message?.content || "";
+    }
+
+    if (provider === "cloudflare") {
+      const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
+      const res = await fetch(
+        `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${model}`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${process.env.CLOUDFLARE_API_KEY}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            messages,
+            max_tokens: params.maxTokens ?? 1024,
+          }),
+          signal: AbortSignal.timeout(8000),
+        }
+      );
+      const neurons = res.headers.get("cf-ai-neurons");
+      if (neurons) {
+        console.log(`[Cloudflare Workers AI] Quota neurons consumed: ${neurons}`);
+      }
+      if (!res.ok) {
+        if (res.status === 429 || res.status === 503) {
+          this.recordFailure("cloudflare", true);
+          throw new Error("Cloudflare Workers AI allocation exhausted (HTTP 429/503)");
+        }
+        throw new Error(`Cloudflare HTTP ${res.status}: ${await res.text()}`);
+      }
+      const data = await res.json();
+      const content =
+        data.result?.response ??
+        data.result?.choices?.[0]?.message?.content ??
+        data.result;
+      if (typeof content === "string") return content;
+      if (typeof content === "object" && content !== null) return JSON.stringify(content);
+      return String(content ?? "");
+    }
+
+    if (provider === "gemini") {
+      const apiKey = process.env.GEMINI_API_KEY;
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [
+              {
+                role: "user",
+                parts: [{ text: `${params.systemPrompt}\n\n${params.userPrompt}` }],
+              },
+            ],
+            generationConfig: {
+              temperature: params.temperature ?? 0.3,
+              maxOutputTokens: params.maxTokens ?? 1024,
+              responseMimeType: params.jsonMode ? "application/json" : undefined,
+            },
+          }),
+          signal: AbortSignal.timeout(8000),
+        }
+      );
+      if (!res.ok) {
+        if (res.status === 429 || res.status === 503) this.recordFailure("gemini", true);
+        throw new Error(`Gemini HTTP ${res.status}: ${await res.text()}`);
+      }
+      const data = await res.json();
+      return data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+    }
+
+    throw new Error(`Unsupported provider: ${provider}`);
+  }
+
+  /**
+   * Health Diagnostics across all 10 services.
+   */
+  public static async checkAllHealth(): Promise<Record<string, ProviderHealth>> {
+    const health: Record<string, ProviderHealth> = {};
+
+    // 1. Groq
+    if (process.env.GROQ_API_KEY) {
+      const start = Date.now();
+      try {
+        const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${process.env.GROQ_API_KEY}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            model: "qwen/qwen3.8-27b",
+            messages: [{ role: "user", content: "Ping" }],
+            max_tokens: 5,
+          }),
+        });
+        health.groq = {
+          provider: "Groq LPU",
+          configured: true,
+          status: res.ok ? "HEALTHY" : "DEGRADED",
+          latencyMs: Date.now() - start,
+          activeModel: "qwen/qwen3.8-27b",
+          lastChecked: new Date().toISOString(),
+        };
+      } catch (e: any) {
+        health.groq = {
+          provider: "Groq LPU",
+          configured: true,
+          status: "UNAVAILABLE",
+          lastChecked: new Date().toISOString(),
+          error: e.message,
+        };
+      }
+    } else {
+      health.groq = { provider: "Groq LPU", configured: false, status: "NOT_CONFIGURED", lastChecked: new Date().toISOString() };
+    }
+
+    // 2. OpenRouter
+    if (process.env.OPENROUTER_API_KEY) {
+      const start = Date.now();
+      try {
+        const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            model: "openrouter/free",
+            messages: [{ role: "user", content: "Ping" }],
+            max_tokens: 5,
+          }),
+        });
+        health.openrouter = {
+          provider: "OpenRouter Unified (Free Tier)",
+          configured: true,
+          status: res.ok ? "HEALTHY" : "DEGRADED",
+          latencyMs: Date.now() - start,
+          activeModel: "openrouter/free",
+          lastChecked: new Date().toISOString(),
+        };
+      } catch (e: any) {
+        health.openrouter = {
+          provider: "OpenRouter Unified (Free Tier)",
+          configured: true,
+          status: "UNAVAILABLE",
+          lastChecked: new Date().toISOString(),
+          error: e.message,
+        };
+      }
+    } else {
+      health.openrouter = { provider: "OpenRouter Unified (Free Tier)", configured: false, status: "NOT_CONFIGURED", lastChecked: new Date().toISOString() };
+    }
+
+    // 3. Mistral
+    if (process.env.MISTRAL_API_KEY) {
+      const start = Date.now();
+      try {
+        const res = await fetch("https://api.mistral.ai/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${process.env.MISTRAL_API_KEY}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            model: "ministral-8b-latest",
+            messages: [{ role: "user", content: "Ping" }],
+            max_tokens: 5,
+          }),
+        });
+        health.mistral = {
+          provider: "Mistral AI",
+          configured: true,
+          status: res.ok ? "HEALTHY" : "DEGRADED",
+          latencyMs: Date.now() - start,
+          activeModel: "ministral-8b-latest",
+          lastChecked: new Date().toISOString(),
+        };
+      } catch (e: any) {
+        health.mistral = {
+          provider: "Mistral AI",
+          configured: true,
+          status: "UNAVAILABLE",
+          lastChecked: new Date().toISOString(),
+          error: e.message,
+        };
+      }
+    } else {
+      health.mistral = { provider: "Mistral AI", configured: false, status: "NOT_CONFIGURED", lastChecked: new Date().toISOString() };
+    }
+
+    // 4. Cloudflare Workers AI
+    if (process.env.CLOUDFLARE_API_KEY && process.env.CLOUDFLARE_ACCOUNT_ID) {
+      const start = Date.now();
+      try {
+        const res = await fetch(
+          `https://api.cloudflare.com/client/v4/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID}/ai/run/@cf/meta/llama-3.1-8b-instruct`,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${process.env.CLOUDFLARE_API_KEY}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              messages: [{ role: "user", content: "Ping" }],
+              max_tokens: 5,
+            }),
+          }
+        );
+        health.cloudflare = {
+          provider: "Cloudflare Workers AI",
+          configured: true,
+          status: res.ok ? "HEALTHY" : "DEGRADED",
+          latencyMs: Date.now() - start,
+          activeModel: "@cf/meta/llama-3.1-8b-instruct",
+          lastChecked: new Date().toISOString(),
+        };
+      } catch (e: any) {
+        health.cloudflare = {
+          provider: "Cloudflare Workers AI",
+          configured: true,
+          status: "UNAVAILABLE",
+          lastChecked: new Date().toISOString(),
+          error: e.message,
+        };
+      }
+    } else {
+      health.cloudflare = { provider: "Cloudflare Workers AI", configured: false, status: "NOT_CONFIGURED", lastChecked: new Date().toISOString() };
+    }
+
+    // 5. Google Gemini Direct
+    if (process.env.GEMINI_API_KEY) {
+      const start = Date.now();
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${process.env.GEMINI_API_KEY}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: "Ping" }] }],
+            }),
+            signal: AbortSignal.timeout(8000),
+          }
+        );
+        health.gemini = {
+          provider: "Google Gemini AI Studio",
+          configured: true,
+          status: res.ok ? "HEALTHY" : "DEGRADED",
+          latencyMs: Date.now() - start,
+          activeModel: "gemini-3.8-flash",
+          lastChecked: new Date().toISOString(),
+        };
+      } catch (e: any) {
+        health.gemini = {
+          provider: "Google Gemini AI Studio",
+          configured: true,
+          status: "UNAVAILABLE",
+          lastChecked: new Date().toISOString(),
+          error: e.message,
+        };
+      }
+    } else {
+      health.gemini = { provider: "Google Gemini AI Studio", configured: false, status: "NOT_CONFIGURED", lastChecked: new Date().toISOString() };
+    }
+
+    // 6. GitHub
+    if (process.env.GITHUB_TOKEN) {
+      const start = Date.now();
+      try {
+        const res = await fetch("https://api.github.com/user", {
+          headers: {
+            Authorization: `Bearer ${process.env.GITHUB_TOKEN}`,
+            "User-Agent": "Veyra-Platform",
+          },
+        });
+        health.github = {
+          provider: "GitHub REST API v3",
+          configured: true,
+          status: res.ok ? "HEALTHY" : "DEGRADED",
+          latencyMs: Date.now() - start,
+          lastChecked: new Date().toISOString(),
+        };
+      } catch (e: any) {
+        health.github = {
+          provider: "GitHub REST API v3",
+          configured: true,
+          status: "UNAVAILABLE",
+          lastChecked: new Date().toISOString(),
+          error: e.message,
+        };
+      }
+    } else {
+      health.github = { provider: "GitHub REST API v3", configured: false, status: "NOT_CONFIGURED", lastChecked: new Date().toISOString() };
+    }
+
+    // 7. Firecrawl
+    if (process.env.FIRECRAWL_API_KEY) {
+      health.firecrawl = {
+        provider: "Firecrawl Web Intelligence",
+        configured: true,
+        status: "HEALTHY",
+        lastChecked: new Date().toISOString(),
+      };
+    } else {
+      health.firecrawl = { provider: "Firecrawl Web Intelligence", configured: false, status: "NOT_CONFIGURED", lastChecked: new Date().toISOString() };
+    }
+
+    // 8. Resend
+    if (process.env.RESEND_API_KEY) {
+      health.resend = {
+        provider: "Resend Email Infrastructure",
+        configured: true,
+        status: "HEALTHY",
+        lastChecked: new Date().toISOString(),
+      };
+    } else {
+      health.resend = { provider: "Resend Email Infrastructure", configured: false, status: "NOT_CONFIGURED", lastChecked: new Date().toISOString() };
+    }
+
+    // 9. Cartesia
+    if (process.env.CARTESIA_API_KEY) {
+      health.cartesia = {
+        provider: "Cartesia Sonic-3.6 & Ink-2",
+        configured: true,
+        status: "HEALTHY",
+        lastChecked: new Date().toISOString(),
+      };
+    } else {
+      health.cartesia = { provider: "Cartesia Sonic-3.6 & Ink-2", configured: false, status: "NOT_CONFIGURED", lastChecked: new Date().toISOString() };
+    }
+
+    return health;
+  }
+
+  /**
+   * Scrapes web content and formats as markdown using Firecrawl Web Intelligence.
+   */
+  public static async scrapeUrlWithFirecrawl(url: string): Promise<string> {
+    const apiKey = process.env.FIRECRAWL_API_KEY;
+    if (!apiKey) {
+      throw new Error("FIRECRAWL_API_KEY not configured");
+    }
+
+    const res = await fetch("https://api.firecrawl.dev/v1/scrape", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        url,
+        formats: ["markdown"],
+      }),
+    });
+
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(`Firecrawl scrape failed (${res.status}): ${errText}`);
+    }
+
+    const data = await res.json();
+    const markdown = data.data?.markdown || data.markdown || "";
+    return markdown;
+  }
+
+  /**
+   * Dispatches transactional emails via Resend.
+   */
+  public static async sendTransactionalEmail(params: {
+    to: string;
+    subject: string;
+    html: string;
+  }): Promise<string> {
+    const apiKey = process.env.RESEND_API_KEY;
+    if (!apiKey) {
+      throw new Error("RESEND_API_KEY not configured");
+    }
+
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from: "Veyra AI <onboarding@resend.dev>",
+        to: [params.to],
+        subject: params.subject,
+        html: params.html,
+      }),
+    });
+
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(`Resend email dispatch failed (${res.status}): ${errText}`);
+    }
+
+    const data = await res.json();
+    return data.id;
+  }
+}

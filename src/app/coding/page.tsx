@@ -10,7 +10,7 @@ export default function CodingArenaPage() {
   );
 
   return (
-    <div className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-8 space-y-6 flex flex-col h-[calc(100vh-4rem)]">
+    <div className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-24 pb-12 space-y-6 flex flex-col min-h-screen">
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">
@@ -37,7 +37,7 @@ export default function CodingArenaPage() {
       )}
 
       {/* Editor & Execution Panel */}
-      <div className="flex-1 min-h-[500px]">
+      <div className="flex-1 min-h-[560px] flex flex-col">
         <CodeEditorPane
           onRequestCodeReview={(code, lang) => {
             fetch("/api/code/execute", {

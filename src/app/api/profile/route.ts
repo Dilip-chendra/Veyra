@@ -70,6 +70,9 @@ export async function POST(req: NextRequest) {
       confidenceLevel: body.confidenceLevel || "Moderate",
       githubHandle: body.githubHandle || "",
       linkedinUrl: body.linkedinUrl || "",
+      preferredInterviewer: body.preferredInterviewer || "Elena Rostova",
+      defaultDuration: Number(body.defaultDuration) || 30,
+      defaultDifficulty: body.defaultDifficulty || "ADAPTIVE",
     },
     create: {
       userId: session.userId,
@@ -83,6 +86,9 @@ export async function POST(req: NextRequest) {
       confidenceLevel: body.confidenceLevel || "Moderate",
       githubHandle: body.githubHandle || "",
       linkedinUrl: body.linkedinUrl || "",
+      preferredInterviewer: body.preferredInterviewer || "Elena Rostova",
+      defaultDuration: Number(body.defaultDuration) || 30,
+      defaultDifficulty: body.defaultDifficulty || "ADAPTIVE",
     },
   });
 

@@ -16,6 +16,7 @@ import { InterviewTypeExplorer } from "@/components/landing/InterviewTypeExplore
 import { ReportPreview } from "@/components/landing/ReportPreview";
 import { HumanCinematicMoment } from "@/components/landing/HumanCinematicMoment";
 import { FinalCTA } from "@/components/landing/FinalCTA";
+import { Footer } from "@/components/layout/Footer";
 
 export default function LandingPage() {
   return (
@@ -72,6 +73,9 @@ export default function LandingPage() {
 
       {/* 16. Monolithic Final CTA: Calibration Launch */}
       <FinalCTA />
+
+      {/* Landing Page Footer */}
+      <Footer />
     </main>
   );
 }

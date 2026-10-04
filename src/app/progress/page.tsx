@@ -2,12 +2,34 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { TrendingUp, Award, Calendar, CheckCircle2, AlertTriangle, ArrowRight } from "lucide-react";
+import { TrendingUp, Award, Calendar, CheckCircle2, AlertTriangle, ArrowRight, Trash2, Loader2 } from "lucide-react";
 
 export default function ProgressTrackerPage() {
   const [interviews, setInterviews] = useState<any[]>([]);
   const [claims, setClaims] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const handleDeleteSession = async (id: string, role: string) => {
+    if (!window.confirm(`Are you sure you want to delete the "${role}" interview record from your progress history?`)) {
+      return;
+    }
+    setDeletingId(id);
+    try {
+      const res = await fetch(`/api/interviews/${id}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.error || "Failed to delete session");
+      }
+      setInterviews((prev) => prev.filter((i) => i.id !== id));
+    } catch (err: any) {
+      alert(err.message || "Could not delete session");
+    } finally {
+      setDeletingId(null);
+    }
+  };
 
   useEffect(() => {
     Promise.all([
@@ -25,7 +47,7 @@ export default function ProgressTrackerPage() {
   const verifiedCount = claims.filter((c) => c.status === "VERIFIED").length;
 
   return (
-    <div className="flex-1 max-w-5xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-10 space-y-8">
+    <div className="flex-1 max-w-5xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-24 pb-12 space-y-8">
       <div className="space-y-2">
         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-950 border border-emerald-800/80 text-xs font-semibold text-emerald-300">
           <TrendingUp className="w-3.5 h-3.5 text-emerald-400" />
@@ -108,23 +130,38 @@ export default function ProgressTrackerPage() {
                   {new Date(int.createdAt).toLocaleDateString()} • {int.durationMinutes} mins • {int.interviewType}
                 </div>
               </div>
-              {int.status === "COMPLETED" ? (
-                <Link
-                  href={`/interviews/${int.id}/report`}
-                  className="text-indigo-400 hover:text-indigo-300 font-semibold flex items-center gap-1"
+              <div className="flex items-center gap-3">
+                {int.status === "COMPLETED" ? (
+                  <Link
+                    href={`/interviews/${int.id}/report`}
+                    className="text-indigo-400 hover:text-indigo-300 font-semibold flex items-center gap-1"
+                  >
+                    <span>View Evidence</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </Link>
+                ) : (
+                  <Link
+                    href={`/interviews/${int.id}/live`}
+                    className="text-emerald-400 hover:text-emerald-300 font-semibold flex items-center gap-1"
+                  >
+                    <span>Resume</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </Link>
+                )}
+
+                <button
+                  onClick={() => handleDeleteSession(int.id, int.role)}
+                  disabled={deletingId === int.id}
+                  className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-950/40 border border-transparent hover:border-rose-900/60 transition-colors cursor-pointer disabled:opacity-50"
+                  title="Delete from progress history"
                 >
-                  <span>View Evidence</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </Link>
-              ) : (
-                <Link
-                  href={`/interviews/${int.id}/live`}
-                  className="text-emerald-400 hover:text-emerald-300 font-semibold flex items-center gap-1"
-                >
-                  <span>Resume</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </Link>
-              )}
+                  {deletingId === int.id ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-rose-400" />
+                  ) : (
+                    <Trash2 className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              </div>
             </div>
           ))
         )}

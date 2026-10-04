@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getSessionFromRequest } from "@/lib/auth";
-import { InterviewBrain } from "@/lib/services/interviewBrain";
 import { PanelService } from "@/lib/services/panelService";
 import { ProjectDefenseService } from "@/lib/services/projectDefenseService";
 import { InterviewMemory } from "@/lib/services/interviewMemory";
@@ -19,12 +18,11 @@ export async function POST(
   const { id: interviewId } = await params;
 
   try {
-    const {
-      candidateAnswer,
-      elapsedSeconds = 0,
-      codeState,
-      whiteboardState,
-    } = await req.json();
+    const body = await req.json();
+    const candidateAnswer = (body.candidateAnswer || body.transcript || "").trim();
+    const elapsedSeconds = body.elapsedSeconds ?? 0;
+    const codeState = body.codeState;
+    const whiteboardState = body.whiteboardState;
 
     const interview = await db.interview.findUnique({
       where: { id: interviewId },
@@ -63,10 +61,39 @@ export async function POST(
       timestampSeconds: number;
     }[] = [];
 
+    // Parse Blueprint for interviewer persona & initial question
+    let interviewerName = "Marcus Vance";
+    let interviewerGender: "female" | "male" = "female";
+    let initialQuestionText = "Welcome to our session. To start, give me a concise overview of your background and the most architecturally challenging project you've owned recently.";
+    try {
+      const parsedBp = JSON.parse(interview.blueprint || "{}");
+      if (parsedBp.interviewerName) interviewerName = parsedBp.interviewerName;
+      if (parsedBp.interviewerGender) interviewerGender = parsedBp.interviewerGender;
+      if (parsedBp.initialQuestion) initialQuestionText = parsedBp.initialQuestion;
+    } catch {}
+
+    // Ensure Question 1 exists in DB so history and repeat requests always have context
+    if (interview.questions.length === 0) {
+      const firstStage = interview.stages[0];
+      const seededQ = await db.interviewQuestion.create({
+        data: {
+          interviewId: interview.id,
+          stageId: firstStage?.id || null,
+          objective: "initial_introduction_and_background",
+          questionText: initialQuestionText,
+          difficulty: "EASY",
+          followUpReason: "Initial welcome question",
+          expectedEvidence: JSON.stringify(["Technical background", "Candidate introduction"]),
+          order: 1,
+        },
+      });
+      interview.questions.push(seededQ as any);
+    }
+
     for (const q of interview.questions) {
       history.push({
         role: "interviewer",
-        speaker: "Interviewer",
+        speaker: interviewerName,
         text: q.questionText,
         timestampSeconds: 0,
       });
@@ -79,15 +106,6 @@ export async function POST(
         });
       }
     }
-
-    // Parse Blueprint for interviewer persona
-    let interviewerName = "Marcus Vance";
-    try {
-      const parsedBp = JSON.parse(interview.blueprint || "{}");
-      if (parsedBp.interviewerName) {
-        interviewerName = parsedBp.interviewerName;
-      }
-    } catch {}
 
     // Parse Project Defense items if project / repository is attached
     let projectDefenseItems: any[] = [];
@@ -127,45 +145,33 @@ export async function POST(
     const lastMemoryPayload = interview.events?.[0]?.payload;
     const memoryState = InterviewMemory.parseMemory(lastMemoryPayload);
 
-    let turnResponse: InterviewTurnResponse;
+    // Extract last interviewer question and unresolved technical question
+    const lastQuestionObj = interview.questions[interview.questions.length - 1];
+    const lastInterviewerQuestion = lastQuestionObj?.questionText || initialQuestionText;
+    const unresolvedQuestion = (memoryState as any).unresolvedQuestion || lastInterviewerQuestion;
 
-    if (interview.interviewType === "PANEL") {
-      const nextMember = PanelService.selectNextInterviewer(interview.questions.length, candidateAnswer);
-      turnResponse = PanelService.generatePanelTurn(
-        nextMember,
-        interview.questions.length,
-        candidateAnswer,
-        interview.role
-      );
-    } else {
-      turnResponse = InterviewBrain.processCandidateTurn(candidateAnswer, {
-        interviewId: interview.id,
-        role: interview.role,
-        interviewType: interview.interviewType,
-        durationMinutes: interview.durationMinutes,
-        elapsedSeconds,
-        currentStageIndex: interview.currentStageIndex,
-        stages: interview.stages.map(s => ({
-          name: s.name,
-          targetMinutes: s.targetMinutes,
-          objectives: [],
-        })),
-        candidateClaims: interview.claims.map(c => ({
-          claimText: c.claimText,
-          domain: c.domain,
-          source: c.source as any,
-          status: c.status as any,
-        })),
-        history,
-        style: interview.interviewerStyle as any,
-        difficulty: interview.difficulty as any,
-        interviewerName,
-        memoryState,
-        projectDefenseItems,
-        codeState,
-        whiteboardState,
-      });
-    }
+    // ── REAL LIVE AI INTERVIEW ORCHESTRATION ────────────────────────────────
+    // Powered by OpenRouter (Gemini 2.5 Flash / Llama 3.3 70B) & Gemini Direct
+    // Generates live contextual responses with zero hardcoded template strings
+    const { LLMService } = await import("@/lib/services/llmService");
+    const turnResponse = await LLMService.generateTurn({
+      interviewId: interview.id,
+      role: interview.role,
+      interviewerName,
+      interviewerTitle: "Principal Technical Architect",
+      interviewerGender,
+      interviewerStyle: interview.interviewerStyle as any,
+      difficulty: interview.difficulty as any,
+      durationMinutes: interview.durationMinutes,
+      elapsedSeconds,
+      history,
+      lastQuestion: lastInterviewerQuestion,
+      candidateUtterance: candidateAnswer,
+      resumeText: interview.resume?.rawText || undefined,
+      jobDescriptionText: interview.jobDescription?.rawText || undefined,
+      projectDefenseSummary: projectDefenseItems?.[0]?.question || undefined,
+      codeState,
+    });
 
     // 1. Persist the candidate's last answer to the most recent question
     const lastQuestion = interview.questions[interview.questions.length - 1];
@@ -182,14 +188,17 @@ export async function POST(
     }
 
     // 2. Persist any newly detected candidate claims
-    if (turnResponse.turnEvaluation?.claimsDetected && turnResponse.turnEvaluation.claimsDetected.length > 0) {
-      for (const claimText of turnResponse.turnEvaluation.claimsDetected) {
-        if (!interview.claims.some(c => c.claimText.toLowerCase() === claimText.toLowerCase())) {
+    const claims = Array.isArray(turnResponse.turnEvaluation?.claimsDetected)
+      ? turnResponse.turnEvaluation.claimsDetected
+      : [];
+    if (claims.length > 0) {
+      for (const claimText of claims) {
+        if (typeof claimText === "string" && claimText.trim() && !interview.claims.some(c => c.claimText.toLowerCase() === claimText.toLowerCase())) {
           await db.candidateClaim.create({
             data: {
               userId: session.userId,
               interviewId: interview.id,
-              claimText,
+              claimText: claimText.trim(),
               domain: "INTERVIEW_DEMONSTRATION",
               source: "INTERVIEW_ANSWER",
               status: "UNTESTED",
@@ -201,7 +210,7 @@ export async function POST(
             data: {
               interviewId: interview.id,
               eventType: "CLAIM_DETECTED",
-              payload: JSON.stringify({ claimText, timestamp: elapsedSeconds }),
+              payload: JSON.stringify({ claimText: claimText.trim(), timestamp: elapsedSeconds }),
             },
           });
         }
@@ -278,6 +287,7 @@ export async function POST(
 
     return NextResponse.json(turnResponse);
   } catch (err: any) {
+    console.error("[Turn Route] Fatal error in turn handler:", err);
     return NextResponse.json({ error: err.message || "Failed to process interview turn" }, { status: 500 });
   }
 }

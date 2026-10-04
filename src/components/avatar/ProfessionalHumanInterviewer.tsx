@@ -14,6 +14,7 @@ export interface ProfessionalHumanInterviewerProps {
   gesture?: GestureType;
   audioAnalyser?: AnalyserNode | null;
   isAiSpeaking?: boolean;
+  currentQuestionText?: string | null;
   className?: string;
   onPersonaToggle?: () => void;
   onReplayAudio?: () => void;
@@ -38,6 +39,7 @@ export const ProfessionalHumanInterviewer: React.FC<ProfessionalHumanInterviewer
   interviewerTitle,
   state = "LISTENING",
   isAiSpeaking = false,
+  currentQuestionText = null,
   className = "",
   onPersonaToggle,
   onReplayAudio,
@@ -77,16 +79,27 @@ export const ProfessionalHumanInterviewer: React.FC<ProfessionalHumanInterviewer
     <div
       className={`relative w-full h-full min-h-[440px] rounded-3xl overflow-hidden bg-slate-950 border border-slate-800 shadow-2xl flex items-center justify-center ${className}`}
     >
-      {/* 1. Pure High-Resolution Static Photograph — No overlays over the face */}
+      {/* 1. Ambient blurred background fill to match wide video conference viewport */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src={photoSrc}
-        alt={displayName}
-        className="w-full h-full object-cover object-top select-none pointer-events-none"
+        alt=""
+        aria-hidden="true"
+        className="absolute inset-0 w-full h-full object-cover blur-2xl opacity-30 scale-110 pointer-events-none select-none"
       />
 
-      {/* 2. Professional Executive Lighting Vignette (Dark borders, clear face) */}
-      <div className="absolute inset-0 pointer-events-none bg-gradient-to-t from-slate-950/90 via-transparent to-slate-950/40 z-10" />
+      {/* 2. Authentic Full-Composition Photograph — Complete Head, Shoulders & Upper Body visible */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <div className="relative z-10 w-full h-full flex items-center justify-center p-2">
+        <img
+          src={photoSrc}
+          alt={displayName}
+          className="max-w-full max-h-full aspect-square object-contain rounded-2xl shadow-2xl select-none pointer-events-none transition-all duration-500"
+        />
+      </div>
+
+      {/* 3. Professional Executive Lighting Vignette (Dark borders, clear face) */}
+      <div className="absolute inset-0 pointer-events-none bg-gradient-to-t from-slate-950/90 via-transparent to-slate-950/40 z-15" />
 
       {/* 3. Top-Left Executive Persona HUD Badge */}
       <div className="absolute top-4 left-4 z-20 flex items-center gap-3 backdrop-blur-md bg-slate-950/85 border border-slate-800/80 px-4 py-2.5 rounded-2xl shadow-xl">
@@ -142,37 +155,16 @@ export const ProfessionalHumanInterviewer: React.FC<ProfessionalHumanInterviewer
         )}
       </div>
 
-      {/* 5. Bottom HUD: Realtime Audio Engine Status & Replay Control */}
-      <div className="absolute bottom-4 left-4 right-4 z-20 flex items-center justify-between pointer-events-auto">
-        <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-950/80 backdrop-blur-md border border-slate-800/80 text-[10px] text-slate-300 font-mono">
-          <Activity className="w-3 h-3 text-indigo-400" />
-          <span>
-            Voice:{" "}
-            <strong className="text-white font-sans">
-              Cartesia Sonic-3.6 ({isMale ? "Clarkson" : "Morgan"})
-            </strong>
-          </span>
-          <span className="text-slate-600">•</span>
-          <span>
-            Status:{" "}
-            <strong className={isAiSpeaking ? "text-emerald-400" : "text-sky-400"}>
-              {isAiSpeaking ? "Speaking" : "Active Listener"}
-            </strong>
-          </span>
+      {/* Active Live Question / Spoken Subtitle Banner */}
+      {currentQuestionText && (
+        <div className="absolute bottom-6 left-4 right-4 z-20 flex justify-center pointer-events-none">
+          <div className="max-w-2xl px-5 py-2.5 rounded-2xl bg-slate-950/90 backdrop-blur-md border border-slate-700/80 shadow-2xl text-center animate-in fade-in slide-in-from-bottom-2">
+            <p className="text-xs text-slate-100 font-medium leading-relaxed">
+              &ldquo;{currentQuestionText}&rdquo;
+            </p>
+          </div>
         </div>
-
-        {onReplayAudio && (
-          <button
-            onClick={onReplayAudio}
-            type="button"
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600/90 hover:bg-indigo-600 border border-indigo-500/50 text-white text-[11px] font-bold shadow-lg transition-all hover:scale-105 active:scale-95"
-            title="Replay interviewer voice out loud"
-          >
-            <Volume2 className="w-3.5 h-3.5" />
-            <span>Replay Voice</span>
-          </button>
-        )}
-      </div>
+      )}
     </div>
   );
 };

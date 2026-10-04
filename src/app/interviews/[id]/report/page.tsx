@@ -123,7 +123,7 @@ export default function InterviewReportPage() {
   const prob = typeof report.problemSolvingObservations === "string" ? JSON.parse(report.problemSolvingObservations) : report.problemSolvingObservations || {};
 
   return (
-    <div className="flex-1 max-w-5xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-10 space-y-8">
+    <div className="flex-1 max-w-5xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-28 pb-16 space-y-8">
       {/* Top Banner */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-xl">
         <div className="space-y-1.5">

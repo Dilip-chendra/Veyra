@@ -21,6 +21,8 @@ interface VoiceControllerProps {
   onCandidateSpeechEnd?: (transcript: string) => void;
   onInterruptionDetected?: () => void;
   isAiSpeaking?: boolean;
+  isWelcomePlaying?: boolean; // protects welcome greeting from acoustic feedback
+  isMicActive?: boolean; // when false, suppress STT from processing turns
   onAiSpeechEnd?: () => void;
   onAnalyserReady?: (analyser: AnalyserNode) => void;
   speechTextToPlay?: string | null;
@@ -61,6 +63,8 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
   onCandidateSpeechEnd,
   onInterruptionDetected,
   isAiSpeaking = false,
+  isWelcomePlaying = false,
+  isMicActive = true,
   onAiSpeechEnd,
   onAnalyserReady,
   speechTextToPlay = null,
@@ -71,14 +75,23 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
   const [ttsError, setTtsError] = useState<string | null>(null);
   const lastSpokenTextRef = useRef<string | null>(null);
   const isAiSpeakingRef = useRef(isAiSpeaking);
+  const isWelcomePlayingRef = useRef(isWelcomePlaying);
 
   useEffect(() => {
     isAiSpeakingRef.current = isAiSpeaking;
   }, [isAiSpeaking]);
 
+  useEffect(() => {
+    isWelcomePlayingRef.current = isWelcomePlaying;
+  }, [isWelcomePlaying]);
+
   // ── Cartesia TTS ──────────────────────────────────────────────────────
+  const lastAiSpeechEndTimeRef = useRef<number>(0);
+  const wasInterruptedRef = useRef<boolean>(false);
+
   const { speak, stop: stopTTS, isPlaying: isTtsPlaying, status: ttsStatus, error: ttsHookError } = useCartesiaTTS(
     useCallback(() => {
+      lastAiSpeechEndTimeRef.current = Date.now();
       onAiSpeechEnd?.();
     }, [onAiSpeechEnd])
   );
@@ -101,10 +114,32 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
     };
   }, [stopTTS]);
 
+  // Fresh refs for all parent callbacks to prevent stale closures
+  const onCandidateSpeechStartRef = useRef(onCandidateSpeechStart);
+  const onCandidateSpeechEndRef = useRef(onCandidateSpeechEnd);
+  const onInterruptionDetectedRef = useRef(onInterruptionDetected);
+  useEffect(() => { onCandidateSpeechStartRef.current = onCandidateSpeechStart; }, [onCandidateSpeechStart]);
+  useEffect(() => { onCandidateSpeechEndRef.current = onCandidateSpeechEnd; }, [onCandidateSpeechEnd]);
+  useEffect(() => { onInterruptionDetectedRef.current = onInterruptionDetected; }, [onInterruptionDetected]);
+
+  // Keep isMicActive as a ref so callbacks don't go stale
+  const isMicActiveRef = useRef(isMicActive);
+  useEffect(() => { isMicActiveRef.current = isMicActive; }, [isMicActive]);
+
+  // Helper to detect if transcribed speech is just audio bleed of interviewer's voice
+  const isInterviewerAcousticBleed = (candidateText: string): boolean => {
+    if (!lastSpokenTextRef.current) return false;
+    const spokenLower = lastSpokenTextRef.current.toLowerCase().replace(/[^a-z0-9\s]/g, "");
+    const candLower = candidateText.toLowerCase().replace(/[^a-z0-9\s]/g, "");
+    // If the candidate transcript is 4+ words that are identical to a fragment of the AI question:
+    return candLower.length > 12 && spokenLower.includes(candLower);
+  };
+
   // ── Cartesia STT ──────────────────────────────────────────────────────
   const {
     connect: connectSTT,
     disconnect: disconnectSTT,
+    resumeAudio,
     isListening,
     partialTranscript,
     error: sttError,
@@ -112,25 +147,50 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
   } = useCartesiaSTT({
     isAiSpeaking,
     onTurnStart: useCallback(() => {
-      onCandidateSpeechStart?.();
-      // If AI is speaking, stop it immediately (interruption)
-      if (isAiSpeakingRef.current) {
-        stopTTS();
-        onInterruptionDetected?.();
-      }
-    }, [onCandidateSpeechStart, stopTTS, onInterruptionDetected]),
+      if (!isMicActiveRef.current) return;
+      onCandidateSpeechStartRef.current?.();
+    }, []),
     onTranscriptUpdate: useCallback((partial: string) => {
-      // partial updates can be shown in the UI if needed
-      // (LiveRoom subscribes via transcript state updates from onCandidateSpeechEnd)
+      // Partial updates
     }, []),
     onTurnEnd: useCallback((finalTranscript: string) => {
-      if (finalTranscript.trim()) {
-        onCandidateSpeechEnd?.(finalTranscript.trim());
+      if (!isMicActiveRef.current) {
+        console.log("[VoiceController] Ignored turn because mic is muted");
+        return;
       }
-    }, [onCandidateSpeechEnd]),
+      const trimmed = finalTranscript.trim();
+      if (!trimmed) {
+        console.log("[VoiceController] Ignored empty final transcript");
+        return;
+      }
+
+      console.log(`[VoiceController] Candidate turn finalized: "${trimmed}" (isAiSpeaking: ${isAiSpeakingRef.current})`);
+
+      // 1. Check for genuine acoustic echo bleed from laptop speakers
+      if (isAiSpeakingRef.current && isInterviewerAcousticBleed(trimmed)) {
+        console.log("[VoiceController] Discarded confirmed speaker audio bleed during AI speech:", trimmed);
+        return;
+      }
+
+      // 2. Candidate spoke while AI was speaking (Barge-in / Interruption)
+      if (isAiSpeakingRef.current) {
+        console.log("[VoiceController] Candidate barged in during AI speech. Halting TTS and processing turn.");
+        stopTTS();
+        isAiSpeakingRef.current = false;
+        onInterruptionDetectedRef.current?.();
+      }
+
+      // 3. Process genuine candidate turn
+      wasInterruptedRef.current = false;
+      onCandidateSpeechEndRef.current?.(trimmed);
+    }, [stopTTS]),
     onInterruption: useCallback(() => {
-      onInterruptionDetected?.();
-    }, [onInterruptionDetected]),
+      // Protect the opening welcome greeting from accidental acoustic echo
+      if (isWelcomePlayingRef.current) return;
+      wasInterruptedRef.current = true;
+      stopTTS();
+      onInterruptionDetectedRef.current?.();
+    }, [stopTTS]),
   });
 
   // Sync STT errors
@@ -139,13 +199,19 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
     else setMicError(null);
   }, [sttError]);
 
-  // Expose STT disconnect for cleanup
+  // Expose STT disconnect and resumeAudio for cleanup and user gestures
   useEffect(() => {
-    (window as unknown as { __veyraDisconnectSTT?: () => void }).__veyraDisconnectSTT = disconnectSTT;
-    return () => {
-      delete (window as unknown as { __veyraDisconnectSTT?: () => void }).__veyraDisconnectSTT;
+    const w = window as unknown as {
+      __veyraDisconnectSTT?: () => void;
+      __veyraResumeAudio?: () => Promise<void>;
     };
-  }, [disconnectSTT]);
+    w.__veyraDisconnectSTT = disconnectSTT;
+    w.__veyraResumeAudio = resumeAudio;
+    return () => {
+      delete w.__veyraDisconnectSTT;
+      delete w.__veyraResumeAudio;
+    };
+  }, [disconnectSTT, resumeAudio]);
 
   // ── Auto-connect STT when component mounts ────────────────────────────
   useEffect(() => {
@@ -208,23 +274,42 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
               <span>Connecting mic…</span>
             </>
           )}
-          {sttStatus === "ready" && (
+          {sttStatus === "reconnecting" && (
+            <>
+              <Loader2 className="w-3 h-3 animate-spin text-amber-400" />
+              <span className="text-amber-300">Reconnecting mic…</span>
+            </>
+          )}
+          {sttStatus === "ready" && !isListening && (
             <>
               <Mic className="w-3 h-3 text-sky-400" />
-              <span className="text-sky-300">Mic ready</span>
+              <span className="text-sky-300">Mic active</span>
             </>
           )}
           {isListening && (
             <>
               <Mic className="w-3 h-3 text-emerald-400 animate-pulse" />
-              <span className="text-emerald-300">Listening…</span>
+              <span className="text-emerald-300 font-medium">Listening…</span>
             </>
           )}
-          {(sttStatus === "error" || sttStatus === "disconnected") && !micError && (
+          {!isMicActive && (
             <>
-              <MicOff className="w-3 h-3 text-rose-400" />
-              <span className="text-rose-300">Mic unavailable</span>
+              <MicOff className="w-3 h-3 text-amber-400" />
+              <span className="text-amber-300">Mic muted</span>
             </>
+          )}
+          {(sttStatus === "error" || sttStatus === "disconnected") && isMicActive && (
+            <div className="flex items-center gap-2">
+              <MicOff className="w-3 h-3 text-rose-400" />
+              <span className="text-rose-300">Mic offline</span>
+              <button
+                type="button"
+                onClick={() => connectSTT()}
+                className="px-2 py-0.5 rounded bg-indigo-600 hover:bg-indigo-500 text-[10px] font-bold text-white transition-colors"
+              >
+                Retry Mic
+              </button>
+            </div>
           )}
         </div>
 
@@ -238,7 +323,7 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
         {ttsStatus === "loading" && (
           <div className="flex items-center gap-1.5">
             <Loader2 className="w-3 h-3 text-indigo-400 animate-spin" />
-            <span>Generating voice…</span>
+            <span>Synthesizing voice…</span>
           </div>
         )}
       </div>

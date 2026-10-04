@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { WhiteboardNode, WhiteboardEdge, WhiteboardGraph } from "@/types";
 import {
   Server,
@@ -14,6 +14,19 @@ import {
   Trash2,
   Send,
   Download,
+  RotateCcw,
+  Save,
+  Link2,
+  Globe,
+  Lock,
+  Search,
+  Cpu,
+  Sparkles,
+  Box,
+  ChevronDown,
+  X,
+  Radio,
+  Smartphone,
 } from "lucide-react";
 
 interface SystemDesignCanvasProps {
@@ -22,17 +35,67 @@ interface SystemDesignCanvasProps {
   className?: string;
 }
 
-const INITIAL_NODES: WhiteboardNode[] = [
-  { id: "1", type: "client", label: "Client Apps (iOS / Web)", x: 40, y: 150 },
-  { id: "2", type: "load_balancer", label: "ALB (Round Robin)", x: 220, y: 150 },
-  { id: "3", type: "gateway", label: "API Gateway (Auth/RateLimit)", x: 400, y: 150 },
-  { id: "4", type: "service", label: "Core Order Service", x: 600, y: 80 },
-  { id: "5", type: "cache", label: "Redis Cluster (Cache-Aside)", x: 800, y: 30 },
-  { id: "6", type: "database", label: "PostgreSQL (Primary + Read Replicas)", x: 800, y: 160 },
-  { id: "7", type: "queue", label: "Kafka Event Bus", x: 600, y: 250 },
+interface ComponentPreset {
+  type: WhiteboardNode["type"];
+  label: string;
+  category: "Compute" | "Databases" | "Caching" | "Ingress & Network" | "Queues & Events" | "Security & Observability";
+}
+
+const ALL_COMPONENTS: ComponentPreset[] = [
+  // Compute & Microservices
+  { type: "service", label: "Core Order Service", category: "Compute" },
+  { type: "service", label: "Microservice Worker", category: "Compute" },
+  { type: "serverless", label: "Serverless Lambda", category: "Compute" },
+  { type: "service", label: "Auth / IAM Service", category: "Compute" },
+  { type: "worker", label: "Kubernetes Cluster", category: "Compute" },
+  { type: "gateway", label: "GraphQL Gateway", category: "Compute" },
+
+  // Databases & Storage
+  { type: "database", label: "PostgreSQL (Primary + Replicas)", category: "Databases" },
+  { type: "database", label: "MySQL (Primary/Replica)", category: "Databases" },
+  { type: "database", label: "MongoDB (Document DB)", category: "Databases" },
+  { type: "database", label: "DynamoDB (Global NoSQL)", category: "Databases" },
+  { type: "database", label: "Cassandra (Columnar Store)", category: "Databases" },
+  { type: "search", label: "Elasticsearch (Search/Logs)", category: "Databases" },
+  { type: "storage", label: "S3 Object Store (Blobs)", category: "Databases" },
+
+  // Caching
+  { type: "cache", label: "Redis Cluster (Cache-Aside)", category: "Caching" },
+  { type: "cache", label: "Memcached In-Memory", category: "Caching" },
+  { type: "cdn", label: "Edge Cache Tier", category: "Caching" },
+
+  // Ingress & Networking
+  { type: "client", label: "Client Apps (iOS / Web)", category: "Ingress & Network" },
+  { type: "load_balancer", label: "ALB (Round Robin)", category: "Ingress & Network" },
+  { type: "load_balancer", label: "Nginx Reverse Proxy", category: "Ingress & Network" },
+  { type: "gateway", label: "API Gateway (Auth/RateLimit)", category: "Ingress & Network" },
+  { type: "cdn", label: "Cloudflare / CloudFront CDN", category: "Ingress & Network" },
+  { type: "dns", label: "Route 53 DNS", category: "Ingress & Network" },
+  { type: "gateway", label: "WebSocket Realtime Gateway", category: "Ingress & Network" },
+
+  // Queues & Streaming
+  { type: "queue", label: "Kafka Event Bus", category: "Queues & Events" },
+  { type: "queue", label: "RabbitMQ Message Broker", category: "Queues & Events" },
+  { type: "queue", label: "AWS SQS Distributed Queue", category: "Queues & Events" },
+  { type: "queue", label: "EventBridge / PubSub", category: "Queues & Events" },
+
+  // Security & Observability
+  { type: "security", label: "WAF / DDoS Shield", category: "Security & Observability" },
+  { type: "security", label: "Vault Secret Manager", category: "Security & Observability" },
+  { type: "security", label: "Prometheus / Grafana Monitor", category: "Security & Observability" },
 ];
 
-const INITIAL_EDGES: WhiteboardEdge[] = [
+const DEFAULT_NODES: WhiteboardNode[] = [
+  { id: "1", type: "client", label: "Client Apps (iOS / Web)", x: 40, y: 150 },
+  { id: "2", type: "load_balancer", label: "ALB (Round Robin)", x: 230, y: 150 },
+  { id: "3", type: "gateway", label: "API Gateway (Auth/RateLimit)", x: 420, y: 150 },
+  { id: "4", type: "service", label: "Core Order Service", x: 620, y: 80 },
+  { id: "5", type: "cache", label: "Redis Cluster (Cache-Aside)", x: 830, y: 30 },
+  { id: "6", type: "database", label: "PostgreSQL (Primary + Replicas)", x: 830, y: 170 },
+  { id: "7", type: "queue", label: "Kafka Event Bus", x: 620, y: 260 },
+];
+
+const DEFAULT_EDGES: WhiteboardEdge[] = [
   { id: "e1", source: "1", target: "2", protocol: "https", label: "HTTPS / TLS 1.3" },
   { id: "e2", source: "2", target: "3", protocol: "https", label: "Internal VPC" },
   { id: "e3", source: "3", target: "4", protocol: "grpc", label: "gRPC" },
@@ -41,49 +104,174 @@ const INITIAL_EDGES: WhiteboardEdge[] = [
   { id: "e6", source: "4", target: "7", protocol: "pubsub", label: "Async Events" },
 ];
 
+const STORAGE_KEY = "veyra_whiteboard_architecture_v1";
+
 export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
   onArchitectureSubmitted,
   onSimulationTriggered,
   className = "",
 }) => {
-  const [nodes, setNodes] = useState<WhiteboardNode[]>(INITIAL_NODES);
-  const [edges] = useState<WhiteboardEdge[]>(INITIAL_EDGES);
+  const [nodes, setNodes] = useState<WhiteboardNode[]>(DEFAULT_NODES);
+  const [edges, setEdges] = useState<WhiteboardEdge[]>(DEFAULT_EDGES);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [connectSourceId, setConnectSourceId] = useState<string | null>(null);
   const [activeSimulation, setActiveSimulation] = useState<string | null>(null);
   const [simulationAlert, setSimulationAlert] = useState<string | null>(null);
+  const [saveSuccess, setSaveSuccess] = useState(false);
+  const [isCatalogOpen, setIsCatalogOpen] = useState(false);
+  const [customLabel, setCustomLabel] = useState("");
+  const [customType, setCustomType] = useState<WhiteboardNode["type"]>("service");
+  const [isCustomModalOpen, setIsCustomModalOpen] = useState(false);
 
-  const handleAddNode = (type: WhiteboardNode["type"]) => {
-    const labels: Record<WhiteboardNode["type"], string> = {
-      client: "New Client App",
-      gateway: "API Gateway",
-      service: "New Microservice",
-      database: "Postgres DB",
-      cache: "Redis Cache",
-      queue: "Kafka Queue",
-      load_balancer: "Load Balancer",
-      storage: "S3 Storage Bucket",
+  // Dragging state
+  const draggingNodeRef = useRef<{ id: string; startX: number; startY: number; nodeStartX: number; nodeStartY: number } | null>(null);
+  const canvasRef = useRef<HTMLDivElement>(null);
+
+  // Restore saved diagram on mount
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed.nodes && Array.isArray(parsed.nodes)) {
+          setNodes(parsed.nodes);
+        }
+        if (parsed.edges && Array.isArray(parsed.edges)) {
+          setEdges(parsed.edges);
+        }
+      }
+    } catch {}
+  }, []);
+
+  // Save to localStorage
+  const handleSaveDiagram = () => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ nodes, edges }));
+      setSaveSuccess(true);
+      setTimeout(() => setSaveSuccess(false), 2500);
+    } catch (err) {
+      console.error("Failed to save diagram:", err);
+    }
+  };
+
+  const handleResetDiagram = () => {
+    setNodes(DEFAULT_NODES);
+    setEdges(DEFAULT_EDGES);
+    setSelectedNodeId(null);
+    setConnectSourceId(null);
+    setActiveSimulation(null);
+    setSimulationAlert(null);
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {}
+  };
+
+  // Node Drag Handlers (Supports both Mouse and Touch)
+  const handlePointerDownOnNode = (e: React.PointerEvent, id: string) => {
+    e.stopPropagation();
+    setSelectedNodeId(id);
+
+    // If in connecting mode, connect to target
+    if (connectSourceId && connectSourceId !== id) {
+      const exists = edges.some(edge => (edge.source === connectSourceId && edge.target === id) || (edge.source === id && edge.target === connectSourceId));
+      if (!exists) {
+        const newEdge: WhiteboardEdge = {
+          id: `edge_${Date.now()}`,
+          source: connectSourceId,
+          target: id,
+          protocol: "https",
+          label: "Connection",
+        };
+        setEdges(prev => [...prev, newEdge]);
+      }
+      setConnectSourceId(null);
+      return;
+    }
+
+    const node = nodes.find(n => n.id === id);
+    if (!node) return;
+
+    draggingNodeRef.current = {
+      id,
+      startX: e.clientX,
+      startY: e.clientY,
+      nodeStartX: node.x,
+      nodeStartY: node.y,
     };
+
+    (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent) => {
+    if (!draggingNodeRef.current) return;
+    const { id, startX, startY, nodeStartX, nodeStartY } = draggingNodeRef.current;
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+
+    setNodes(prev =>
+      prev.map(n =>
+        n.id === id
+          ? {
+              ...n,
+              x: Math.max(10, Math.round(nodeStartX + dx)),
+              y: Math.max(10, Math.round(nodeStartY + dy)),
+            }
+          : n
+      )
+    );
+  };
+
+  const handlePointerUp = () => {
+    if (draggingNodeRef.current) {
+      draggingNodeRef.current = null;
+    }
+  };
+
+  const handleAddPreset = (preset: ComponentPreset) => {
+    const newNode: WhiteboardNode = {
+      id: String(Date.now()),
+      type: preset.type,
+      label: preset.label,
+      x: 350 + Math.floor(Math.random() * 120),
+      y: 100 + Math.floor(Math.random() * 120),
+    };
+    setNodes(prev => [...prev, newNode]);
+    setSelectedNodeId(newNode.id);
+    setIsCatalogOpen(false);
+  };
+
+  const handleAddCustomNode = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!customLabel.trim()) return;
 
     const newNode: WhiteboardNode = {
       id: String(Date.now()),
-      type,
-      label: labels[type],
-      x: 350 + Math.random() * 100,
-      y: 100 + Math.random() * 100,
+      type: customType,
+      label: customLabel.trim(),
+      x: 350 + Math.floor(Math.random() * 100),
+      y: 100 + Math.floor(Math.random() * 100),
     };
-    setNodes([...nodes, newNode]);
+    setNodes(prev => [...prev, newNode]);
     setSelectedNodeId(newNode.id);
+    setCustomLabel("");
+    setIsCustomModalOpen(false);
   };
 
   const handleDeleteSelected = () => {
     if (!selectedNodeId) return;
-    setNodes(nodes.filter(n => n.id !== selectedNodeId));
+    setNodes(prev => prev.filter(n => n.id !== selectedNodeId));
+    setEdges(prev => prev.filter(e => e.source !== selectedNodeId && e.target !== selectedNodeId));
     setSelectedNodeId(null);
+    setConnectSourceId(null);
+  };
+
+  const handleUpdateLabel = (id: string, newLabel: string) => {
+    setNodes(prev => prev.map(n => n.id === id ? { ...n, label: newLabel } : n));
   };
 
   const handleSimulate10x = () => {
     setActiveSimulation("10x_traffic");
-    setSimulationAlert("[LOAD SURGE] Simulation: Traffic surged by 10x (500k RPS). Redis hit 94% memory capacity. PostgreSQL connection pool saturated!");
+    setSimulationAlert("[LOAD SURGE] Simulation: Traffic surged to 500k RPS. Redis memory saturation: 92%. Connection pool limits protecting primary DB.");
     if (onSimulationTriggered) {
       onSimulationTriggered("10x_traffic");
     }
@@ -91,7 +279,7 @@ export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
 
   const handleSimulateOutage = () => {
     setActiveSimulation("regional_outage");
-    setSimulationAlert("[FAILOVER] Simulation: Primary availability zone network severed. Auto-failover promoted Read Replica with 3.2s replication lag.");
+    setSimulationAlert("[FAILOVER EVENT] Primary availability zone severed. Read-Replica auto-promoted to primary. Network isolated cleanly.");
     if (onSimulationTriggered) {
       onSimulationTriggered("regional_outage");
     }
@@ -103,80 +291,327 @@ export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
     }
   };
 
+  const handleExportJSON = () => {
+    const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify({ nodes, edges }, null, 2));
+    const a = document.createElement("a");
+    a.href = dataStr;
+    a.download = `Veyra_System_Design_${Date.now()}.json`;
+    a.click();
+  };
+
   const getNodeIcon = (type: WhiteboardNode["type"]) => {
     switch (type) {
       case "database": return <Database className="w-4 h-4 text-emerald-400" />;
       case "cache": return <Zap className="w-4 h-4 text-amber-400" />;
       case "service": return <Server className="w-4 h-4 text-indigo-400" />;
+      case "worker": return <Cpu className="w-4 h-4 text-indigo-300" />;
+      case "serverless": return <Zap className="w-4 h-4 text-purple-400" />;
       case "queue": return <Layers className="w-4 h-4 text-cyan-400" />;
       case "storage": return <HardDrive className="w-4 h-4 text-purple-400" />;
-      default: return <Share2 className="w-4 h-4 text-blue-400" />;
+      case "load_balancer": return <Share2 className="w-4 h-4 text-sky-400" />;
+      case "gateway": return <Radio className="w-4 h-4 text-blue-400" />;
+      case "client": return <Smartphone className="w-4 h-4 text-blue-300" />;
+      case "cdn": return <Globe className="w-4 h-4 text-teal-400" />;
+      case "dns": return <Globe className="w-4 h-4 text-amber-300" />;
+      case "security": return <Lock className="w-4 h-4 text-rose-400" />;
+      case "search": return <Search className="w-4 h-4 text-lime-400" />;
+      case "custom": return <Sparkles className="w-4 h-4 text-fuchsia-400" />;
+      default: return <Box className="w-4 h-4 text-slate-400" />;
     }
   };
 
+  // Group components by category
+  const categories = Array.from(new Set(ALL_COMPONENTS.map(c => c.category)));
+
   return (
-    <div className={`flex flex-col h-full bg-slate-950 border border-slate-800 rounded-2xl overflow-hidden shadow-2xl ${className}`}>
+    <div className={`flex flex-col h-full bg-slate-950 border border-slate-800 rounded-2xl overflow-hidden shadow-2xl relative ${className}`}>
       {/* Top Controls Bar */}
-      <div className="flex flex-wrap items-center justify-between px-4 py-2.5 bg-slate-900 border-b border-slate-800 text-xs gap-2">
+      <div className="flex flex-wrap items-center justify-between px-4 py-2.5 bg-slate-900 border-b border-slate-800 text-xs gap-2 z-20">
+        {/* Quick Add Buttons + Component Catalog Opener */}
         <div className="flex items-center gap-1.5 flex-wrap">
-          <span className="font-semibold text-slate-300 mr-1">Add Component:</span>
-          <button onClick={() => handleAddNode("service")} className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded text-[11px] flex items-center gap-1">
-            <Plus className="w-3 h-3" /> Service
+          <span className="font-semibold text-slate-300 mr-1">Quick Add:</span>
+          <button
+            onClick={() => handleAddPreset({ type: "service", label: "Microservice Worker", category: "Compute" })}
+            className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded text-[11px] flex items-center gap-1 transition-colors"
+          >
+            <Plus className="w-3 h-3 text-indigo-400" /> Service
           </button>
-          <button onClick={() => handleAddNode("cache")} className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded text-[11px] flex items-center gap-1">
-            <Plus className="w-3 h-3" /> Cache (Redis)
+          <button
+            onClick={() => handleAddPreset({ type: "database", label: "PostgreSQL (Primary + Replicas)", category: "Databases" })}
+            className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded text-[11px] flex items-center gap-1 transition-colors"
+          >
+            <Plus className="w-3 h-3 text-emerald-400" /> Database
           </button>
-          <button onClick={() => handleAddNode("database")} className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded text-[11px] flex items-center gap-1">
-            <Plus className="w-3 h-3" /> Database (Postgres)
+          <button
+            onClick={() => handleAddPreset({ type: "cache", label: "Redis Cluster (Cache-Aside)", category: "Caching" })}
+            className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded text-[11px] flex items-center gap-1 transition-colors"
+          >
+            <Plus className="w-3 h-3 text-amber-400" /> Cache
           </button>
-          <button onClick={() => handleAddNode("queue")} className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded text-[11px] flex items-center gap-1">
-            <Plus className="w-3 h-3" /> Queue (Kafka)
+          <button
+            onClick={() => handleAddPreset({ type: "queue", label: "Kafka Event Bus", category: "Queues & Events" })}
+            className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded text-[11px] flex items-center gap-1 transition-colors"
+          >
+            <Plus className="w-3 h-3 text-cyan-400" /> Queue
+          </button>
+          <button
+            onClick={() => handleAddPreset({ type: "load_balancer", label: "ALB (Round Robin)", category: "Ingress & Network" })}
+            className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded text-[11px] flex items-center gap-1 transition-colors"
+          >
+            <Plus className="w-3 h-3 text-sky-400" /> Load Balancer
+          </button>
+
+          {/* All Components Catalog Toggle */}
+          <button
+            onClick={() => setIsCatalogOpen(!isCatalogOpen)}
+            className={`px-2.5 py-1 rounded text-[11px] font-bold flex items-center gap-1.5 transition-all border ${
+              isCatalogOpen
+                ? "bg-indigo-600 border-indigo-500 text-white shadow-md shadow-indigo-600/30"
+                : "bg-slate-800 border-slate-700 text-indigo-300 hover:bg-slate-700"
+            }`}
+          >
+            <Box className="w-3.5 h-3.5 text-indigo-400" />
+            <span>All Elements (25+)</span>
+            <ChevronDown className={`w-3 h-3 transition-transform ${isCatalogOpen ? "rotate-180" : ""}`} />
+          </button>
+
+          {/* Custom Node Prompt */}
+          <button
+            onClick={() => {
+              setIsCatalogOpen(false);
+              setIsCustomModalOpen(true);
+            }}
+            className="px-2.5 py-1 bg-purple-950/70 hover:bg-purple-900 border border-purple-800/80 text-purple-200 rounded text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+          >
+            <Sparkles className="w-3 h-3 text-purple-400" />
+            <span>+ Custom</span>
           </button>
         </div>
 
-        <div className="flex items-center gap-2">
+        {/* Action Controls */}
+        <div className="flex items-center gap-2 flex-wrap">
           {selectedNodeId && (
-            <button
-              onClick={handleDeleteSelected}
-              className="px-2 py-1 bg-rose-950/80 text-rose-300 hover:bg-rose-900 rounded text-[11px] flex items-center gap-1 border border-rose-800/80"
-            >
-              <Trash2 className="w-3 h-3" /> Remove
-            </button>
+            <>
+              <button
+                onClick={() => setConnectSourceId(selectedNodeId === connectSourceId ? null : selectedNodeId)}
+                className={`px-2.5 py-1 rounded text-[11px] font-semibold flex items-center gap-1 border transition-colors ${
+                  connectSourceId === selectedNodeId
+                    ? "bg-indigo-600 border-indigo-400 text-white"
+                    : "bg-slate-800 border-slate-700 text-indigo-300 hover:bg-slate-700"
+                }`}
+                title="Click another node to draw a connection"
+              >
+                <Link2 className="w-3 h-3" />
+                <span>{connectSourceId === selectedNodeId ? "Click target node..." : "Connect"}</span>
+              </button>
+
+              <button
+                onClick={handleDeleteSelected}
+                className="px-2 py-1 bg-rose-950/80 text-rose-300 hover:bg-rose-900 rounded text-[11px] flex items-center gap-1 border border-rose-800/80 cursor-pointer"
+                title="Delete selected element"
+              >
+                <Trash2 className="w-3 h-3" /> Remove
+              </button>
+            </>
           )}
 
           <button
-            onClick={handleSimulate10x}
-            className="px-2.5 py-1 bg-amber-600/30 hover:bg-amber-600/50 text-amber-300 border border-amber-600/60 rounded text-[11px] font-medium flex items-center gap-1 transition-colors"
+            onClick={handleSaveDiagram}
+            className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded text-[11px] font-medium flex items-center gap-1 transition-colors border border-slate-700"
           >
-            <Zap className="w-3 h-3 text-amber-400" /> Simulate 10x Traffic
+            <Save className="w-3 h-3 text-emerald-400" />
+            <span>{saveSuccess ? "Saved!" : "Save"}</span>
+          </button>
+
+          <button
+            onClick={handleResetDiagram}
+            className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-slate-200 rounded text-[11px] flex items-center gap-1"
+            title="Reset to default template"
+          >
+            <RotateCcw className="w-3 h-3" />
+          </button>
+
+          <button
+            onClick={handleExportJSON}
+            className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-slate-200 rounded text-[11px] flex items-center gap-1"
+            title="Export architecture as JSON"
+          >
+            <Download className="w-3 h-3" />
+          </button>
+
+          <button
+            onClick={handleSimulate10x}
+            className={`px-2.5 py-1 border rounded text-[11px] font-medium flex items-center gap-1 transition-colors ${
+              activeSimulation === "10x_traffic"
+                ? "bg-amber-600 text-white border-amber-500 animate-pulse"
+                : "bg-amber-600/30 hover:bg-amber-600/50 text-amber-300 border-amber-600/60"
+            }`}
+          >
+            <Zap className="w-3 h-3 text-amber-400" /> 10x Load
           </button>
 
           <button
             onClick={handleSimulateOutage}
-            className="px-2.5 py-1 bg-rose-600/30 hover:bg-rose-600/50 text-rose-300 border border-rose-600/60 rounded text-[11px] font-medium flex items-center gap-1 transition-colors"
+            className={`px-2.5 py-1 border rounded text-[11px] font-medium flex items-center gap-1 transition-colors ${
+              activeSimulation === "regional_outage"
+                ? "bg-rose-600 text-white border-rose-500 animate-pulse"
+                : "bg-rose-600/30 hover:bg-rose-600/50 text-rose-300 border-rose-600/60"
+            }`}
           >
-            <AlertTriangle className="w-3 h-3 text-rose-400" /> Simulate Region Outage
+            <AlertTriangle className="w-3 h-3 text-rose-400" /> Outage Failover
           </button>
 
           <button
             onClick={handleSubmitArchitecture}
-            className="px-3 py-1 bg-indigo-600 hover:bg-indigo-500 text-white rounded text-[11px] font-semibold flex items-center gap-1 transition-colors"
+            className="px-3 py-1 bg-indigo-600 hover:bg-indigo-500 text-white rounded text-[11px] font-semibold flex items-center gap-1 transition-colors shadow-sm cursor-pointer"
           >
-            <Send className="w-3 h-3" /> Submit Design
+            <Send className="w-3 h-3" /> Submit
           </button>
         </div>
       </div>
+
+      {/* Floating Complete Component Catalog Modal/Dropdown */}
+      {isCatalogOpen && (
+        <div className="absolute top-14 left-4 z-30 w-full max-w-2xl bg-slate-900/95 backdrop-blur-xl border border-slate-700 rounded-2xl p-5 shadow-2xl space-y-4 animate-in fade-in zoom-in-95 max-h-[80vh] overflow-y-auto">
+          <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+            <div className="space-y-0.5">
+              <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                <Box className="w-4 h-4 text-indigo-400" />
+                <span>Architecture Component Palette</span>
+              </h3>
+              <p className="text-[11px] text-slate-400">
+                Click any component to instantly add it to your whiteboard canvas.
+              </p>
+            </div>
+            <button
+              onClick={() => setIsCatalogOpen(false)}
+              className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="space-y-4">
+            {categories.map((cat) => (
+              <div key={cat} className="space-y-1.5">
+                <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">{cat}</div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {ALL_COMPONENTS.filter(c => c.category === cat).map((comp) => (
+                    <button
+                      key={comp.label}
+                      onClick={() => handleAddPreset(comp)}
+                      className="p-2.5 rounded-xl bg-slate-950/80 hover:bg-indigo-950/50 border border-slate-800 hover:border-indigo-600 text-left transition-all group flex items-start gap-2 cursor-pointer"
+                    >
+                      <div className="p-1 rounded bg-slate-900 border border-slate-800 group-hover:border-indigo-500/50">
+                        {getNodeIcon(comp.type)}
+                      </div>
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="text-xs font-semibold text-slate-200 group-hover:text-white truncate">
+                          {comp.label}
+                        </div>
+                        <div className="text-[10px] text-slate-500 font-mono">
+                          {comp.type}
+                        </div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Custom Component Creation Modal */}
+      {isCustomModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="max-w-md w-full bg-slate-900 border border-slate-700 rounded-3xl p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-purple-400" />
+                <span>Add Custom Architecture Component</span>
+              </h3>
+              <button
+                onClick={() => setIsCustomModalOpen(false)}
+                className="p-1 text-slate-400 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleAddCustomNode} className="space-y-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-300">Component Name / Service Role</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Stripe Payment Webhook, Vector DB (Milvus), Flink Stream Engine"
+                  value={customLabel}
+                  onChange={(e) => setCustomLabel(e.target.value)}
+                  autoFocus
+                  required
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-300">Component Classification</label>
+                <select
+                  value={customType}
+                  onChange={(e) => setCustomType(e.target.value as any)}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                >
+                  <option value="service">Microservice / Backend Worker</option>
+                  <option value="database">Database / Persistent Store</option>
+                  <option value="cache">Cache / In-Memory Store</option>
+                  <option value="queue">Queue / Event Streaming</option>
+                  <option value="load_balancer">Load Balancer / Proxy</option>
+                  <option value="gateway">API Gateway / Ingress</option>
+                  <option value="storage">Object / Blob Storage</option>
+                  <option value="cdn">CDN / Edge Network</option>
+                  <option value="security">Security / WAF / Secrets</option>
+                  <option value="search">Search Engine / Index</option>
+                  <option value="serverless">Serverless Function</option>
+                  <option value="custom">Generic Custom Component</option>
+                </select>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsCustomModalOpen(false)}
+                  className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={!customLabel.trim()}
+                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition-all disabled:opacity-50"
+                >
+                  Add Component to Canvas
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Simulation Alert Banner */}
       {simulationAlert && (
         <div className={`px-4 py-2 text-xs font-semibold flex items-center justify-between ${activeSimulation === "10x_traffic" ? "bg-amber-950/80 border-b border-amber-800 text-amber-200" : "bg-rose-950/80 border-b border-rose-800 text-rose-200"}`}>
           <span>{simulationAlert}</span>
-          <button onClick={() => setSimulationAlert(null)} className="text-slate-400 hover:text-slate-200 font-bold ml-4">✕</button>
+          <button onClick={() => { setSimulationAlert(null); setActiveSimulation(null); }} className="text-slate-400 hover:text-slate-200 font-bold ml-4">✕</button>
         </div>
       )}
 
       {/* Interactive System Design Diagram Canvas */}
-      <div className="relative flex-1 min-h-[380px] bg-slate-950 p-6 overflow-auto bg-[radial-gradient(#1e293b_1px,transparent_1px)] [background-size:16px_16px]">
+      <div
+        ref={canvasRef}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onClick={() => { setSelectedNodeId(null); setConnectSourceId(null); setIsCatalogOpen(false); }}
+        className="relative flex-1 min-h-[460px] bg-slate-950 p-6 overflow-auto bg-[radial-gradient(#1e293b_1px,transparent_1px)] [background-size:16px_16px] select-none"
+      >
         {/* Render Connected Edges (SVG overlay) */}
         <svg className="absolute inset-0 w-full h-full pointer-events-none z-0">
           {edges.map((edge) => {
@@ -184,9 +619,9 @@ export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
             const tgt = nodes.find(n => n.id === edge.target);
             if (!src || !tgt) return null;
 
-            const x1 = src.x + 85;
+            const x1 = src.x + 95;
             const y1 = src.y + 35;
-            const x2 = tgt.x + 85;
+            const x2 = tgt.x + 95;
             const y2 = tgt.y + 35;
 
             return (
@@ -196,7 +631,7 @@ export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
                   y1={y1}
                   x2={x2}
                   y2={y2}
-                  stroke="#475569"
+                  stroke={activeSimulation === "10x_traffic" ? "#f59e0b" : "#475569"}
                   strokeWidth="2"
                   strokeDasharray={edge.protocol === "pubsub" ? "4 4" : undefined}
                 />
@@ -209,31 +644,60 @@ export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
         {/* Render Architecture Nodes */}
         {nodes.map((node) => {
           const isSelected = selectedNodeId === node.id;
+          const isConnectSource = connectSourceId === node.id;
+          const isSimTarget =
+            (activeSimulation === "10x_traffic" && (node.type === "cache" || node.type === "database")) ||
+            (activeSimulation === "regional_outage" && node.type === "database");
+
           return (
             <div
               key={node.id}
-              onClick={() => setSelectedNodeId(node.id)}
+              onPointerDown={(e) => handlePointerDownOnNode(e, node.id)}
               style={{
                 position: "absolute",
                 left: `${node.x}px`,
                 top: `${node.y}px`,
-                width: "170px",
+                width: "190px",
+                touchAction: "none",
               }}
-              className={`z-10 p-3 rounded-xl cursor-pointer transition-all border shadow-lg ${
-                isSelected
+              className={`z-10 p-3 rounded-2xl cursor-grab active:cursor-grabbing transition-shadow border shadow-xl ${
+                isConnectSource
+                  ? "bg-indigo-900 border-indigo-400 ring-2 ring-indigo-400 animate-pulse"
+                  : isSimTarget
+                  ? "bg-amber-950/90 border-amber-500 ring-2 ring-amber-500/50"
+                  : isSelected
                   ? "bg-slate-800 border-indigo-500 ring-2 ring-indigo-500/40 shadow-indigo-500/10"
                   : "bg-slate-900/90 hover:bg-slate-800/90 border-slate-700/80"
               }`}
             >
-              <div className="flex items-center gap-2 mb-1">
-                {getNodeIcon(node.type)}
-                <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">
-                  {node.type.replace("_", " ")}
-                </span>
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <div className="flex items-center gap-1.5">
+                  {getNodeIcon(node.type)}
+                  <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">
+                    {node.type.replace("_", " ")}
+                  </span>
+                </div>
+                {isSelected && (
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleDeleteSelected();
+                    }}
+                    className="p-1 text-slate-500 hover:text-rose-400 transition-colors"
+                    title="Delete node"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                )}
               </div>
-              <div className="text-xs font-semibold text-slate-100 leading-snug">
-                {node.label}
-              </div>
+              <input
+                type="text"
+                value={node.label}
+                onClick={(e) => e.stopPropagation()}
+                onChange={(e) => handleUpdateLabel(node.id, e.target.value)}
+                className="w-full bg-transparent text-xs font-semibold text-slate-100 leading-snug border-b border-transparent hover:border-slate-600 focus:border-indigo-500 focus:outline-none"
+                title="Click to edit component name"
+              />
             </div>
           );
         })}

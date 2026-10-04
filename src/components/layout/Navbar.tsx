@@ -18,6 +18,7 @@ import {
   X,
   FileText,
   TrendingUp,
+  History,
 } from "lucide-react";
 import { UserSession } from "@/types";
 import { BrandLogo } from "@/components/ui/BrandLogo";
@@ -25,7 +26,15 @@ import { BrandLogo } from "@/components/ui/BrandLogo";
 export const Navbar: React.FC = () => {
   const pathname = usePathname();
   const router = useRouter();
-  const [session, setSession] = useState<UserSession | null>(null);
+  const [session, setSession] = useState<UserSession | null>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem("veyra_user");
+        if (saved) return JSON.parse(saved);
+      } catch (e) {}
+    }
+    return null;
+  });
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [scrolled, setScrolled] = useState(false);
 
@@ -39,13 +48,26 @@ export const Navbar: React.FC = () => {
     fetch("/api/auth/session")
       .then(res => res.ok ? res.json() : null)
       .then(data => {
-        if (data?.user) setSession(data.user);
+        if (data?.user) {
+          setSession(data.user);
+          try {
+            localStorage.setItem("veyra_user", JSON.stringify(data.user));
+          } catch (e) {}
+        } else {
+          setSession(null);
+          try {
+            localStorage.removeItem("veyra_user");
+          } catch (e) {}
+        }
       })
       .catch(() => {});
   }, [pathname]);
 
   const handleLogout = async () => {
     await fetch("/api/auth/logout", { method: "POST" });
+    try {
+      localStorage.removeItem("veyra_user");
+    } catch (e) {}
     setSession(null);
     router.push("/");
     router.refresh();
@@ -56,7 +78,7 @@ export const Navbar: React.FC = () => {
 
   const navLinks = [
     { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-    { href: "/interviews", label: "Interviews", icon: Video },
+    { href: "/sessions", label: "Sessions", icon: History },
     { href: "/coding", label: "Coding", icon: Code },
     { href: "/system-design", label: "Whiteboard", icon: Layers },
     { href: "/panel", label: "Panel", icon: Users },
@@ -74,7 +96,7 @@ export const Navbar: React.FC = () => {
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
         {/* Brand Logo */}
-        <Link href="/" className="flex items-center group">
+        <Link href={session ? "/dashboard" : "/"} className="flex items-center group">
           <BrandLogo size={32} />
         </Link>
 

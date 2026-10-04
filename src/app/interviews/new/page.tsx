@@ -91,10 +91,13 @@ export default function NewInterviewPage() {
       .then(r => r.ok ? r.json() : null)
       .then(data => {
         if (data) {
+          // Pre-populate saved resumes
           if (data.resumes && data.resumes.length > 0) {
             setSavedResumes(data.resumes);
             setSelectedResumeId(data.resumes[0].id);
+            setResumeMode("saved");
           }
+          // Pre-populate target role
           if (data.profile?.targetRole) {
             if (STANDARD_ROLES.includes(data.profile.targetRole)) {
               setSelectedRole(data.profile.targetRole);
@@ -102,6 +105,27 @@ export default function NewInterviewPage() {
               setIsCustomRole(true);
               setCustomRoleText(data.profile.targetRole);
             }
+          }
+          // Pre-populate GitHub
+          if (data.profile?.githubHandle) {
+            setGithubUsername(data.profile.githubHandle);
+            setGithubRepoUrl(`https://github.com/${data.profile.githubHandle}`);
+          }
+          // Pre-populate interviewer persona
+          if (data.profile?.preferredInterviewer) {
+            if (data.profile.preferredInterviewer.toLowerCase().includes("marcus")) {
+              setInterviewerGender("male");
+            } else {
+              setInterviewerGender("female");
+            }
+          }
+          // Pre-populate duration
+          if (data.profile?.defaultDuration) {
+            setDurationMinutes(Number(data.profile.defaultDuration));
+          }
+          // Pre-populate difficulty
+          if (data.profile?.defaultDifficulty) {
+            setDifficulty(data.profile.defaultDifficulty);
           }
         }
       })
@@ -206,6 +230,7 @@ export default function NewInterviewPage() {
 
   // Launch Live Interview
   const handleStartInterview = async () => {
+    if (isSubmitting) return;
     setIsSubmitting(true);
     setErrorMsg(null);
 
@@ -269,7 +294,7 @@ export default function NewInterviewPage() {
   const finalRoleDisplay = isCustomRole ? (customRoleText || "Custom Role") : selectedRole;
 
   return (
-    <div className="flex-1 max-w-5xl mx-auto w-full px-4 py-10 space-y-8">
+    <div className="flex-1 max-w-5xl mx-auto w-full px-4 pt-24 pb-12 space-y-8">
       {/* Header Banner */}
       <div className="space-y-2 text-center sm:text-left">
         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-950/80 border border-indigo-800 text-xs font-semibold text-indigo-300">
@@ -490,7 +515,9 @@ export default function NewInterviewPage() {
                         <span className="text-xs font-bold text-slate-200 truncate">{r.filename}</span>
                         {selectedResumeId === r.id && <CheckCircle2 className="w-4 h-4 text-indigo-400" />}
                       </div>
-                      <p className="text-[10px] text-slate-500 mt-1">Uploaded on {new Date(r.uploadedAt).toLocaleDateString()}</p>
+                      <p className="text-[10px] text-slate-500 mt-1">
+                        Uploaded on {r.createdAt || r.uploadedAt ? new Date(r.createdAt || r.uploadedAt).toLocaleDateString() : "Saved Document"}
+                      </p>
                     </div>
                   ))}
                 </div>
