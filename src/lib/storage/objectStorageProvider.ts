@@ -30,7 +30,7 @@ export class NeonS3StorageProvider implements ObjectStorageProvider {
     key: string,
     _mimeType: string
   ): Promise<ObjectStorageUploadResult> {
-    const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://veyrai.xyz";
+    const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://veyrai.world";
     // Stores reference key and constructs accessible endpoint
     return {
       url: `${baseUrl}/api/storage/${key}`,
@@ -41,7 +41,7 @@ export class NeonS3StorageProvider implements ObjectStorageProvider {
   }
 
   async getDownloadUrl(key: string, _expirySeconds = 3600): Promise<string> {
-    const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://veyrai.xyz";
+    const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://veyrai.world";
     return `${baseUrl}/api/storage/${key}`;
   }
 

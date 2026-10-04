@@ -31,7 +31,7 @@ export class EmailService {
     appUrl?: string;
   }): Promise<EmailSendResult> {
     const { to, code } = params;
-    const appUrl = params.appUrl || process.env.NEXT_PUBLIC_APP_URL || "https://veyrai.xyz";
+    const appUrl = params.appUrl || process.env.NEXT_PUBLIC_APP_URL || "https://veyrai.world";
     const apiKey = process.env.RESEND_API_KEY?.trim();
     const fromAddress = process.env.EMAIL_FROM?.trim() || "Veyra AI <onboarding@resend.dev>";
 
@@ -78,11 +78,12 @@ export class EmailService {
 
     <div class="footer">
       &copy; ${new Date().getFullYear()} Veyra AI. Autonomous Human Interview Intelligence Platform.<br>
-      <a href="${appUrl}" style="color: #6366f1; text-decoration: none;">veyrai.xyz</a>
+      <a href="${appUrl}" style="color: #6366f1; text-decoration: none;">veyrai.world</a>
     </div>
   </div>
 </body>
 </html>
+
     `.trim();
 
     const textContent = `

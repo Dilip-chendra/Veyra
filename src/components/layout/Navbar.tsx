@@ -139,11 +139,12 @@ export const Navbar: React.FC = () => {
             })
           ) : (
             <div className="flex items-center gap-6 text-[13px] font-medium text-slate-400">
-              <Link href="/#product" className="hover:text-white transition-colors">Product</Link>
-              <Link href="/#how-it-works" className="hover:text-white transition-colors">How it Works</Link>
-              <Link href="/#features" className="hover:text-white transition-colors">Features</Link>
-              <Link href="/#interview-types" className="hover:text-white transition-colors">Interview Types</Link>
+              <Link href="/product" className="hover:text-white transition-colors">Product</Link>
+              <Link href="/features" className="hover:text-white transition-colors">Features</Link>
+              <Link href="/how-it-works" className="hover:text-white transition-colors">How it Works</Link>
               <Link href="/pricing" className="hover:text-white transition-colors">Pricing</Link>
+              <Link href="/faq" className="hover:text-white transition-colors">FAQ</Link>
+              <Link href="/about" className="hover:text-white transition-colors">About</Link>
             </div>
           )}
         </div>
@@ -246,11 +247,12 @@ export const Navbar: React.FC = () => {
             </>
           ) : (
             <div className="flex flex-col gap-2 pt-2">
-              <Link href="/#product" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 rounded-lg">Product</Link>
-              <Link href="/#how-it-works" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 rounded-lg">How it Works</Link>
-              <Link href="/#features" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 rounded-lg">Features</Link>
-              <Link href="/#interview-types" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 rounded-lg">Interview Types</Link>
+              <Link href="/product" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 rounded-lg">Product</Link>
+              <Link href="/features" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 rounded-lg">Features</Link>
+              <Link href="/how-it-works" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 rounded-lg">How it Works</Link>
               <Link href="/pricing" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 rounded-lg">Pricing</Link>
+              <Link href="/faq" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 rounded-lg">FAQ</Link>
+              <Link href="/about" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 rounded-lg">About</Link>
               <div className="pt-2 border-t border-slate-800 flex flex-col gap-2">
                 <Link
                   href="/login"

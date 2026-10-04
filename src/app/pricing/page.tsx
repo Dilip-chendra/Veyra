@@ -1,7 +1,24 @@
 import React from "react";
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Check, Sparkles, ArrowRight, Shield } from "lucide-react";
 import { Footer } from "@/components/layout/Footer";
+
+export const metadata: Metadata = {
+  title: "Pricing Plans — Veyra AI Human Interviewer",
+  description:
+    "Explore Veyra AI pricing: start with our free plan for realistic AI voice practice, or upgrade to Professional and Enterprise for unlimited interviews and custom rubrics.",
+  alternates: {
+    canonical: "https://veyrai.world/pricing",
+  },
+  openGraph: {
+    title: "Pricing Plans — Veyra AI Human Interviewer",
+    description:
+      "Explore Veyra AI pricing: start with our free plan for realistic AI voice practice, or upgrade to Professional and Enterprise for unlimited interviews and custom rubrics.",
+    url: "https://veyrai.world/pricing",
+    type: "website",
+  },
+};
 
 export default function PricingPage() {
   const tiers = [

@@ -1,52 +1,100 @@
 import React from "react";
-import { Sparkles, Shield, Cpu, Brain, CheckCircle2 } from "lucide-react";
+import type { Metadata } from "next";
+import Link from "next/link";
+import { Sparkles, Shield, Cpu, Brain, CheckCircle2, ArrowRight } from "lucide-react";
+import { Footer } from "@/components/layout/Footer";
+
+export const metadata: Metadata = {
+  title: "About Veyra AI — Mission, Architecture & Story",
+  description:
+    "Learn about Veyra AI: building the autonomous AI human interviewer platform for technical candidates and modern engineering organizations.",
+  alternates: {
+    canonical: "https://veyrai.world/about",
+  },
+  openGraph: {
+    title: "About Veyra AI — The Human AI Interviewer",
+    description:
+      "Learn about Veyra AI: building the autonomous AI human interviewer platform for technical candidates and modern engineering organizations.",
+    url: "https://veyrai.world/about",
+    type: "website",
+  },
+};
 
 export default function AboutPage() {
   return (
-    <div className="flex-1 max-w-4xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-16 space-y-10 text-slate-300 text-xs sm:text-sm leading-relaxed">
-      <div className="space-y-3">
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-950 border border-indigo-800/80 text-xs font-semibold text-indigo-300">
-          <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
-          <span>Product Vision</span>
-        </div>
-        <h1 className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight">About Veyra</h1>
-      </div>
-
-      <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-4 shadow-xl">
-        <h2 className="text-base font-bold text-white">The Core Thesis</h2>
-        <p>
-          Most mock interview products fail because they treat an interview as a sequence of disconnected questions: &ldquo;Question 1 → answer → Question 2 → answer.&rdquo; In reality, an interview is an interactive conversational sparring session where the interviewer listens attentively, notices hesitations, probes claims, and tests the candidate&apos;s depth under pressure.
-        </p>
-        <p>
-          <strong>Veyra</strong> was engineered to build the closest practical web experience to sitting across from a seasoned engineering lead. By combining a 52-blendshape WebGL 3D digital human facial rig, real-time Voice Activity Detection (VAD), dynamic claim cross-referencing, and sandboxed code execution, Veyra conducts authentic technical, behavioral, and system design interviews.
-        </p>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
-        <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-2">
-          <Cpu className="w-5 h-5 text-indigo-400" />
-          <h3 className="font-bold text-white">Photorealistic Presence</h3>
-          <p className="text-slate-400">
-            Procedural head nods, attentive blinking, thoughtful gaze shifts, and audio-driven lip sync rendered at 60 FPS in WebGL.
+    <div className="flex flex-col min-h-screen bg-[#06070d] text-white">
+      <main className="flex-1 max-w-4xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-32 pb-20 space-y-12 text-slate-300 text-xs sm:text-sm leading-relaxed">
+        
+        {/* Header */}
+        <div className="space-y-4">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-xs font-mono text-indigo-400">
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>Product Mission</span>
+          </div>
+          <h1 className="text-4xl sm:text-5xl font-black text-white tracking-tight">About Veyra AI</h1>
+          <p className="text-base sm:text-lg text-slate-300 font-light leading-relaxed">
+            Re-engineering technical interviews as genuine conversational sparring sessions.
           </p>
         </div>
 
-        <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-2">
-          <Brain className="w-5 h-5 text-purple-400" />
-          <h3 className="font-bold text-white">Continuous Memory</h3>
-          <p className="text-slate-400">
-            Remembers what you said earlier in the interview and cross-references claims to verify depth and consistency.
+        {/* Core Thesis */}
+        <div className="p-8 rounded-3xl bg-white/[0.02] border border-white/10 space-y-4">
+          <h2 className="text-lg font-bold text-white">The Founding Thesis</h2>
+          <p>
+            Most mock interview products fail because they treat an interview as a sequence of disconnected questions: &ldquo;Question 1 → answer → Question 2 → answer.&rdquo; In reality, an interview is an interactive conversational sparring session where the interviewer listens attentively, notices hesitations, probes claims, and tests the candidate&apos;s depth under pressure.
+          </p>
+          <p>
+            <strong>Veyra AI</strong> was engineered to build the closest practical web experience to sitting across from a seasoned engineering lead. By combining real-time streaming voice activity detection, dynamic claim cross-referencing, live Monaco code execution, and interactive system design canvases, Veyra conducts authentic technical, behavioral, and architecture interviews.
           </p>
         </div>
 
-        <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-2">
-          <Shield className="w-5 h-5 text-emerald-400" />
-          <h3 className="font-bold text-white">Zero Fake Data</h3>
-          <p className="text-slate-400">
-            No dummy metrics or arbitrary scores. Every evaluation citations verbatim transcript evidence.
-          </p>
+        {/* 3 Pillars */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/10 space-y-3">
+            <Cpu className="w-6 h-6 text-indigo-400" />
+            <h3 className="font-bold text-white text-base">Conversational Presence</h3>
+            <p className="text-slate-400 text-xs leading-relaxed">
+              Sub-200ms turn-taking latency with Cartesia Ink-2 speech-to-text and Sonic-3.6 speech synthesis. Natural pauses and fluid mid-sentence interruptions.
+            </p>
+          </div>
+
+          <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/10 space-y-3">
+            <Brain className="w-6 h-6 text-purple-400" />
+            <h3 className="font-bold text-white text-base">Continuous Memory</h3>
+            <p className="text-slate-400 text-xs leading-relaxed">
+              Remembers what you said earlier in the interview and cross-references claims to verify depth and consistency across all rounds.
+            </p>
+          </div>
+
+          <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/10 space-y-3">
+            <Shield className="w-6 h-6 text-emerald-400" />
+            <h3 className="font-bold text-white text-base">Zero Fake Data</h3>
+            <p className="text-slate-400 text-xs leading-relaxed">
+              No dummy metrics or arbitrary scores. Every evaluation cites verbatim transcript evidence with timestamps.
+            </p>
+          </div>
         </div>
-      </div>
+
+        {/* Organization / Contact Link */}
+        <div className="p-8 rounded-3xl bg-slate-900 border border-slate-800 space-y-4">
+          <h2 className="text-lg font-bold text-white">Company Information</h2>
+          <p className="text-slate-300">
+            Veyra Technologies Inc. is headquartered on the web at <a href="https://veyrai.world" className="text-indigo-400 underline underline-offset-4">veyrai.world</a>. 
+            For inquiries, partnerships, or support, visit our <Link href="/contact" className="text-indigo-400 underline underline-offset-4">Contact page</Link> or email <span className="font-mono text-white">contact@veyrai.world</span>.
+          </p>
+          <div className="pt-2">
+            <Link
+              href="/signup"
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl font-bold text-xs sm:text-sm bg-indigo-600 hover:bg-indigo-500 text-white shadow-md shadow-indigo-600/30 transition-all"
+            >
+              <span>Get Started With Veyra AI</span>
+              <ArrowRight className="w-4 h-4" />
+            </Link>
+          </div>
+        </div>
+
+      </main>
+      <Footer />
     </div>
   );
 }

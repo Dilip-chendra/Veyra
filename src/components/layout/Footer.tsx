@@ -24,38 +24,39 @@ export const Footer: React.FC = () => {
             </div>
           </div>
 
-          {/* Product */}
+          {/* Product & Solutions */}
           <div className="space-y-3">
             <div className="text-[11px] font-bold uppercase tracking-widest text-slate-400">Platform</div>
             <ul className="space-y-2">
-              <li><Link href="/interviews/new" className="hover:text-white transition-colors">Start Interview</Link></li>
-              <li><Link href="/coding" className="hover:text-white transition-colors">Live Coding Sandbox</Link></li>
-              <li><Link href="/system-design" className="hover:text-white transition-colors">System Design Canvas</Link></li>
-              <li><Link href="/panel" className="hover:text-white transition-colors">Panel Interviews</Link></li>
-              <li><Link href="/progress" className="hover:text-white transition-colors">Progress Tracker</Link></li>
+              <li><Link href="/product" className="hover:text-white transition-colors">Product Overview</Link></li>
+              <li><Link href="/features" className="hover:text-white transition-colors">Core Features</Link></li>
+              <li><Link href="/how-it-works" className="hover:text-white transition-colors">How It Works</Link></li>
+              <li><Link href="/ai-interviewer" className="hover:text-white transition-colors">AI Human Interviewer</Link></li>
+              <li><Link href="/pricing" className="hover:text-white transition-colors">Pricing Plans</Link></li>
             </ul>
           </div>
 
-          {/* Enterprise */}
+          {/* Solutions & Practice */}
           <div className="space-y-3">
-            <div className="text-[11px] font-bold uppercase tracking-widest text-slate-400">For Teams</div>
+            <div className="text-[11px] font-bold uppercase tracking-widest text-slate-400">Interviews</div>
             <ul className="space-y-2">
-              <li><Link href="/company" className="hover:text-white transition-colors">Employer Portal</Link></li>
-              <li><Link href="/company/roles" className="hover:text-white transition-colors">Competency Rubrics</Link></li>
-              <li><Link href="/company/candidates" className="hover:text-white transition-colors">Candidate Evidence</Link></li>
-              <li><Link href="/pricing" className="hover:text-white transition-colors">Enterprise Pricing</Link></li>
-              <li><Link href="/admin" className="hover:text-white transition-colors">Observability &amp; Health</Link></li>
+              <li><Link href="/coding-interview" className="hover:text-white transition-colors">Coding Interviews</Link></li>
+              <li><Link href="/system-design-interview" className="hover:text-white transition-colors">System Design Interviews</Link></li>
+              <li><Link href="/interview-prep" className="hover:text-white transition-colors">Interview Preparation</Link></li>
+              <li><Link href="/coding" className="hover:text-white transition-colors">Code Arena</Link></li>
+              <li><Link href="/system-design" className="hover:text-white transition-colors">Architecture Canvas</Link></li>
             </ul>
           </div>
 
-          {/* Legal & Trust */}
+          {/* Company & Support */}
           <div className="space-y-3">
-            <div className="text-[11px] font-bold uppercase tracking-widest text-slate-400">Trust &amp; Privacy</div>
+            <div className="text-[11px] font-bold uppercase tracking-widest text-slate-400">Company &amp; Trust</div>
             <ul className="space-y-2">
+              <li><Link href="/about" className="hover:text-white transition-colors">About Veyra AI</Link></li>
+              <li><Link href="/faq" className="hover:text-white transition-colors">Frequently Asked Questions</Link></li>
+              <li><Link href="/contact" className="hover:text-white transition-colors">Contact &amp; Support</Link></li>
               <li><Link href="/privacy" className="hover:text-white transition-colors">Privacy Policy</Link></li>
               <li><Link href="/terms" className="hover:text-white transition-colors">Terms of Service</Link></li>
-              <li><Link href="/about" className="hover:text-white transition-colors">About Veyra</Link></li>
-              <li><Link href="/settings" className="hover:text-white transition-colors">Data Retention Controls</Link></li>
             </ul>
           </div>
         </div>

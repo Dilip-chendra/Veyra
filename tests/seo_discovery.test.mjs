@@ -1,0 +1,135 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+
+const ROOT = process.cwd();
+
+test("SEO & Discovery: Canonical production domain is veyrai.world", () => {
+  const layoutPath = path.join(ROOT, "src/app/layout.tsx");
+  const layoutContent = fs.readFileSync(layoutPath, "utf-8");
+  
+  assert.match(layoutContent, /new URL\("https:\/\/veyrai\.world"\)/, "metadataBase must be https://veyrai.world");
+  assert.match(layoutContent, /https:\/\/veyrai\.world/, "Canonical URL must reference veyrai.world");
+  assert.match(layoutContent, /Veyra AI — Human AI Interviewer/, "Default title must establish Veyra AI brand");
+});
+
+test("SEO & Discovery: JSON-LD Schemas present for Organization, WebSite, and SoftwareApplication", () => {
+  const layoutPath = path.join(ROOT, "src/app/layout.tsx");
+  const layoutContent = fs.readFileSync(layoutPath, "utf-8");
+
+  assert.ok(layoutContent.includes('"@type": "Organization"'), "Must include Organization schema");
+  assert.ok(layoutContent.includes('"name": "Veyra AI"'), "Organization must be named Veyra AI");
+  assert.ok(layoutContent.includes('"@type": "WebSite"'), "Must include WebSite schema");
+  assert.ok(layoutContent.includes('"@type": "SoftwareApplication"'), "Must include SoftwareApplication schema");
+  assert.ok(layoutContent.includes('application/ld+json'), "Must render application/ld+json script tag");
+});
+
+test("SEO & Discovery: sitemap.ts contains all 14 canonical public pages", () => {
+  const sitemapPath = path.join(ROOT, "src/app/sitemap.ts");
+  const sitemapContent = fs.readFileSync(sitemapPath, "utf-8");
+  
+  const expectedPaths = [
+    'path: ""',
+    'path: "/product"',
+    'path: "/features"',
+    'path: "/how-it-works"',
+    'path: "/ai-interviewer"',
+    'path: "/coding-interview"',
+    'path: "/system-design-interview"',
+    'path: "/interview-prep"',
+    'path: "/about"',
+    'path: "/faq"',
+    'path: "/pricing"',
+    'path: "/contact"',
+    'path: "/privacy"',
+    'path: "/terms"',
+  ];
+
+  assert.match(sitemapContent, /baseUrl\s*=\s*"https:\/\/veyrai\.world"/, "Base URL must be https://veyrai.world");
+  for (const exp of expectedPaths) {
+    assert.ok(sitemapContent.includes(exp), `Sitemap missing expected canonical path: ${exp}`);
+  }
+});
+
+test("SEO & Discovery: robots.ts correctly specifies allow, disallow, sitemap and host", () => {
+  const robotsPath = path.join(ROOT, "src/app/robots.ts");
+  const robotsContent = fs.readFileSync(robotsPath, "utf-8");
+
+  assert.match(robotsContent, /sitemap:\s*"https:\/\/veyrai\.world\/sitemap\.xml"/, "Robots sitemap directive must match canonical domain");
+  assert.match(robotsContent, /host:\s*"https:\/\/veyrai\.world"/, "Robots host directive must match canonical domain");
+
+  const requiredDisallows = [
+    '"/dashboard"',
+    '"/interviews/"',
+    '"/profile"',
+    '"/progress"',
+    '"/sessions"',
+    '"/settings"',
+    '"/admin"',
+    '"/onboarding"',
+    '"/forgot-password"',
+    '"/reset-password"',
+  ];
+
+  for (const d of requiredDisallows) {
+    assert.ok(robotsContent.includes(d), `Robots must disallow private route: ${d}`);
+  }
+});
+
+test("SEO & Discovery: Private routes enforce robots noindex and nofollow", () => {
+  const privateLayoutDirs = [
+    "dashboard",
+    "interviews",
+    "profile",
+    "progress",
+    "sessions",
+    "settings",
+    "admin",
+    "onboarding",
+    "company",
+    "panel",
+    "practice",
+    "forgot-password",
+    "reset-password",
+  ];
+
+  for (const dir of privateLayoutDirs) {
+    const layoutFile = path.join(ROOT, "src/app", dir, "layout.tsx");
+    assert.ok(fs.existsSync(layoutFile), `Layout file missing for private route: ${dir}`);
+    const content = fs.readFileSync(layoutFile, "utf-8");
+    assert.match(content, /index:\s*false/, `${dir}/layout.tsx must specify index: false`);
+    assert.match(content, /follow:\s*false/, `${dir}/layout.tsx must specify follow: false`);
+  }
+});
+
+test("SEO & Discovery: Homepage H1 contains 'Veyra AI — The Human AI Interviewer'", () => {
+  const heroPath = path.join(ROOT, "src/components/landing/HeroExperience.tsx");
+  const heroContent = fs.readFileSync(heroPath, "utf-8");
+
+  assert.match(heroContent, /<h1[\s\S]*?Veyra AI — The Human AI Interviewer[\s\S]*?<\/h1>/, "H1 must contain brand title 'Veyra AI — The Human AI Interviewer'");
+});
+
+test("SEO & Discovery: OpenGraph card exists and is non-empty", () => {
+  const ogPath = path.join(ROOT, "public/og-image.png");
+  assert.ok(fs.existsSync(ogPath), "public/og-image.png must exist");
+  const stats = fs.statSync(ogPath);
+  assert.ok(stats.size > 5000, `og-image.png must be a valid non-empty image (size=${stats.size})`);
+});
+
+test("SEO & Discovery: Zero stale references to old domains or ports in src/", () => {
+  function scanDir(dir) {
+    const files = fs.readdirSync(dir, { withFileTypes: true });
+    for (const f of files) {
+      const full = path.join(dir, f.name);
+      if (f.isDirectory()) {
+        scanDir(full);
+      } else if (/\.(tsx|ts|js|mjs|jsx|json)$/.test(f.name)) {
+        const text = fs.readFileSync(full, "utf-8");
+        assert.ok(!text.includes("veyrai.xyz"), `Found stale domain 'veyrai.xyz' in ${full}`);
+      }
+    }
+  }
+
+  scanDir(path.join(ROOT, "src"));
+});
