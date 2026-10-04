@@ -1,0 +1,160 @@
+import type { UnderstandingResult } from "./conversationUnderstandingService.ts";
+
+export type StrategyAction =
+  | "ACKNOWLEDGE_AND_CONTINUE"
+  | "ASK_FOLLOW_UP"
+  | "CLARIFY"
+  | "REPEAT_QUESTION"
+  | "CORRECT_CONTEXT"
+  | "ANSWER_META_QUESTION"
+  | "REDIRECT"
+  | "CHALLENGE_REASONING"
+  | "PROBE_DEPTH"
+  | "MOVE_TO_NEXT_TOPIC"
+  | "PAUSE"
+  | "END_INTERVIEW";
+
+export interface StrategyDecision {
+  action: StrategyAction;
+  directive: string;
+  targetFocus: string;
+  shouldAdvanceStage: boolean;
+  behaviorMode: "QUESTIONING" | "ENCOURAGING" | "CHALLENGING" | "CLARIFYING" | "LISTENING" | "INTRODUCING";
+}
+
+export class InterviewStrategyEngine {
+  /**
+   * Decides what the interviewer should do next based on candidate understanding and interview trajectory.
+   * Answers: "What should the interviewer do next?" NOT "What fixed question comes next?"
+   */
+  public static decideNextStep(
+    understanding: UnderstandingResult,
+    currentQuestion: string,
+    historyLength: number,
+    timeRemainingSeconds: number
+  ): StrategyDecision {
+    if (timeRemainingSeconds <= 30) {
+      return {
+        action: "END_INTERVIEW",
+        directive: "Conclude the interview warmly, thank candidate, and explain next steps.",
+        targetFocus: "conclusion",
+        shouldAdvanceStage: true,
+        behaviorMode: "INTRODUCING",
+      };
+    }
+
+    switch (understanding.intent) {
+      case "greeting":
+        return {
+          action: "ACKNOWLEDGE_AND_CONTINUE",
+          directive: "Acknowledge greeting cordially and return cleanly to the active technical question.",
+          targetFocus: currentQuestion,
+          shouldAdvanceStage: false,
+          behaviorMode: "INTRODUCING",
+        };
+
+      case "meta_question":
+        return {
+          action: "ANSWER_META_QUESTION",
+          directive: "Directly and authentically answer the candidate's question about the role/process, then invite them back to the active problem.",
+          targetFocus: understanding.candidateQuery || "interviewer_role",
+          shouldAdvanceStage: false,
+          behaviorMode: "CLARIFYING",
+        };
+
+      case "repeat_request":
+        return {
+          action: "REPEAT_QUESTION",
+          directive: "State 'Sure.' and repeat or clearly rephrase the previous question without judgment.",
+          targetFocus: currentQuestion,
+          shouldAdvanceStage: false,
+          behaviorMode: "QUESTIONING",
+        };
+
+      case "clarification":
+      case "question_back":
+        return {
+          action: "CLARIFY",
+          directive: "Provide crisp architectural context for the ambiguity they raised, then ask how they would proceed with that assumption.",
+          targetFocus: "clarification",
+          shouldAdvanceStage: false,
+          behaviorMode: "CLARIFYING",
+        };
+
+      case "correction":
+      case "disagreement":
+        return {
+          action: "CORRECT_CONTEXT",
+          directive: "Acknowledge the candidate's correction respectfully and adjust the discussion based on their corrected premise.",
+          targetFocus: "corrected_premise",
+          shouldAdvanceStage: false,
+          behaviorMode: "QUESTIONING",
+        };
+
+      case "off_topic":
+        return {
+          action: "REDIRECT",
+          directive: "Politely acknowledge what they shared (e.g. background or education), explain what the technical problem was asking, and restate it.",
+          targetFocus: currentQuestion,
+          shouldAdvanceStage: false,
+          behaviorMode: "CLARIFYING",
+        };
+
+      case "thinking":
+      case "pause":
+        return {
+          action: "PAUSE",
+          directive: "Encourage candidate to take a moment to formulate their thoughts.",
+          targetFocus: "thinking_time",
+          shouldAdvanceStage: false,
+          behaviorMode: "LISTENING",
+        };
+
+      case "skip_request":
+        return {
+          action: "MOVE_TO_NEXT_TOPIC",
+          directive: "Acknowledge the skip cleanly and transition to the next technical area.",
+          targetFocus: "next_domain",
+          shouldAdvanceStage: true,
+          behaviorMode: "QUESTIONING",
+        };
+
+      case "end_request":
+        return {
+          action: "END_INTERVIEW",
+          directive: "Politely accept the candidate's request to conclude the session.",
+          targetFocus: "conclusion",
+          shouldAdvanceStage: true,
+          behaviorMode: "INTRODUCING",
+        };
+
+      case "answer":
+      default:
+        if (understanding.answerCompleteness === "complete") {
+          return {
+            action: historyLength > 6 ? "MOVE_TO_NEXT_TOPIC" : "CHALLENGE_REASONING",
+            directive: "Acknowledge the thorough answer, challenge a scaling bottleneck or failure mode, or move to next stage.",
+            targetFocus: "tradeoffs_and_resilience",
+            shouldAdvanceStage: historyLength > 6,
+            behaviorMode: "CHALLENGING",
+          };
+        } else if (understanding.answerCompleteness === "partial") {
+          return {
+            action: "PROBE_DEPTH",
+            directive: "Drill deeper into the specific component or mechanism they outlined.",
+            targetFocus: "deep_probe",
+            shouldAdvanceStage: false,
+            behaviorMode: "QUESTIONING",
+          };
+        } else {
+          return {
+            action: "ASK_FOLLOW_UP",
+            directive: "Ask a targeted follow-up question to help candidate unpack their solution.",
+            targetFocus: currentQuestion,
+            shouldAdvanceStage: false,
+            behaviorMode: "QUESTIONING",
+          };
+        }
+    }
+  }
+}

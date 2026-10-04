@@ -41,7 +41,12 @@ export class AIProviderRouter {
   }
 
   public static isFreeOnly(): boolean {
-    return process.env.FREE_ONLY === "true";
+    return (
+      process.env.STRICT_FREE_MODE === "true" ||
+      process.env.FREE_ONLY === "true" ||
+      process.env.AI_FREE_ONLY === "true" ||
+      process.env.NODE_ENV === "production"
+    );
   }
 
   public static recordFailure(provider: string, isRateLimit = false) {

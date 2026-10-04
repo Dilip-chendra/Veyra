@@ -1,0 +1,170 @@
+import { AIProviderRouter } from "./aiProviderRouter.ts";
+
+export type ConversationalIntent =
+  | "answer"
+  | "clarification"
+  | "repeat_request"
+  | "meta_question"
+  | "greeting"
+  | "correction"
+  | "disagreement"
+  | "thinking"
+  | "pause"
+  | "off_topic"
+  | "question_back"
+  | "skip_request"
+  | "end_request"
+  | "unknown";
+
+export interface UnderstandingResult {
+  intent: ConversationalIntent;
+  meaning: string;
+  answerCompleteness: "none" | "partial" | "complete";
+  confidence: number;
+  entities: string[];
+  shouldAdvanceInterview: boolean;
+  shouldAskFollowUp: boolean;
+  shouldRepeatQuestion: boolean;
+  candidateQuery?: string | null;
+}
+
+export interface UnderstandingInput {
+  candidateTranscript: string;
+  conversationHistory: { role: string; speaker: string; text: string }[];
+  candidateProfile?: any;
+  currentInterviewState?: string;
+  currentQuestion: string;
+  interviewType?: string;
+}
+
+export class ConversationUnderstandingService {
+  /**
+   * Evaluates the candidate's spoken utterance in context of current question and interview history.
+   * Internal decision data only - NEVER spoken to candidate.
+   */
+  public static async understandUtterance(input: UnderstandingInput): Promise<UnderstandingResult> {
+    const transcript = input.candidateTranscript.trim();
+    if (!transcript) {
+      return {
+        intent: "thinking",
+        meaning: "Candidate remained silent or paused",
+        answerCompleteness: "none",
+        confidence: 0.9,
+        entities: [],
+        shouldAdvanceInterview: false,
+        shouldAskFollowUp: false,
+        shouldRepeatQuestion: false,
+      };
+    }
+
+    const systemPrompt = `You are the real-time cognitive evaluation engine for Veyra AI Human Interviewer.
+Your role is to classify the candidate's spoken utterance into precise semantic intent and meaning.
+
+CURRENT INTERVIEW CONTEXT:
+- Active Question Asked to Candidate: "${input.currentQuestion}"
+- Interview Type: ${input.interviewType || "TECHNICAL"}
+${input.candidateProfile?.targetRole ? `- Candidate Target Role: ${input.candidateProfile.targetRole}` : ""}
+
+INTENT DEFINITIONS:
+- "greeting": Casual pleasantries ("Hello", "Hi", "Good morning", "How are you?").
+- "meta_question": Inquiries about the interviewer, process, identity, or AI ("Who are you?", "What is your task?", "Why should I answer?", "Are you an AI?").
+- "repeat_request": Asking to repeat or rephrase the question ("Can you repeat that?", "Didn't hear you", "Say again").
+- "clarification": Asking for clarification on terms ("What do you mean by high availability?", "Are you referring to throughput?").
+- "question_back": Asking the interviewer a technical or context question before answering.
+- "correction" / "disagreement": Correcting something previously stated or challenging an assumption.
+- "off_topic": Unrelated response (e.g. answering with college name/background when asked an architectural question).
+- "thinking" / "skip_request" / "end_request": Expressing needing time, skipping, or wishing to conclude.
+- "answer": An actual attempt to address the question (can be partial, complete, or superficial).
+
+OUTPUT STRICT JSON ONLY:
+{
+  "intent": "answer" | "clarification" | "repeat_request" | "meta_question" | "greeting" | "correction" | "disagreement" | "thinking" | "off_topic" | "question_back" | "skip_request" | "end_request" | "unknown",
+  "meaning": "1-sentence summary of what the candidate expressed",
+  "answerCompleteness": "none" | "partial" | "complete",
+  "confidence": 0.0 to 1.0,
+  "entities": ["any technical technologies, frameworks, or concepts mentioned"],
+  "shouldAdvanceInterview": true | false,
+  "shouldAskFollowUp": true | false,
+  "shouldRepeatQuestion": true | false,
+  "candidateQuery": "The exact question asked by candidate if any, otherwise null"
+}`;
+
+    try {
+      const res = await AIProviderRouter.executeChat({
+        task: "FAST_INTERVIEW_TURN",
+        systemPrompt,
+        userPrompt: `Analyze candidate utterance: "${transcript}"`,
+        temperature: 0.1,
+        maxTokens: 400,
+        jsonMode: true,
+      });
+
+      const content = typeof res.content === "string" ? res.content : JSON.stringify(res.content);
+      const clean = content.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+      const parsed = JSON.parse(clean);
+
+      return {
+        intent: parsed.intent || "answer",
+        meaning: parsed.meaning || "Candidate gave response to question",
+        answerCompleteness: parsed.answerCompleteness || (parsed.intent === "answer" ? "partial" : "none"),
+        confidence: typeof parsed.confidence === "number" ? parsed.confidence : 0.85,
+        entities: Array.isArray(parsed.entities) ? parsed.entities : [],
+        shouldAdvanceInterview: Boolean(parsed.shouldAdvanceInterview),
+        shouldAskFollowUp: Boolean(parsed.shouldAskFollowUp),
+        shouldRepeatQuestion: Boolean(parsed.shouldRepeatQuestion || parsed.intent === "repeat_request"),
+        candidateQuery: parsed.candidateQuery || null,
+      };
+    } catch (err) {
+      // Deterministic semantic fallback
+      const lower = transcript.toLowerCase();
+      if (/^(hello|hi|hey|good morning|how are you|how'?s it going)\b/i.test(lower)) {
+        return {
+          intent: "greeting",
+          meaning: "Candidate greeted the interviewer",
+          answerCompleteness: "none",
+          confidence: 0.95,
+          entities: [],
+          shouldAdvanceInterview: false,
+          shouldAskFollowUp: false,
+          shouldRepeatQuestion: false,
+        };
+      }
+      if (/^(what is your task|who are you|what are you|why should i answer|are you ai)\b/i.test(lower)) {
+        return {
+          intent: "meta_question",
+          meaning: "Candidate asked about the interviewer's role or identity",
+          answerCompleteness: "none",
+          confidence: 0.95,
+          entities: [],
+          shouldAdvanceInterview: false,
+          shouldAskFollowUp: false,
+          shouldRepeatQuestion: false,
+          candidateQuery: transcript,
+        };
+      }
+      if (/\b(repeat|say that again|what was the question|rephrase)\b/i.test(lower)) {
+        return {
+          intent: "repeat_request",
+          meaning: "Candidate asked to repeat the question",
+          answerCompleteness: "none",
+          confidence: 0.95,
+          entities: [],
+          shouldAdvanceInterview: false,
+          shouldAskFollowUp: false,
+          shouldRepeatQuestion: true,
+        };
+      }
+
+      return {
+        intent: "answer",
+        meaning: "Candidate provided technical statement",
+        answerCompleteness: "partial",
+        confidence: 0.7,
+        entities: [],
+        shouldAdvanceInterview: true,
+        shouldAskFollowUp: true,
+        shouldRepeatQuestion: false,
+      };
+    }
+  }
+}
