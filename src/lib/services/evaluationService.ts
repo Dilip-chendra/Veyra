@@ -1,4 +1,4 @@
-import { InterviewReportData, QuestionBreakdownItem } from "@/types";
+import type { InterviewReportData, QuestionBreakdownItem } from "../../types/index.ts";
 
 export class EvaluationService {
   public static generateReport(
@@ -13,29 +13,47 @@ export class EvaluationService {
     const totalWords = candidateTurns.reduce((acc, t) => acc + t.text.split(/\s+/).length, 0);
     const avgWordsPerTurn = candidateTurns.length > 0 ? Math.round(totalWords / candidateTurns.length) : 0;
 
-    // Build question-by-question breakdown
+    // Build question-by-question breakdown using chronological turn association
     const questionBreakdown: QuestionBreakdownItem[] = [];
-    for (let i = 0; i < interviewerTurns.length; i++) {
-      const q = interviewerTurns[i];
-      const a = candidateTurns[i] || { text: "No answer recorded or skipped.", timestampSeconds: q.timestampSeconds + 10 };
-      const words = a.text.split(/\s+/).length;
+    const interviewerIndices: number[] = [];
+    for (let i = 0; i < history.length; i++) {
+      if (history[i].role === "interviewer") {
+        interviewerIndices.push(i);
+      }
+    }
+
+    for (let k = 0; k < interviewerIndices.length; k++) {
+      const qIdx = interviewerIndices[k];
+      const nextQIdx = k + 1 < interviewerIndices.length ? interviewerIndices[k + 1] : history.length;
+      const q = history[qIdx];
+
+      // Collect all candidate turns answering this question
+      const answersForThisQuestion = history
+        .slice(qIdx + 1, nextQIdx)
+        .filter(h => h.role === "candidate");
+
+      const answerText = answersForThisQuestion.map(a => a.text).join(" ").trim() || "No answer recorded or skipped.";
+      const lastAnswerTimestamp = answersForThisQuestion.length > 0
+        ? answersForThisQuestion[answersForThisQuestion.length - 1].timestampSeconds
+        : (q.timestampSeconds || 0) + 10;
+      const words = answerText.split(/\s+/).filter(Boolean).length;
 
       // Extract a verbatim snippet
-      const sentences = a.text.split(/[.!?]/).filter(s => s.trim().length > 15);
-      const verbatimQuote = sentences[0]?.trim() || a.text.slice(0, 100);
+      const sentences = answerText.split(/[.!?]/).filter(s => s.trim().length > 15);
+      const verbatimQuote = sentences[0]?.trim() || answerText.slice(0, 100);
 
-      const isDeep = words > 60 && (a.text.includes("because") || a.text.includes("trade-off"));
+      const isDeep = words > 60 && (answerText.includes("because") || answerText.includes("trade-off"));
       const isWeak = words < 20;
 
       questionBreakdown.push({
-        stage: i === 0 ? "Introduction" : i < interviewerTurns.length - 1 ? "Technical Deep Dive" : "Closing",
+        stage: k === 0 ? "Introduction" : k < interviewerIndices.length - 1 ? "Technical Deep Dive" : "Closing",
         question: q.text,
-        answerSummary: a.text.length > 140 ? a.text.slice(0, 140) + "..." : a.text,
+        answerSummary: answerText.length > 140 ? answerText.slice(0, 140) + "..." : answerText,
         verbatimQuote: `"${verbatimQuote}"`,
         demonstratedCompetency: isDeep ? "Concrete architectural reasoning with causal justification" : "General conceptual familiarity",
         gapsIdentified: isWeak ? "Brief or high-level response requiring interviewer probing" : "None significant in this exchange",
         recommendedPractice: isWeak ? "Practice structuring answers with the STAR or PREP framework (Point, Reason, Example, Point)." : "Continue validating architectural choices against quantitative benchmarks.",
-        turnPacingSeconds: Math.max(10, (a.timestampSeconds || 0) - (q.timestampSeconds || 0)),
+        turnPacingSeconds: Math.max(10, lastAnswerTimestamp - (q.timestampSeconds || 0)),
       });
     }
 

@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { PhotorealisticAvatar } from "@/components/avatar/PhotorealisticAvatar";
 import { CodeEditorPane } from "@/components/coding/CodeEditorPane";
 import { SystemDesignCanvas } from "@/components/whiteboard/SystemDesignCanvas";
-import { VoiceController, playWebAudioChime } from "@/components/voice/VoiceController";
+import { VoiceController, playWebAudioChime, SpeechEvent } from "@/components/voice/VoiceController";
 import { TimerDisplay } from "./TimerDisplay";
 import { LiveTranscript, TranscriptItem } from "./LiveTranscript";
 import { HumanTakeoverBar } from "./HumanTakeoverBar";
@@ -85,6 +85,10 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   const [isAiSpeaking, setIsAiSpeaking] = useState<boolean>(false);
   const [isWelcomePlaying, setIsWelcomePlaying] = useState<boolean>(false);
   const [speechTextToPlay, setSpeechTextToPlay] = useState<string | null>(null);
+  const [speechEvent, setSpeechEvent] = useState<SpeechEvent | null>(null);
+  const activeTurnIdRef = useRef<string | null>(null);
+  const currentAbortControllerRef = useRef<AbortController | null>(null);
+  const turnRecoveryTimerRef = useRef<NodeJS.Timeout | null>(null);
   const [textInput, setTextInput] = useState<string>("");
   const [isProcessingTurn, setIsProcessingTurn] = useState<boolean>(false);
 
@@ -172,6 +176,8 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
       (window as unknown as { __veyraResumeAudio?: () => Promise<void> }).__veyraResumeAudio?.();
     } catch {}
 
+    const initTurnId = `init_${Date.now()}`;
+    activeTurnIdRef.current = initTurnId;
     setHasStartedSession(true);
     setIsWelcomePlaying(true);
     sessionStartTimeRef.current = Date.now();
@@ -179,6 +185,11 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
     setEmotion("warm");
     setGaze("CANDIDATE");
     setIsAiSpeaking(true);
+    setSpeechEvent({
+      turnId: initTurnId,
+      text: initialQuestion,
+      timestamp: Date.now(),
+    });
     setSpeechTextToPlay(initialQuestion);
   };
 
@@ -186,6 +197,31 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   const [pipelineState, setPipelineState] = useState<
     "WAITING_FOR_CANDIDATE" | "CANDIDATE_SPEAKING" | "UNDERSTANDING" | "RESPONDING" | "TTS_PLAYING" | "INTERRUPTED"
   >("WAITING_FOR_CANDIDATE");
+
+  // Handle Interview Timer Expiry Gracefully
+  const handleTimeExpired = useCallback(() => {
+    console.log("[LiveRoom] Interview duration expired. Prompting wrap-up.");
+    const wrapupTurnId = `expired_${Date.now()}`;
+    const wrapupText = "Our scheduled interview time is up. Please wrap up any final thoughts, or click End Interview when you are ready to view your evaluation report.";
+    setTranscript(prev => [
+      ...prev,
+      {
+        id: wrapupTurnId,
+        role: "interviewer",
+        speaker: currentInterviewerName,
+        text: wrapupText,
+        timestampSeconds: Math.max(0, Math.floor((Date.now() - sessionStartTimeRef.current) / 1000)),
+      },
+    ]);
+    setSpeechEvent({
+      turnId: wrapupTurnId,
+      text: wrapupText,
+      timestamp: Date.now(),
+    });
+    setSpeechTextToPlay(wrapupText);
+    setIsAiSpeaking(true);
+    setBehaviorState("QUESTIONING");
+  }, [currentInterviewerName]);
 
   // 4. Process Candidate Answer & Invoke Turn API
   const handleCandidateAnswer = useCallback(
@@ -199,6 +235,22 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
       const trimmed = answerText.trim();
       if (!trimmed || isProcessingTurn) return;
 
+      // Abort any in-flight turn fetch to prevent stale responses
+      if (currentAbortControllerRef.current) {
+        currentAbortControllerRef.current.abort();
+        currentAbortControllerRef.current = null;
+      }
+      if (turnRecoveryTimerRef.current) {
+        clearTimeout(turnRecoveryTimerRef.current);
+        turnRecoveryTimerRef.current = null;
+      }
+
+      const turnId = `turn_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      activeTurnIdRef.current = turnId;
+
+      const controller = new AbortController();
+      currentAbortControllerRef.current = controller;
+
       setIsProcessingTurn(true);
       setPipelineState("UNDERSTANDING");
       setBehaviorState("THINKING");
@@ -206,9 +258,11 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
       setGaze("UP_THINKING");
 
       // Auto-recovery timeout in case network stalls (15s)
-      const recoveryTimer = setTimeout(() => {
-        setIsProcessingTurn(false);
-        setPipelineState("WAITING_FOR_CANDIDATE");
+      turnRecoveryTimerRef.current = setTimeout(() => {
+        if (activeTurnIdRef.current === turnId) {
+          setIsProcessingTurn(false);
+          setPipelineState("WAITING_FOR_CANDIDATE");
+        }
       }, 15000);
 
       // Compute REAL elapsed seconds since session start
@@ -229,6 +283,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
         const res = await fetch(`/api/interviews/${interviewId}/turn`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
           body: JSON.stringify({
             candidateAnswer: trimmed,
             elapsedSeconds: realElapsedSeconds,
@@ -237,11 +292,20 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
           }),
         });
 
+        // If turn was superseded while fetch was in flight, discard response
+        if (activeTurnIdRef.current !== turnId) {
+          console.log("[LiveRoom] Dropping response for superseded turn:", turnId);
+          return;
+        }
+
         if (!res.ok) {
           throw new Error("Failed to evaluate turn");
         }
 
         const data: InterviewTurnResponse = await res.json();
+
+        // Check again after JSON parsing
+        if (activeTurnIdRef.current !== turnId) return;
 
         // Anti-JSON Guard for Spoken Question: Guarantee clean natural speech
         let cleanSpokenText = data.question;
@@ -264,6 +328,11 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
         // Speak immediately — no artificial delay
         setPipelineState("TTS_PLAYING");
         setIsAiSpeaking(true);
+        setSpeechEvent({
+          turnId,
+          text: cleanSpokenText,
+          timestamp: Date.now(),
+        });
         setSpeechTextToPlay(cleanSpokenText);
 
         // Add to transcript
@@ -277,14 +346,29 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
             timestampSeconds: realElapsedSeconds + 1,
           },
         ]);
-      } catch (err) {
+      } catch (err: any) {
+        if (controller.signal.aborted || activeTurnIdRef.current !== turnId) {
+          console.log("[LiveRoom] Turn aborted or superseded; skipping error state");
+          return;
+        }
         console.error("[LiveRoom] Turn processing error:", err);
         setBehaviorState("QUESTIONING");
         setEmotion("curious");
-        setSpeechTextToPlay("I apologize, I had trouble processing that. Could you please repeat your response?");
+        const fallbackText = "I apologize, I had trouble processing that. Could you please repeat your response?";
+        setSpeechEvent({
+          turnId: `err_${Date.now()}`,
+          text: fallbackText,
+          timestamp: Date.now(),
+        });
+        setSpeechTextToPlay(fallbackText);
       } finally {
-        clearTimeout(recoveryTimer);
-        setIsProcessingTurn(false);
+        if (activeTurnIdRef.current === turnId) {
+          if (turnRecoveryTimerRef.current) {
+            clearTimeout(turnRecoveryTimerRef.current);
+            turnRecoveryTimerRef.current = null;
+          }
+          setIsProcessingTurn(false);
+        }
       }
     },
     [interviewId, isProcessingTurn, currentInterviewerName]
@@ -344,9 +428,19 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   }, []);
 
   const handleInterruption = () => {
+    if (currentAbortControllerRef.current) {
+      currentAbortControllerRef.current.abort();
+      currentAbortControllerRef.current = null;
+    }
+    if (turnRecoveryTimerRef.current) {
+      clearTimeout(turnRecoveryTimerRef.current);
+      turnRecoveryTimerRef.current = null;
+    }
+    activeTurnIdRef.current = null;
     setIsAiSpeaking(false);
     setIsWelcomePlaying(false);
     setSpeechTextToPlay(null);
+    setSpeechEvent(null);
     setBehaviorState("LISTENING");
     setEmotion("attentive");
     setGaze("CANDIDATE");
@@ -435,7 +529,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
 
         {/* Right Tools: Timer & End Session */}
         <div className="flex items-center gap-2 sm:gap-4 order-2 sm:order-3">
-          <TimerDisplay initialMinutes={durationMinutes} onTimeExpired={() => {}} />
+          <TimerDisplay initialMinutes={durationMinutes} onTimeExpired={handleTimeExpired} />
 
           <button
             onClick={() => setIsTranscriptOpen(!isTranscriptOpen)}
@@ -718,6 +812,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
               setIsAiSpeaking(false);
               setIsWelcomePlaying(false);
               setSpeechTextToPlay(null);
+              setSpeechEvent(null);
               setPipelineState("WAITING_FOR_CANDIDATE");
               setBehaviorState("LISTENING");
               setEmotion("attentive");
@@ -725,6 +820,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
             }}
             onAnalyserReady={setAudioAnalyser}
             speechTextToPlay={speechTextToPlay}
+            speechEvent={speechEvent}
             interviewerGender={gender}
             onTriggerReplayRef={triggerReplayRef}
           />

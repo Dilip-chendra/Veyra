@@ -1,0 +1,52 @@
+name: Veyra Production CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma Client
+        run: npx prisma generate
+
+      - name: Run ESLint
+        run: npm run lint
+
+      - name: Run Test Suite
+        env:
+          AUTH_SECRET: "ci_secret_super_secure_testing_token_minimum_32_chars_long_xyz"
+          DATABASE_URL: "postgresql://ci_user:ci_password@localhost:5432/ci_db"
+          STRICT_FREE_MODE: "true"
+          FREE_ONLY: "true"
+          PAYMENT_REQUIRED: "false"
+        run: |
+          echo "AUTH_SECRET=\"ci_secret_super_secure_testing_token_minimum_32_chars_long_xyz\"" > .env
+          echo "DATABASE_URL=\"postgresql://ci_user:ci_password@localhost:5432/ci_db\"" >> .env
+          echo "STRICT_FREE_MODE=true" >> .env
+          echo "FREE_ONLY=true" >> .env
+          echo "PAYMENT_REQUIRED=false" >> .env
+          npm test
+
+      - name: Verify Production Next.js Build
+        env:
+          AUTH_SECRET: "ci_secret_super_secure_testing_token_minimum_32_chars_long_xyz"
+          DATABASE_URL: "postgresql://ci_user:ci_password@localhost:5432/ci_db"
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: npm run build

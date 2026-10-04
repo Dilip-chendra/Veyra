@@ -5,7 +5,7 @@ async function testRelayAudioRoundtrip() {
   const directTTS = await fetch('https://api.cartesia.ai/tts/sse', {
     method: 'POST',
     headers: {
-      'X-API-Key': 'sk_car_6iPS2Q73YiohjWpeNHHM8t',
+      'X-API-Key': process.env.CARTESIA_API_KEY || '',
       'Cartesia-Version': '2024-06-10',
       'Content-Type': 'application/json'
     },

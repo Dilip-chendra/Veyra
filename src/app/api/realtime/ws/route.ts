@@ -5,24 +5,26 @@ export const runtime = "nodejs";
 /**
  * Realtime WebSocket Route Handler
  * 
- * Supports WebSocket handshake on Vercel Functions WebSocket Beta.
- * When accessed via HTTP GET without upgrade, returns connection descriptor.
+ * In serverless environments, bidirectional WebSockets must connect to an active
+ * persistent relay. Returning bare HTTP 101 without socket binding is strictly prohibited.
  */
 export async function GET(req: NextRequest) {
   const upgradeHeader = req.headers.get("upgrade");
   if (upgradeHeader?.toLowerCase() === "websocket") {
-    // In Vercel WebSocket beta or supported environments, the upgrade is handled
-    return new Response(null, {
-      status: 101,
-      headers: {
-        Upgrade: "websocket",
-        Connection: "Upgrade",
-      },
-    });
+    return new Response(
+      JSON.stringify({
+        error: "Upgrade Required. Direct WebSocket connections require an active persistent relay.",
+        code: "WEBSOCKET_RELAY_REQUIRED",
+      }),
+      {
+        status: 426,
+        headers: { "Content-Type": "application/json" },
+      }
+    );
   }
 
   return NextResponse.json({
-    message: "Realtime WebSocket endpoint. Connect with wss:// protocol.",
+    message: "Realtime WebSocket gateway. Connect with wss:// protocol to the active relay.",
     protocol: "RealtimeInterviewTransport",
     status: "active",
   });

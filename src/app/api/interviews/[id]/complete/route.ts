@@ -103,28 +103,34 @@ export async function POST(
       },
     });
 
-    // Generate and save Training Plan
-    const trainingData = TrainingEngine.generateTrainingPlan(interview.role, reportData.gaps);
-    const plan = await db.trainingPlan.create({
-      data: {
-        userId: session.userId,
-        interviewId: interview.id,
-        title: trainingData.title,
-        summary: trainingData.summary,
-        targetGaps: JSON.stringify(trainingData.targetGaps),
-        status: "ACTIVE",
-      },
+    // Generate and save Training Plan (Idempotent: do not duplicate if already generated)
+    let plan = await db.trainingPlan.findFirst({
+      where: { interviewId: interview.id },
     });
 
-    for (const ex of trainingData.exercises) {
-      await db.trainingExercise.create({
+    if (!plan) {
+      const trainingData = TrainingEngine.generateTrainingPlan(interview.role, reportData.gaps);
+      plan = await db.trainingPlan.create({
         data: {
-          trainingPlanId: plan.id,
-          title: ex.title,
-          exerciseType: ex.exerciseType,
-          content: ex.content,
+          userId: session.userId,
+          interviewId: interview.id,
+          title: trainingData.title,
+          summary: trainingData.summary,
+          targetGaps: JSON.stringify(trainingData.targetGaps),
+          status: "ACTIVE",
         },
       });
+
+      for (const ex of trainingData.exercises) {
+        await db.trainingExercise.create({
+          data: {
+            trainingPlanId: plan.id,
+            title: ex.title,
+            exerciseType: ex.exerciseType,
+            content: ex.content,
+          },
+        });
+      }
     }
 
     // Update interview status to COMPLETED
@@ -139,10 +145,12 @@ export async function POST(
     // Send transactional completion email via Resend
     let emailSent = false;
     let emailId: string | null = null;
-    if (process.env.RESEND_API_KEY) {
+    const user = await db.user.findUnique({ where: { id: session.userId } });
+    const targetEmail = user?.email || session.email;
+    const baseUrl = process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || "https://veyra-three-mu.vercel.app";
+
+    if (process.env.RESEND_API_KEY && targetEmail) {
       try {
-        const user = await db.user.findUnique({ where: { id: session.userId } });
-        const targetEmail = user?.email || "dilip.madagari@gmail.com";
         console.log(`[Interview Complete] Sending scorecard email to ${targetEmail} via Resend...`);
         
         emailId = await AIProviderRouter.sendTransactionalEmail({
@@ -168,7 +176,7 @@ export async function POST(
               </div>
 
               <div style="text-align: center; margin: 30px 0;">
-                <a href="http://localhost:3000/interviews/${interview.id}/report" style="background-color: #4f46e5; color: #ffffff; padding: 12px 28px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 15px; display: inline-block;">View Full Scorecard & Training Plan</a>
+                <a href="${baseUrl}/interviews/${interview.id}/report" style="background-color: #4f46e5; color: #ffffff; padding: 12px 28px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 15px; display: inline-block;">View Full Scorecard & Training Plan</a>
               </div>
 
               <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 24px 0;" />

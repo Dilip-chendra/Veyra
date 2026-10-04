@@ -1,4 +1,4 @@
-import type { TrainingPlanData } from "@/types";
+import type { TrainingPlanData } from "../../types/index.ts";
 
 export class TrainingEngine {
   public static generateTrainingPlan(

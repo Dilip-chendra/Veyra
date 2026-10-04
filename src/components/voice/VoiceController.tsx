@@ -16,6 +16,12 @@ import { useCartesiaSTT } from "@/hooks/useCartesiaSTT";
  * NO fallback to fake voice.
  */
 
+export interface SpeechEvent {
+  turnId: string;
+  text: string;
+  timestamp: number;
+}
+
 interface VoiceControllerProps {
   onCandidateSpeechStart?: () => void;
   onCandidateSpeechEnd?: (transcript: string) => void;
@@ -26,6 +32,7 @@ interface VoiceControllerProps {
   onAiSpeechEnd?: () => void;
   onAnalyserReady?: (analyser: AnalyserNode) => void;
   speechTextToPlay?: string | null;
+  speechEvent?: SpeechEvent | null;
   interviewerPace?: "slow" | "medium" | "fast";
   interviewerGender?: "female" | "male";
   onTriggerReplayRef?: React.MutableRefObject<(() => void) | null>;
@@ -68,12 +75,14 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
   onAiSpeechEnd,
   onAnalyserReady,
   speechTextToPlay = null,
+  speechEvent = null,
   interviewerGender = "female",
   onTriggerReplayRef,
 }) => {
   const [micError, setMicError] = useState<string | null>(null);
   const [ttsError, setTtsError] = useState<string | null>(null);
   const lastSpokenTextRef = useRef<string | null>(null);
+  const lastPlayedTurnIdRef = useRef<string | null>(null);
   const isAiSpeakingRef = useRef(isAiSpeaking);
   const isWelcomePlayingRef = useRef(isWelcomePlaying);
 
@@ -224,13 +233,19 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
   // (Cartesia plays through AudioContext — we can tap the destination for analysis)
   // For now, analyser is not critical for the photo-based avatar, so we skip it
 
-  // ── Play speech when speechTextToPlay changes ─────────────────────────
+  // ── Play speech when speechEvent or speechTextToPlay changes ─────────
   useEffect(() => {
-    if (!speechTextToPlay) return;
-    lastSpokenTextRef.current = speechTextToPlay;
-    speak(speechTextToPlay, interviewerGender);
+    if (speechEvent && speechEvent.text) {
+      if (lastPlayedTurnIdRef.current === speechEvent.turnId) return;
+      lastPlayedTurnIdRef.current = speechEvent.turnId;
+      lastSpokenTextRef.current = speechEvent.text;
+      speak(speechEvent.text, interviewerGender);
+    } else if (speechTextToPlay) {
+      lastSpokenTextRef.current = speechTextToPlay;
+      speak(speechTextToPlay, interviewerGender);
+    }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [speechTextToPlay]);
+  }, [speechEvent, speechTextToPlay]);
 
   // ── Expose Replay function ────────────────────────────────────────────
   useEffect(() => {

@@ -2,7 +2,7 @@ import { SignJWT, jwtVerify } from "jose";
 import bcrypt from "bcryptjs";
 import type { UserSession, UserRole } from "../types/index.ts";
 
-import { EnvConfig } from "./config/env";
+import { EnvConfig } from "./config/env.ts";
 
 function getJwtSecret(): Uint8Array {
   return new TextEncoder().encode(EnvConfig.getAuthSecret());
