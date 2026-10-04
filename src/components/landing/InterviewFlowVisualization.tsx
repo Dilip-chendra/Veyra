@@ -9,7 +9,7 @@ export function InterviewFlowVisualization() {
     <section className="py-28 px-5 sm:px-8 lg:px-12 max-w-7xl mx-auto w-full relative z-10 bg-transparent">
       <div className="text-center mb-16 space-y-4">
         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400 border border-white/10 bg-white/[0.02]">
-          05 / Methodological Divergence
+          04 / Methodological Divergence
         </div>
         <h2 className="text-3xl sm:text-5xl font-black text-white tracking-tight leading-tight max-w-4xl mx-auto uppercase">
           THE CONVEYOR BELT VS.{" "}

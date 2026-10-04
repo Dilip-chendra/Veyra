@@ -10,7 +10,7 @@ export function ProjectDefenseScene() {
       <div className="text-center mb-16 space-y-4">
         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-[0.2em] text-indigo-400 border border-indigo-500/20 bg-indigo-500/[0.05]">
           <span className="w-1.5 h-1.5 rounded-full bg-indigo-400" />
-          10 / Real Repository Defense
+          09 / Real Repository Defense
         </div>
         <h2 className="text-3xl sm:text-5xl font-black text-white tracking-tight leading-tight max-w-4xl mx-auto uppercase">
           DEFEND YOUR{" "}

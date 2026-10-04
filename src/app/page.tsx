@@ -32,42 +32,42 @@ export default function LandingPage() {
       {/* 03. Kinetic Manifesto: LISTEN -> EXTRACT -> CHALLENGE -> ADAPT */}
       <KineticHeadline />
 
-      {/* 05. Conveyor vs Dynamic Branching Architecture Comparison */}
+      {/* 04. Conveyor vs Dynamic Branching Architecture Comparison */}
       <InterviewFlowVisualization />
 
-      {/* 06. Live Interactive Context-Driven Dialogue Simulation */}
+      {/* 05. Live Interactive Context-Driven Dialogue Simulation */}
       <AdaptiveInterviewScene />
 
-      {/* 07. Realtime Cartesia Sonic-3.6 Voice Stream & Waveform Engine */}
+      {/* 06. Realtime Cartesia Sonic-3.6 Voice Stream & Waveform Engine */}
       <RealtimeVoiceExperience />
 
-      {/* 08. Deep Resume Transformation & Claim Extraction Engine */}
+      {/* 07. Deep Resume Transformation & Claim Extraction Engine */}
       <ResumeTransformation />
 
-      {/* 09. Dynamic Role & Skill Calibration Map */}
+      {/* 08. Dynamic Role & Skill Calibration Map */}
       <JobSkillMap />
 
-      {/* 10. Live Syntax-Highlighted Code & Architecture Defense */}
+      {/* 09. Live Syntax-Highlighted Code & Architecture Defense */}
       <ProjectDefenseScene />
 
-      {/* 11. Signature 3D Gyroscopic Intelligence Core (Three.js WebGL) */}
+      {/* 10. Signature 3D Gyroscopic Intelligence Core (Three.js WebGL) */}
       <div id="architecture">
         <InterviewIntelligence3D />
       </div>
 
-      {/* 12. Cross-Turn Contradiction & Memory Timeline */}
+      {/* 11. Cross-Turn Contradiction & Memory Timeline */}
       <InterviewMemoryTimeline />
 
-      {/* 13. Interactive Multi-Track Interview Explorer */}
+      {/* 12. Interactive Multi-Track Interview Explorer */}
       <InterviewTypeExplorer />
 
-      {/* 14. High-Contrast Editorial Evaluation Dossier & 7-Day Growth Plan */}
+      {/* 13. High-Contrast Editorial Evaluation Dossier & 7-Day Growth Plan */}
       <ReportPreview />
 
-      {/* 15. The Human Cinematic Moment: Marcus Vance & Elena Rostova */}
+      {/* 14. The Human Cinematic Moment: Marcus Vance & Elena Rostova */}
       <HumanCinematicMoment />
 
-      {/* 16. Monolithic Final CTA: Calibration Launch */}
+      {/* 15. Monolithic Final CTA: Calibration Launch */}
       <FinalCTA />
 
       {/* Landing Page Footer */}
