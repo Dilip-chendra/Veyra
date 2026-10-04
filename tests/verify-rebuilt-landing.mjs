@@ -45,8 +45,7 @@ async function verifyLanding() {
   const checks = [
     { name: "01. Hero Section", passed: lowerText.includes("the interview") && lowerText.includes("adapts to") },
     { name: "02. Cinematic Product Video", passed: lowerText.includes("see what an interview with veyra feels like") },
-    { name: "03. Brand Ecosystem Wall", passed: lowerText.includes("trusted by") && lowerText.includes("communication") },
-    { name: "04. Kinetic Manifesto", passed: lowerText.includes("an interview") && lowerText.includes("is not a script") },
+    { name: "03. Kinetic Manifesto", passed: lowerText.includes("an interview") && lowerText.includes("is not a script") },
     { name: "05. Conveyor vs Dynamic Flow", passed: lowerText.includes("conveyor belt") && lowerText.includes("dynamic cross-examination") },
     { name: "06. Live Adaptive Dialogue", passed: lowerText.includes("every question emerges from your last sentence") },
     { name: "07. Realtime Voice Experience", passed: lowerText.includes("not a chatbot") && lowerText.includes("a conversation") },
@@ -89,15 +88,6 @@ async function verifyLanding() {
   await new Promise(r => setTimeout(r, 400));
   const roadmapVisible = await page.evaluate(() => document.body.innerText.includes("Your Tailored 7-Day Sprint Curriculum"));
   console.log(`Roadmap tab clicked and rendered: ${roadmapVisible ? "✓ YES" : "✗ NO"}`);
-
-  // Capture Marquee Section screenshot
-  await page.evaluate(() => {
-    const marqueeSection = document.querySelector("#ecosystem");
-    if (marqueeSection) marqueeSection.scrollIntoView();
-  });
-  await new Promise(r => setTimeout(r, 800));
-  await page.screenshot({ path: "tests/qa_marquee_desktop.png" });
-  console.log("Saved: tests/qa_marquee_desktop.png");
 
   // 4. Test Mobile Viewport
   console.log("\nTesting Mobile Viewport (390x844)...");

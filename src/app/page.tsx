@@ -2,7 +2,6 @@ import React from "react";
 import { GlobalSpatialBackground } from "@/components/landing/GlobalSpatialBackground";
 import { HeroExperience } from "@/components/landing/HeroExperience";
 import { CinematicVideoSection } from "@/components/landing/CinematicVideoSection";
-import { BrandMarquee } from "@/components/landing/BrandMarquee";
 import { KineticHeadline } from "@/components/landing/KineticHeadline";
 import { InterviewFlowVisualization } from "@/components/landing/InterviewFlowVisualization";
 import { AdaptiveInterviewScene } from "@/components/landing/AdaptiveInterviewScene";
@@ -30,10 +29,7 @@ export default function LandingPage() {
       {/* 02. Authentic Cinematic Product Video Frame (Placed 2nd) */}
       <CinematicVideoSection />
 
-      {/* 03. Top-Tier Ecosystem Wall: Golden TRUSTED BY & Authentic MNC Logos */}
-      <BrandMarquee />
-
-      {/* 04. Kinetic Manifesto: LISTEN -> EXTRACT -> CHALLENGE -> ADAPT */}
+      {/* 03. Kinetic Manifesto: LISTEN -> EXTRACT -> CHALLENGE -> ADAPT */}
       <KineticHeadline />
 
       {/* 05. Conveyor vs Dynamic Branching Architecture Comparison */}
