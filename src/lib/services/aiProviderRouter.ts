@@ -24,6 +24,8 @@ export interface RouterDecision {
   reason: string;
 }
 
+import { GeminiProvider } from "./geminiProvider.ts";
+
 export class AIProviderRouter {
   private static getCircuitBreakers(): Record<string, { failures: number; openUntil: number }> {
     const g = globalThis as any;
@@ -476,34 +478,24 @@ export class AIProviderRouter {
     }
 
     if (provider === "gemini") {
-      const apiKey = process.env.GEMINI_API_KEY;
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [
-              {
-                role: "user",
-                parts: [{ text: `${params.systemPrompt}\n\n${params.userPrompt}` }],
-              },
-            ],
-            generationConfig: {
-              temperature: params.temperature ?? 0.3,
-              maxOutputTokens: params.maxTokens ?? 1024,
-              responseMimeType: params.jsonMode ? "application/json" : undefined,
-            },
-          }),
-          signal: AbortSignal.timeout(8000),
+      try {
+        const resp = await GeminiProvider.generateContent(
+          {
+            systemPrompt: params.systemPrompt,
+            userPrompt: params.userPrompt,
+            temperature: params.temperature,
+            maxTokens: params.maxTokens,
+            jsonMode: params.jsonMode,
+          },
+          model
+        );
+        return resp.text;
+      } catch (err: any) {
+        if (err.message.includes("429") || err.message.includes("503")) {
+          this.recordFailure("gemini", true);
         }
-      );
-      if (!res.ok) {
-        if (res.status === 429 || res.status === 503) this.recordFailure("gemini", true);
-        throw new Error(`Gemini HTTP ${res.status}: ${await res.text()}`);
+        throw err;
       }
-      const data = await res.json();
-      return data.candidates?.[0]?.content?.parts?.[0]?.text || "";
     }
 
     throw new Error(`Unsupported provider: ${provider}`);
