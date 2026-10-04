@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getSessionFromRequest } from "@/lib/auth";
+import { AuthorizationService } from "@/lib/auth/authorization";
 import { EvaluationService } from "@/lib/services/evaluationService";
 import { TrainingEngine } from "@/lib/services/trainingEngine";
 import { AIProviderRouter } from "@/lib/services/aiProviderRouter";
@@ -29,8 +30,8 @@ export async function POST(
       return NextResponse.json({ error: "Interview not found" }, { status: 404 });
     }
 
-    // Tenant / User Isolation: Ensure user owns this interview or is authorized admin/employer
-    if (interview.userId !== session.userId && session.role !== "ADMIN" && session.role !== "EMPLOYER") {
+    // Strict Tenant Isolation: Candidate owns interview, or employer belongs to same organization, or ADMIN
+    if (!AuthorizationService.canAccessInterview(session, interview)) {
       return NextResponse.json({ error: "Forbidden: You cannot complete another candidate's interview session" }, { status: 403 });
     }
 

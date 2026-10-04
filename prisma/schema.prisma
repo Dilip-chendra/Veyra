@@ -173,6 +173,7 @@ model Interview {
   report           InterviewReport?
   trainingPlans    TrainingPlan[]
   usageRecords     UsageRecord[]
+  turns            ConversationTurn[]
 }
 
 model InterviewStage {
@@ -225,6 +226,29 @@ model InterviewEvent {
   eventType   String // INTERVIEW_STARTED, QUESTION_GENERATED, QUESTION_SPOKEN, CANDIDATE_STARTED_SPEAKING, CANDIDATE_FINISHED_SPEAKING, FOLLOW_UP_GENERATED, INTERRUPTION, CLAIM_DETECTED, CODE_STARTED, CODE_EXECUTED, SCREEN_SHARED, INTERVIEW_PAUSED, INTERVIEW_RESUMED, INTERVIEW_COMPLETED, REPORT_GENERATED, HUMAN_TAKEOVER
   payload     String    @default("{}") // JSON string
   timestamp   DateTime  @default(now())
+}
+
+model ConversationTurn {
+  id                    String    @id @default(cuid())
+  interviewId           String
+  interview             Interview @relation(fields: [interviewId], references: [id], onDelete: Cascade)
+  sequence              Int
+  candidateTranscript   String
+  intent                String
+  meaning               String    @default("")
+  answerCompleteness    String    @default("none")
+  confidence            Float     @default(1.0)
+  candidateQuery        String?
+  strategy              String    @default("")
+  assistantResponse     String
+  activeQuestionId      String?
+  shouldAdvanceQuestion Boolean   @default(false)
+  shouldAdvanceStage    Boolean   @default(false)
+  latencies             String    @default("{}") // JSON string of latencies
+  providerUsed          String    @default("groq")
+  createdAt             DateTime  @default(now())
+
+  @@index([interviewId, sequence])
 }
 
 model CandidateClaim {

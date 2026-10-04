@@ -4,37 +4,49 @@ import { hashPassword, createSessionToken, setSessionCookie } from "@/lib/auth";
 
 export async function POST(req: NextRequest) {
   try {
-    const { name, email, password, role = "CANDIDATE" } = await req.json();
+    const body = await req.json();
+    const name = typeof body.name === "string" ? body.name.trim() : "";
+    const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+    const password = typeof body.password === "string" ? body.password : "";
 
     if (!name || !email || !password) {
       return NextResponse.json({ error: "Name, email, and password are required" }, { status: 400 });
     }
 
-    const existing = await db.user.findUnique({ where: { email: email.toLowerCase() } });
+    if (password.length < 8) {
+      return NextResponse.json({ error: "Password must be at least 8 characters long" }, { status: 400 });
+    }
+
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email)) {
+      return NextResponse.json({ error: "Invalid email format" }, { status: 400 });
+    }
+
+    const existing = await db.user.findUnique({ where: { email } });
     if (existing) {
       return NextResponse.json({ error: "An account with this email already exists" }, { status: 409 });
     }
 
     const passwordHash = await hashPassword(password);
+    
+    // PUBLIC SIGNUP MUST ALWAYS BE CANDIDATE. Never trust body.role.
     const user = await db.user.create({
       data: {
         name,
-        email: email.toLowerCase(),
+        email,
         passwordHash,
-        role,
+        role: "CANDIDATE",
       },
     });
 
     // Automatically create initial empty candidate profile
-    if (role === "CANDIDATE") {
-      await db.candidateProfile.create({
-        data: {
-          userId: user.id,
-          targetRole: "Software Engineer",
-          experienceLevel: "Mid-Level",
-        },
-      });
-    }
+    await db.candidateProfile.create({
+      data: {
+        userId: user.id,
+        targetRole: "Software Engineer",
+        experienceLevel: "Mid-Level",
+      },
+    });
 
     const token = await createSessionToken({
       userId: user.id,

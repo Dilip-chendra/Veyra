@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getSessionFromRequest } from "@/lib/auth";
+import { AuthorizationService } from "@/lib/auth/authorization";
 
 export async function GET(
   req: NextRequest,
@@ -26,8 +27,8 @@ export async function GET(
       return NextResponse.json({ error: "Interview not found" }, { status: 404 });
     }
 
-    if (interview.userId !== session.userId && session.role !== "EMPLOYER" && session.role !== "ADMIN") {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    if (!AuthorizationService.canAccessInterview(session, interview)) {
+      return NextResponse.json({ error: "Forbidden: You do not have permission to access this interview session" }, { status: 403 });
     }
 
     return NextResponse.json({ interview });
@@ -56,9 +57,9 @@ export async function DELETE(
       return NextResponse.json({ error: "Interview not found" }, { status: 404 });
     }
 
-    // Allow deletion if the user owns this interview, or is an EMPLOYER or ADMIN
-    if (interview.userId !== session.userId && session.role !== "EMPLOYER" && session.role !== "ADMIN") {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    // Allow deletion if the user owns this interview, or is an authorized employer/admin
+    if (!AuthorizationService.canAccessInterview(session, interview)) {
+      return NextResponse.json({ error: "Forbidden: You do not have permission to delete this interview session" }, { status: 403 });
     }
 
     await db.interview.delete({

@@ -2,9 +2,11 @@ import { SignJWT, jwtVerify } from "jose";
 import bcrypt from "bcryptjs";
 import type { UserSession, UserRole } from "../types/index.ts";
 
-const JWT_SECRET = new TextEncoder().encode(
-  process.env.AUTH_SECRET || "veyra_jwt_auth_secret_key_production_grade_32_chars"
-);
+import { EnvConfig } from "./config/env";
+
+function getJwtSecret(): Uint8Array {
+  return new TextEncoder().encode(EnvConfig.getAuthSecret());
+}
 
 const SESSION_COOKIE = "veyra_session";
 
@@ -21,12 +23,12 @@ export async function createSessionToken(payload: UserSession): Promise<string> 
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime("7d")
-    .sign(JWT_SECRET);
+    .sign(getJwtSecret());
 }
 
 export async function verifySessionToken(token: string): Promise<UserSession | null> {
   try {
-    const { payload } = await jwtVerify(token, JWT_SECRET);
+    const { payload } = await jwtVerify(token, getJwtSecret());
     return {
       userId: payload.userId as string,
       email: payload.email as string,

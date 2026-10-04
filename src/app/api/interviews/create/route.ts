@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getSessionFromRequest } from "@/lib/auth";
+import { AuthorizationService } from "@/lib/auth/authorization";
 import { JobDescriptionService } from "@/lib/services/jobDescriptionService";
 import { ResumeService } from "@/lib/services/resumeService";
 
@@ -24,6 +25,13 @@ export async function POST(req: NextRequest) {
       resumeId,
       projectId,
     } = await req.json();
+
+    // Verify server-side ownership of all attached resources (Phase 1)
+    await AuthorizationService.validateResourceOwnership(session, {
+      resumeId,
+      projectId,
+      jobDescriptionId,
+    });
 
     const resolvedGender = gender === "male" ? "male" : "female";
     const resolvedName = interviewerName || (resolvedGender === "male" ? "Marcus Vance" : "Elena Rostova");

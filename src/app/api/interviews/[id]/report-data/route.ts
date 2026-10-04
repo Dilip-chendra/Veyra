@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getSessionFromRequest } from "@/lib/auth";
+import { AuthorizationService } from "@/lib/auth/authorization";
 
 export async function GET(
   req: NextRequest,
@@ -26,8 +27,8 @@ export async function GET(
       return NextResponse.json({ error: "Interview not found" }, { status: 404 });
     }
 
-    // Tenant / User Isolation: Ensure user owns this interview or is authorized admin/employer
-    if (interview.userId !== session.userId && session.role !== "ADMIN" && session.role !== "EMPLOYER") {
+    // Strict Tenant Isolation: Candidate owns interview, or employer belongs to same organization, or ADMIN
+    if (!AuthorizationService.canAccessInterview(session, interview)) {
       return NextResponse.json({ error: "Forbidden: You cannot access another candidate's report" }, { status: 403 });
     }
 

@@ -73,7 +73,9 @@ INTENT DEFINITIONS:
 - "question_back": Asking the interviewer a technical or context question before answering.
 - "correction" / "disagreement": Correcting something previously stated or challenging an assumption.
 - "off_topic": Unrelated response (e.g. answering with college name/background when asked an architectural question).
-- "thinking" / "skip_request" / "end_request": Expressing needing time, skipping, or wishing to conclude.
+- "thinking": Expressing uncertainty, not knowing the answer, hesitation, or needing time ("I don't know the answer", "Not sure", "Give me a second to think", "Let me pause").
+- "skip_request": Explicit request to bypass or skip the current topic/question ("Can we skip this?", "Let's skip", "Pass on this").
+- "end_request": Explicitly wishing to conclude or end the interview.
 - "answer": An actual attempt to address the question (can be partial, complete, or superficial).
 
 OUTPUT STRICT JSON ONLY:
@@ -152,6 +154,31 @@ OUTPUT STRICT JSON ONLY:
           shouldAdvanceInterview: false,
           shouldAskFollowUp: false,
           shouldRepeatQuestion: true,
+        };
+      }
+
+      if (/\b(don't know|do not know|not sure|give me a second|let me think)\b/i.test(lower)) {
+        return {
+          intent: "thinking",
+          meaning: "Candidate expressed uncertainty or needing time to formulate thoughts",
+          answerCompleteness: "none",
+          confidence: 0.95,
+          entities: [],
+          shouldAdvanceInterview: false,
+          shouldAskFollowUp: false,
+          shouldRepeatQuestion: false,
+        };
+      }
+      if (/\b(skip|can we skip|next question|pass on this)\b/i.test(lower)) {
+        return {
+          intent: "skip_request",
+          meaning: "Candidate explicitly requested to skip the question",
+          answerCompleteness: "none",
+          confidence: 0.95,
+          entities: [],
+          shouldAdvanceInterview: true,
+          shouldAskFollowUp: false,
+          shouldRepeatQuestion: false,
         };
       }
 

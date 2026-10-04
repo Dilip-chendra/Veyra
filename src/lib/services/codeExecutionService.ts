@@ -1,5 +1,4 @@
 import type { CodeRunResult } from "../../types/index.ts";
-import { spawnSync } from "child_process";
 
 interface TestCase {
   name: string;
@@ -10,16 +9,34 @@ interface TestCase {
 export class CodeExecutionService {
   private static PISTON_URL = process.env.PISTON_API_URL || "https://emkc.org/api/v2/piston";
 
+  public static readonly ALLOWED_LANGUAGES = new Set([
+    "python",
+    "javascript",
+    "typescript",
+    "java",
+    "cpp",
+    "c",
+    "go",
+    "rust",
+    "sql",
+  ]);
+
   private static LANGUAGE_MAP: Record<string, { language: string; version: string }> = {
     python: { language: "python", version: "3.10.0" },
     javascript: { language: "javascript", version: "18.15.0" },
     typescript: { language: "typescript", version: "5.0.3" },
     java: { language: "java", version: "15.0.2" },
     cpp: { language: "c++", version: "10.2.0" },
+    c: { language: "c", version: "10.2.0" },
     go: { language: "go", version: "1.16.2" },
+    rust: { language: "rust", version: "1.68.2" },
     sql: { language: "sqlite3", version: "3.36.0" },
   };
 
+  /**
+   * Executes code in an isolated remote sandbox.
+   * PHASE 2 GUARANTEE: Never executes untrusted candidate code inside the application process.
+   */
   public static async executeCode(
     language: string,
     sourceCode: string,
@@ -27,8 +44,16 @@ export class CodeExecutionService {
     testCases?: TestCase[]
   ): Promise<CodeRunResult> {
     const langKey = language.toLowerCase();
-    const config = this.LANGUAGE_MAP[langKey] || { language: langKey, version: "*" };
+    if (!this.ALLOWED_LANGUAGES.has(langKey)) {
+      return {
+        stdout: "",
+        stderr: `Language "${language}" is not permitted. Allowed: ${Array.from(this.ALLOWED_LANGUAGES).join(", ")}`,
+        exitCode: 1,
+        executionTimeMs: 0,
+      };
+    }
 
+    const config = this.LANGUAGE_MAP[langKey] || { language: langKey, version: "*" };
     const startTime = Date.now();
 
     let codeToExecute = sourceCode;
@@ -46,7 +71,9 @@ export class CodeExecutionService {
           });
         }
       } else if (langKey === "javascript" || langKey === "typescript") {
-        const fnMatch = sourceCode.match(/function\s+([a-zA-Z0-9_]+)\s*\(/) || sourceCode.match(/(?:const|let|var)\s+([a-zA-Z0-9_]+)\s*=\s*\(/);
+        const fnMatch =
+          sourceCode.match(/function\s+([a-zA-Z0-9_]+)\s*\(/) ||
+          sourceCode.match(/(?:const|let|var)\s+([a-zA-Z0-9_]+)\s*=\s*\(/);
         const fnName = fnMatch ? fnMatch[1] : null;
         if (fnName) {
           codeToExecute += "\n\n// --- Veyra Automated Test Harness ---\n";
@@ -59,9 +86,13 @@ export class CodeExecutionService {
     }
 
     try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 10000); // 10s sandbox timeout
+
       const response = await fetch(`${this.PISTON_URL}/execute`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
         body: JSON.stringify({
           language: config.language,
           version: config.version,
@@ -77,6 +108,8 @@ export class CodeExecutionService {
         }),
       });
 
+      clearTimeout(timeoutId);
+
       if (!response.ok) {
         throw new Error(`Execution service responded with status ${response.status}`);
       }
@@ -84,8 +117,8 @@ export class CodeExecutionService {
       const data = await response.json();
       const executionTimeMs = Date.now() - startTime;
 
-      const rawStdout = data.run?.stdout || "";
-      const stderr = data.run?.stderr || data.compile?.stderr || "";
+      let rawStdout = (data.run?.stdout || "").slice(0, 65536); // Max 64KB stdout
+      let stderr = (data.run?.stderr || data.compile?.stderr || "").slice(0, 65536); // Max 64KB stderr
       const exitCode = data.run?.code ?? (stderr ? 1 : 0);
 
       // Evaluate against test cases if provided
@@ -126,124 +159,15 @@ export class CodeExecutionService {
         testResults,
       };
     } catch (err: any) {
-      // Safe fallback sandbox for local execution of JS/Python
-      const fallbackResult = this.runFallbackSandbox(langKey, codeToExecute, stdin, testCases);
-      if (fallbackResult) {
-        return fallbackResult;
-      }
-
+      console.warn("[CodeExecutionService] Sandbox invocation error:", err.message);
+      // PHASE 2 REQUIREMENT: If external sandbox is unavailable, return SANDBOX_UNAVAILABLE. Never execute locally.
       return {
         stdout: "",
-        stderr: `Execution failed: ${err?.message || "Could not reach code sandbox"}`,
+        stderr: "SANDBOX_UNAVAILABLE: Isolated execution sandbox is currently unavailable. Untrusted code execution is prohibited from running locally.",
         exitCode: 1,
         executionTimeMs: Date.now() - startTime,
       };
     }
-  }
-
-  private static runFallbackSandbox(
-    language: string,
-    code: string,
-    stdin: string,
-    testCases?: TestCase[]
-  ): CodeRunResult | null {
-    if (language === "javascript" || language === "typescript") {
-      try {
-        const logs: string[] = [];
-        const mockConsole = {
-          log: (...args: any[]) => logs.push(args.map(a => typeof a === "object" ? JSON.stringify(a) : String(a)).join(" ")),
-          error: (...args: any[]) => logs.push("[ERROR] " + args.join(" ")),
-        };
-
-        const wrapped = new Function("console", code);
-        wrapped(mockConsole);
-        const rawStdout = logs.join("\n");
-
-        const testResults = testCases?.map((tc, idx) => {
-          const marker = `__TC_${idx}__:`;
-          let actual = "";
-          let passed = false;
-
-          if (rawStdout.includes(marker)) {
-            const line = rawStdout.split("\n").find((l: string) => l.includes(marker));
-            actual = line ? line.replace(marker, "").trim() : "";
-            passed = actual === tc.expected.trim() || actual.replace(/\s+/g, "") === tc.expected.replace(/\s+/g, "");
-          } else {
-            actual = rawStdout.trim();
-            passed = rawStdout.trim().includes(tc.expected.trim());
-          }
-
-          return { testName: tc.name, passed, input: tc.input, expected: tc.expected, actual };
-        });
-
-        const stdout = rawStdout.split("\n").filter((l: string) => !l.startsWith("__TC_")).join("\n");
-
-        return {
-          stdout,
-          stderr: "",
-          exitCode: 0,
-          executionTimeMs: 15,
-          testResults,
-        };
-      } catch (err: any) {
-        return {
-          stdout: "",
-          stderr: err?.message || "Execution error",
-          exitCode: 1,
-          executionTimeMs: 10,
-        };
-      }
-    }
-
-    if (language === "python") {
-      try {
-        const proc = spawnSync("python", ["-c", code], {
-          input: stdin || undefined,
-          timeout: 5000,
-          encoding: "utf-8",
-        });
-
-        const rawStdout = proc.stdout || "";
-        const stderr = proc.stderr || (proc.error ? proc.error.message : "");
-        const exitCode = proc.status ?? (proc.error ? 1 : 0);
-
-        const testResults = testCases?.map((tc, idx) => {
-          const marker = `__TC_${idx}__:`;
-          let actual = "";
-          let passed = false;
-
-          if (rawStdout.includes(marker)) {
-            const line = rawStdout.split("\n").find((l: string) => l.includes(marker));
-            actual = line ? line.replace(marker, "").trim() : "";
-            passed = actual === tc.expected.trim() || actual.replace(/\s+/g, "") === tc.expected.replace(/\s+/g, "");
-          } else {
-            actual = rawStdout.trim();
-            passed = rawStdout.trim().includes(tc.expected.trim());
-          }
-
-          return { testName: tc.name, passed, input: tc.input, expected: tc.expected, actual };
-        });
-
-        const stdout = rawStdout.split("\n").filter((l: string) => !l.startsWith("__TC_")).join("\n");
-
-        return {
-          stdout,
-          stderr,
-          exitCode,
-          executionTimeMs: 30,
-          testResults,
-        };
-      } catch (err: any) {
-        return {
-          stdout: "",
-          stderr: err?.message || "Python execution failed",
-          exitCode: 1,
-          executionTimeMs: 10,
-        };
-      }
-    }
-
-    return null;
   }
 
   private static getFileExtension(language: string): string {
@@ -253,7 +177,9 @@ export class CodeExecutionService {
       typescript: "ts",
       java: "java",
       cpp: "cpp",
+      c: "c",
       go: "go",
+      rust: "rs",
       sql: "sql",
     };
     return extMap[language] || "txt";
@@ -295,11 +221,6 @@ export class CodeExecutionService {
       estimatedSpaceComplexity = "O(N)";
       identifiedPatterns.push("Auxiliary hash map/set storage detected");
       potentialProbes.push("You're trading memory for speed with that hash table. Can this be solved in-place with O(1) auxiliary space?");
-    }
-
-    // Edge cases
-    if (!/null|undefined|None|len\(|length\s*===?\s*0/.test(code)) {
-      potentialProbes.push("How does your implementation behave if the input array is empty or contains null values?");
     }
 
     if (potentialProbes.length === 0) {
