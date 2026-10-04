@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { hashPassword, createSessionToken, setSessionCookie, normalizeEmail } from "@/lib/auth";
+import { hashPassword, clearSessionCookie, normalizeEmail } from "@/lib/auth";
 import crypto from "crypto";
 
 // Track failed verification attempts per email to prevent brute-force (max 5 failed attempts)
@@ -8,7 +8,8 @@ const failedAttemptsMap = new Map<string, { count: number; lockedUntil: number }
 
 export async function POST(req: NextRequest) {
   try {
-    const { email, code, newPassword } = await req.json();
+    const body = await req.json().catch(() => ({}));
+    const { email, code, newPassword } = body;
 
     if (!email || !code || !newPassword) {
       return NextResponse.json(
@@ -26,6 +27,13 @@ export async function POST(req: NextRequest) {
 
     const cleanEmail = normalizeEmail(email);
     const cleanCode = code.toString().trim();
+
+    if (!/^\d{6}$/.test(cleanCode)) {
+      return NextResponse.json(
+        { error: "Verification code must be exactly 6 numeric digits." },
+        { status: 400 }
+      );
+    }
 
     // Check brute-force lockout
     const failedInfo = failedAttemptsMap.get(cleanEmail);
@@ -53,6 +61,11 @@ export async function POST(req: NextRequest) {
     }
 
     if (user.resetTokenExpiry < new Date()) {
+      // Clear expired token
+      await db.user.update({
+        where: { id: user.id },
+        data: { resetToken: null, resetTokenExpiry: null },
+      });
       return NextResponse.json(
         { error: "Verification code has expired. Please request a new code." },
         { status: 400 }
@@ -80,7 +93,7 @@ export async function POST(req: NextRequest) {
           data: { resetToken: null, resetTokenExpiry: null },
         });
         return NextResponse.json(
-          { error: "Maximum attempts exceeded. This reset code has been revoked. Please request a new code in 15 minutes." },
+          { error: "Maximum verification attempts exceeded. This code has been revoked. Please request a new code in 15 minutes." },
           { status: 429 }
         );
       } else {
@@ -96,7 +109,7 @@ export async function POST(req: NextRequest) {
     // Clear failed attempts on success
     failedAttemptsMap.delete(cleanEmail);
 
-    // Hash the new password with bcrypt
+    // Hash the new password with bcrypt (12 rounds)
     const passwordHash = await hashPassword(newPassword);
 
     // Update user record and clear reset token (one-time use guarantee)
@@ -109,21 +122,13 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    // Create session token for instant login after successful reset
-    const sessionToken = await createSessionToken({
-      userId: user.id,
-      email: user.email,
-      name: user.name,
-      role: user.role as any,
-    });
-
     const res = NextResponse.json({
       success: true,
-      message: "Password reset successful. You are now logged in.",
-      user: { id: user.id, name: user.name, email: user.email, role: user.role },
+      message: "Password updated successfully. You can now sign in with your new password.",
     });
 
-    const cookie = setSessionCookie(sessionToken);
+    // Invalidate any stale active session cookie
+    const cookie = clearSessionCookie();
     res.cookies.set(cookie.name, cookie.value, cookie);
     return res;
   } catch (err: any) {

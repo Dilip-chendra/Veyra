@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { normalizeEmail } from "@/lib/auth";
+import { normalizeEmail, maskEmail } from "@/lib/auth";
+import { EmailService } from "@/lib/services/emailService";
 import crypto from "crypto";
 
 // Serverless in-memory sliding window rate limiter for auth endpoints
@@ -28,14 +29,15 @@ export async function POST(req: NextRequest) {
     const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "ip_anonymous";
     if (!checkRateLimit(`forgot_pwd_ip_${ip}`, 10)) {
       return NextResponse.json(
-        { error: "Too many password reset attempts. Please try again in 15 minutes." },
+        { error: "Too many password reset requests from this network. Please try again in 15 minutes." },
         { status: 429 }
       );
     }
 
-    const { email } = await req.json();
+    const body = await req.json().catch(() => ({}));
+    const email = typeof body.email === "string" ? body.email : "";
 
-    if (!email || typeof email !== "string" || !email.includes("@")) {
+    if (!email || !email.includes("@")) {
       return NextResponse.json(
         { error: "Please provide a valid email address." },
         { status: 400 }
@@ -43,31 +45,33 @@ export async function POST(req: NextRequest) {
     }
 
     const cleanEmail = normalizeEmail(email);
+    const masked = maskEmail(cleanEmail);
 
     if (!checkRateLimit(`forgot_pwd_email_${cleanEmail}`, 5)) {
       return NextResponse.json(
-        { error: "Too many requests for this account. Please wait 15 minutes before trying again." },
+        { error: "Too many reset attempts for this email. Please wait 15 minutes before trying again." },
         { status: 429 }
       );
     }
 
     const user = await db.user.findUnique({ where: { email: cleanEmail } });
 
-    // Generic response regardless of whether user exists to prevent email enumeration
-    const genericResponse = {
+    // Anti-enumeration generic response
+    const genericSuccess = {
       success: true,
-      message: "If an account exists with this email, password reset instructions have been sent.",
+      message: "If an account exists with this email, a 6-digit verification code has been sent.",
+      maskedEmail: masked,
     };
 
     if (!user) {
-      return NextResponse.json(genericResponse);
+      return NextResponse.json(genericSuccess);
     }
 
-    // Generate secure 6-digit numeric verification code
-    const resetCode = Math.floor(100000 + crypto.randomInt(900000)).toString();
-    const expiry = new Date(Date.now() + 15 * 60 * 1000); // 15 minutes validity
+    // Generate cryptographically secure 6-digit verification code
+    const resetCode = crypto.randomInt(100000, 1000000).toString();
+    const expiry = new Date(Date.now() + 10 * 60 * 1000); // Strict 10-minute validity
 
-    // Hash token before database persistence (Phase 1 Requirement)
+    // Store ONLY SHA-256 hash of the code in the database
     const hashedToken = crypto.createHash("sha256").update(resetCode).digest("hex");
 
     await db.user.update({
@@ -78,42 +82,36 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    // Send reset code via Resend if configured
-    if (process.env.RESEND_API_KEY) {
-      try {
-        await fetch("https://api.resend.com/emails", {
-          method: "POST",
-          headers: {
-            "Authorization": `Bearer ${process.env.RESEND_API_KEY}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            from: "Veyra AI <security@veyrai.xyz>",
-            to: cleanEmail,
-            subject: "Your Veyra Password Reset Code",
-            html: `<p>Your Veyra password reset verification code is: <strong>${resetCode}</strong></p><p>This code expires in 15 minutes.</p>`,
-          }),
-        });
-      } catch (emailErr) {
-        console.warn("[Veyra Auth] Resend email dispatch notice:", emailErr);
-      }
-    } else {
-      console.log(`[Veyra Security Audit] Password reset code dispatched for ${cleanEmail} (valid 15m)`);
-    }
+    // Deliver email via EmailService
+    const emailResult = await EmailService.sendPasswordResetEmail({
+      to: cleanEmail,
+      code: resetCode,
+    });
 
-    // In production, NEVER return the reset code in the HTTP response.
-    // In local non-production development, log code to server console only.
-    if (process.env.NODE_ENV !== "production") {
-      console.log(`[DEV LOCAL ONLY] Reset code: ${resetCode}`);
-      return NextResponse.json({
-        ...genericResponse,
-        devHint: "Check server logs for code in development mode.",
+    // Phase 19: If email delivery definitely fails, do NOT leave active reset state or pretend it succeeded
+    if (!emailResult.success) {
+      // Invalidate the unreached token immediately
+      await db.user.update({
+        where: { id: user.id },
+        data: { resetToken: null, resetTokenExpiry: null },
       });
+
+      return NextResponse.json(
+        {
+          error: "Unable to send verification code email at this time. Please check mail service configuration or try again shortly.",
+          code: "EMAIL_DELIVERY_FAILED",
+        },
+        { status: 503 }
+      );
     }
 
-    return NextResponse.json(genericResponse);
+    return NextResponse.json({
+      success: true,
+      message: `Verification code sent to ${masked}`,
+      maskedEmail: masked,
+    });
   } catch (err: any) {
-    console.error("[Veyra Auth] Forgot password error:", err);
+    console.error("[Veyra Auth] Forgot password exception:", err);
     return NextResponse.json(
       { error: "Failed to process password reset request." },
       { status: 500 }

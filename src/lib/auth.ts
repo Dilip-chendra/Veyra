@@ -14,6 +14,14 @@ export function normalizeEmail(email: string): string {
   return (email || "").trim().toLowerCase();
 }
 
+export function maskEmail(email: string): string {
+  if (!email || typeof email !== "string" || !email.includes("@")) return "••••@••••";
+  const [local, domain] = email.trim().toLowerCase().split("@");
+  if (!local || !domain) return "••••@••••";
+  const firstChar = local.charAt(0);
+  return `${firstChar}••••@${domain}`;
+}
+
 export async function hashPassword(password: string): Promise<string> {
   return bcrypt.hash(password, 12);
 }
