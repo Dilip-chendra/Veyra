@@ -14,6 +14,8 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { path: "/system-design-interview", changeFrequency: "weekly" as const, priority: 0.8 },
     { path: "/interview-prep", changeFrequency: "weekly" as const, priority: 0.8 },
     { path: "/about", changeFrequency: "monthly" as const, priority: 0.7 },
+    { path: "/careers", changeFrequency: "weekly" as const, priority: 0.8 },
+    { path: "/careers/agentic-ai-engineer-intern", changeFrequency: "weekly" as const, priority: 0.8 },
     { path: "/faq", changeFrequency: "weekly" as const, priority: 0.7 },
     { path: "/pricing", changeFrequency: "monthly" as const, priority: 0.7 },
     { path: "/contact", changeFrequency: "monthly" as const, priority: 0.6 },

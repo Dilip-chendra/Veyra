@@ -37,3 +37,7 @@ next-env.d.ts
 prisma/dev.db
 prisma/dev.db-journal
 prisma/*.json
+
+# local fallback queues
+.data/
+

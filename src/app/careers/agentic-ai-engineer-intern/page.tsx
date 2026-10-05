@@ -1,0 +1,434 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import {
+  ArrowRight,
+  Brain,
+  CheckCircle2,
+  Cpu,
+  Layers,
+  Sparkles,
+  ShieldCheck,
+  Code2,
+  Workflow,
+  Search,
+  AlertCircle,
+  HelpCircle,
+  ChevronRight,
+  TrendingUp,
+  FileCheck,
+  Compass,
+} from "lucide-react";
+import {
+  CAREER_CONFIG,
+  EVALUATION_MATRIX,
+  OBSERVATION_COMPARISONS,
+  SELECTION_STAGES,
+} from "@/lib/config/careerConfig";
+
+export const metadata: Metadata = {
+  title: "Agentic AI Engineer Intern at Veyra | No Experience Required",
+  description:
+    "Join Veyra as an Agentic AI Engineer Intern. Zero professional experience required. Conduct product analysis, evaluate conversational AI, and help engineer autonomous interview agents.",
+  alternates: {
+    canonical: "https://veyrai.world/careers/agentic-ai-engineer-intern",
+  },
+  openGraph: {
+    title: "Agentic AI Engineer Intern at Veyra | No Experience Required",
+    description:
+      "Join Veyra as an Agentic AI Engineer Intern. Zero professional experience required. Conduct product analysis, evaluate conversational AI, and help engineer autonomous interview agents.",
+    url: "https://veyrai.world/careers/agentic-ai-engineer-intern",
+    type: "website",
+  },
+};
+
+export default function InternshipDetailPage() {
+  return (
+    <div className="min-h-screen bg-[#06070d] text-slate-100 selection:bg-indigo-500/30 selection:text-indigo-200">
+      {/* Background accents */}
+      <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
+        <div className="absolute -top-40 left-1/2 -translate-x-1/2 w-[1100px] h-[550px] bg-gradient-to-b from-indigo-600/15 via-violet-600/5 to-transparent blur-[120px]" />
+      </div>
+
+      <div className="relative z-10 max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-28 pb-24 space-y-20">
+        {/* Breadcrumb & Header */}
+        <div className="space-y-6 pt-4">
+          <nav className="flex items-center gap-2 text-xs font-mono text-slate-400">
+            <Link href="/careers" className="hover:text-white transition-colors">
+              Careers
+            </Link>
+            <ChevronRight className="w-3.5 h-3.5 text-slate-600" />
+            <span className="text-slate-200 font-medium">Agentic AI Engineer Intern</span>
+          </nav>
+
+          <div className="space-y-4">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>SPECIALIZATION: {CAREER_CONFIG.specialization.toUpperCase()}</span>
+            </div>
+
+            <h1 className="text-3xl sm:text-5xl font-bold tracking-tight text-white leading-tight">
+              {CAREER_CONFIG.roleTitle}
+            </h1>
+
+            <p className="text-base sm:text-lg text-slate-300 max-w-3xl leading-relaxed">
+              Explore Veyra as a candidate, investigate the product, evaluate conversational agent behavior, and help us engineer more adaptive, reliable AI interviewers.
+            </p>
+          </div>
+
+          {/* Quick Specifications Grid */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 p-6 rounded-2xl bg-slate-900/60 border border-white/5 backdrop-blur-sm">
+            <div>
+              <div className="text-[11px] font-mono uppercase tracking-wider text-slate-500">Department</div>
+              <div className="text-xs sm:text-sm font-semibold text-slate-200 mt-1">{CAREER_CONFIG.department}</div>
+            </div>
+            <div>
+              <div className="text-[11px] font-mono uppercase tracking-wider text-slate-500">Experience</div>
+              <div className="text-xs sm:text-sm font-semibold text-slate-200 mt-1">0–1 years (None required)</div>
+            </div>
+            <div>
+              <div className="text-[11px] font-mono uppercase tracking-wider text-slate-500">Employment</div>
+              <div className="text-xs sm:text-sm font-semibold text-slate-200 mt-1">{CAREER_CONFIG.employmentType}</div>
+            </div>
+            <div>
+              <div className="text-[11px] font-mono uppercase tracking-wider text-slate-500">Stipend</div>
+              <div className="text-xs sm:text-sm font-semibold text-slate-200 mt-1">Performance-Based</div>
+            </div>
+          </div>
+
+          {/* Action Bar */}
+          <div className="flex flex-wrap items-center gap-4 pt-2">
+            <Link
+              href="/careers/agentic-ai-engineer-intern/apply"
+              className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-sm transition-all shadow-lg shadow-indigo-600/25"
+            >
+              <span>Apply for Internship</span>
+              <ArrowRight className="w-4 h-4" />
+            </Link>
+
+            <Link
+              href="/dashboard"
+              className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border border-white/10 font-semibold text-sm transition-all"
+            >
+              <span>Explore Veyra Platform</span>
+            </Link>
+          </div>
+        </div>
+
+        {/* The Role & The Intersection */}
+        <section className="space-y-6 pt-6 border-t border-white/5">
+          <div className="space-y-2">
+            <span className="text-xs font-mono uppercase tracking-widest text-indigo-400 font-bold">
+              The Intersection
+            </span>
+            <h2 className="text-2xl sm:text-3xl font-bold text-white">What You Will Do</h2>
+          </div>
+
+          <div className="text-slate-300 space-y-4 text-sm sm:text-base leading-relaxed">
+            <p>
+              This internship operates at the intersection of{" "}
+              <strong className="text-white">Agentic AI</strong>,{" "}
+              <strong className="text-white">LLM applications</strong>,{" "}
+              <strong className="text-white">AI evaluation</strong>,{" "}
+              <strong className="text-white">conversational intelligence</strong>, and{" "}
+              <strong className="text-white">product intelligence</strong>.
+            </p>
+            <p>
+              Your primary responsibility during the selection stage is to use Veyra as a real candidate, attend interviews, and critically analyze the product from end to end.
+            </p>
+            <p>
+              After selection, your responsibilities will expand based on your demonstrated skill level:
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+            {[
+              "Testing AI interview flows and evaluating multi-turn conversational responses",
+              "Identifying subtle failure modes, hallucinations, and stale context triggers",
+              "Designing rigorous AI evaluation scenarios and benchmark datasets",
+              "Investigating autonomous agent tool calling and code-execution sandboxes",
+              "Refining context pipelines, prompt structures, and interview rubrics",
+              "Building lightweight internal AI evaluation scripts and utilities",
+              "Analyzing real candidate transcripts to improve follow-up adaptivity",
+              "Researching modern agentic patterns (reflection, planning, and memory)",
+            ].map((item, idx) => (
+              <div
+                key={idx}
+                className="flex items-start gap-3 p-4 rounded-xl bg-slate-900/40 border border-white/5 text-xs sm:text-sm text-slate-300"
+              >
+                <CheckCircle2 className="w-4 h-4 text-indigo-400 shrink-0 mt-0.5" />
+                <span>{item}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* You Don't Need Experience */}
+        <section className="p-8 sm:p-10 rounded-2xl bg-gradient-to-b from-indigo-950/30 to-slate-900/60 border border-indigo-500/20 space-y-6">
+          <div className="space-y-2">
+            <span className="text-xs font-mono uppercase tracking-widest text-emerald-400 font-bold">
+              No Previous Jobs Required
+            </span>
+            <h2 className="text-2xl sm:text-3xl font-bold text-white">You don&apos;t need experience.</h2>
+          </div>
+
+          <p className="text-slate-300 text-sm sm:text-base leading-relaxed">
+            You don&apos;t need previous internships, prior AI company experience, open-source pedigree, or published research papers. What matters to us is:
+          </p>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 text-sm">
+            <div className="p-4 rounded-xl bg-slate-950/60 border border-white/5 space-y-1">
+              <span className="text-indigo-400 font-semibold font-mono text-xs">01 OBSERVATION</span>
+              <p className="text-slate-200">Can you understand a real product and discover where it breaks?</p>
+            </div>
+            <div className="p-4 rounded-xl bg-slate-950/60 border border-white/5 space-y-1">
+              <span className="text-indigo-400 font-semibold font-mono text-xs">02 ROOT CAUSE</span>
+              <p className="text-slate-200">Can you explain why problems happen and who they affect?</p>
+            </div>
+            <div className="p-4 rounded-xl bg-slate-950/60 border border-white/5 space-y-1">
+              <span className="text-indigo-400 font-semibold font-mono text-xs">03 REASONING</span>
+              <p className="text-slate-200">Can you think through pragmatic, realistic engineering solutions?</p>
+            </div>
+            <div className="p-4 rounded-xl bg-slate-950/60 border border-white/5 space-y-1">
+              <span className="text-indigo-400 font-semibold font-mono text-xs">04 AGILITY</span>
+              <p className="text-slate-200">Can you learn new AI concepts rapidly and apply them with precision?</p>
+            </div>
+          </div>
+        </section>
+
+        {/* Skills Section */}
+        <section className="space-y-6">
+          <div className="space-y-2">
+            <span className="text-xs font-mono uppercase tracking-widest text-indigo-400 font-bold">
+              Skill Alignment
+            </span>
+            <h2 className="text-2xl sm:text-3xl font-bold text-white">Skills &amp; Curiosity</h2>
+            <p className="text-slate-400 text-sm">
+              We look for foundational curiosity rather than deep specialization.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {/* Core Skills */}
+            <div className="p-6 rounded-xl bg-slate-900/40 border border-white/5 space-y-4">
+              <h3 className="text-base font-semibold text-white flex items-center gap-2">
+                <Compass className="w-4 h-4 text-indigo-400" />
+                <span>Core Mindset</span>
+              </h3>
+              <ul className="space-y-2 text-xs sm:text-sm text-slate-300">
+                <li>• Problem identification and defect logging</li>
+                <li>• Analytical thinking and deductive reasoning</li>
+                <li>• Clear, structured technical communication</li>
+                <li>• Product empathy and candidate user experience</li>
+                <li>• Debugging mindset: dissecting why code or models fail</li>
+              </ul>
+            </div>
+
+            {/* AI Fundamentals */}
+            <div className="p-6 rounded-xl bg-slate-900/40 border border-white/5 space-y-4">
+              <h3 className="text-base font-semibold text-white flex items-center gap-2">
+                <Brain className="w-4 h-4 text-indigo-400" />
+                <span>AI Fundamentals</span>
+              </h3>
+              <p className="text-xs text-slate-400">Basic conceptual familiarity with:</p>
+              <div className="flex flex-wrap gap-2 text-xs">
+                {["LLMs", "Prompting", "Embeddings", "RAG", "AI Agents", "Tool Calling", "Context Windows", "Memory", "AI Evaluation"].map((tag) => (
+                  <span key={tag} className="px-2.5 py-1 rounded bg-slate-800 border border-white/5 text-slate-300 font-mono">
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            {/* Technical Fundamentals */}
+            <div className="p-6 rounded-xl bg-slate-900/40 border border-white/5 space-y-4">
+              <h3 className="text-base font-semibold text-white flex items-center gap-2">
+                <Code2 className="w-4 h-4 text-indigo-400" />
+                <span>Technical Basics</span>
+              </h3>
+              <p className="text-xs text-slate-400">Basic knowledge of one or more:</p>
+              <div className="flex flex-wrap gap-2 text-xs">
+                {["Python", "JavaScript / TypeScript", "REST APIs", "JSON", "Git / GitHub", "Databases", "Web Architecture"].map((tag) => (
+                  <span key={tag} className="px-2.5 py-1 rounded bg-slate-800 border border-white/5 text-slate-300 font-mono">
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            {/* AI Tools */}
+            <div className="p-6 rounded-xl bg-slate-900/40 border border-white/5 space-y-4">
+              <h3 className="text-base font-semibold text-white flex items-center gap-2">
+                <Workflow className="w-4 h-4 text-indigo-400" />
+                <span>AI Tool Fluency</span>
+              </h3>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                Comfort experimenting with ChatGPT, Claude, Gemini, Cursor, or Copilot. What matters is knowing <strong className="text-white">when to use an AI tool, how to verify its output, and how to use it responsibly</strong>.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* Step-by-Step Timeline Before Applying */}
+        <section className="space-y-8">
+          <div className="space-y-2">
+            <span className="text-xs font-mono uppercase tracking-widest text-indigo-400 font-bold">
+              Candidate Roadmap
+            </span>
+            <h2 className="text-2xl sm:text-3xl font-bold text-white">What You Must Do Before Applying</h2>
+            <p className="text-slate-400 text-sm">
+              The application itself evaluates your firsthand investigation of Veyra. Follow these 6 steps:
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {[
+              {
+                step: "01",
+                title: "Create Your Profile",
+                text: "Sign up for Veyra and complete your candidate profile, target roles, and resume details.",
+              },
+              {
+                step: "02",
+                title: "Explore the System",
+                text: "Navigate through the dashboard, coding arena, system design canvas, and settings.",
+              },
+              {
+                step: "03",
+                title: "Complete ≥ 2 Interviews",
+                text: "Experience at least two full interviews (e.g. Technical, Live Coding, System Design, or Behavioral).",
+              },
+              {
+                step: "04",
+                title: "Investigate Deficits",
+                text: "Actively look for UX friction, latency, repetitive questions, missing features, and failure modes.",
+              },
+              {
+                step: "05",
+                title: "Analyze Root Causes",
+                text: "Document what happened, why it matters, who is affected, and what Veyra should do instead.",
+              },
+              {
+                step: "06",
+                title: "Submit Findings",
+                text: "Fill out the comprehensive application form and submit your structured product investigation.",
+              },
+            ].map((item) => (
+              <div key={item.step} className="p-6 rounded-xl bg-slate-900/40 border border-white/5 space-y-3">
+                <div className="text-xs font-mono font-bold text-indigo-400">STEP {item.step}</div>
+                <h3 className="text-base font-semibold text-white">{item.title}</h3>
+                <p className="text-xs text-slate-400 leading-relaxed">{item.text}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Observation Assessment: Weak vs Strong */}
+        <section className="space-y-6">
+          <div className="space-y-2">
+            <span className="text-xs font-mono uppercase tracking-widest text-indigo-400 font-bold">
+              Assessment Standards
+            </span>
+            <h2 className="text-2xl sm:text-3xl font-bold text-white">Weak vs. Strong Observation</h2>
+            <p className="text-slate-400 text-sm">
+              We are not asking &ldquo;Can you find something wrong?&rdquo; We are asking{" "}
+              <strong className="text-white">&ldquo;Can you understand why something is wrong?&rdquo;</strong>
+            </p>
+          </div>
+
+          <div className="space-y-6">
+            {OBSERVATION_COMPARISONS.map((comp, idx) => (
+              <div key={idx} className="p-6 sm:p-8 rounded-2xl bg-slate-900/60 border border-white/5 space-y-6">
+                <h3 className="text-base font-semibold text-white">{comp.title}</h3>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {/* Weak */}
+                  <div className="p-5 rounded-xl bg-rose-950/20 border border-rose-500/20 space-y-2">
+                    <span className="text-xs font-mono font-bold text-rose-400 uppercase tracking-wider">
+                      Weak Observation
+                    </span>
+                    <p className="text-xs sm:text-sm text-slate-300 italic">&ldquo;{comp.weak}&rdquo;</p>
+                  </div>
+
+                  {/* Strong */}
+                  <div className="p-5 rounded-xl bg-emerald-950/20 border border-emerald-500/20 space-y-2">
+                    <span className="text-xs font-mono font-bold text-emerald-400 uppercase tracking-wider">
+                      Strong Observation
+                    </span>
+                    <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">&ldquo;{comp.strong}&rdquo;</p>
+                  </div>
+                </div>
+
+                <p className="text-xs text-slate-400 leading-relaxed bg-slate-950/40 p-4 rounded-xl border border-white/5">
+                  <strong className="text-slate-300">Why this matters:</strong> {comp.whyItMatters}
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Evaluation Matrix */}
+        <section className="space-y-6">
+          <div className="space-y-2">
+            <span className="text-xs font-mono uppercase tracking-widest text-indigo-400 font-bold">
+              Transparent Rubric
+            </span>
+            <h2 className="text-2xl sm:text-3xl font-bold text-white">What We Will Evaluate</h2>
+            <p className="text-slate-400 text-sm">
+              Every application is scored holistically across seven core dimensions.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {EVALUATION_MATRIX.map((item, idx) => (
+              <div key={idx} className="p-5 rounded-xl bg-slate-900/40 border border-white/5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-semibold text-white">{item.category}</h3>
+                  <span className="text-xs font-mono font-bold px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-300 border border-indigo-500/20">
+                    {item.weight}%
+                  </span>
+                </div>
+                <p className="text-xs text-slate-400 leading-relaxed">{item.description}</p>
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {item.focusAreas.map((f, i) => (
+                    <span key={i} className="text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-400 font-mono">
+                      {f}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Stipend Policy */}
+        <section className="p-6 sm:p-8 rounded-2xl bg-slate-900/50 border border-white/10 space-y-4">
+          <span className="text-xs font-mono uppercase tracking-widest text-indigo-400 font-bold">
+            Compensation Model
+          </span>
+          <h2 className="text-xl sm:text-2xl font-bold text-white">Performance-Based Stipend</h2>
+          <p className="text-slate-300 text-xs sm:text-sm leading-relaxed">
+            {CAREER_CONFIG.stipendDescription}
+          </p>
+        </section>
+
+        {/* Sticky Apply Banner */}
+        <div className="p-8 rounded-2xl bg-gradient-to-r from-indigo-950/60 to-slate-900/80 border border-indigo-500/30 flex flex-col sm:flex-row items-center justify-between gap-6">
+          <div className="space-y-1 text-center sm:text-left">
+            <h3 className="text-xl font-bold text-white">Ready to submit your investigation?</h3>
+            <p className="text-xs text-slate-300">
+              Complete your Veyra interviews and share your insights.
+            </p>
+          </div>
+
+          <Link
+            href="/careers/agentic-ai-engineer-intern/apply"
+            className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-sm transition-all shadow-lg shrink-0"
+          >
+            <span>Start Your Application</span>
+            <ArrowRight className="w-4 h-4" />
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -53,6 +53,7 @@ export const Footer: React.FC = () => {
             <div className="text-[11px] font-bold uppercase tracking-widest text-slate-400">Company &amp; Trust</div>
             <ul className="space-y-2">
               <li><Link href="/about" className="hover:text-white transition-colors">About Veyra AI</Link></li>
+              <li><Link href="/careers" className="hover:text-white transition-colors">Careers &amp; Internships</Link></li>
               <li><Link href="/faq" className="hover:text-white transition-colors">Frequently Asked Questions</Link></li>
               <li><Link href="/contact" className="hover:text-white transition-colors">Contact &amp; Support</Link></li>
               <li><Link href="/privacy" className="hover:text-white transition-colors">Privacy Policy</Link></li>

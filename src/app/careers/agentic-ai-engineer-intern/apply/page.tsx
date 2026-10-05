@@ -1,0 +1,1351 @@
+"use client";
+
+import React, { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Brain,
+  Building,
+  CheckCircle2,
+  Code2,
+  FileText,
+  HelpCircle,
+  Layers,
+  Link2,
+  Loader2,
+  Lock,
+  Plus,
+  Send,
+  Sparkles,
+  Trash2,
+  Upload,
+  User,
+  Workflow,
+  AlertCircle,
+  Video,
+} from "lucide-react";
+import { CareerEligibilityResult } from "@/types/careers";
+
+const PROGRAMMING_OPTIONS = ["Python", "JavaScript", "TypeScript", "Java", "C++", "Go", "SQL", "Rust"];
+const AI_CONCEPTS_OPTIONS = [
+  "Machine Learning",
+  "Deep Learning",
+  "NLP",
+  "Generative AI",
+  "LLMs",
+  "Prompt Engineering",
+  "Embeddings",
+  "RAG",
+  "AI Agents",
+  "Tool Calling",
+  "Speech AI",
+  "AI Evaluation",
+];
+const AI_TOOLS_OPTIONS = [
+  "ChatGPT",
+  "Claude",
+  "Gemini",
+  "Google AI Studio",
+  "GitHub Copilot",
+  "Cursor",
+  "VS Code AI tools",
+  "Perplexity",
+  "Ollama",
+];
+
+export default function CareerApplyPage() {
+  const router = useRouter();
+
+  // Current Step: 1 to 6
+  const [step, setStep] = useState<number>(1);
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [errorMessage, setErrorMessage] = useState<string>("");
+
+  // Eligibility state
+  const [eligibility, setEligibility] = useState<CareerEligibilityResult>({
+    isAuthenticated: false,
+    user: null,
+    interviewCount: 0,
+    completedInterviews: [],
+    isEligible: false,
+    requiredCount: 2,
+  });
+
+  // Step 1: Personal Info
+  const [fullName, setFullName] = useState("");
+  const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
+  const [country, setCountry] = useState("India");
+  const [city, setCity] = useState("");
+  const [linkedInUrl, setLinkedInUrl] = useState("");
+  const [githubUrl, setGithubUrl] = useState("");
+  const [portfolioUrl, setPortfolioUrl] = useState("");
+  const [otherProfileUrl, setOtherProfileUrl] = useState("");
+
+  // Step 2: Education
+  const [highestEducation, setHighestEducation] = useState("Bachelor's Degree");
+  const [degree, setDegree] = useState("B.Tech / B.E.");
+  const [branch, setBranch] = useState("Computer Science");
+  const [college, setCollege] = useState("");
+  const [graduationYear, setGraduationYear] = useState("2026");
+  const [currentYear, setCurrentYear] = useState("3rd Year");
+  const [educationStatus, setEducationStatus] = useState<"CURRENT_STUDENT" | "GRADUATE">("CURRENT_STUDENT");
+  const [cgpa, setCgpa] = useState("");
+
+  // Step 3: Skills
+  const [programmingLanguages, setProgrammingLanguages] = useState<string[]>(["Python", "TypeScript"]);
+  const [aiMlConcepts, setAiMlConcepts] = useState<string[]>(["LLMs", "AI Agents", "Prompt Engineering"]);
+  const [aiTools, setAiTools] = useState<string[]>(["ChatGPT", "Cursor", "Claude"]);
+  const [familiarityLevel, setFamiliarityLevel] = useState<"BEGINNER" | "INTERMEDIATE" | "ADVANCED">("INTERMEDIATE");
+
+  // Step 4: Projects
+  const [projects, setProjects] = useState<
+    Array<{
+      name: string;
+      description: string;
+      problemSolved: string;
+      techStack: string;
+      aiTechUsed: string;
+      contribution: string;
+      githubUrl: string;
+      liveUrl: string;
+    }>
+  >([
+    {
+      name: "",
+      description: "",
+      problemSolved: "",
+      techStack: "",
+      aiTechUsed: "",
+      contribution: "",
+      githubUrl: "",
+      liveUrl: "",
+    },
+  ]);
+
+  // Step 5: Product Analysis (Core Assessment)
+  const [mostImportantProblems, setMostImportantProblems] = useState("");
+  const [bugsAndDefects, setBugsAndDefects] = useState("");
+  const [userExperience, setUserExperience] = useState("");
+  const [aiBehavior, setAiBehavior] = useState("");
+  const [missingFeatures, setMissingFeatures] = useState("");
+  const [agenticOpportunities, setAgenticOpportunities] = useState("");
+  const [technicalImprovements, setTechnicalImprovements] = useState("");
+  const [prioritizationTop3, setPrioritizationTop3] = useState("");
+  const [evidenceLink, setEvidenceLink] = useState("");
+  const [evidenceNotes, setEvidenceNotes] = useState("");
+
+  // Step 6: Thought Questions, Resume & Consent
+  const [whyAgenticAi, setWhyAgenticAi] = useState("");
+  const [admiredAiProduct, setAdmiredAiProduct] = useState("");
+  const [singleImmediateImprovement, setSingleImmediateImprovement] = useState("");
+  const [difficultProblemSolved, setDifficultProblemSolved] = useState("");
+  const [aiToolVerificationMethod, setAiToolVerificationMethod] = useState("");
+  const [resumeUrl, setResumeUrl] = useState("");
+  const [resumeFileName, setResumeFileName] = useState("");
+  const [consentAccurate, setConsentAccurate] = useState(false);
+  const [consentProcess, setConsentProcess] = useState(false);
+
+  // Fetch candidate eligibility and auto-fill profile on mount
+  useEffect(() => {
+    fetch("/api/careers/eligibility")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: CareerEligibilityResult | null) => {
+        if (data) {
+          setEligibility(data);
+          if (data.user?.name && !fullName) setFullName(data.user.name);
+          if (data.user?.email && !email) setEmail(data.user.email);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleToggleArray = (arr: string[], item: string, setter: (val: string[]) => void) => {
+    if (arr.includes(item)) {
+      setter(arr.filter((i) => i !== item));
+    } else {
+      setter([...arr, item]);
+    }
+  };
+
+  const handleAddProject = () => {
+    if (projects.length >= 5) return;
+    setProjects([
+      ...projects,
+      {
+        name: "",
+        description: "",
+        problemSolved: "",
+        techStack: "",
+        aiTechUsed: "",
+        contribution: "",
+        githubUrl: "",
+        liveUrl: "",
+      },
+    ]);
+  };
+
+  const handleRemoveProject = (index: number) => {
+    setProjects(projects.filter((_, i) => i !== index));
+  };
+
+  const handleProjectChange = (index: number, field: string, value: string) => {
+    const updated = [...projects];
+    (updated[index] as any)[field] = value;
+    setProjects(updated);
+  };
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      if (file.size > 5 * 1024 * 1024) {
+        setErrorMessage("Resume file exceeds 5MB limit. Please upload a smaller file or provide a link.");
+        return;
+      }
+      setResumeFileName(file.name);
+      setErrorMessage("");
+    }
+  };
+
+  // Step Validation
+  const validateCurrentStep = (): boolean => {
+    setErrorMessage("");
+    if (step === 1) {
+      if (!fullName.trim() || fullName.trim().length < 2) {
+        setErrorMessage("Please enter your full name.");
+        return false;
+      }
+      if (!email.trim() || !email.includes("@")) {
+        setErrorMessage("Please enter a valid email address.");
+        return false;
+      }
+      if (!phone.trim() || phone.trim().length < 7) {
+        setErrorMessage("Please enter a valid phone number.");
+        return false;
+      }
+      if (!city.trim()) {
+        setErrorMessage("Please specify your current city.");
+        return false;
+      }
+    } else if (step === 2) {
+      if (!college.trim()) {
+        setErrorMessage("Please enter your college or university name.");
+        return false;
+      }
+      if (!branch.trim()) {
+        setErrorMessage("Please specify your branch or specialization.");
+        return false;
+      }
+    } else if (step === 5) {
+      if (!mostImportantProblems.trim() || mostImportantProblems.trim().length < 15) {
+        setErrorMessage("Please describe the most important problems you found in detail (Section A).");
+        return false;
+      }
+      if (!bugsAndDefects.trim()) {
+        setErrorMessage("Please document bugs or unexpected behavior encountered (Section B).");
+        return false;
+      }
+      if (!userExperience.trim()) {
+        setErrorMessage("Please detail user experience observations (Section C).");
+        return false;
+      }
+      if (!aiBehavior.trim()) {
+        setErrorMessage("Please detail your observations regarding the AI interviewer (Section D).");
+        return false;
+      }
+      if (!missingFeatures.trim()) {
+        setErrorMessage("Please specify missing functionality or platform gaps (Section E).");
+        return false;
+      }
+      if (!agenticOpportunities.trim()) {
+        setErrorMessage("Please describe opportunities for autonomous agentic AI (Section F).");
+        return false;
+      }
+      if (!technicalImprovements.trim()) {
+        setErrorMessage("Please propose technical and architectural improvements (Section G).");
+        return false;
+      }
+      if (!prioritizationTop3.trim()) {
+        setErrorMessage("Please summarize your top 3 prioritized changes and rationale (Section H).");
+        return false;
+      }
+    } else if (step === 6) {
+      if (!whyAgenticAi.trim() || !admiredAiProduct.trim() || !singleImmediateImprovement.trim()) {
+        setErrorMessage("Please answer all thought questions before submitting.");
+        return false;
+      }
+      if (!difficultProblemSolved.trim() || !aiToolVerificationMethod.trim()) {
+        setErrorMessage("Please share a difficult problem solved and how you verify AI outputs.");
+        return false;
+      }
+      if (!resumeUrl && !resumeFileName) {
+        setErrorMessage("Please provide a resume document or a public resume link.");
+        return false;
+      }
+      if (!consentAccurate || !consentProcess) {
+        setErrorMessage("Please acknowledge the consent checkboxes to proceed.");
+        return false;
+      }
+    }
+    return true;
+  };
+
+  const handleNext = () => {
+    if (validateCurrentStep()) {
+      setStep((prev) => Math.min(prev + 1, 6));
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
+
+  const handlePrev = () => {
+    setErrorMessage("");
+    setStep((prev) => Math.max(prev - 1, 1));
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const handleSubmit = async () => {
+    if (!validateCurrentStep()) return;
+
+    setIsSubmitting(true);
+    setErrorMessage("");
+
+    const activeProjects = projects.filter((p) => p.name.trim() !== "");
+
+    const payload = {
+      personalInfo: {
+        fullName: fullName.trim(),
+        email: email.trim().toLowerCase(),
+        phone: phone.trim(),
+        country: country.trim(),
+        city: city.trim(),
+        linkedInUrl: linkedInUrl.trim() || undefined,
+        githubUrl: githubUrl.trim() || undefined,
+        portfolioUrl: portfolioUrl.trim() || undefined,
+        otherProfileUrl: otherProfileUrl.trim() || undefined,
+      },
+      education: {
+        highestEducation,
+        degree,
+        branch,
+        college,
+        graduationYear,
+        currentYear,
+        status: educationStatus,
+        cgpa: cgpa.trim() || undefined,
+      },
+      skills: {
+        programmingLanguages,
+        aiMlConcepts,
+        aiTools,
+        familiarityLevel,
+      },
+      projects: activeProjects,
+      productAnalysis: {
+        mostImportantProblems: mostImportantProblems.trim(),
+        bugsAndDefects: bugsAndDefects.trim(),
+        userExperience: userExperience.trim(),
+        aiBehavior: aiBehavior.trim(),
+        missingFeatures: missingFeatures.trim(),
+        agenticOpportunities: agenticOpportunities.trim(),
+        technicalImprovements: technicalImprovements.trim(),
+        prioritizationTop3: prioritizationTop3.trim(),
+        evidenceLink: evidenceLink.trim() || undefined,
+        evidenceNotes: evidenceNotes.trim() || undefined,
+      },
+      thoughtQuestions: {
+        whyAgenticAi: whyAgenticAi.trim(),
+        admiredAiProduct: admiredAiProduct.trim(),
+        singleImmediateImprovement: singleImmediateImprovement.trim(),
+        difficultProblemSolved: difficultProblemSolved.trim(),
+        aiToolVerificationMethod: aiToolVerificationMethod.trim(),
+      },
+      resumeUrl: resumeUrl.trim() || undefined,
+      resumeFileName: resumeFileName || undefined,
+      consentAccurate,
+      consentProcess,
+    };
+
+    try {
+      const res = await fetch("/api/careers/applications", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await res.json();
+
+      if (!res.ok) {
+        throw new Error(data.error || "Submission failed. Please review your responses.");
+      }
+
+      // Success redirect to confirmation page
+      router.push(
+        `/careers/application-submitted?id=${data.applicationId}&verified=${data.interviewVerification}&count=${data.interviewCount}`
+      );
+    } catch (err: any) {
+      setErrorMessage(err.message || "An unexpected error occurred. Please try again.");
+      setIsSubmitting(false);
+    }
+  };
+
+  const getWordCount = (text: string) => {
+    const trimmed = text.trim();
+    return trimmed ? trimmed.split(/\s+/).length : 0;
+  };
+
+  return (
+    <div className="min-h-screen bg-[#06070d] text-slate-100 selection:bg-indigo-500/30 selection:text-indigo-200">
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 pt-28 pb-24">
+        {/* Navigation Breadcrumb */}
+        <div className="flex items-center justify-between gap-4 mb-8">
+          <Link
+            href="/careers/agentic-ai-engineer-intern"
+            className="inline-flex items-center gap-1.5 text-xs font-mono text-slate-400 hover:text-white transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Back to Role Details</span>
+          </Link>
+          <div className="text-xs font-mono text-indigo-400 font-semibold">
+            STAGE 01 • APPLICATION &amp; INVESTIGATION
+          </div>
+        </div>
+
+        {/* Step Progress Tracker */}
+        <div className="mb-10 p-4 sm:p-6 rounded-2xl bg-slate-900/60 border border-white/5 backdrop-blur-sm space-y-4">
+          <div className="flex items-center justify-between text-xs font-mono">
+            <span className="text-white font-semibold">STEP {step} OF 6</span>
+            <span className="text-slate-400">
+              {step === 1 && "Personal Profile"}
+              {step === 2 && "Education Background"}
+              {step === 3 && "AI & Technical Skills"}
+              {step === 4 && "Projects (Optional)"}
+              {step === 5 && "Veyra Product Investigation"}
+              {step === 6 && "Thought Questions & Submission"}
+            </span>
+          </div>
+
+          <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
+            <div
+              className="bg-indigo-500 h-full transition-all duration-300 ease-out"
+              style={{ width: `${(step / 6) * 100}%` }}
+            />
+          </div>
+
+          <div className="hidden sm:grid grid-cols-6 gap-2 text-[11px] font-mono text-slate-500 pt-1">
+            <span className={step >= 1 ? "text-indigo-300 font-semibold" : ""}>01 Profile</span>
+            <span className={step >= 2 ? "text-indigo-300 font-semibold" : ""}>02 Background</span>
+            <span className={step >= 3 ? "text-indigo-300 font-semibold" : ""}>03 AI Skills</span>
+            <span className={step >= 4 ? "text-indigo-300 font-semibold" : ""}>04 Projects</span>
+            <span className={step >= 5 ? "text-indigo-300 font-semibold" : ""}>05 Investigation</span>
+            <span className={step >= 6 ? "text-indigo-300 font-semibold" : ""}>06 Submit</span>
+          </div>
+        </div>
+
+        {/* Form Container */}
+        <div className="p-6 sm:p-10 rounded-2xl bg-slate-900/40 border border-white/5 space-y-8">
+          {/* Error Banner */}
+          {errorMessage && (
+            <div className="p-4 rounded-xl bg-rose-950/40 border border-rose-500/30 flex items-start gap-3 text-rose-200 text-xs sm:text-sm">
+              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+              <span>{errorMessage}</span>
+            </div>
+          )}
+
+          {/* STEP 1: Personal Profile */}
+          {step === 1 && (
+            <div className="space-y-6">
+              <div className="space-y-1">
+                <h2 className="text-xl sm:text-2xl font-bold text-white">Candidate Information</h2>
+                <p className="text-xs sm:text-sm text-slate-400">
+                  Provide your contact details so our recruitment team can reach you.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-slate-300">Full Name *</label>
+                  <input
+                    type="text"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="e.g. Alex Mercer"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/80 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-slate-300">Email Address *</label>
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="alex@example.com"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/80 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-slate-300">Phone Number *</label>
+                  <input
+                    type="tel"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="+91 98765 43210"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/80 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-slate-300">City &amp; Country *</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={city}
+                      onChange={(e) => setCity(e.target.value)}
+                      placeholder="City"
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/80 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={country}
+                      onChange={(e) => setCountry(e.target.value)}
+                      placeholder="Country"
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/80 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-slate-300">LinkedIn URL</label>
+                  <input
+                    type="url"
+                    value={linkedInUrl}
+                    onChange={(e) => setLinkedInUrl(e.target.value)}
+                    placeholder="https://linkedin.com/in/username"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/80 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-slate-300">GitHub URL</label>
+                  <input
+                    type="url"
+                    value={githubUrl}
+                    onChange={(e) => setGithubUrl(e.target.value)}
+                    placeholder="https://github.com/username"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/80 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+
+                <div className="space-y-1.5 sm:col-span-2">
+                  <label className="text-xs font-medium text-slate-300">Portfolio or Personal Website (Optional)</label>
+                  <input
+                    type="url"
+                    value={portfolioUrl}
+                    onChange={(e) => setPortfolioUrl(e.target.value)}
+                    placeholder="https://yourportfolio.dev"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/80 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* STEP 2: Education */}
+          {step === 2 && (
+            <div className="space-y-6">
+              <div className="space-y-1">
+                <h2 className="text-xl sm:text-2xl font-bold text-white">Education &amp; Academic Background</h2>
+                <p className="text-xs sm:text-sm text-slate-400">
+                  Open to students, fresh graduates, and self-taught developers. Degrees are not mandatory.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-slate-300">Highest Education *</label>
+                  <select
+                    value={highestEducation}
+                    onChange={(e) => setHighestEducation(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/80 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none"
+                  >
+                    <option value="Bachelor's Degree">Bachelor&apos;s Degree (B.Tech, B.E., B.Sc, BCA)</option>
+                    <option value="Master's Degree">Master&apos;s Degree (M.Tech, M.Sc, MCA)</option>
+                    <option value="Diploma">Diploma / Polytechnic</option>
+                    <option value="High School">High School (12th Grade)</option>
+                    <option value="Self-Taught">Self-Taught / Non-Traditional</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-slate-300">Degree / Program Title *</label>
+                  <input
+                    type="text"
+                    value={degree}
+                    onChange={(e) => setDegree(e.target.value)}
+                    placeholder="e.g. B.Tech in CSE"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/80 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-slate-300">Branch / Specialization *</label>
+                  <input
+                    type="text"
+                    value={branch}
+                    onChange={(e) => setBranch(e.target.value)}
+                    placeholder="e.g. Artificial Intelligence, Computer Science"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/80 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-slate-300">College / University Name *</label>
+                  <input
+                    type="text"
+                    value={college}
+                    onChange={(e) => setCollege(e.target.value)}
+                    placeholder="e.g. National Institute of Technology"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/80 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-slate-300">Current Status *</label>
+                  <select
+                    value={educationStatus}
+                    onChange={(e) => setEducationStatus(e.target.value as any)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/80 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none"
+                  >
+                    <option value="CURRENT_STUDENT">Currently Enrolled Student</option>
+                    <option value="GRADUATE">Recent Graduate</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-slate-300">Graduation Year *</label>
+                  <input
+                    type="text"
+                    value={graduationYear}
+                    onChange={(e) => setGraduationYear(e.target.value)}
+                    placeholder="e.g. 2025, 2026, 2027"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/80 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+
+                <div className="space-y-1.5 sm:col-span-2">
+                  <label className="text-xs font-medium text-slate-300">CGPA or Percentage (Optional)</label>
+                  <input
+                    type="text"
+                    value={cgpa}
+                    onChange={(e) => setCgpa(e.target.value)}
+                    placeholder="e.g. 8.5 / 10 or 85%"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/80 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* STEP 3: Skills */}
+          {step === 3 && (
+            <div className="space-y-8">
+              <div className="space-y-1">
+                <h2 className="text-xl sm:text-2xl font-bold text-white">AI &amp; Technical Capabilities</h2>
+                <p className="text-xs sm:text-sm text-slate-400">
+                  Select the technologies you have experimented with. We evaluate your awareness and intellectual curiosity.
+                </p>
+              </div>
+
+              {/* Programming Languages */}
+              <div className="space-y-3">
+                <label className="text-xs font-mono uppercase tracking-wider text-indigo-400 font-semibold">
+                  Programming Languages
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  {PROGRAMMING_OPTIONS.map((lang) => {
+                    const isChecked = programmingLanguages.includes(lang);
+                    return (
+                      <button
+                        type="button"
+                        key={lang}
+                        onClick={() => handleToggleArray(programmingLanguages, lang, setProgrammingLanguages)}
+                        className={`px-3 py-2 rounded-xl text-xs font-medium border text-left transition-all ${
+                          isChecked
+                            ? "bg-indigo-600/20 border-indigo-500/50 text-indigo-200"
+                            : "bg-slate-950/60 border-white/5 text-slate-400 hover:text-white"
+                        }`}
+                      >
+                        {lang}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* AI & ML Concepts */}
+              <div className="space-y-3">
+                <label className="text-xs font-mono uppercase tracking-wider text-indigo-400 font-semibold">
+                  AI / Machine Learning Concepts
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
+                  {AI_CONCEPTS_OPTIONS.map((concept) => {
+                    const isChecked = aiMlConcepts.includes(concept);
+                    return (
+                      <button
+                        type="button"
+                        key={concept}
+                        onClick={() => handleToggleArray(aiMlConcepts, concept, setAiMlConcepts)}
+                        className={`px-3 py-2 rounded-xl text-xs font-medium border text-left transition-all ${
+                          isChecked
+                            ? "bg-indigo-600/20 border-indigo-500/50 text-indigo-200"
+                            : "bg-slate-950/60 border-white/5 text-slate-400 hover:text-white"
+                        }`}
+                      >
+                        {concept}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* AI Tools */}
+              <div className="space-y-3">
+                <label className="text-xs font-mono uppercase tracking-wider text-indigo-400 font-semibold">
+                  AI Tools &amp; LLM Sandboxes
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  {AI_TOOLS_OPTIONS.map((tool) => {
+                    const isChecked = aiTools.includes(tool);
+                    return (
+                      <button
+                        type="button"
+                        key={tool}
+                        onClick={() => handleToggleArray(aiTools, tool, setAiTools)}
+                        className={`px-3 py-2 rounded-xl text-xs font-medium border text-left transition-all ${
+                          isChecked
+                            ? "bg-indigo-600/20 border-indigo-500/50 text-indigo-200"
+                            : "bg-slate-950/60 border-white/5 text-slate-400 hover:text-white"
+                        }`}
+                      >
+                        {tool}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Self-Rating */}
+              <div className="space-y-3 pt-2">
+                <label className="text-xs font-mono uppercase tracking-wider text-slate-400 font-semibold">
+                  Self-Rated Familiarity with AI &amp; Software Engineering
+                </label>
+                <div className="grid grid-cols-3 gap-3">
+                  {(["BEGINNER", "INTERMEDIATE", "ADVANCED"] as const).map((lvl) => (
+                    <button
+                      type="button"
+                      key={lvl}
+                      onClick={() => setFamiliarityLevel(lvl)}
+                      className={`px-4 py-3 rounded-xl text-xs font-semibold border text-center transition-all ${
+                        familiarityLevel === lvl
+                          ? "bg-indigo-600 text-white border-indigo-500 shadow-md"
+                          : "bg-slate-950/60 border-white/5 text-slate-400 hover:text-white"
+                      }`}
+                    >
+                      {lvl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* STEP 4: Projects (Optional) */}
+          {step === 4 && (
+            <div className="space-y-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <h2 className="text-xl sm:text-2xl font-bold text-white">Projects (Optional)</h2>
+                  <p className="text-xs sm:text-sm text-slate-400">
+                    Add projects you have built or contributed to. You may leave this blank if you have none yet.
+                  </p>
+                </div>
+                {projects.length < 5 && (
+                  <button
+                    type="button"
+                    onClick={handleAddProject}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white border border-white/10 transition-all self-start"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add Another Project</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="space-y-6">
+                {projects.map((proj, idx) => (
+                  <div
+                    key={idx}
+                    className="p-5 sm:p-6 rounded-xl bg-slate-950/60 border border-white/5 space-y-4 relative"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-mono font-semibold text-indigo-400">PROJECT 0{idx + 1}</span>
+                      {projects.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveProject(idx)}
+                          className="text-xs text-rose-400 hover:text-rose-300 flex items-center gap-1"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Remove</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-medium text-slate-300">Project Name</label>
+                        <input
+                          type="text"
+                          value={proj.name}
+                          onChange={(e) => handleProjectChange(idx, "name", e.target.value)}
+                          placeholder="e.g. AI Documentation Assistant"
+                          className="w-full px-3.5 py-2 rounded-lg bg-slate-900 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none"
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-medium text-slate-300">Problem Solved</label>
+                        <input
+                          type="text"
+                          value={proj.problemSolved}
+                          onChange={(e) => handleProjectChange(idx, "problemSolved", e.target.value)}
+                          placeholder="e.g. Semantic search across legacy manuals"
+                          className="w-full px-3.5 py-2 rounded-lg bg-slate-900 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none"
+                        />
+                      </div>
+
+                      <div className="space-y-1.5 sm:col-span-2">
+                        <label className="text-xs font-medium text-slate-300">Description</label>
+                        <textarea
+                          rows={2}
+                          value={proj.description}
+                          onChange={(e) => handleProjectChange(idx, "description", e.target.value)}
+                          placeholder="Brief architectural overview and key capabilities..."
+                          className="w-full px-3.5 py-2 rounded-lg bg-slate-900 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none"
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-medium text-slate-300">Tech Stack</label>
+                        <input
+                          type="text"
+                          value={proj.techStack}
+                          onChange={(e) => handleProjectChange(idx, "techStack", e.target.value)}
+                          placeholder="e.g. Next.js, Node.js, PostgreSQL"
+                          className="w-full px-3.5 py-2 rounded-lg bg-slate-900 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none"
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-medium text-slate-300">AI Technologies Used</label>
+                        <input
+                          type="text"
+                          value={proj.aiTechUsed}
+                          onChange={(e) => handleProjectChange(idx, "aiTechUsed", e.target.value)}
+                          placeholder="e.g. OpenAI API, LangChain, ChromaDB"
+                          className="w-full px-3.5 py-2 rounded-lg bg-slate-900 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none"
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-medium text-slate-300">GitHub URL</label>
+                        <input
+                          type="url"
+                          value={proj.githubUrl}
+                          onChange={(e) => handleProjectChange(idx, "githubUrl", e.target.value)}
+                          placeholder="https://github.com/..."
+                          className="w-full px-3.5 py-2 rounded-lg bg-slate-900 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none"
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-medium text-slate-300">Live Demo URL</label>
+                        <input
+                          type="url"
+                          value={proj.liveUrl}
+                          onChange={(e) => handleProjectChange(idx, "liveUrl", e.target.value)}
+                          placeholder="https://..."
+                          className="w-full px-3.5 py-2 rounded-lg bg-slate-900 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* STEP 5: Veyra Product Investigation (Core Section) */}
+          {step === 5 && (
+            <div className="space-y-8">
+              <div className="space-y-2">
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>CORE EVALUATION • HIGHEST WEIGHT</span>
+                </div>
+                <h2 className="text-2xl sm:text-3xl font-bold text-white">Your Veyra Product Investigation</h2>
+                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                  You have used Veyra and completed at least two interviews. Tell us what you discovered. We evaluate your depth of observation, root-cause analysis, and practical solutions.
+                </p>
+              </div>
+
+              {/* Section A */}
+              <div className="space-y-2 p-5 rounded-xl bg-slate-950/60 border border-white/5">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-white">A. Most Important Problems *</label>
+                  <span className="text-[11px] font-mono text-slate-500">
+                    {getWordCount(mostImportantProblems)} words
+                  </span>
+                </div>
+                <p className="text-xs text-slate-400">
+                  What are the single most critical architectural, conversational, or product problems you uncovered?
+                </p>
+                <textarea
+                  rows={4}
+                  value={mostImportantProblems}
+                  onChange={(e) => setMostImportantProblems(e.target.value)}
+                  placeholder="Describe the high-impact problems, who they affect, and their severity..."
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none leading-relaxed"
+                />
+              </div>
+
+              {/* Section B */}
+              <div className="space-y-2 p-5 rounded-xl bg-slate-950/60 border border-white/5">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-white">B. Bugs &amp; Defects *</label>
+                  <span className="text-[11px] font-mono text-slate-500">
+                    {getWordCount(bugsAndDefects)} words
+                  </span>
+                </div>
+                <p className="text-xs text-slate-400">
+                  What defects, unexpected behavior, or console/network anomalies did you encounter during interviews?
+                </p>
+                <textarea
+                  rows={4}
+                  value={bugsAndDefects}
+                  onChange={(e) => setBugsAndDefects(e.target.value)}
+                  placeholder="Document specific bugs with steps to reproduce and observed behavior..."
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none leading-relaxed"
+                />
+              </div>
+
+              {/* Section C */}
+              <div className="space-y-2 p-5 rounded-xl bg-slate-950/60 border border-white/5">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-white">C. User Experience &amp; Interaction *</label>
+                  <span className="text-[11px] font-mono text-slate-500">
+                    {getWordCount(userExperience)} words
+                  </span>
+                </div>
+                <p className="text-xs text-slate-400">
+                  What made the interview confusing, stressful, or unnatural? What feedback or state indicators were missing?
+                </p>
+                <textarea
+                  rows={4}
+                  value={userExperience}
+                  onChange={(e) => setUserExperience(e.target.value)}
+                  placeholder="Analyze cognitive load, state feedback, audio cues, and candidate UX..."
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none leading-relaxed"
+                />
+              </div>
+
+              {/* Section D */}
+              <div className="space-y-2 p-5 rounded-xl bg-slate-950/60 border border-white/5">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-white">D. AI Interviewer Behavior *</label>
+                  <span className="text-[11px] font-mono text-slate-500">
+                    {getWordCount(aiBehavior)} words
+                  </span>
+                </div>
+                <p className="text-xs text-slate-400">
+                  How realistic was the persona? Did the AI follow up on your actual claims, repeat questions, or hallucinate?
+                </p>
+                <textarea
+                  rows={4}
+                  value={aiBehavior}
+                  onChange={(e) => setAiBehavior(e.target.value)}
+                  placeholder="Evaluate conversational turn-taking, adaptivity, probing depth, and memory..."
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none leading-relaxed"
+                />
+              </div>
+
+              {/* Section E */}
+              <div className="space-y-2 p-5 rounded-xl bg-slate-950/60 border border-white/5">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-white">E. Missing Features *</label>
+                  <span className="text-[11px] font-mono text-slate-500">
+                    {getWordCount(missingFeatures)} words
+                  </span>
+                </div>
+                <p className="text-xs text-slate-400">
+                  What functionality do you believe Veyra currently lacks that would make it dramatically more effective?
+                </p>
+                <textarea
+                  rows={4}
+                  value={missingFeatures}
+                  onChange={(e) => setMissingFeatures(e.target.value)}
+                  placeholder="Identify missing capabilities across coding, whiteboarding, analytics, or feedback..."
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none leading-relaxed"
+                />
+              </div>
+
+              {/* Section F */}
+              <div className="space-y-2 p-5 rounded-xl bg-slate-950/60 border border-white/5">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-white">F. Agentic AI Opportunities *</label>
+                  <span className="text-[11px] font-mono text-slate-500">
+                    {getWordCount(agenticOpportunities)} words
+                  </span>
+                </div>
+                <p className="text-xs text-slate-400">
+                  Where could autonomous AI agents (with tools, planning, memory, and reflection) make Veyra far more intelligent?
+                </p>
+                <textarea
+                  rows={4}
+                  value={agenticOpportunities}
+                  onChange={(e) => setAgenticOpportunities(e.target.value)}
+                  placeholder="Outline opportunities for tool execution, dynamic rubric scoring, or multi-agent debate..."
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none leading-relaxed"
+                />
+              </div>
+
+              {/* Section G */}
+              <div className="space-y-2 p-5 rounded-xl bg-slate-950/60 border border-white/5">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-white">G. Technical &amp; Architectural Improvements *</label>
+                  <span className="text-[11px] font-mono text-slate-500">
+                    {getWordCount(technicalImprovements)} words
+                  </span>
+                </div>
+                <p className="text-xs text-slate-400">
+                  If you were an engineer on the Veyra team, what would you architect, refactor, or optimize first?
+                </p>
+                <textarea
+                  rows={4}
+                  value={technicalImprovements}
+                  onChange={(e) => setTechnicalImprovements(e.target.value)}
+                  placeholder="Discuss latency optimizations, WebSocket pipelines, caching, or data schema enhancements..."
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none leading-relaxed"
+                />
+              </div>
+
+              {/* Section H */}
+              <div className="space-y-2 p-5 rounded-xl bg-slate-950/60 border border-white/5">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-white">H. Top 3 Prioritized Changes *</label>
+                  <span className="text-[11px] font-mono text-slate-500">
+                    {getWordCount(prioritizationTop3)} words
+                  </span>
+                </div>
+                <p className="text-xs text-slate-400">
+                  What are the TOP 3 changes you would make first, and what is your rationale for prioritizing them?
+                </p>
+                <textarea
+                  rows={4}
+                  value={prioritizationTop3}
+                  onChange={(e) => setPrioritizationTop3(e.target.value)}
+                  placeholder="List 1, 2, 3 with explicit impact vs effort trade-offs..."
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none leading-relaxed"
+                />
+              </div>
+
+              {/* Evidence (Optional) */}
+              <div className="space-y-3 p-5 rounded-xl bg-slate-950/40 border border-white/5">
+                <label className="text-xs font-semibold text-slate-300">Supporting Evidence (Optional)</label>
+                <p className="text-xs text-slate-500">
+                  Provide links to screenshots, recordings (Loom/Drive), or public issue references if helpful.
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <input
+                    type="url"
+                    value={evidenceLink}
+                    onChange={(e) => setEvidenceLink(e.target.value)}
+                    placeholder="https://drive.google.com/... or loom.com/..."
+                    className="w-full px-3.5 py-2 rounded-lg bg-slate-900 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none"
+                  />
+                  <input
+                    type="text"
+                    value={evidenceNotes}
+                    onChange={(e) => setEvidenceNotes(e.target.value)}
+                    placeholder="Brief notes explaining the evidence attachment"
+                    className="w-full px-3.5 py-2 rounded-lg bg-slate-900 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* STEP 6: Final Thought Questions, Verification & Submit */}
+          {step === 6 && (
+            <div className="space-y-8">
+              <div className="space-y-1">
+                <h2 className="text-xl sm:text-2xl font-bold text-white">Final Questions &amp; Verification</h2>
+                <p className="text-xs sm:text-sm text-slate-400">
+                  Answer the philosophical questions below and confirm your candidate interview verification.
+                </p>
+              </div>
+
+              {/* Interview Verification Activity Card */}
+              <div className="p-6 rounded-2xl bg-slate-950/80 border border-white/10 space-y-4">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Video className="w-4 h-4 text-indigo-400" />
+                    <h3 className="text-sm font-semibold text-white">Veyra Interview Activity Check</h3>
+                  </div>
+
+                  {eligibility.isEligible ? (
+                    <span className="px-2.5 py-1 rounded-full text-xs font-mono font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                      Requirement Verified (2+ Completed)
+                    </span>
+                  ) : (
+                    <span className="px-2.5 py-1 rounded-full text-xs font-mono font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                      Verification Pending ({eligibility.interviewCount}/2 Completed)
+                    </span>
+                  )}
+                </div>
+
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  {eligibility.isAuthenticated ? (
+                    eligibility.isEligible ? (
+                      `Your account has completed ${eligibility.interviewCount} full Veyra interview sessions. Your candidate observation is verified against actual production records.`
+                    ) : (
+                      `You currently have ${eligibility.interviewCount} completed interviews. You may submit your application now, and complete your remaining interview session to fulfill the full selection requirement.`
+                    )
+                  ) : (
+                    "You are currently applying as a guest. Your completed interview sessions will be verified against your registered email address by our review team."
+                  )}
+                </p>
+
+                {eligibility.completedInterviews.length > 0 && (
+                  <div className="pt-2 border-t border-white/5 space-y-2">
+                    <span className="text-[11px] font-mono uppercase text-slate-500 font-bold">
+                      Completed Sessions on Record:
+                    </span>
+                    <div className="space-y-1.5">
+                      {eligibility.completedInterviews.map((int) => (
+                        <div
+                          key={int.id}
+                          className="flex items-center justify-between text-xs p-2 rounded bg-slate-900 border border-white/5"
+                        >
+                          <span className="text-slate-200 font-medium">
+                            {int.title} ({int.interviewType})
+                          </span>
+                          <span className="text-slate-400 font-mono text-[11px]">
+                            {int.completedAt ? new Date(int.completedAt).toLocaleDateString() : "Completed"}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Thought Questions */}
+              <div className="space-y-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-slate-300">
+                    1. Why do you want to work on Agentic AI? *
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={whyAgenticAi}
+                    onChange={(e) => setWhyAgenticAi(e.target.value)}
+                    placeholder="Share what excites you about autonomous workflows, reasoning, or tool usage..."
+                    className="w-full px-3.5 py-2 rounded-xl bg-slate-950/80 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-slate-300">
+                    2. What is one AI product you admire and why? *
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={admiredAiProduct}
+                    onChange={(e) => setAdmiredAiProduct(e.target.value)}
+                    placeholder="Discuss the product, its UX, or what makes its AI integration impressive..."
+                    className="w-full px-3.5 py-2 rounded-xl bg-slate-950/80 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-slate-300">
+                    3. If you could improve one thing in Veyra immediately, what would it be? *
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={singleImmediateImprovement}
+                    onChange={(e) => setSingleImmediateImprovement(e.target.value)}
+                    placeholder="Your top priority improvement..."
+                    className="w-full px-3.5 py-2 rounded-xl bg-slate-950/80 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-slate-300">
+                    4. Tell us about a difficult technical or analytical problem you solved. *
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={difficultProblemSolved}
+                    onChange={(e) => setDifficultProblemSolved(e.target.value)}
+                    placeholder="Explain the problem, your hypothesis, and how you verified your solution..."
+                    className="w-full px-3.5 py-2 rounded-xl bg-slate-950/80 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-slate-300">
+                    5. How do you use AI tools while ensuring their output is accurate? *
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={aiToolVerificationMethod}
+                    onChange={(e) => setAiToolVerificationMethod(e.target.value)}
+                    placeholder="Explain your verification process, testing, and debugging strategy..."
+                    className="w-full px-3.5 py-2 rounded-xl bg-slate-950/80 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* Resume Section */}
+              <div className="space-y-3 p-5 rounded-xl bg-slate-950/60 border border-white/5">
+                <label className="text-xs font-semibold text-white">Resume Document *</label>
+                <p className="text-xs text-slate-400">
+                  Upload a PDF or Word document, or provide a public link (Google Drive, Dropbox, LinkedIn).
+                </p>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  <div>
+                    <label className="block text-[11px] font-mono text-slate-500 uppercase mb-1">
+                      Option A: File Upload (PDF / DOCX, max 5MB)
+                    </label>
+                    <input
+                      type="file"
+                      accept=".pdf,.docx,.doc"
+                      onChange={handleFileUpload}
+                      className="w-full text-xs text-slate-400 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-slate-800 file:text-white hover:file:bg-slate-700 cursor-pointer"
+                    />
+                    {resumeFileName && (
+                      <span className="text-[11px] text-emerald-400 mt-1 block">Selected: {resumeFileName}</span>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-mono text-slate-500 uppercase mb-1">
+                      Option B: Public Link
+                    </label>
+                    <input
+                      type="url"
+                      value={resumeUrl}
+                      onChange={(e) => setResumeUrl(e.target.value)}
+                      placeholder="https://drive.google.com/..."
+                      className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Consent & Agreements */}
+              <div className="space-y-3 pt-2">
+                <label className="flex items-start gap-2.5 text-xs text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={consentAccurate}
+                    onChange={(e) => setConsentAccurate(e.target.checked)}
+                    className="mt-0.5 rounded border-white/20 bg-slate-900 text-indigo-600 focus:ring-indigo-500"
+                  />
+                  <span>I confirm that the information provided in this application is accurate to the best of my knowledge.</span>
+                </label>
+
+                <label className="flex items-start gap-2.5 text-xs text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={consentProcess}
+                    onChange={(e) => setConsentProcess(e.target.checked)}
+                    className="mt-0.5 rounded border-white/20 bg-slate-900 text-indigo-600 focus:ring-indigo-500"
+                  />
+                  <span>
+                    I understand that completing the Veyra interviews and submitting my product observations are part of the internship selection process.
+                  </span>
+                </label>
+
+                <p className="text-[11px] text-slate-500 pt-1 leading-relaxed">
+                  Your application information will be used solely for recruitment and evaluation purposes. By submitting, you agree to Veyra&apos;s{" "}
+                  <Link href="/privacy" className="text-indigo-400 hover:underline">
+                    Privacy Policy
+                  </Link>{" "}
+                  and{" "}
+                  <Link href="/terms" className="text-indigo-400 hover:underline">
+                    Terms of Service
+                  </Link>
+                  .
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Form Actions Footer */}
+          <div className="flex items-center justify-between gap-4 pt-6 border-t border-white/5">
+            {step > 1 ? (
+              <button
+                type="button"
+                onClick={handlePrev}
+                disabled={isSubmitting}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-xs font-semibold text-slate-300 border border-white/10 transition-all"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Previous Step</span>
+              </button>
+            ) : (
+              <div />
+            )}
+
+            {step < 6 ? (
+              <button
+                type="button"
+                onClick={handleNext}
+                className="inline-flex items-center gap-1.5 px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white transition-all shadow-md shadow-indigo-600/20"
+              >
+                <span>Continue to Step 0{step + 1}</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleSubmit}
+                disabled={isSubmitting}
+                className="inline-flex items-center gap-2 px-7 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs sm:text-sm font-semibold text-white transition-all shadow-lg shadow-indigo-600/30 disabled:opacity-50"
+              >
+                {isSubmitting ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Submitting Application...</span>
+                  </>
+                ) : (
+                  <>
+                    <Send className="w-4 h-4" />
+                    <span>Submit Internship Application</span>
+                  </>
+                )}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
