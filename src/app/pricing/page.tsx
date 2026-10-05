@@ -7,14 +7,14 @@ import { RazorpayPricingCards } from "@/components/checkout/RazorpayPricingCards
 export const metadata: Metadata = {
   title: "Pricing Plans — Veyra AI Human Interviewer",
   description:
-    "Explore Veyra AI pricing: start with our free plan for realistic AI voice practice, or upgrade to Professional and Enterprise for unlimited interviews and custom rubrics.",
+    "Explore Veyra AI pricing: start with 3 free lifetime AI interviews with all premium features unlocked, or purchase additional session passes for ₹95 INR.",
   alternates: {
     canonical: "https://veyrai.world/pricing",
   },
   openGraph: {
     title: "Pricing Plans — Veyra AI Human Interviewer",
     description:
-      "Explore Veyra AI pricing: start with our free plan for realistic AI voice practice, or upgrade to Professional and Enterprise for unlimited interviews and custom rubrics.",
+      "Explore Veyra AI pricing: start with 3 free lifetime AI interviews with all premium features unlocked, or purchase additional session passes for ₹95 INR.",
     url: "https://veyrai.world/pricing",
     type: "website",
   },
@@ -25,13 +25,16 @@ export default function PricingPage() {
     {
       name: "Free Trial",
       price: "₹0",
-      description: "Every new account receives 3 lifetime full-length AI interviews.",
+      description: "Every new account receives 3 lifetime full-length AI interviews with 100% full features.",
       features: [
-        "3 Full AI Human Interviews (Lifetime)",
-        "Elena Rostova & Marcus Vance interviewer personas",
-        "Real-time voice turn-taking and speech synthesis",
-        "Evidence-backed scorecard reports",
-        "Live coding sandbox with code execution",
+        "3 Full-Length Adaptive AI Interviews (up to 45 mins each)",
+        "All Modes: Technical, Live Coding, System Design, Behavioral, Defense",
+        "Elena Rostova & Marcus Vance photorealistic personas",
+        "Personalized questions anchored in Resume & GitHub projects",
+        "Interactive whiteboard & Monaco code execution in 8 languages",
+        "Real-time voice turn-taking and low-latency speech synthesis",
+        "Full diagnostic scorecard, rubric analysis & gap remediation plan",
+        "Zero feature restrictions • No credit card required",
       ],
       cta: "Get 3 Free Interviews",
       href: "/signup",
@@ -44,12 +47,14 @@ export default function PricingPage() {
       amountInPaise: 9500,
       description: "Pay-as-you-go. Unlock 1 additional full-length session whenever you need.",
       features: [
-        "1 Full-Length Adaptive AI Interview (up to 45 mins)",
-        "All Modes: Technical, Live Coding, System Design, Behavioral",
+        "1 Additional Full-Length Adaptive AI Interview (up to 45 mins)",
+        "All Modes: Technical, Live Coding, System Design, Behavioral, Defense",
+        "Elena Rostova & Marcus Vance photorealistic personas",
         "Personalized questions anchored in Resume & GitHub projects",
-        "Interactive whiteboard & Piston code execution",
-        "Full diagnostic scorecard with gap remediation",
-        "No recurring subscription • Lifetime credit until consumed",
+        "Interactive whiteboard & Monaco code execution in 8 languages",
+        "Real-time voice turn-taking and low-latency speech synthesis",
+        "Full diagnostic scorecard, rubric analysis & gap remediation plan",
+        "No recurring subscription • Lifetime credit valid until consumed",
       ],
       cta: "Unlock Interview (₹95)",
       href: "/interviews/new",
@@ -65,6 +70,9 @@ export default function PricingPage() {
         "Live stealth recruiter join & AI human handoff",
         "Multi-tenant isolation with audit logs",
         "Dedicated provider configuration (Gemini, Claude, OpenAI)",
+        "Custom interviewer personas and company branding",
+        "Dedicated customer success and enterprise SLA",
+        "Volume candidate evaluation discounting",
       ],
       cta: "Contact Sales",
       href: "/contact",
@@ -84,7 +92,7 @@ export default function PricingPage() {
           Invest in Realistic Interview Scrutiny
         </h1>
         <p className="text-xs sm:text-sm text-slate-400">
-          No fake scores or superficial question banks. Practice across from an autonomous human interviewer that probes depth and remembers claims.
+          Start with 3 free lifetime interviews featuring 100% full platform access. No trial limitations, no locked features, and no credit card required.
         </p>
       </div>
 
