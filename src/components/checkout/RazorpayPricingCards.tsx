@@ -65,7 +65,7 @@ export const RazorpayPricingCards: React.FC<{ tiers: PricingTier[] }> = ({ tiers
             </div>
 
             {/* Action button */}
-            {t.name === "Free Tier" ? (
+            {t.price === "₹0" || t.name.includes("Free") || t.price === "Custom" ? (
               <Link
                 href={t.href}
                 className="w-full py-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 bg-slate-800 hover:bg-slate-700 text-slate-200 transition-all"
@@ -76,9 +76,9 @@ export const RazorpayPricingCards: React.FC<{ tiers: PricingTier[] }> = ({ tiers
             ) : (
               <div className="space-y-2">
                 <RazorpayCheckoutButton
-                  amount={t.amountInPaise || (t.name.includes("Enterprise") ? 1499900 : 249900)}
+                  amount={t.amountInPaise || 9500}
                   planName={t.name}
-                  buttonText={`Subscribe via Razorpay (${t.price})`}
+                  buttonText={t.cta || `Unlock via Razorpay (${t.price})`}
                   onSuccess={(data) => setLastPayment(data)}
                 />
               </div>

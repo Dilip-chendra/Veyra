@@ -67,7 +67,14 @@ export async function getSession(): Promise<UserSession | null> {
 
 export async function getSessionFromRequest(req: any): Promise<UserSession | null> {
   try {
-    const token = req.cookies.get(SESSION_COOKIE)?.value;
+    let token = req.cookies?.get?.(SESSION_COOKIE)?.value;
+    if (!token && req.headers) {
+      const cookieHeader = typeof req.headers.get === "function" ? req.headers.get("cookie") : req.headers["cookie"];
+      if (cookieHeader) {
+        const match = cookieHeader.match(new RegExp(`${SESSION_COOKIE}=([^;]+)`));
+        if (match) token = match[1];
+      }
+    }
     if (!token) return null;
     return await verifySessionToken(token);
   } catch {

@@ -133,4 +133,49 @@ export class RazorpayService {
       return false;
     }
   }
+
+  public static getWebhookSecret(): string {
+    const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
+    if (!secret || !secret.trim()) {
+      throw new Error("RAZORPAY_WEBHOOK_SECRET is not configured in environment variables.");
+    }
+    return secret.trim();
+  }
+
+  /**
+   * Verify Razorpay Webhook Signature
+   * Algorithm: HMAC-SHA256(rawBody, WEBHOOK_SECRET)
+   */
+  public static verifyWebhookSignature(rawBody: string, signature: string, webhookSecret?: string): boolean {
+    if (!rawBody || !signature) {
+      return false;
+    }
+
+    let secret = webhookSecret;
+    if (!secret) {
+      try {
+        secret = this.getWebhookSecret();
+      } catch {
+        return false;
+      }
+    }
+
+    const expectedSignature = crypto
+      .createHmac("sha256", secret)
+      .update(rawBody)
+      .digest("hex");
+
+    if (expectedSignature.length !== signature.length) {
+      return false;
+    }
+
+    try {
+      return crypto.timingSafeEqual(
+        Buffer.from(expectedSignature, "utf-8"),
+        Buffer.from(signature, "utf-8")
+      );
+    } catch {
+      return false;
+    }
+  }
 }

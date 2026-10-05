@@ -15,15 +15,32 @@ import {
   Zap,
   Target,
   BookOpen,
+  CreditCard,
+  Sparkles,
+  ShieldCheck,
 } from "lucide-react";
 import { GithubIcon } from "@/components/ui/GithubIcon";
+import { InterviewPaywallModal } from "@/components/billing/InterviewPaywallModal";
 
 export default function DashboardPage() {
   const [profileData, setProfileData] = useState<any>(null);
   const [interviews, setInterviews] = useState<any[]>([]);
+  const [entitlements, setEntitlements] = useState<any>(null);
+  const [isPaywallOpen, setIsPaywallOpen] = useState(false);
   const [loading, setLoading] = useState(true);
 
+  const loadEntitlements = () => {
+    fetch("/api/billing/entitlements")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data) setEntitlements(data);
+      })
+      .catch(() => {});
+  };
+
   useEffect(() => {
+    loadEntitlements();
+
     Promise.all([
       fetch("/api/profile").then((r) => (r.ok ? r.json() : null)),
       fetch("/api/interviews/list").then((r) => (r.ok ? r.json() : { interviews: [] })),
@@ -228,8 +245,63 @@ export default function DashboardPage() {
           )}
         </div>
 
-        {/* Right Col: Knowledge Model */}
+        {/* Right Col: Knowledge Model & Entitlements */}
         <div className="space-y-6">
+          {/* Interview Access & Credits Card */}
+          <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
+                <CreditCard className="w-4 h-4 text-indigo-400" />
+                <span>Interview Access & Credits</span>
+              </h3>
+              <span
+                className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
+                  entitlements?.totalRemaining > 0
+                    ? "bg-emerald-950/60 text-emerald-400 border-emerald-800"
+                    : "bg-amber-950/60 text-amber-400 border-amber-800"
+                }`}
+              >
+                {entitlements?.totalRemaining > 0 ? "Credits Ready" : "Top Up Needed"}
+              </span>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800/80 space-y-3">
+              <div className="flex items-baseline justify-between">
+                <span className="text-xs text-slate-400 font-medium">Available Sessions</span>
+                <span className="text-2xl font-mono font-bold text-white">
+                  {entitlements ? entitlements.totalRemaining : "—"}
+                </span>
+              </div>
+
+              <div className="space-y-1.5 text-[11px] text-slate-400 pt-2 border-t border-slate-800/80">
+                <div className="flex justify-between items-center">
+                  <span>Free Trial (Lifetime):</span>
+                  <span className="text-slate-200 font-mono font-semibold">
+                    {entitlements ? `${entitlements.freeRemaining} / 3 remaining` : "..."}
+                  </span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span>Paid Sessions:</span>
+                  <span className="text-slate-200 font-mono font-semibold">
+                    {entitlements ? `${entitlements.paidRemaining} available` : "..."}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIsPaywallOpen(true)}
+              className="w-full py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-lg shadow-indigo-600/20 transition-all cursor-pointer"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Unlock 1 Interview (₹95)</span>
+            </button>
+            <p className="text-[10px] text-center text-slate-500">
+              ₹95 INR / session • No recurring subscription • Lifetime credit
+            </p>
+          </div>
+
           <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-4 shadow-xl">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
@@ -287,6 +359,15 @@ export default function DashboardPage() {
           </div>
         </div>
       </div>
+
+      <InterviewPaywallModal
+        isOpen={isPaywallOpen}
+        onClose={() => setIsPaywallOpen(false)}
+        onSuccess={() => {
+          setIsPaywallOpen(false);
+          loadEntitlements();
+        }}
+      />
     </div>
   );
 }

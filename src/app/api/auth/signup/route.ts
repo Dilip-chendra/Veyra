@@ -49,6 +49,15 @@ export async function POST(req: NextRequest) {
         },
       });
 
+      // Grant exactly 3 free interview credits on signup
+      await tx.interviewEntitlement.createMany({
+        data: [
+          { userId: newUser.id, source: "FREE", status: "AVAILABLE" },
+          { userId: newUser.id, source: "FREE", status: "AVAILABLE" },
+          { userId: newUser.id, source: "FREE", status: "AVAILABLE" },
+        ],
+      });
+
       return newUser;
     });
 

@@ -21,8 +21,10 @@ import {
   Layers,
   Sparkle,
   RefreshCw,
+  CreditCard,
 } from "lucide-react";
 import { GithubIcon } from "@/components/ui/GithubIcon";
+import { InterviewPaywallModal } from "@/components/billing/InterviewPaywallModal";
 
 const STANDARD_ROLES = [
   "AI Engineer",
@@ -81,12 +83,35 @@ export default function NewInterviewPage() {
   const [savedJds, setSavedJds] = useState<any[]>([]);
   const [selectedJdId, setSelectedJdId] = useState<string>("");
 
-  // Submission State
+  // Submission & Entitlement State
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [entitlements, setEntitlements] = useState<{
+    freeRemaining: number;
+    paidRemaining: number;
+    totalRemaining: number;
+    requiresPayment: boolean;
+  } | null>(null);
+  const [isPaywallOpen, setIsPaywallOpen] = useState(false);
 
-  // Load Saved Profile Data
+  const fetchEntitlements = async () => {
+    try {
+      const res = await fetch("/api/billing/entitlements");
+      if (res.ok) {
+        const data = await res.json();
+        setEntitlements(data);
+        return data;
+      }
+    } catch (e) {
+      console.error("Failed to load entitlements:", e);
+    }
+    return null;
+  };
+
+  // Load Saved Profile Data & Entitlements
   useEffect(() => {
+    fetchEntitlements();
+
     fetch("/api/profile")
       .then(r => r.ok ? r.json() : null)
       .then(data => {
@@ -231,6 +256,13 @@ export default function NewInterviewPage() {
   // Launch Live Interview
   const handleStartInterview = async () => {
     if (isSubmitting) return;
+
+    // 0. Pre-flight entitlement check
+    if (entitlements && entitlements.totalRemaining === 0) {
+      setIsPaywallOpen(true);
+      return;
+    }
+
     setIsSubmitting(true);
     setErrorMsg(null);
 
@@ -279,6 +311,14 @@ export default function NewInterviewPage() {
       });
 
       const data = await res.json();
+
+      // Handle 402 Payment Required
+      if (res.status === 402 || data.code === "PAYMENT_REQUIRED") {
+        setIsSubmitting(false);
+        setIsPaywallOpen(true);
+        return;
+      }
+
       if (!res.ok) {
         throw new Error(data.error || "Failed to initialize interview room");
       }
@@ -291,15 +331,58 @@ export default function NewInterviewPage() {
     }
   };
 
+  const handlePaywallSuccess = async () => {
+    setIsPaywallOpen(false);
+    await fetchEntitlements();
+    // After credit is granted, restart interview creation
+    setTimeout(() => {
+      handleStartInterview();
+    }, 300);
+  };
+
   const finalRoleDisplay = isCustomRole ? (customRoleText || "Custom Role") : selectedRole;
 
   return (
     <div className="flex-1 max-w-5xl mx-auto w-full px-4 pt-24 pb-12 space-y-8">
       {/* Header Banner */}
-      <div className="space-y-2 text-center sm:text-left">
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-950/80 border border-indigo-800 text-xs font-semibold text-indigo-300">
-          <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
-          <span>Professional Autonomous Interview Session</span>
+      <div className="space-y-3 text-center sm:text-left">
+        <div className="flex flex-wrap items-center gap-3 justify-center sm:justify-start">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-950/80 border border-indigo-800 text-xs font-semibold text-indigo-300">
+            <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
+            <span>Professional Autonomous Interview Session</span>
+          </div>
+
+          {entitlements && (
+            <div
+              className={`inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold border ${
+                entitlements.totalRemaining > 0
+                  ? "bg-emerald-950/50 border-emerald-800/80 text-emerald-300"
+                  : "bg-amber-950/50 border-amber-800/80 text-amber-300"
+              }`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  entitlements.totalRemaining > 0 ? "bg-emerald-400 animate-pulse" : "bg-amber-400"
+                }`}
+              />
+              <span>
+                {entitlements.freeRemaining > 0
+                  ? `Free Sessions: ${entitlements.freeRemaining} / 3 remaining`
+                  : entitlements.paidRemaining > 0
+                  ? `Paid Credits: ${entitlements.paidRemaining} available`
+                  : "0 Credits (₹95 to unlock)"}
+              </span>
+              {entitlements.totalRemaining === 0 && (
+                <button
+                  type="button"
+                  onClick={() => setIsPaywallOpen(true)}
+                  className="underline font-bold text-amber-200 hover:text-white ml-1 cursor-pointer"
+                >
+                  Unlock (₹95)
+                </button>
+              )}
+            </div>
+          )}
         </div>
         <h1 className="text-3xl font-extrabold text-white tracking-tight">Configure Your Interview Session</h1>
         <p className="text-xs text-slate-400 leading-relaxed max-w-3xl">
@@ -796,17 +879,36 @@ export default function NewInterviewPage() {
               </p>
             </div>
 
-            <button
-              onClick={handleStartInterview}
-              disabled={isSubmitting}
-              className="w-full sm:w-auto px-8 py-3.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow-xl shadow-indigo-600/30 flex items-center justify-center gap-2 transition-all hover:scale-105"
-            >
-              <span>{isSubmitting ? "Synthesizing Blueprint..." : "Enter Interview Room"}</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-3 w-full sm:w-auto">
+              {entitlements && entitlements.totalRemaining === 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setIsPaywallOpen(true)}
+                  className="w-full sm:w-auto px-8 py-3.5 bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold rounded-xl shadow-xl shadow-amber-600/30 flex items-center justify-center gap-2 transition-all hover:scale-105 cursor-pointer"
+                >
+                  <CreditCard className="w-4 h-4" />
+                  <span>Unlock Interview (₹95)</span>
+                </button>
+              ) : (
+                <button
+                  onClick={handleStartInterview}
+                  disabled={isSubmitting}
+                  className="w-full sm:w-auto px-8 py-3.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow-xl shadow-indigo-600/30 flex items-center justify-center gap-2 transition-all hover:scale-105"
+                >
+                  <span>{isSubmitting ? "Synthesizing Blueprint..." : "Enter Interview Room"}</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </div>
+
+      <InterviewPaywallModal
+        isOpen={isPaywallOpen}
+        onClose={() => setIsPaywallOpen(false)}
+        onSuccess={handlePaywallSuccess}
+      />
     </div>
   );
 }

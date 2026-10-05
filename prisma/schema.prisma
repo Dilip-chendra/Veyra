@@ -32,6 +32,8 @@ model User {
   auditEvents      AuditEvent[]
   usageRecords     UsageRecord[]
   providerConfigs  ProviderConfig[]
+  entitlements     InterviewEntitlement[]
+  paymentOrders    PaymentOrder[]
 }
 
 model Organization {
@@ -174,6 +176,7 @@ model Interview {
   trainingPlans    TrainingPlan[]
   usageRecords     UsageRecord[]
   turns            ConversationTurn[]
+  entitlement      InterviewEntitlement?
 }
 
 model InterviewStage {
@@ -385,4 +388,55 @@ model AuditEvent {
   userAgent    String        @default("")
   details      String        @default("{}") // JSON string
   timestamp    DateTime      @default(now())
+}
+
+// ==============================================================================
+// ENTITLEMENTS & PAYMENTS (P0 Production Billing Engine)
+// ==============================================================================
+
+model InterviewEntitlement {
+  id                 String        @id @default(cuid())
+  userId             String
+  user               User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  source             String        @default("FREE") // FREE, PURCHASE
+  status             String        @default("AVAILABLE") // AVAILABLE, RESERVED, CONSUMED, RELEASED
+  paymentOrderId     String?
+  paymentOrder       PaymentOrder? @relation(fields: [paymentOrderId], references: [id], onDelete: SetNull)
+  razorpayPaymentId  String?
+  interviewSessionId String?       @unique
+  interview          Interview?    @relation(fields: [interviewSessionId], references: [id], onDelete: SetNull)
+  createdAt          DateTime      @default(now())
+  reservedAt         DateTime?
+  consumedAt         DateTime?
+  releasedAt         DateTime?
+
+  @@index([userId, status])
+  @@index([userId, source])
+}
+
+model PaymentOrder {
+  id                String                 @id @default(cuid())
+  userId            String
+  user              User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  razorpayOrderId   String                 @unique
+  amount            Int                    // in paise (e.g. 9500 = ₹95)
+  currency          String                 @default("INR")
+  status            String                 @default("CREATED") // CREATED, PENDING, PAID, FAILED, REFUNDED
+  purpose           String                 @default("INTERVIEW_CREDIT")
+  razorpayPaymentId String?
+  paidAt            DateTime?
+  createdAt         DateTime               @default(now())
+  updatedAt         DateTime               @updatedAt
+
+  entitlements      InterviewEntitlement[]
+
+  @@index([userId])
+}
+
+model PaymentWebhookEvent {
+  id          String   @id @default(cuid())
+  eventId     String   @unique
+  eventType   String
+  processedAt DateTime @default(now())
+  createdAt   DateTime @default(now())
 }

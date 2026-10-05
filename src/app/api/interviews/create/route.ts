@@ -4,12 +4,21 @@ import { getSessionFromRequest } from "@/lib/auth";
 import { AuthorizationService } from "@/lib/auth/authorization";
 import { JobDescriptionService } from "@/lib/services/jobDescriptionService";
 import { ResumeService } from "@/lib/services/resumeService";
+import {
+  EntitlementService,
+  PaymentRequiredError,
+  PRICE_PER_INTERVIEW_PAISE,
+  PRICE_PER_INTERVIEW_INR,
+  PAYMENT_CURRENCY,
+} from "@/lib/services/entitlementService";
 
 export async function POST(req: NextRequest) {
   const session = await getSessionFromRequest(req);
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+
+  let reservedCredit: any = null;
 
   try {
     const {
@@ -125,6 +134,26 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    // Check and atomically reserve interview credit (FREE first, then PURCHASE)
+    try {
+      reservedCredit = await EntitlementService.reserveCredit(session.userId);
+    } catch (entitlementErr: any) {
+      if (entitlementErr instanceof PaymentRequiredError || entitlementErr?.code === "PAYMENT_REQUIRED") {
+        return NextResponse.json(
+          {
+            error: "Your 3 free interviews are complete. Please unlock another interview.",
+            code: "PAYMENT_REQUIRED",
+            requiresPayment: true,
+            pricePaise: PRICE_PER_INTERVIEW_PAISE,
+            priceInr: PRICE_PER_INTERVIEW_INR,
+            currency: PAYMENT_CURRENCY,
+          },
+          { status: 402 }
+        );
+      }
+      throw entitlementErr;
+    }
+
     // 3. Create Interview record
     const interview = await db.interview.create({
       data: {
@@ -143,6 +172,11 @@ export async function POST(req: NextRequest) {
         projectId: resolvedProjectId || null,
       },
     });
+
+    // Finalize consumption of the reserved interview credit
+    if (reservedCredit?.id) {
+      await EntitlementService.consumeCredit(reservedCredit.id, interview.id);
+    }
 
     // 4. Create Interview Stages
     let firstStageId: string | null = null;
@@ -287,6 +321,13 @@ export async function POST(req: NextRequest) {
       blueprint,
     });
   } catch (err: any) {
+    if (reservedCredit?.id) {
+      try {
+        await EntitlementService.releaseCredit(reservedCredit.id);
+      } catch (releaseErr) {
+        console.error("[Interview Create] Failed to release reserved credit:", releaseErr);
+      }
+    }
     return NextResponse.json({ error: err.message || "Failed to create interview" }, { status: 500 });
   }
 }
