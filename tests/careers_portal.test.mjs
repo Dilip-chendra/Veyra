@@ -152,65 +152,71 @@ test("Career Portal: Google Sheets Row Formatter", () => {
 });
 
 test("Career Portal: Google Sheets Local Queue Fallback", async () => {
-  const mockSubmission = {
-    personalInfo: {
-      fullName: "Jane Doe",
-      email: `jane.doe.${Date.now()}@example.com`,
-      phone: "+91 9999988888",
-      country: "India",
-      city: "Hyderabad",
-    },
-    education: {
-      highestEducation: "Bachelor's Degree",
-      degree: "B.Tech",
-      branch: "AI & Data Science",
-      college: "IIT Hyderabad",
-      graduationYear: "2025",
-      status: "CURRENT_STUDENT",
-    },
-    skills: {
-      programmingLanguages: ["Python"],
-      aiMlConcepts: ["Agents"],
-      aiTools: ["Claude"],
-      familiarityLevel: "BEGINNER",
-    },
-    projects: [],
-    productAnalysis: {
-      mostImportantProblems: "Test observation for queue verification.",
-      bugsAndDefects: "None observed in test.",
-      userExperience: "Clean obsidian interface.",
-      aiBehavior: "Very natural speech synthesis.",
-      missingFeatures: "Docker sandbox execution.",
-      agenticOpportunities: "Automated test generator.",
-      technicalImprovements: "Cache interview stages in Redis.",
-      prioritizationTop3: "1. Caching 2. Docker 3. Metrics",
-    },
-    thoughtQuestions: {
-      whyAgenticAi: "Agentic AI enables self-directed discovery.",
-      admiredAiProduct: "Linear AI agent for triage.",
-      singleImmediateImprovement: "Add audio waveform visualization.",
-      difficultProblemSolved: "Implemented distributed locking in Node.js.",
-      aiToolVerificationMethod: "Test driven development and deterministic assertions.",
-    },
-    resumeUrl: "https://janedoe.me/resume.pdf",
-    consentAccurate: true,
-    consentProcess: true,
-  };
+  const origKey = process.env.GOOGLE_SHEETS_PRIVATE_KEY;
+  process.env.GOOGLE_SHEETS_PRIVATE_KEY = "";
+  try {
+    const mockSubmission = {
+      personalInfo: {
+        fullName: "Jane Doe",
+        email: `jane.doe.${Date.now()}@example.com`,
+        phone: "+91 9999988888",
+        country: "India",
+        city: "Hyderabad",
+      },
+      education: {
+        highestEducation: "Bachelor's Degree",
+        degree: "B.Tech",
+        branch: "AI & Data Science",
+        college: "IIT Hyderabad",
+        graduationYear: "2025",
+        status: "CURRENT_STUDENT",
+      },
+      skills: {
+        programmingLanguages: ["Python"],
+        aiMlConcepts: ["Agents"],
+        aiTools: ["Claude"],
+        familiarityLevel: "BEGINNER",
+      },
+      projects: [],
+      productAnalysis: {
+        mostImportantProblems: "Test observation for queue verification.",
+        bugsAndDefects: "None observed in test.",
+        userExperience: "Clean obsidian interface.",
+        aiBehavior: "Very natural speech synthesis.",
+        missingFeatures: "Docker sandbox execution.",
+        agenticOpportunities: "Automated test generator.",
+        technicalImprovements: "Cache interview stages in Redis.",
+        prioritizationTop3: "1. Caching 2. Docker 3. Metrics",
+      },
+      thoughtQuestions: {
+        whyAgenticAi: "Agentic AI enables self-directed discovery.",
+        admiredAiProduct: "Linear AI agent for triage.",
+        singleImmediateImprovement: "Add audio waveform visualization.",
+        difficultProblemSolved: "Implemented distributed locking in Node.js.",
+        aiToolVerificationMethod: "Test driven development and deterministic assertions.",
+      },
+      resumeUrl: "https://janedoe.me/resume.pdf",
+      consentAccurate: true,
+      consentProcess: true,
+    };
 
-  const appId = generateApplicationId();
-  const res = await GoogleSheetsService.appendApplication(appId, mockSubmission, {
-    interviewCount: 3,
-    interviewVerification: "VERIFIED",
-  });
+    const appId = generateApplicationId();
+    const res = await GoogleSheetsService.appendApplication(appId, mockSubmission, {
+      interviewCount: 3,
+      interviewVerification: "VERIFIED",
+    });
 
-  assert.ok(res.success, "appendApplication must return success: true");
+    assert.ok(res.success, "appendApplication must return success: true");
 
-  const fallbackFile = path.join(ROOT, ".data", "career-applications.json");
-  assert.ok(fs.existsSync(fallbackFile), "Local fallback file must exist");
-  const savedData = JSON.parse(fs.readFileSync(fallbackFile, "utf-8"));
-  const found = savedData.find((entry) => entry.applicationId === appId);
-  assert.ok(found, `Application ${appId} must be present in local fallback queue`);
-  assert.equal(found.interviewData.interviewVerification, "VERIFIED");
+    const fallbackFile = path.join(ROOT, ".data", "career-applications.json");
+    assert.ok(fs.existsSync(fallbackFile), "Local fallback file must exist");
+    const savedData = JSON.parse(fs.readFileSync(fallbackFile, "utf-8"));
+    const found = savedData.find((entry) => entry.applicationId === appId);
+    assert.ok(found, `Application ${appId} must be present in local fallback queue`);
+    assert.equal(found.interviewData.interviewVerification, "VERIFIED");
+  } finally {
+    process.env.GOOGLE_SHEETS_PRIVATE_KEY = origKey;
+  }
 });
 
 test("Career Portal: Environment Configuration & Secret Protection", () => {
@@ -268,94 +274,110 @@ test("Career Portal: GET /api/careers/eligibility Handler Execution", async () =
 });
 
 test("Career Portal: POST /api/careers/applications Validation, Duplication & Execution", async () => {
-  const { POST } = await import("../src/app/api/careers/applications/route.ts");
+  const origKey = process.env.GOOGLE_SHEETS_PRIVATE_KEY;
+  process.env.GOOGLE_SHEETS_PRIVATE_KEY = "";
+  try {
+    const { POST } = await import("../src/app/api/careers/applications/route.ts");
 
-  // 1. Invalid payload returns 400
-  const invalidReq = {
-    headers: { get: () => "127.0.0.1" },
-    json: async () => ({ personalInfo: { fullName: "A" } }),
-  };
-  const invalidRes = await POST(invalidReq);
-  assert.equal(invalidRes.status, 400, "Invalid payload must return 400");
+    // 1. Invalid payload returns 400
+    const invalidReq = {
+      headers: { get: () => "127.0.0.1" },
+      json: async () => ({ personalInfo: { fullName: "A" } }),
+    };
+    const invalidRes = await POST(invalidReq);
+    assert.equal(invalidRes.status, 400, "Invalid payload must return 400");
 
-  // 2. Valid payload returns 200 and applicationId
-  const testEmail = `candidate.${Date.now()}@veyra-test.com`;
-  const validSubmission = {
-    personalInfo: {
-      fullName: "Maya Lin",
-      email: testEmail,
-      phone: "+91 9123456789",
-      country: "India",
-      city: "Pune",
-      linkedInUrl: "https://linkedin.com/in/mayalin",
-      githubUrl: "https://github.com/mayalin",
-      portfolioUrl: "https://mayalin.tech",
-    },
-    education: {
-      highestEducation: "Bachelor's Degree",
-      degree: "B.Tech",
-      branch: "Computer Science",
-      college: "COEP Technological University",
-      graduationYear: "2026",
-      status: "CURRENT_STUDENT",
-    },
-    skills: {
-      programmingLanguages: ["Python", "TypeScript", "Go"],
-      aiMlConcepts: ["LLMs", "AI Agents", "Tool Calling", "RAG"],
-      aiTools: ["ChatGPT", "Claude", "Cursor"],
-      familiarityLevel: "INTERMEDIATE",
-    },
-    projects: [
-      {
-        name: "VoiceAgent",
-        description: "Low latency audio pipeline",
-        problemSolved: "Turn-taking feedback",
-        techStack: "Node.js, WebSockets",
-        aiTechUsed: "Cartesia, Gemini",
-        contribution: "Engineered audio buffering",
-        githubUrl: "https://github.com/maya/voiceagent",
-        liveUrl: "https://voiceagent.dev",
+    // 2. Valid payload returns 200 and applicationId
+    const testEmail = `candidate.${Date.now()}@veyra-test.com`;
+    const validSubmission = {
+      personalInfo: {
+        fullName: "Maya Lin",
+        email: testEmail,
+        phone: "+91 9123456789",
+        country: "India",
+        city: "Pune",
+        linkedInUrl: "https://linkedin.com/in/mayalin",
+        githubUrl: "https://github.com/mayalin",
+        portfolioUrl: "https://mayalin.tech",
       },
-    ],
-    productAnalysis: {
-      mostImportantProblems: "Turn-taking state desynchronization during brief network jitter periods.",
-      bugsAndDefects: "Live audio waveform displays static flatline on Firefox iOS.",
-      userExperience: "Scorecard gap remediation should offer direct 1-click practice launcher.",
-      aiBehavior: "Interviewer appropriately challenged project defense claims but missed timeline nuances.",
-      missingFeatures: "Need interactive multi-file code workspace for system design interviews.",
-      agenticOpportunities: "Agent could verify code correctness by synthesizing property-based test suites.",
-      technicalImprovements: "Deploy WebSocket edge relays to decrease round-trip audio packet transit.",
-      prioritizationTop3: "1. Edge relays 2. Gap remediation 1-click launcher 3. Multi-file coding sandbox",
-      evidenceLink: "https://github.com/Veyra/feedback/issues/102",
-      evidenceNotes: "Documented during Marcus Vance technical interview",
-    },
-    thoughtQuestions: {
-      whyAgenticAi: "Autonomous execution with reflection unlocks superhuman developer leverage.",
-      admiredAiProduct: "Cursor for its proactive inline edits and contextual repo awareness.",
-      singleImmediateImprovement: "Add intermediate thinking indicators during speech synthesis pause.",
-      difficultProblemSolved: "Implemented distributed consensus for microservice cache invalidation.",
-      aiToolVerificationMethod: "Strict automated test suites, type checking, and boundary assertion testing.",
-    },
-    resumeUrl: "https://mayalin.tech/resume.pdf",
-    consentAccurate: true,
-    consentProcess: true,
-  };
+      education: {
+        highestEducation: "Bachelor's Degree",
+        degree: "B.Tech",
+        branch: "Computer Science",
+        college: "COEP Technological University",
+        graduationYear: "2026",
+        status: "CURRENT_STUDENT",
+      },
+      skills: {
+        programmingLanguages: ["Python", "TypeScript", "Go"],
+        aiMlConcepts: ["LLMs", "AI Agents", "Tool Calling", "RAG"],
+        aiTools: ["ChatGPT", "Claude", "Cursor"],
+        familiarityLevel: "INTERMEDIATE",
+      },
+      projects: [
+        {
+          name: "VoiceAgent",
+          description: "Low latency audio pipeline",
+          problemSolved: "Turn-taking feedback",
+          techStack: "Node.js, WebSockets",
+          aiTechUsed: "Cartesia, Gemini",
+          contribution: "Engineered audio buffering",
+          githubUrl: "https://github.com/maya/voiceagent",
+          liveUrl: "https://voiceagent.dev",
+        },
+      ],
+      productAnalysis: {
+        mostImportantProblems: "Turn-taking state desynchronization during brief network jitter periods.",
+        bugsAndDefects: "Live audio waveform displays static flatline on Firefox iOS.",
+        userExperience: "Scorecard gap remediation should offer direct 1-click practice launcher.",
+        aiBehavior: "Interviewer appropriately challenged project defense claims but missed timeline nuances.",
+        missingFeatures: "Need interactive multi-file code workspace for system design interviews.",
+        agenticOpportunities: "Agent could verify code correctness by synthesizing property-based test suites.",
+        technicalImprovements: "Deploy WebSocket edge relays to decrease round-trip audio packet transit.",
+        prioritizationTop3: "1. Edge relays 2. Gap remediation 1-click launcher 3. Multi-file coding sandbox",
+        evidenceLink: "https://github.com/Veyra/feedback/issues/102",
+        evidenceNotes: "Documented during Marcus Vance technical interview",
+      },
+      thoughtQuestions: {
+        whyAgenticAi: "Autonomous execution with reflection unlocks superhuman developer leverage.",
+        admiredAiProduct: "Cursor for its proactive inline edits and contextual repo awareness.",
+        singleImmediateImprovement: "Add intermediate thinking indicators during speech synthesis pause.",
+        difficultProblemSolved: "Implemented distributed consensus for microservice cache invalidation.",
+        aiToolVerificationMethod: "Strict automated test suites, type checking, and boundary assertion testing.",
+      },
+      resumeUrl: "https://mayalin.tech/resume.pdf",
+      consentAccurate: true,
+      consentProcess: true,
+    };
 
-  const validReq = {
-    headers: { get: () => "127.0.0.1" },
-    json: async () => validSubmission,
-  };
+    const validReq = {
+      headers: { get: () => "127.0.0.1" },
+      json: async () => validSubmission,
+    };
 
-  const validRes = await POST(validReq);
-  assert.equal(validRes.status, 200, "Valid submission must return 200");
-  const data = await validRes.json();
-  assert.equal(data.success, true);
-  assert.match(data.applicationId, /^VAI-2026-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6}$/);
+    const validRes = await POST(validReq);
+    assert.equal(validRes.status, 200, "Valid submission must return 200");
+    const data = await validRes.json();
+    assert.equal(data.success, true);
+    assert.match(data.applicationId, /^VAI-2026-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6}$/);
 
-  // 3. Duplicate submission with same email returns 409
-  const dupRes = await POST(validReq);
-  assert.equal(dupRes.status, 409, "Duplicate submission with same email must return 409 Conflict");
-  const dupData = await dupRes.json();
-  assert.match(dupData.error, /already have an application associated with this email/);
+    // 3. Duplicate submission with same email returns 409
+    const dupRes = await POST(validReq);
+    assert.equal(dupRes.status, 409, "Duplicate submission with same email must return 409 Conflict");
+    const dupData = await dupRes.json();
+    assert.match(dupData.error, /already have an application associated with this email/);
+  } finally {
+    process.env.GOOGLE_SHEETS_PRIVATE_KEY = origKey;
+  }
+});
+
+test("Career Portal: Google Sheets Read-Only Live Connectivity & Header Verification", async () => {
+  if (!GoogleSheetsService.isConfigured()) {
+    return;
+  }
+  const result = await GoogleSheetsService.verifyConnectivity();
+  assert.equal(result.success, true, "Connectivity verification must succeed");
+  assert.equal(result.headersFound, true, "Header row must exist");
+  assert.equal(result.headerCount, 37, "Must verify all 37 header columns");
 });
 

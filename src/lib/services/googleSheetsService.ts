@@ -61,20 +61,23 @@ export class GoogleSheetsService {
   private static cachedToken: CachedToken | null = null;
 
   public static getSpreadsheetId(): string {
-    return process.env.GOOGLE_SHEETS_SPREADSHEET_ID || "";
+    return (process.env.GOOGLE_SHEETS_SPREADSHEET_ID || "").replace(/^["']|["']$/g, "").trim();
   }
 
   public static getClientEmail(): string {
-    return process.env.GOOGLE_SHEETS_CLIENT_EMAIL || "";
+    return (process.env.GOOGLE_SHEETS_CLIENT_EMAIL || "").replace(/^["']|["']$/g, "").trim();
   }
 
   public static getPrivateKey(): string {
-    const rawKey = process.env.GOOGLE_SHEETS_PRIVATE_KEY || "";
-    return rawKey.replace(/\\n/g, "\n");
+    let rawKey = process.env.GOOGLE_SHEETS_PRIVATE_KEY || "";
+    if ((rawKey.startsWith('"') && rawKey.endsWith('"')) || (rawKey.startsWith("'") && rawKey.endsWith("'"))) {
+      rawKey = rawKey.slice(1, -1);
+    }
+    return rawKey.replace(/\\n/g, "\n").trim();
   }
 
   public static getSheetName(): string {
-    return process.env.CAREER_APPLICATION_SHEET_NAME || "Applications";
+    return (process.env.CAREER_APPLICATION_SHEET_NAME || "Applications").replace(/^["']|["']$/g, "").trim();
   }
 
   public static isConfigured(): boolean {
@@ -289,15 +292,89 @@ export class GoogleSheetsService {
       }
 
       console.error("[GoogleSheetsService] Error streaming to Google Sheets after 3 attempts:", lastErr?.message);
+      throw new Error(`Google Sheets append failed after retries: ${lastErr?.message}`);
     }
 
-    // Fallback local persistence queue so no candidate application is ever lost
+    // Fallback local persistence queue for local test/dev environments when credentials are intentionally unconfigured
     this.saveToLocalFallback(applicationId, submission, interviewData, row);
     return {
       success: true,
       sink: "LOCAL_QUEUE",
       message: "Application queued in secure local storage pending Google Sheets sync.",
     };
+  }
+
+  /**
+   * Safely checks that Google Sheets API v4 can authenticate and read the sheet headers
+   * without appending any dummy data to the production recruitment spreadsheet.
+   */
+  public static async verifyConnectivity(): Promise<{
+    success: boolean;
+    spreadsheetId: string;
+    sheetName: string;
+    clientEmail: string;
+    headersFound: boolean;
+    headerCount: number;
+    error?: string;
+  }> {
+    try {
+      if (!this.isConfigured()) {
+        return {
+          success: false,
+          spreadsheetId: this.getSpreadsheetId(),
+          sheetName: this.getSheetName(),
+          clientEmail: this.getClientEmail(),
+          headersFound: false,
+          headerCount: 0,
+          error: "Google Sheets credentials are not configured",
+        };
+      }
+
+      await this.ensureHeaders();
+      const accessToken = await this.getAccessToken();
+      const spreadsheetId = this.getSpreadsheetId();
+      const sheetName = this.getSheetName();
+
+      const readUrl = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(sheetName)}!A1:AK1`;
+      const res = await fetch(readUrl, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+
+      if (!res.ok) {
+        const errText = await res.text();
+        return {
+          success: false,
+          spreadsheetId,
+          sheetName,
+          clientEmail: this.getClientEmail(),
+          headersFound: false,
+          headerCount: 0,
+          error: `Google Sheets API read returned HTTP ${res.status}: ${errText}`,
+        };
+      }
+
+      const data = (await res.json()) as { values?: string[][] };
+      const headers = data.values?.[0] || [];
+
+      return {
+        success: true,
+        spreadsheetId,
+        sheetName,
+        clientEmail: this.getClientEmail(),
+        headersFound: headers.length > 0,
+        headerCount: headers.length,
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        spreadsheetId: this.getSpreadsheetId(),
+        sheetName: this.getSheetName(),
+        clientEmail: this.getClientEmail(),
+        headersFound: false,
+        headerCount: 0,
+        error: err.message,
+      };
+    }
   }
 
   private static saveToLocalFallback(
