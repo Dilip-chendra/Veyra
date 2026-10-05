@@ -41,3 +41,10 @@ prisma/*.json
 # local fallback queues
 .data/
 
+# service account keys & credentials
+*service-account*.json
+*credentials*.json
+*gcp*.json
+*-key.json
+
+
