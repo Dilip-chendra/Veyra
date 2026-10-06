@@ -125,6 +125,17 @@ ${appUrl}
         const errText = await res.text();
         console.warn(`[EmailService] Resend dispatch returned HTTP ${res.status}: ${errText}`);
 
+        // If non-production and Resend rejects unwhitelisted domain (HTTP 422 in sandbox), provide dev fallback
+        if (res.status === 422 && process.env.NODE_ENV !== "production") {
+          console.log(`\n======================================================`);
+          console.log(`[EmailService DEV FALLBACK: Sandbox restricted to verified domain]`);
+          console.log(`Recipient: ${to}`);
+          console.log(`Verification Code: ${code}`);
+          console.log(`Valid: 10 minutes`);
+          console.log(`======================================================\n`);
+          return { success: true, simulated: true };
+        }
+
         // If custom domain is unverified, fallback to Resend verified sandbox sender
         if (res.status === 403 && fromAddress !== "Veyra AI <onboarding@resend.dev>") {
           console.log(`[EmailService] Retrying via Resend sandbox sender (onboarding@resend.dev)...`);

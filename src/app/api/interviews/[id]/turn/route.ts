@@ -172,6 +172,14 @@ export async function POST(
       technicalDomains = JSON.parse(candidateProfile?.technicalDomains || "[]");
     } catch {}
 
+    let blueprintMemory: any = null;
+    let blueprintGaps: any = null;
+    try {
+      const parsedBp = JSON.parse(interview.blueprint || "{}");
+      blueprintMemory = parsedBp.candidateMemory;
+      blueprintGaps = parsedBp.gapAnalysis;
+    } catch {}
+
     const richCandidateProfile = {
       targetRole: interview.role || candidateProfile?.targetRole || "Senior Full Stack Engineer",
       experienceLevel: candidateProfile?.experienceLevel || "Senior",
@@ -183,6 +191,9 @@ export async function POST(
       projectTechStack: effectiveProject?.techStack || "[]",
       projectArchitecture: effectiveProject?.architectureSummary || "",
       claims: candidateClaims.map(c => c.claimText),
+      recurringWeaknesses: (blueprintMemory?.recurringWeaknesses as string[]) || [],
+      establishedStrengths: (blueprintMemory?.establishedStrengths as string[]) || [],
+      gapObjectives: (blueprintGaps?.probeObjectives as string[]) || [],
     };
 
     // Parse Project Defense items if project / repository is attached

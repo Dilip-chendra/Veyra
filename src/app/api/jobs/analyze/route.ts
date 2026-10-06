@@ -55,12 +55,21 @@ export async function POST(req: NextRequest) {
       },
     });
 
+    let gapAnalysis = null;
+    try {
+      const { GapAnalysisService } = await import("@/lib/services/gapAnalysisService");
+      gapAnalysis = await GapAnalysisService.analyzeCandidateForJob(session.userId, jd.id);
+    } catch (gapErr: any) {
+      console.warn("[JobAnalyze] Non-blocking gap analysis error:", gapErr.message);
+    }
+
     return NextResponse.json({
       success: true,
       jobDescriptionId: jd.id,
       scraped: scrapedWithFirecrawl,
       parsed,
       blueprint,
+      gapAnalysis,
     });
   } catch (err: any) {
     return NextResponse.json({ error: err.message || "Failed to process job description" }, { status: 500 });

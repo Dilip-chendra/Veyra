@@ -32,6 +32,9 @@ export interface GeneratorContext {
     projectTechStack?: string;
     projectArchitecture?: string;
     claims?: string[];
+    recurringWeaknesses?: string[];
+    establishedStrengths?: string[];
+    gapObjectives?: string[];
   };
   history?: { role: string; speaker: string; text: string }[];
 }
@@ -140,9 +143,10 @@ INTERVIEW CONTEXT:
 ${understandingResult.candidateQuery ? `- Candidate Question: "${understandingResult.candidateQuery}"` : ""}
 ${profile?.projectName ? `- Candidate Project: ${profile.projectName} | Architecture: ${profile.projectArchitecture || "Distributed System"} | Stack: ${profile.projectTechStack || ""}` : ""}
 ${profile?.technicalDomains?.length ? `- Candidate Skills & Domains: ${profile.technicalDomains.join(", ")}` : ""}
-${profile?.targetCompanies ? `- Target Company Caliber: ${profile.targetCompanies} (probe at this high bar of scalability and engineering rigor)` : ""}
-${profile?.interviewGoals ? `- Target Interview Goals: ${profile.interviewGoals}` : ""}
 ${profile?.claims?.length ? `- Candidate Claims: ${profile.claims.slice(0, 3).join("; ")}` : ""}
+${profile?.recurringWeaknesses?.length ? `- Candidate Past Unresolved Weaknesses to Probe: ${profile.recurringWeaknesses.slice(0, 3).join("; ")} (Probe whether candidate has matured and addresses these areas)` : ""}
+${profile?.establishedStrengths?.length ? `- Verified Candidate Strengths: ${profile.establishedStrengths.slice(0, 3).join("; ")} (Acknowledge and move past basics into senior nuances)` : ""}
+${profile?.gapObjectives?.length ? `- Target Job Gap Objectives: ${profile.gapObjectives.slice(0, 3).join("; ")}` : ""}
 ${ctx.resumeText ? `- Candidate Background: ${ctx.resumeText.slice(0, 800)}` : ""}
 
 CRITICAL RULES FOR SPOKEN WORDS:

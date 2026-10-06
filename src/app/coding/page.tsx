@@ -16,7 +16,7 @@ export default function CodingArenaPage() {
         <div className="space-y-1">
           <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-emerald-950 border border-emerald-800/80 text-[11px] font-mono text-emerald-300">
             <Code className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Piston Multi-Language Sandbox Active</span>
+            <span>Isolated Multi-Language Sandbox Active</span>
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-white">Live Coding Arena</h1>
           <p className="text-xs text-slate-400">

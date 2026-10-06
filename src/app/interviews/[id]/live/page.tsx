@@ -1,8 +1,9 @@
 import React from "react";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { LiveRoom } from "@/components/interview/LiveRoom";
+import type { TranscriptItem } from "@/components/interview/LiveTranscript";
 
 export default async function LiveInterviewPage({
   params,
@@ -18,6 +19,11 @@ export default async function LiveInterviewPage({
 
   if (!interview) {
     notFound();
+  }
+
+  // If already completed, redirect immediately to evaluation report
+  if (interview.status === "COMPLETED") {
+    redirect(`/interviews/${id}/report`);
   }
 
   const blueprint = JSON.parse(interview.blueprint || "{}");
@@ -40,6 +46,43 @@ export default async function LiveInterviewPage({
       ? "Senior Engineering Director"
       : "VP of Engineering & Principal Technical Architect");
 
+  // Reconstruct conversation transcript from persisted turns for seamless session recovery
+  const priorTurns = await db.conversationTurn.findMany({
+    where: { interviewId: id },
+    orderBy: { sequence: "asc" },
+  });
+
+  const initialTranscript: TranscriptItem[] = [
+    {
+      id: "init",
+      role: "interviewer",
+      speaker: interviewerName,
+      text: initialQuestion,
+      timestampSeconds: 0,
+    },
+  ];
+
+  for (const t of priorTurns) {
+    if (t.candidateTranscript) {
+      initialTranscript.push({
+        id: `turn_cand_${t.id}`,
+        role: "candidate" as const,
+        speaker: "Candidate",
+        text: t.candidateTranscript,
+        timestampSeconds: Math.max(0, t.sequence * 30),
+      });
+    }
+    if (t.assistantResponse) {
+      initialTranscript.push({
+        id: `turn_asst_${t.id}`,
+        role: "interviewer" as const,
+        speaker: interviewerName,
+        text: t.assistantResponse,
+        timestampSeconds: Math.max(0, t.sequence * 30 + 5),
+      });
+    }
+  }
+
   return (
     <LiveRoom
       interviewId={interview.id}
@@ -50,6 +93,7 @@ export default async function LiveInterviewPage({
       interviewerName={interviewerName}
       interviewerTitle={interviewerTitle}
       isEmployerReview={isEmployerReview}
+      initialTranscript={initialTranscript}
     />
   );
 }

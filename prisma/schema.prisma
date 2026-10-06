@@ -34,6 +34,12 @@ model User {
   providerConfigs  ProviderConfig[]
   entitlements     InterviewEntitlement[]
   paymentOrders    PaymentOrder[]
+  weaknesses       CandidateWeakness[]
+  strengths        CandidateStrength[]
+  jobTargets       JobTarget[]
+  gapAnalyses      GapAnalysis[]
+  microDrills      MicroDrill[]
+  drillAttempts    DrillAttempt[]
 }
 
 model Organization {
@@ -69,6 +75,12 @@ model CandidateProfile {
   preferredInterviewer String   @default("Elena Rostova")
   defaultDuration      Int      @default(30)
   defaultDifficulty    String   @default("ADAPTIVE")
+  overallReadinessScore Float   @default(0.0)
+  technicalDepthScore   Float   @default(0.0)
+  architectureScore     Float   @default(0.0)
+  problemSolvingScore   Float   @default(0.0)
+  communicationScore    Float   @default(0.0)
+  ownershipScore        Float   @default(0.0)
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
 }
@@ -137,6 +149,7 @@ model JobDescription {
   createdAt             DateTime      @default(now())
 
   interviews Interview[]
+  gapAnalyses GapAnalysis[]
 }
 
 model Interview {
@@ -177,6 +190,8 @@ model Interview {
   usageRecords     UsageRecord[]
   turns            ConversationTurn[]
   entitlement      InterviewEntitlement?
+  weaknesses       CandidateWeakness[]
+  strengths        CandidateStrength[]
 }
 
 model InterviewStage {
@@ -346,6 +361,7 @@ model TrainingExercise {
   content        String
   completed      Boolean      @default(false)
   completedAt    DateTime?
+  microDrills    MicroDrill[]
 }
 
 model ProviderConfig {
@@ -440,3 +456,117 @@ model PaymentWebhookEvent {
   processedAt DateTime @default(now())
   createdAt   DateTime @default(now())
 }
+
+// ==============================================================================
+// CANDIDATE INTELLIGENCE & CAREER INTELLIGENCE GRAPH
+// ==============================================================================
+
+model CandidateWeakness {
+  id              String     @id @default(cuid())
+  userId          String
+  user            User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  interviewId     String?
+  interview       Interview? @relation(fields: [interviewId], references: [id], onDelete: SetNull)
+  area            String
+  severity        String     @default("MEDIUM") // LOW, MEDIUM, HIGH, CRITICAL
+  observedIn      String     @default("")
+  frequency       Int        @default(1)
+  isResolved      Boolean    @default(false)
+  resolutionNotes String     @default("")
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  @@index([userId, isResolved])
+}
+
+model CandidateStrength {
+  id              String     @id @default(cuid())
+  userId          String
+  user            User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  interviewId     String?
+  interview       Interview? @relation(fields: [interviewId], references: [id], onDelete: SetNull)
+  area            String
+  level           String     @default("STRONG") // STRONG, EXCEPTIONAL
+  evidenceQuote   String     @default("")
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  @@index([userId])
+}
+
+model JobTarget {
+  id              String        @id @default(cuid())
+  userId          String
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  targetRole      String
+  targetSeniority String        @default("Mid-Level")
+  targetCompanies String        @default("[]") // JSON string array
+  requiredSkills  String        @default("[]") // JSON string array
+  readinessScore  Float         @default(0.0) // 0-100
+  matchPercentage Float         @default(0.0) // 0-100
+  isActive        Boolean       @default(true)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  gapAnalyses     GapAnalysis[]
+
+  @@index([userId, isActive])
+}
+
+model GapAnalysis {
+  id               String          @id @default(cuid())
+  userId           String
+  user             User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobTargetId      String?
+  jobTarget        JobTarget?      @relation(fields: [jobTargetId], references: [id], onDelete: SetNull)
+  jobDescriptionId String?
+  jobDescription   JobDescription? @relation(fields: [jobDescriptionId], references: [id], onDelete: SetNull)
+  matchPercentage  Float           @default(0.0)
+  coveredSkills    String          @default("[]") // JSON string array
+  missingSkills    String          @default("[]") // JSON string array
+  depthGaps        String          @default("[]") // JSON string array of { skill, requiredLevel, currentLevel }
+  probeObjectives  String          @default("[]") // JSON string array of questions/probes
+  createdAt        DateTime        @default(now())
+
+  @@index([userId])
+}
+
+model MicroDrill {
+  id                 String            @id @default(cuid())
+  userId             String
+  user               User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  trainingExerciseId String?
+  trainingExercise   TrainingExercise? @relation(fields: [trainingExerciseId], references: [id], onDelete: SetNull)
+  title              String
+  drillType          String            @default("BEHAVIORAL_STAR") // BEHAVIORAL_STAR, SYSTEM_DESIGN, CODE_REFACTOR, PROJECT_DEFENSE, SPEED_THINKING
+  prompt             String
+  idealCriteria      String            @default("[]") // JSON string array
+  timeLimitSeconds   Int               @default(180)
+  attemptsCount      Int               @default(0)
+  bestScore          Float             @default(0.0)
+  createdAt          DateTime          @default(now())
+
+  attempts           DrillAttempt[]
+
+  @@index([userId, drillType])
+}
+
+model DrillAttempt {
+  id               String      @id @default(cuid())
+  drillId          String
+  drill            MicroDrill  @relation(fields: [drillId], references: [id], onDelete: Cascade)
+  userId           String
+  user             User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userResponse     String
+  score            Float       @default(0.0) // 0-100
+  rubricBreakdown  String      @default("{}") // JSON string of rubric dimensions
+  strengths        String      @default("[]") // JSON string array
+  weaknesses       String      @default("[]") // JSON string array
+  revisedAnswer    String      @default("") // Answer Repair loop
+  deltaImprovement Float       @default(0.0)
+  createdAt        DateTime    @default(now())
+
+  @@index([drillId])
+  @@index([userId])
+}
+

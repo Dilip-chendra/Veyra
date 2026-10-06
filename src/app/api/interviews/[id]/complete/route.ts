@@ -5,6 +5,7 @@ import { AuthorizationService } from "@/lib/auth/authorization";
 import { EvaluationService } from "@/lib/services/evaluationService";
 import { TrainingEngine } from "@/lib/services/trainingEngine";
 import { AIProviderRouter } from "@/lib/services/aiProviderRouter";
+import { CandidateIntelligenceService } from "@/lib/services/candidateIntelligenceService";
 
 export async function POST(
   req: NextRequest,
@@ -142,12 +143,19 @@ export async function POST(
       },
     });
 
+    // Record outcome in Candidate Intelligence graph (weaknesses, strengths, readiness scores, micro-drills)
+    try {
+      await CandidateIntelligenceService.recordInterviewOutcome(interview.id);
+    } catch (intelErr: any) {
+      console.warn("[Interview Complete] Failed to record candidate intelligence outcome:", intelErr.message);
+    }
+
     // Send transactional completion email via Resend
     let emailSent = false;
     let emailId: string | null = null;
     const user = await db.user.findUnique({ where: { id: session.userId } });
     const targetEmail = user?.email || session.email;
-    const baseUrl = process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || "https://veyra-three-mu.vercel.app";
+    const baseUrl = process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || "http://localhost:3000";
 
     if (process.env.RESEND_API_KEY && targetEmail) {
       try {

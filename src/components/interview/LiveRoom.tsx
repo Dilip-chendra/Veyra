@@ -38,6 +38,7 @@ interface LiveRoomProps {
   interviewerName?: string;
   interviewerTitle?: string;
   isEmployerReview?: boolean;
+  initialTranscript?: TranscriptItem[];
 }
 
 export const LiveRoom: React.FC<LiveRoomProps> = ({
@@ -49,6 +50,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   interviewerName,
   interviewerTitle,
   isEmployerReview = false,
+  initialTranscript,
 }) => {
   const router = useRouter();
 
@@ -97,16 +99,21 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   const [isEnding, setIsEnding] = useState<boolean>(false);
 
   // Transcript state
+  const isResumedSession = Boolean(initialTranscript && initialTranscript.length > 1);
   const [isTranscriptOpen, setIsTranscriptOpen] = useState<boolean>(false);
-  const [transcript, setTranscript] = useState<TranscriptItem[]>([
-    {
-      id: "init",
-      role: "interviewer",
-      speaker: currentInterviewerName,
-      text: initialQuestion,
-      timestampSeconds: 0,
-    },
-  ]);
+  const [transcript, setTranscript] = useState<TranscriptItem[]>(
+    initialTranscript && initialTranscript.length > 0
+      ? initialTranscript
+      : [
+          {
+            id: "init",
+            role: "interviewer",
+            speaker: currentInterviewerName,
+            text: initialQuestion,
+            timestampSeconds: 0,
+          },
+        ]
+  );
 
   // Human Takeover state
   const [isHumanInControl, setIsHumanInControl] = useState<boolean>(false);
@@ -184,13 +191,17 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
     setBehaviorState("INTRODUCING");
     setEmotion("warm");
     setGaze("CANDIDATE");
-    setIsAiSpeaking(true);
+    const activePromptToSpeak =
+      transcript.length > 0 && transcript[transcript.length - 1].role === "interviewer"
+        ? transcript[transcript.length - 1].text
+        : initialQuestion;
+
     setSpeechEvent({
       turnId: initTurnId,
-      text: initialQuestion,
+      text: activePromptToSpeak,
       timestamp: Date.now(),
     });
-    setSpeechTextToPlay(initialQuestion);
+    setSpeechTextToPlay(activePromptToSpeak);
   };
 
   // Realtime Conversation Pipeline State
@@ -836,9 +847,13 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
             </div>
 
             <div className="space-y-2">
-              <h2 className="text-xl font-bold text-white">Your Interview Room is Ready</h2>
+              <h2 className="text-xl font-bold text-white">
+                {isResumedSession ? "Resume Your Interview Session" : "Your Interview Room is Ready"}
+              </h2>
               <p className="text-xs text-slate-400 leading-relaxed">
-                Meet <strong className="text-slate-200">{currentInterviewerName}</strong> ({currentInterviewerTitle}). Your microphone and camera will be connected for real-time natural dialogue.
+                {isResumedSession
+                  ? `Reconnecting with ${currentInterviewerName} (${currentInterviewerTitle}). Your previous turns and context have been preserved.`
+                  : `Meet ${currentInterviewerName} (${currentInterviewerTitle}). Your microphone and camera will be connected for real-time natural dialogue.`}
               </p>
             </div>
 
@@ -861,7 +876,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
               className="w-full py-3.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition-all shadow-xl shadow-indigo-600/30 flex items-center justify-center gap-2 group"
             >
               <Play className="w-4 h-4 fill-white" />
-              <span>Begin Live Interview</span>
+              <span>{isResumedSession ? "Resume Live Interview" : "Begin Live Interview"}</span>
             </button>
           </div>
         </div>

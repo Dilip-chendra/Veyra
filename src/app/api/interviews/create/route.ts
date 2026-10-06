@@ -100,7 +100,26 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 2. Generate dynamic blueprint
+    // 2. Candidate Intelligence Memory & Gap Analysis Integration
+    let candidateMemory = null;
+    let gapAnalysis = null;
+    try {
+      const { CandidateIntelligenceService } = await import("@/lib/services/candidateIntelligenceService");
+      candidateMemory = await CandidateIntelligenceService.getInterviewPrepMemory(session.userId);
+    } catch (e: any) {
+      console.warn("[Interview Create] Failed to load candidate memory:", e.message);
+    }
+
+    if (resolvedJobDescriptionId) {
+      try {
+        const { GapAnalysisService } = await import("@/lib/services/gapAnalysisService");
+        gapAnalysis = await GapAnalysisService.analyzeCandidateForJob(session.userId, resolvedJobDescriptionId);
+      } catch (e: any) {
+        console.warn("[Interview Create] Failed to load gap analysis:", e.message);
+      }
+    }
+
+    // Generate dynamic blueprint informed by JD, gaps, and past memory
     const parsedJD = JobDescriptionService.parseJobDescription(jdText, effectiveRole);
     const blueprint = JobDescriptionService.generateBlueprint(
       parsedJD,
@@ -109,9 +128,16 @@ export async function POST(req: NextRequest) {
       effectiveDifficulty
     );
 
+    if (gapAnalysis && gapAnalysis.probeObjectives.length > 0) {
+      const { GapAnalysisService } = await import("@/lib/services/gapAnalysisService");
+      blueprint.stages = GapAnalysisService.generateGapInformedStages(effectiveRole, gapAnalysis, durationMinutes);
+    }
+
     (blueprint as any).interviewerGender = resolvedGender;
     (blueprint as any).interviewerName = resolvedName;
     (blueprint as any).interviewerTitle = resolvedTitle;
+    (blueprint as any).candidateMemory = candidateMemory;
+    (blueprint as any).gapAnalysis = gapAnalysis;
 
     // Idempotency: Return existing session if created within the last 15 seconds for this user/role
     const existingRecent = await db.interview.findFirst({

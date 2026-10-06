@@ -33,9 +33,25 @@ export class CodeExecutionService {
     sql: { language: "sqlite3", version: "3.36.0" },
   };
 
+  private static WANDBOX_COMPILER_MAP: Record<string, string> = {
+    python: "cpython-3.10.15",
+    javascript: "nodejs-20.17.0",
+    typescript: "typescript-5.6.2",
+    java: "openjdk-jdk-22+36",
+    cpp: "gcc-13.2.0",
+    c: "gcc-13.2.0-c",
+    go: "go-1.23.2",
+    rust: "rust-1.82.0",
+    sql: "sqlite-3.46.1",
+  };
+
   /**
    * Executes code in an isolated remote sandbox.
    * PHASE 2 GUARANTEE: Never executes untrusted candidate code inside the application process.
+   * Multi-Tier Architecture:
+   * 1. Wandbox remote isolated sandbox (high-availability, zero-auth, supports all 9 languages)
+   * 2. Piston remote sandbox (supports custom self-hosted PISTON_API_URL if configured)
+   * 3. Fallback to SANDBOX_UNAVAILABLE if all sandboxes are unreachable
    */
   public static async executeCode(
     language: string,
@@ -53,9 +69,7 @@ export class CodeExecutionService {
       };
     }
 
-    const config = this.LANGUAGE_MAP[langKey] || { language: langKey, version: "*" };
     const startTime = Date.now();
-
     let codeToExecute = sourceCode;
 
     // Intelligent test harness injection if test cases provided and not manually invoked
@@ -85,43 +99,97 @@ export class CodeExecutionService {
       }
     }
 
-    try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 10000); // 10s sandbox timeout
+    // Tier 1: Try custom Piston URL if explicitly configured to a custom non-default server
+    if (process.env.PISTON_API_URL && !process.env.PISTON_API_URL.includes("emkc.org")) {
+      try {
+        return await this.executeWithPiston(langKey, codeToExecute, stdin, testCases, startTime);
+      } catch (err: any) {
+        console.warn("[CodeExecutionService] Custom Piston failed, failing over to Wandbox sandbox:", err.message);
+      }
+    }
 
-      const response = await fetch(`${this.PISTON_URL}/execute`, {
+    // Tier 2: Isolated remote Wandbox Sandbox (supports Python, JS, TS, Java, C++, C, Go, Rust, SQLite)
+    try {
+      return await this.executeWithWandbox(langKey, codeToExecute, stdin, testCases, startTime);
+    } catch (err: any) {
+      console.warn("[CodeExecutionService] Wandbox sandbox invocation error:", err.message);
+    }
+
+    // Tier 3: If Wandbox failed, try Piston endpoint as fallback
+    try {
+      return await this.executeWithPiston(langKey, codeToExecute, stdin, testCases, startTime);
+    } catch (err: any) {
+      console.warn("[CodeExecutionService] Piston fallback error:", err.message);
+    }
+
+    // Strict Security Boundary: Return SANDBOX_UNAVAILABLE if all external isolated sandboxes are unreachable
+    return {
+      stdout: "",
+      stderr: "SANDBOX_UNAVAILABLE: Isolated execution sandbox is currently unavailable. Untrusted code execution is prohibited from running locally.",
+      exitCode: 1,
+      executionTimeMs: Date.now() - startTime,
+    };
+  }
+
+  private static async executeWithWandbox(
+    langKey: string,
+    code: string,
+    stdin: string,
+    testCases: TestCase[] | undefined,
+    startTime: number
+  ): Promise<CodeRunResult> {
+    const compiler = this.WANDBOX_COMPILER_MAP[langKey];
+    if (!compiler) {
+      throw new Error(`No Wandbox compiler mapped for ${langKey}`);
+    }
+
+    let codeToExecute = code;
+    if (langKey === "java") {
+      codeToExecute = codeToExecute.replace(/\bpublic\s+class\b/g, "class");
+    }
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 25000); // 25s timeout for heavy compilers (Go, Rust)
+
+    try {
+      const response = await fetch("https://wandbox.org/api/compile.json", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
         body: JSON.stringify({
-          language: config.language,
-          version: config.version,
-          files: [
-            {
-              name: `solution.${this.getFileExtension(langKey)}`,
-              content: codeToExecute,
-            },
-          ],
-          stdin: stdin,
-          run_timeout: 5000,
-          compile_timeout: 10000,
+          compiler,
+          code: codeToExecute,
+          stdin: stdin || "",
         }),
       });
 
       clearTimeout(timeoutId);
 
       if (!response.ok) {
-        throw new Error(`Execution service responded with status ${response.status}`);
+        throw new Error(`Wandbox responded with status ${response.status}`);
       }
 
       const data = await response.json();
       const executionTimeMs = Date.now() - startTime;
 
-      let rawStdout = (data.run?.stdout || "").slice(0, 65536); // Max 64KB stdout
-      let stderr = (data.run?.stderr || data.compile?.stderr || "").slice(0, 65536); // Max 64KB stderr
-      const exitCode = data.run?.code ?? (stderr ? 1 : 0);
+      const rawStdout = (data.program_output ?? data.run?.stdout ?? "").slice(0, 65536);
+      const stderr = (
+        (data.compiler_error || "") +
+        (data.program_error || "") +
+        (data.run?.stderr || "") +
+        (data.compile?.stderr || "")
+      ).slice(0, 65536);
+      const statusNum = data.status !== undefined
+        ? parseInt(data.status || "0", 10)
+        : (data.run?.code ?? (stderr ? 1 : 0));
+      const exitCode = isNaN(statusNum)
+        ? (stderr && !rawStdout ? 1 : 0)
+        : statusNum !== 0
+        ? statusNum
+        : stderr && !rawStdout
+        ? 1
+        : 0;
 
-      // Evaluate against test cases if provided
       const testResults = testCases?.map((tc, idx) => {
         const marker = `__TC_${idx}__:`;
         let actual = "";
@@ -145,7 +213,6 @@ export class CodeExecutionService {
         };
       });
 
-      // Clean stdout: strip internal __TC_ markers so candidate only sees clean output
       const stdout = rawStdout
         .split("\n")
         .filter((l: string) => !l.startsWith("__TC_"))
@@ -158,15 +225,92 @@ export class CodeExecutionService {
         executionTimeMs,
         testResults,
       };
-    } catch (err: any) {
-      console.warn("[CodeExecutionService] Sandbox invocation error:", err.message);
-      // PHASE 2 REQUIREMENT: If external sandbox is unavailable, return SANDBOX_UNAVAILABLE. Never execute locally.
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  }
+
+  private static async executeWithPiston(
+    langKey: string,
+    codeToExecute: string,
+    stdin: string,
+    testCases: TestCase[] | undefined,
+    startTime: number
+  ): Promise<CodeRunResult> {
+    const config = this.LANGUAGE_MAP[langKey] || { language: langKey, version: "*" };
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 8000);
+
+    try {
+      const response = await fetch(`${this.PISTON_URL}/execute`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify({
+          language: config.language,
+          version: config.version,
+          files: [
+            {
+              name: `solution.${this.getFileExtension(langKey)}`,
+              content: codeToExecute,
+            },
+          ],
+          stdin: stdin,
+          run_timeout: 5000,
+          compile_timeout: 8000,
+        }),
+      });
+
+      clearTimeout(timeoutId);
+
+      if (!response.ok) {
+        throw new Error(`Piston responded with status ${response.status}`);
+      }
+
+      const data = await response.json();
+      const executionTimeMs = Date.now() - startTime;
+
+      let rawStdout = (data.run?.stdout || "").slice(0, 65536);
+      let stderr = (data.run?.stderr || data.compile?.stderr || "").slice(0, 65536);
+      const exitCode = data.run?.code ?? (stderr ? 1 : 0);
+
+      const testResults = testCases?.map((tc, idx) => {
+        const marker = `__TC_${idx}__:`;
+        let actual = "";
+        let passed = false;
+
+        if (rawStdout.includes(marker)) {
+          const line = rawStdout.split("\n").find((l: string) => l.includes(marker));
+          actual = line ? line.replace(marker, "").trim() : "";
+          passed = actual === tc.expected.trim() || actual.replace(/\s+/g, "") === tc.expected.replace(/\s+/g, "");
+        } else {
+          actual = rawStdout.trim();
+          passed = rawStdout.trim().includes(tc.expected.trim());
+        }
+
+        return {
+          testName: tc.name,
+          passed,
+          input: tc.input,
+          expected: tc.expected,
+          actual,
+        };
+      });
+
+      const stdout = rawStdout
+        .split("\n")
+        .filter((l: string) => !l.startsWith("__TC_"))
+        .join("\n");
+
       return {
-        stdout: "",
-        stderr: "SANDBOX_UNAVAILABLE: Isolated execution sandbox is currently unavailable. Untrusted code execution is prohibited from running locally.",
-        exitCode: 1,
-        executionTimeMs: Date.now() - startTime,
+        stdout,
+        stderr,
+        exitCode,
+        executionTimeMs,
+        testResults,
       };
+    } finally {
+      clearTimeout(timeoutId);
     }
   }
 
