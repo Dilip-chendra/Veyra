@@ -11,7 +11,7 @@ test("SEO & Discovery: Canonical production domain is veyrai.world", () => {
   
   assert.match(layoutContent, /new URL\("https:\/\/veyrai\.world"\)/, "metadataBase must be https://veyrai.world");
   assert.match(layoutContent, /https:\/\/veyrai\.world/, "Canonical URL must reference veyrai.world");
-  assert.match(layoutContent, /Veyra AI — Human AI Interviewer/, "Default title must establish Veyra AI brand");
+  assert.match(layoutContent, /Veyra AI — AI Interviewer & Interview Practice Platform/, "Default title must establish Veyra AI brand");
 });
 
 test("SEO & Discovery: JSON-LD Schemas present for Organization, WebSite, and SoftwareApplication", () => {
@@ -25,25 +25,36 @@ test("SEO & Discovery: JSON-LD Schemas present for Organization, WebSite, and So
   assert.ok(layoutContent.includes('application/ld+json'), "Must render application/ld+json script tag");
 });
 
-test("SEO & Discovery: sitemap.ts contains all 14 canonical public pages", () => {
+test("SEO & Discovery: sitemap.ts contains all canonical public pages", () => {
   const sitemapPath = path.join(ROOT, "src/app/sitemap.ts");
   const sitemapContent = fs.readFileSync(sitemapPath, "utf-8");
   
   const expectedPaths = [
     'path: ""',
-    'path: "/product"',
-    'path: "/features"',
-    'path: "/how-it-works"',
+    'path: "/ai-interview"',
     'path: "/ai-interviewer"',
+    'path: "/ai-mock-interview"',
+    'path: "/ai-interview-practice"',
+    'path: "/technical-ai-interview"',
+    'path: "/voice-ai-interviewer"',
+    'path: "/ai-interview-for-students"',
+    'path: "/ai-interview-for-developers"',
+    'path: "/ai-interview-for-ai-ml-engineers"',
+    'path: "/ai-interview-preparation"',
     'path: "/coding-interview"',
     'path: "/system-design-interview"',
     'path: "/interview-prep"',
+    'path: "/product"',
+    'path: "/features"',
+    'path: "/how-it-works"',
+    'path: "/pricing"',
+    'path: "/careers"',
     'path: "/about"',
     'path: "/faq"',
-    'path: "/pricing"',
     'path: "/contact"',
     'path: "/privacy"',
     'path: "/terms"',
+    'path: "/blog"',
   ];
 
   assert.match(sitemapContent, /baseUrl\s*=\s*"https:\/\/veyrai\.world"/, "Base URL must be https://veyrai.world");

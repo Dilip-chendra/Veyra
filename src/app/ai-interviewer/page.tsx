@@ -1,7 +1,8 @@
 import React from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Sparkles, ArrowRight, Check, X, Shield, Mic, Brain, Code, Target } from "lucide-react";
+import { Sparkles, ArrowRight, Check, X, Shield, Mic, Brain, Code, Target, HelpCircle } from "lucide-react";
+import { JsonLd } from "@/components/seo/JsonLd";
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
@@ -49,10 +50,68 @@ export default function AiInterviewerPage() {
     },
   ];
 
+  const breadcrumbsSchema = {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "Home",
+        "item": "https://veyrai.world",
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "AI Interviewer",
+        "item": "https://veyrai.world/ai-interviewer",
+      },
+    ],
+  };
+
+  const faqSchema = {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "mainEntity": [
+      {
+        "@type": "Question",
+        "name": "What is an autonomous AI human interviewer?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "An autonomous AI human interviewer is an intelligent system capable of conducting bidirectional voice conversations, analyzing code syntax and execution, and probing engineering decisions like a human engineering manager.",
+        },
+      },
+      {
+        "@type": "Question",
+        "name": "How does Veyra achieve sub-200ms voice latency?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "By replacing batch audio conversion pipelines with bidirectional WebSockets, streaming LLM token generation, and real-time raw PCM synthesis powered by Cartesia Sonic-3.6.",
+        },
+      },
+      {
+        "@type": "Question",
+        "name": "Does Veyra remember what I said earlier in the interview?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Yes. Veyra maintains a multi-turn conversational context graph across the entire interview session, detecting contradictions, checking resume claims, and following up on earlier statements.",
+        },
+      },
+    ],
+  };
+
   return (
     <div className="flex flex-col min-h-screen bg-[#06070d] text-white">
+      <JsonLd data={[breadcrumbsSchema, faqSchema]} />
+
       <main className="flex-1 max-w-5xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-32 pb-20 space-y-16">
-        
+        {/* Navigation Breadcrumb */}
+        <nav className="flex items-center gap-2 text-xs font-mono text-slate-400">
+          <Link href="/" className="hover:text-white transition-colors">Home</Link>
+          <span>/</span>
+          <span className="text-indigo-400">AI Human Interviewer</span>
+        </nav>
+
         {/* Hero */}
         <div className="max-w-3xl space-y-5">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-xs font-mono text-indigo-400">
@@ -60,20 +119,26 @@ export default function AiInterviewerPage() {
             <span>Autonomous AI Interviewer</span>
           </div>
           <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black tracking-tight leading-[1.06] text-white">
-            Veyra AI Human Interviewer — Conversational Realism for Engineers
+            Veyra AI Human Interviewer: Conversational Realism for Engineers
           </h1>
           <p className="text-lg text-slate-300 font-light leading-relaxed">
             Standard interview practice tools treat candidates like test-takers completing forms. 
             Veyra AI interviews you like an experienced human interviewer: reacting to your reasoning, 
             questioning your assumptions, and pushing you to demonstrate true engineering depth.
           </p>
-          <div className="pt-2">
+          <div className="pt-2 flex flex-wrap gap-4 items-center">
             <Link
               href="/signup"
               className="inline-flex items-center gap-2 px-7 py-3.5 rounded-xl font-bold text-sm bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-600/30 transition-all"
             >
               <span>Practice With Veyra AI Now</span>
               <ArrowRight className="w-4 h-4" />
+            </Link>
+            <Link
+              href="/ai-interview"
+              className="text-xs text-slate-400 hover:text-white transition-colors"
+            >
+              Read the Complete AI Interview Guide →
             </Link>
           </div>
         </div>
@@ -147,6 +212,35 @@ export default function AiInterviewerPage() {
           </div>
         </div>
 
+        {/* FAQs */}
+        <div className="space-y-6">
+          <div className="flex items-center gap-2 text-indigo-400 font-mono text-xs">
+            <HelpCircle className="w-4 h-4" />
+            <span>AI Interviewer FAQs</span>
+          </div>
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-white">Frequently Asked Questions</h2>
+          <div className="space-y-4">
+            <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/10 space-y-2">
+              <h3 className="text-base font-bold text-white">What is an autonomous AI human interviewer?</h3>
+              <p className="text-sm text-slate-300 leading-relaxed">
+                An autonomous AI human interviewer is an intelligent system capable of conducting bidirectional voice conversations, analyzing code syntax and execution, and probing engineering decisions like a human engineering manager.
+              </p>
+            </div>
+            <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/10 space-y-2">
+              <h3 className="text-base font-bold text-white">How does Veyra achieve sub-200ms voice latency?</h3>
+              <p className="text-sm text-slate-300 leading-relaxed">
+                By replacing batch audio conversion pipelines with bidirectional WebSockets, streaming LLM token generation, and real-time raw PCM synthesis powered by Cartesia Sonic-3.6.
+              </p>
+            </div>
+            <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/10 space-y-2">
+              <h3 className="text-base font-bold text-white">Does Veyra remember what I said earlier in the interview?</h3>
+              <p className="text-sm text-slate-300 leading-relaxed">
+                Yes. Veyra maintains a multi-turn conversational context graph across the entire interview session, detecting contradictions, checking resume claims, and following up on earlier statements.
+              </p>
+            </div>
+          </div>
+        </div>
+
         {/* Final CTA */}
         <div className="p-8 sm:p-12 rounded-3xl bg-slate-900 border border-slate-800 text-center space-y-5">
           <h2 className="text-2xl sm:text-3xl font-bold text-white">Meet Your Next Interviewer</h2>
@@ -163,8 +257,8 @@ export default function AiInterviewerPage() {
             </Link>
           </div>
         </div>
-
       </main>
+
       <Footer />
     </div>
   );
