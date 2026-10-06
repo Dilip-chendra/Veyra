@@ -181,8 +181,9 @@ export default function NewInterviewPage() {
         throw new Error(data.error || "Failed to parse resume document");
       }
 
-      setSelectedResumeId(data.resume?.id || "");
-      setResumeSuccessMsg(`Resume successfully analyzed: ${file.name} (${data.claimsCount || 0} claims detected)`);
+      const newResumeId = data.resumeId || data.resume?.id || "";
+      setSelectedResumeId(newResumeId);
+      setResumeSuccessMsg(`Resume successfully analyzed: ${file.name} (${data.parsed?.claims?.length || data.claimsCount || 0} claims detected)`);
     } catch (err: any) {
       setErrorMsg(err.message || "Resume upload failed. Please try pasting the text instead.");
     } finally {
@@ -212,8 +213,9 @@ export default function NewInterviewPage() {
         throw new Error(data.error || "Failed to process pasted resume");
       }
 
-      setSelectedResumeId(data.resume?.id || "");
-      setResumeSuccessMsg(`Resume text ingested successfully (${data.claimsCount || 0} claims extracted)`);
+      const newResumeId = data.resumeId || data.resume?.id || "";
+      setSelectedResumeId(newResumeId);
+      setResumeSuccessMsg(`Resume text ingested successfully (${data.parsed?.claims?.length || data.claimsCount || 0} claims extracted)`);
     } catch (err: any) {
       setErrorMsg(err.message || "Could not process resume text.");
     } finally {
@@ -245,7 +247,8 @@ export default function NewInterviewPage() {
         throw new Error(data.error || "Could not analyze repository.");
       }
 
-      setGithubAnalysisData(data.analysis);
+      setGithubAnalysisData({ ...data.analysis, projectId: data.projectId });
+      return data;
     } catch (err: any) {
       setGithubError(err.message || "GitHub repository analysis failed.");
     } finally {
@@ -271,7 +274,71 @@ export default function NewInterviewPage() {
     const finalInterviewerTitle = interviewerGender === "male" ? "Senior Engineering Director" : "Principal Technical Architect";
 
     try {
-      // 1. If Job Description text provided, analyze and create JD record
+      // 1. Seamless auto-ingestion of pasted resume text if user did not click intermediate button
+      let activeResumeId = selectedResumeId;
+      if (resumeMode === "paste" && pastedResumeText.trim() && !activeResumeId) {
+        try {
+          const rRes = await fetch("/api/resumes/upload", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              text: pastedResumeText,
+              filename: "Pasted_Resume.txt",
+            }),
+          });
+          if (rRes.ok) {
+            const rData = await rRes.json();
+            activeResumeId = rData.resumeId || rData.resume?.id || "";
+            setSelectedResumeId(activeResumeId);
+          }
+        } catch (e) {
+          console.warn("[StartInterview] Auto-ingesting pasted resume failed:", e);
+        }
+      }
+
+      // Auto-upload attached file if user selected one but it hasn't processed
+      if (resumeMode === "attach" && uploadedResumeFile && !activeResumeId) {
+        try {
+          const formData = new FormData();
+          formData.append("file", uploadedResumeFile);
+          const fRes = await fetch("/api/resumes/upload", {
+            method: "POST",
+            body: formData,
+          });
+          if (fRes.ok) {
+            const fData = await fRes.json();
+            activeResumeId = fData.resumeId || fData.resume?.id || "";
+            setSelectedResumeId(activeResumeId);
+          }
+        } catch (e) {
+          console.warn("[StartInterview] Auto-uploading resume file failed:", e);
+        }
+      }
+
+      // 2. Seamless auto-analysis of GitHub repo if user typed URL without clicking intermediate button
+      let activeProjectId = githubAnalysisData?.projectId;
+      if (!activeProjectId && projectMode === "url" && githubRepoUrl.trim()) {
+        try {
+          const urlMatch = githubRepoUrl.match(/github\.com\/([^\/]+)\/([^\/\?#]+)/);
+          if (urlMatch) {
+            const [, owner, repo] = urlMatch;
+            const ghRes = await fetch("/api/github/analyze", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ repoUrl: githubRepoUrl, owner, repo }),
+            });
+            if (ghRes.ok) {
+              const ghData = await ghRes.json();
+              activeProjectId = ghData.projectId;
+              setGithubAnalysisData({ ...ghData.analysis, projectId: ghData.projectId });
+            }
+          }
+        } catch (e) {
+          console.warn("[StartInterview] Auto-analyzing GitHub repo failed:", e);
+        }
+      }
+
+      // 3. If Job Description text provided, analyze and create JD record
       let activeJdId = selectedJdId;
       if (jdMode === "paste" && jobDescriptionText.trim()) {
         const jdRes = await fetch("/api/jobs/analyze", {
@@ -291,7 +358,7 @@ export default function NewInterviewPage() {
         }
       }
 
-      // 2. Create Interview Session
+      // 4. Create Interview Session with comprehensive candidate intelligence
       const res = await fetch("/api/interviews/create", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -304,9 +371,13 @@ export default function NewInterviewPage() {
           interviewerName: finalInterviewerName,
           interviewerTitle: finalInterviewerTitle,
           gender: interviewerGender,
-          resumeId: selectedResumeId || undefined,
+          resumeId: activeResumeId || undefined,
           jobDescriptionId: activeJdId || undefined,
-          projectId: githubAnalysisData?.projectId || undefined,
+          projectId: activeProjectId || undefined,
+          pastedResumeText: pastedResumeText.trim() || undefined,
+          manualProjectDescription: projectMode === "manual" ? manualProjectDesc.trim() : undefined,
+          manualProjectName: `${finalRole} System Architecture`,
+          githubUsername: projectMode === "username" ? githubUsername.trim() : undefined,
         }),
       });
 
@@ -323,7 +394,7 @@ export default function NewInterviewPage() {
         throw new Error(data.error || "Failed to initialize interview room");
       }
 
-      // 3. Forward to Live Room
+      // 5. Forward to Live Room
       router.push(`/interviews/${data.interviewId}/live`);
     } catch (err: any) {
       setErrorMsg(err.message || "Could not launch interview session. Please verify inputs.");
@@ -875,7 +946,7 @@ export default function NewInterviewPage() {
                 <span>{interviewType}</span>
               </div>
               <p className="text-[11px] text-slate-400">
-                Interviewer: <strong className="text-slate-200">{interviewerGender === "male" ? "Marcus Vance" : "Elena Rostova"}</strong> | Resume: <strong className="text-slate-200">{selectedResumeId ? "Attached" : "General"}</strong> | GitHub: <strong className="text-slate-200">{githubAnalysisData ? "Analyzed" : "None"}</strong>
+                Interviewer: <strong className="text-slate-200">{interviewerGender === "male" ? "Marcus Vance" : "Elena Rostova"}</strong> | Resume: <strong className="text-slate-200">{selectedResumeId ? "Attached" : (pastedResumeText.trim() ? "Pasted (Ready)" : (uploadedResumeFile ? "Attached" : "General"))}</strong> | Project/Code: <strong className="text-slate-200">{githubAnalysisData ? "Analyzed" : (githubRepoUrl.trim() ? "Repo Ready" : (githubUsername.trim() ? `@${githubUsername}` : (manualProjectDesc.trim() ? "Described" : "None")))}</strong> | Rubric: <strong className="text-slate-200">{selectedJdId || jobDescriptionText.trim() ? "Target Role Rubric" : "Standard Rubric"}</strong>
               </p>
             </div>
 

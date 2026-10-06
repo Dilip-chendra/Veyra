@@ -61,8 +61,8 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   const [gender, setGender] = useState<"female" | "male">(
     interviewerGender || (interviewerName?.toLowerCase().includes("marcus") ? "male" : "female")
   );
-  const currentInterviewerName = interviewerName || (gender === "male" ? "Marcus Vance" : "Elena Rostova");
-  const currentInterviewerTitle = interviewerTitle || (gender === "male" ? "Senior Engineering Director" : "Principal Technical Architect");
+  const currentInterviewerName = gender === "male" ? "Marcus Vance" : "Elena Rostova";
+  const currentInterviewerTitle = gender === "male" ? "Senior Engineering Director" : "VP of Engineering & Principal Technical Architect";
 
   // Session Connection & Audio Unlocking
   const [hasStartedSession, setHasStartedSession] = useState<boolean>(false);

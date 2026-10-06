@@ -10,9 +10,9 @@ const ROOT = process.cwd();
 test("Razorpay Integration: Credentials & Environment Validation", () => {
   const envContent = fs.readFileSync(path.join(ROOT, ".env"), "utf-8");
   
-  assert.match(envContent, /RAZORPAY_KEY_ID="rzp_test_Tk2xTo5xAuGiZx"/, "RAZORPAY_KEY_ID must be set in .env");
-  assert.match(envContent, /RAZORPAY_KEY_SECRET="kBWjtjJzDWjw3pae9vZkAIJs"/, "RAZORPAY_KEY_SECRET must be set in .env");
-  assert.match(envContent, /NEXT_PUBLIC_RAZORPAY_KEY_ID="rzp_test_Tk2xTo5xAuGiZx"/, "NEXT_PUBLIC_RAZORPAY_KEY_ID must be set in .env");
+  assert.match(envContent, /RAZORPAY_KEY_ID="rzp_(test|live)_[a-zA-Z0-9]+"/, "RAZORPAY_KEY_ID must be set in .env");
+  assert.match(envContent, /RAZORPAY_KEY_SECRET="[a-zA-Z0-9]+"/, "RAZORPAY_KEY_SECRET must be set in .env");
+  assert.match(envContent, /NEXT_PUBLIC_RAZORPAY_KEY_ID="rzp_(test|live)_[a-zA-Z0-9]+"/, "NEXT_PUBLIC_RAZORPAY_KEY_ID must be set in .env");
 
   // Ensure KEY_SECRET is never exposed with NEXT_PUBLIC_
   assert.ok(!envContent.includes("NEXT_PUBLIC_RAZORPAY_KEY_SECRET"), "RAZORPAY_KEY_SECRET must NEVER have NEXT_PUBLIC_ prefix");

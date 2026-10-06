@@ -38,13 +38,11 @@ export default async function LiveInterviewPage({
     bp.interviewerGender === "male" || interview.title?.includes("Marcus")
       ? "male"
       : "female";
-  const interviewerName =
-    bp.interviewerName || (interviewerGender === "male" ? "Marcus Vance" : "Elena Rostova");
+  const interviewerName = interviewerGender === "male" ? "Marcus Vance" : "Elena Rostova";
   const interviewerTitle =
-    bp.interviewerTitle ||
-    (interviewerGender === "male"
+    interviewerGender === "male"
       ? "Senior Engineering Director"
-      : "VP of Engineering & Principal Technical Architect");
+      : "VP of Engineering & Principal Technical Architect";
 
   // Reconstruct conversation transcript from persisted turns for seamless session recovery
   const priorTurns = await db.conversationTurn.findMany({

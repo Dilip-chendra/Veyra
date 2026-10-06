@@ -69,13 +69,15 @@ export async function POST(
     }
 
     // Parse Blueprint for persona and initial question
-    let interviewerName = "Marcus Vance";
     let interviewerGender: "female" | "male" = "female";
+    let interviewerName = "Elena Rostova";
     let initialQuestionText = "Welcome to our session. To start, give me a concise overview of your background and the most architecturally challenging project you've owned recently.";
     try {
       const parsedBp = JSON.parse(interview.blueprint || "{}");
-      if (parsedBp.interviewerName) interviewerName = parsedBp.interviewerName;
-      if (parsedBp.interviewerGender) interviewerGender = parsedBp.interviewerGender;
+      if (parsedBp.interviewerGender === "male" || interview.title?.includes("Marcus")) {
+        interviewerGender = "male";
+      }
+      interviewerName = interviewerGender === "male" ? "Marcus Vance" : "Elena Rostova";
       if (parsedBp.initialQuestion) initialQuestionText = parsedBp.initialQuestion;
     } catch {}
 
@@ -264,7 +266,7 @@ export async function POST(
       currentQuestion: activeQuestionText,
       role: interview.role,
       interviewerName,
-      interviewerTitle: "Principal Technical Architect",
+      interviewerTitle: interviewerGender === "male" ? "Senior Engineering Director" : "VP of Engineering & Principal Technical Architect",
       interviewerGender,
       resumeText: effectiveResume?.rawText || undefined,
       projectInfo: projectDefenseItems?.[0]?.question || (effectiveProject ? `${effectiveProject.name}: ${effectiveProject.description} (Stack: ${effectiveProject.techStack})` : undefined),

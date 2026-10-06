@@ -49,13 +49,10 @@ export const ProfessionalHumanInterviewer: React.FC<ProfessionalHumanInterviewer
     ? "/avatars/interviewer_male.jpg"
     : "/avatars/interviewer_female.jpg";
 
-  const displayName =
-    interviewerName || (isMale ? "Marcus Vance" : "Elena Rostova");
-  const displayTitle =
-    interviewerTitle ||
-    (isMale
-      ? "Senior Engineering Director"
-      : "VP of Engineering & Principal Technical Architect");
+  const displayName = isMale ? "Marcus Vance" : "Elena Rostova";
+  const displayTitle = isMale
+    ? "Senior Engineering Director"
+    : "VP of Engineering & Principal Technical Architect";
 
   const badgeMap: Record<BehaviorState, { label: string; color: string }> = {
     INTRODUCING: { label: "Speaking • Welcome", color: "bg-emerald-500/20 text-emerald-300 border-emerald-500/30" },

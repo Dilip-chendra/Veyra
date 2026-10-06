@@ -33,12 +33,84 @@ export async function POST(req: NextRequest) {
       jobDescriptionId,
       resumeId,
       projectId,
+      pastedResumeText,
+      manualProjectDescription,
+      manualProjectName,
+      githubUsername,
     } = await req.json();
 
-    // 0. Auto-resolve latest candidate resources if not explicitly passed
+    // 0. Auto-resolve latest candidate resources or auto-ingest raw inputs
     let resolvedResumeId = resumeId || null;
     let resolvedProjectId = projectId || null;
     let resolvedJobDescriptionId = jobDescriptionId || null;
+
+    // Auto-ingest pasted resume text if provided and no resumeId attached
+    if (!resolvedResumeId && pastedResumeText && typeof pastedResumeText === "string" && pastedResumeText.trim()) {
+      try {
+        const { ResumeService } = await import("@/lib/services/resumeService");
+        const parsed = ResumeService.parseResumeText(pastedResumeText.trim());
+        const createdResume = await db.resume.create({
+          data: {
+            userId: session.userId,
+            filename: "Pasted_Resume.txt",
+            rawText: pastedResumeText.trim(),
+            parsedData: JSON.stringify(parsed),
+          },
+        });
+        resolvedResumeId = createdResume.id;
+        for (const claim of parsed.claims.slice(0, 5)) {
+          await db.candidateClaim.create({
+            data: {
+              userId: session.userId,
+              claimText: claim,
+              domain: "RESUME_EXPERIENCE",
+              source: "RESUME",
+              status: "UNTESTED",
+            },
+          });
+        }
+      } catch (e: any) {
+        console.warn("[Interview Create] Auto-ingestion of pasted resume text failed:", e.message);
+      }
+    }
+
+    // Auto-ingest manual project description if provided and no projectId attached
+    if (!resolvedProjectId && manualProjectDescription && typeof manualProjectDescription === "string" && manualProjectDescription.trim()) {
+      try {
+        const createdProject = await db.project.create({
+          data: {
+            userId: session.userId,
+            name: manualProjectName || "Primary System Architecture",
+            description: manualProjectDescription.trim().slice(0, 500),
+            architectureSummary: manualProjectDescription.trim(),
+            techStack: JSON.stringify(["Full Stack", "Distributed Systems"]),
+          },
+        });
+        resolvedProjectId = createdProject.id;
+        await db.candidateClaim.create({
+          data: {
+            userId: session.userId,
+            claimText: `Architect of: ${manualProjectDescription.trim().slice(0, 200)}`,
+            domain: "PROJECT_ARCHITECTURE",
+            source: "MANUAL",
+            status: "UNTESTED",
+          },
+        });
+      } catch (e: any) {
+        console.warn("[Interview Create] Auto-creation of manual project failed:", e.message);
+      }
+    }
+
+    // Persist GitHub username handle to candidate profile if provided
+    if (githubUsername && typeof githubUsername === "string" && githubUsername.trim()) {
+      try {
+        await db.candidateProfile.upsert({
+          where: { userId: session.userId },
+          update: { githubHandle: githubUsername.trim() },
+          create: { userId: session.userId, githubHandle: githubUsername.trim() },
+        });
+      } catch {}
+    }
 
     if (!resolvedResumeId) {
       const latestResume = await db.resume.findFirst({
@@ -83,13 +155,16 @@ export async function POST(req: NextRequest) {
     const effectiveStyle = interviewerStyle || candidateProfile?.interviewerStyle || "PROFESSIONAL";
     const effectiveDifficulty = difficulty || candidateProfile?.defaultDifficulty || "ADAPTIVE";
 
-    const resolvedGender = gender === "male" ? "male" : "female";
-    const resolvedName = interviewerName || candidateProfile?.preferredInterviewer || (resolvedGender === "male" ? "Marcus Vance" : "Elena Rostova");
+    // Strictly honor chosen persona
+    const resolvedGender: "female" | "male" =
+      gender === "male" || (interviewerName && interviewerName.toLowerCase().includes("marcus"))
+        ? "male"
+        : "female";
+    const resolvedName = resolvedGender === "male" ? "Marcus Vance" : "Elena Rostova";
     const resolvedTitle =
-      interviewerTitle ||
-      (resolvedGender === "male"
+      resolvedGender === "male"
         ? "Senior Engineering Director"
-        : "VP of Engineering & Principal Technical Architect");
+        : "VP of Engineering & Principal Technical Architect";
 
     // 1. Fetch real Job Description if provided
     let jdText = `Role: ${effectiveRole}\nTarget seniority: ${candidateProfile?.experienceLevel || "Senior"}\nFocus: Architecture, System Design, Scalability, and Code Execution`;
@@ -132,6 +207,39 @@ export async function POST(req: NextRequest) {
       const { GapAnalysisService } = await import("@/lib/services/gapAnalysisService");
       blueprint.stages = GapAnalysisService.generateGapInformedStages(effectiveRole, gapAnalysis, durationMinutes);
     }
+
+    // Tailor initial question dynamically based on candidate's real resume, projects, and technologies
+    let tailoredInitialQuestion = blueprint.initialQuestion;
+    let topTechs: string[] = [];
+    let topProjectName = "";
+
+    if (resolvedResumeId) {
+      const resumeDoc = await db.resume.findUnique({ where: { id: resolvedResumeId } });
+      if (resumeDoc?.parsedData) {
+        try {
+          const parsed = JSON.parse(resumeDoc.parsedData);
+          if (Array.isArray(parsed.technologies)) topTechs = parsed.technologies.slice(0, 4);
+          if (Array.isArray(parsed.projects) && parsed.projects[0]?.name) {
+            topProjectName = parsed.projects[0].name;
+          }
+        } catch {}
+      }
+    }
+
+    if (resolvedProjectId && !topProjectName) {
+      const proj = await db.project.findUnique({ where: { id: resolvedProjectId } });
+      if (proj?.name) topProjectName = proj.name;
+    }
+
+    if (topProjectName && topTechs.length > 0) {
+      tailoredInitialQuestion = `Welcome. I've reviewed your background, noting your experience with ${topTechs.slice(0, 3).join(", ")} and your work on ${topProjectName}. To start our session for the ${effectiveRole} role, walk me through the high-level architecture of that system and the most critical engineering trade-off you had to navigate.`;
+    } else if (topProjectName) {
+      tailoredInitialQuestion = `Welcome. I've reviewed your work on ${topProjectName}. To kick off our session for the ${effectiveRole} position, walk me through the architecture of that project and how you handled reliability and scale.`;
+    } else if (topTechs.length > 0) {
+      tailoredInitialQuestion = `Welcome. I reviewed your technical experience with ${topTechs.slice(0, 3).join(", ")}. To begin our session for the ${effectiveRole} position, tell me about the most complex production system you've engineered with these technologies and the key constraints you faced.`;
+    }
+
+    blueprint.initialQuestion = tailoredInitialQuestion;
 
     (blueprint as any).interviewerGender = resolvedGender;
     (blueprint as any).interviewerName = resolvedName;
