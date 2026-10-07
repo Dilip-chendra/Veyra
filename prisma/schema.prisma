@@ -55,6 +55,8 @@ model User {
   referralsGiven        ReferralAttribution[]   @relation("ReferrerUser")
   referralReceived      ReferralAttribution?    @relation("ReferredUser")
   abuseEvents           AbuseEvent[]
+  clusterMembers        IdentityClusterMember[]
+  securityAppeals       SecurityAppeal[]
 }
 
 model Organization {
@@ -756,5 +758,112 @@ model RateLimitBucket {
 
   @@index([expiresAt])
 }
+
+model PhoneIntelligenceRecord {
+  id           String    @id @default(cuid())
+  phoneNumber  String    @unique // E.164
+  isValid      Boolean   @default(true)
+  isActive     Boolean   @default(true)
+  countryCode  String    @default("IN")
+  carrier      String    @default("UNKNOWN")
+  lineType     String    @default("MOBILE") // MOBILE, LANDLINE, FIXED_VOIP, NON_FIXED_VOIP, PREPAID, TOLL_FREE, UNKNOWN
+  isPrepaid    Boolean   @default(false)
+  fraudScore   Int       @default(0) // 0-100
+  recentAbuse  Boolean   @default(false)
+  provider     String    @default("LOCAL_HEURISTIC") // TWILIO, IPQS, LOCAL_HEURISTIC
+  rawSignals   String    @default("{}") // JSON
+  cachedUntil  DateTime
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([phoneNumber])
+  @@index([lineType])
+  @@index([fraudScore])
+}
+
+model DeviceInstance {
+  id             String                  @id @default(cuid())
+  installationId String                  @unique // Client first-party cryptographic ID
+  firstSeenAt    DateTime                @default(now())
+  lastSeenAt     DateTime                @default(now())
+  clientPlatform String                  @default("WEB") // WEB, MOBILE_WEB, DESKTOP
+  browser        String                  @default("UNKNOWN")
+  userAgentHash  String                  @default("")
+  riskScore      Int                     @default(0)
+  accountCount   Int                     @default(1)
+  isBlocked      Boolean                 @default(false)
+  metadata       String                  @default("{}")
+  createdAt      DateTime                @default(now())
+  updatedAt      DateTime                @updatedAt
+
+  clusterMembers IdentityClusterMember[]
+
+  @@index([installationId])
+  @@index([riskScore])
+}
+
+model IdentityCluster {
+  id                      String                  @id @default(cuid())
+  clusterType             String                  @default("DEVICE_LINKED") // DEVICE_LINKED, NETWORK_BURST, PHONE_FAMILY, BEHAVIORAL_TWIN
+  riskScore               Int                     @default(0) // 0-100
+  status                  String                  @default("ACTIVE") // ACTIVE, UNDER_REVIEW, RESTRICTED, CLEARED
+  totalAccounts           Int                     @default(1)
+  freeEntitlementsClaimed Int                     @default(0)
+  metadata                String                  @default("{}")
+  createdAt               DateTime                @default(now())
+  updatedAt               DateTime                @updatedAt
+
+  members                 IdentityClusterMember[]
+
+  @@index([riskScore])
+  @@index([status])
+}
+
+model IdentityClusterMember {
+  id               String          @id @default(cuid())
+  clusterId        String
+  cluster          IdentityCluster @relation(fields: [clusterId], references: [id], onDelete: Cascade)
+  userId           String
+  user             User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deviceInstanceId String?
+  device           DeviceInstance? @relation(fields: [deviceInstanceId], references: [id], onDelete: SetNull)
+  edgeType         String          @default("SAME_DEVICE") // SAME_DEVICE, SAME_PHONE, SAME_PAYMENT, SAME_NETWORK_BURST, BEHAVIORAL_TWIN
+  edgeWeight       Float           @default(1.0)
+  joinedAt         DateTime        @default(now())
+
+  @@unique([clusterId, userId])
+  @@index([userId])
+  @@index([clusterId])
+}
+
+model SecurityAppeal {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reason      String
+  status      String    @default("PENDING") // PENDING, APPROVED, REJECTED
+  reviewerId  String?
+  adminNotes  String?
+  createdAt   DateTime  @default(now())
+  resolvedAt  DateTime?
+
+  @@index([userId])
+  @@index([status])
+}
+
+model BotChallengeRecord {
+  id         String   @id @default(cuid())
+  tokenHash  String   @unique
+  action     String   @default("signup")
+  hostname   String   @default("")
+  ipAddress  String   @default("")
+  success    Boolean  @default(true)
+  usedAt     DateTime @default(now())
+  expiresAt  DateTime
+
+  @@index([tokenHash])
+  @@index([expiresAt])
+}
+
 
 

@@ -3,6 +3,7 @@ import { getSessionFromRequest } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { IdentityService } from "@/lib/services/identityService";
 import { RateLimitService } from "@/lib/services/rateLimitService";
+import { DeviceService } from "@/lib/services/deviceService";
 
 export const runtime = "nodejs";
 
@@ -14,6 +15,7 @@ export async function POST(req: NextRequest) {
 
   const clientIp = RateLimitService.getClientIp(req);
   const userAgent = req.headers.get("user-agent") || "";
+  const installationId = DeviceService.extractInstallationId(req);
 
   try {
     const body = await req.json().catch(() => ({}));
@@ -47,6 +49,7 @@ export async function POST(req: NextRequest) {
         otp,
         ipAddress: clientIp,
         userAgent,
+        installationId,
       });
 
       return NextResponse.json(res);

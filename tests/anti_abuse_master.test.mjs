@@ -11,7 +11,7 @@ import { AuthorizationService } from "../src/lib/auth/authorization.ts";
 import { createSessionToken, hashPassword } from "../src/lib/auth.ts";
 
 test("Scenario A: Multi-Account Gmail & Phone Farming Defense", async () => {
-  const testPhone = "+919999900001";
+  const testPhone = "+919876500001";
 
   // Clean up any test records for isolation
   await db.verifiedPhone.deleteMany({ where: { phoneNumber: testPhone } });

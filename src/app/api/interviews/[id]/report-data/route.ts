@@ -14,6 +14,18 @@ export async function GET(
 
   const { id } = await params;
 
+  const { RateLimitService } = await import("@/lib/services/rateLimitService");
+  try {
+    await RateLimitService.assertRateLimit(
+      `report_fetch:${session.userId}`,
+      20,
+      300,
+      "Report access rate limit reached. Please wait a moment."
+    );
+  } catch (rateErr: any) {
+    return NextResponse.json({ error: rateErr.message }, { status: 429 });
+  }
+
   try {
     const interview = await db.interview.findUnique({
       where: { id },

@@ -36,7 +36,9 @@ export async function POST(
 
   try {
     const body = await req.json();
-    const candidateAnswer = (body.candidateAnswer || body.transcript || "").trim();
+    const rawAnswer = (body.candidateAnswer || body.transcript || "").trim();
+    const { PromptProtectionService } = await import("@/lib/services/promptProtectionService");
+    const { sanitized: candidateAnswer } = PromptProtectionService.sanitizeUntrustedInput(rawAnswer);
     const elapsedSeconds = typeof body.elapsedSeconds === "number" ? Math.max(0, body.elapsedSeconds) : 0;
     const codeState = body.codeState;
     const whiteboardState = body.whiteboardState;

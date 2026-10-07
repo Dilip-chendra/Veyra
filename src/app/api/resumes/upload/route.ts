@@ -61,15 +61,18 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Could not extract readable text from document. Please paste resume text." }, { status: 400 });
     }
 
+    const { PromptProtectionService } = await import("@/lib/services/promptProtectionService");
+    const { sanitized: cleanText } = PromptProtectionService.sanitizeUntrustedInput(rawText);
+
     // Parse resume into structured data
-    const parsed = ResumeService.parseResumeText(rawText);
+    const parsed = ResumeService.parseResumeText(cleanText);
 
     // Save to database
     const resume = await db.resume.create({
       data: {
         userId: session.userId,
         filename,
-        rawText,
+        rawText: cleanText,
         parsedData: JSON.stringify(parsed),
       },
     });

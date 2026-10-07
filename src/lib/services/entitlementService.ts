@@ -61,6 +61,23 @@ export class EntitlementService {
           return;
         }
 
+        // Phone Intelligence Check (VoIP / High Risk)
+        const { PhoneIntelligenceService } = await import("./phoneIntelligenceService.ts");
+        const phoneIntel = await PhoneIntelligenceService.lookup(user.phone);
+        const phoneRisk = PhoneIntelligenceService.evaluatePhoneRisk(phoneIntel);
+        if (phoneRisk.decision === "RESTRICTED" || phoneRisk.decision === "HELD_FOR_REVIEW") {
+          console.warn(`[EntitlementService] Phone intelligence decision ${phoneRisk.decision} for user ${userId}. Free entitlement held.`);
+          return;
+        }
+
+        // Identity Cluster Graph Check (Multi-Account / Farming Cluster)
+        const { IdentityClusterService } = await import("./identityClusterService.ts");
+        const clusterEval = await IdentityClusterService.evaluateClusterEntitlement(userId);
+        if (!clusterEval.canClaimFreeQuota) {
+          console.warn(`[EntitlementService] Cluster limit reached for user ${userId}. Free entitlement denied.`);
+          return;
+        }
+
         // Grant 3 free credits to the verified phone identity
         const freeCredits = Array.from({ length: INITIAL_FREE_CREDITS }).map(() => ({
           userId,
@@ -73,6 +90,8 @@ export class EntitlementService {
           data: freeCredits,
         });
 
+        await IdentityClusterService.recordClusterFreeClaim(userId);
+
         await client.interviewEntitlementEvent.create({
           data: {
             userId,
@@ -80,7 +99,7 @@ export class EntitlementService {
             source: "FREE",
             quantity: INITIAL_FREE_CREDITS,
             idempotencyKey: `init_free_${userId}`,
-            details: JSON.stringify({ phone: user.phone }),
+            details: JSON.stringify({ phone: user.phone, clusterId: clusterEval.clusterId }),
           },
         }).catch(() => {});
         return;
@@ -212,16 +231,23 @@ export class EntitlementService {
         throw new PaymentRequiredError();
       }
 
-      // 3. Mark as RESERVED
-      const reserved = await tx.interviewEntitlement.update({
-        where: { id: candidate.id },
+      // 3. Mark as RESERVED atomically with conditional WHERE check
+      const updateRes = await tx.interviewEntitlement.updateMany({
+        where: {
+          id: candidate.id,
+          status: "AVAILABLE",
+        },
         data: {
           status: "RESERVED",
           reservedAt: new Date(),
         },
       });
 
-      return reserved;
+      if (updateRes.count === 0) {
+        throw new PaymentRequiredError("Credit already reserved by concurrent request.");
+      }
+
+      return candidate;
     });
   }
 

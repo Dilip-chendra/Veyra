@@ -6,11 +6,17 @@ import { IdentityService } from "@/lib/services/identityService";
 import { RiskService } from "@/lib/services/riskService";
 import { SessionSecurityService } from "@/lib/services/sessionSecurityService";
 import { ReferralService } from "@/lib/services/referralService";
+import { DeviceService } from "@/lib/services/deviceService";
+import { EmailIntelligenceService } from "@/lib/services/emailIntelligenceService";
+import { BotVerificationService } from "@/lib/services/botVerificationService";
+import { IdentityClusterService } from "@/lib/services/identityClusterService";
+import { RiskEngine } from "@/lib/services/riskEngine";
 
 export async function POST(req: NextRequest) {
   try {
     const clientIp = RateLimitService.getClientIp(req);
     const userAgent = req.headers.get("user-agent") || "";
+    const installationId = DeviceService.extractInstallationId(req);
 
     // 1. Rate Limiting: Max 5 signups per 15 minutes per IP
     await RateLimitService.assertRateLimit(
@@ -20,12 +26,31 @@ export async function POST(req: NextRequest) {
       "Too many account creation attempts from this network. Please try again later."
     );
 
+    // Rate Limiting per Device Instance: Max 3 signups per hour per device
+    await RateLimitService.assertRateLimit(
+      `signup:device:${installationId}`,
+      3,
+      3600,
+      "Too many account registrations on this device. Please use your existing account."
+    );
+
     const body = await req.json().catch(() => ({}));
     const name = typeof body.name === "string" ? body.name.trim() : "";
     const email = typeof body.email === "string" ? normalizeEmail(body.email) : "";
     const password = typeof body.password === "string" ? body.password : "";
     const rawPhone = typeof body.phone === "string" ? body.phone.trim() : "";
     const referralCode = typeof body.ref === "string" ? body.ref.trim() : "";
+    const botToken = body.botToken;
+
+    // Optional Bot Verification Challenge (if configured)
+    const botCheck = await BotVerificationService.verifyToken({
+      token: botToken,
+      ipAddress: clientIp,
+      action: "signup",
+    });
+    if (!botCheck.success) {
+      return NextResponse.json({ error: botCheck.error || "Bot verification failed." }, { status: 400 });
+    }
 
     if (!name || !email || !password) {
       return NextResponse.json({ error: "Name, email, and password are required" }, { status: 400 });
@@ -40,14 +65,15 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Invalid email format" }, { status: 400 });
     }
 
-    // 2. Disposable Email Detection
-    if (IdentityService.isDisposableEmail(email)) {
+    // 2. Email Intelligence: Disposable Email Detection
+    const emailIntel = EmailIntelligenceService.analyze(email);
+    if (emailIntel.isDisposable) {
       await RiskService.logAbuseEvent({
         eventType: "DISPOSABLE_EMAIL_SIGNUP_BLOCKED",
         severity: "MEDIUM",
         ipAddress: clientIp,
         userAgent,
-        metadata: { email },
+        metadata: { email, domain: emailIntel.domain },
         actionTaken: "BLOCKED",
       });
       return NextResponse.json(
@@ -120,6 +146,24 @@ export async function POST(req: NextRequest) {
       }).catch(() => {});
     }
 
+    // Register Device & Cluster Graph
+    await DeviceService.registerDevice(installationId, userAgent, clientIp);
+    await DeviceService.associateAccount(installationId, user.id);
+    await IdentityClusterService.resolveCluster({
+      userId: user.id,
+      installationId,
+      phoneNumber: normalizedPhone || undefined,
+    });
+
+    // Run multi-signal risk evaluation
+    await RiskEngine.evaluateIdentity({
+      userId: user.id,
+      email: user.email,
+      phoneNumber: normalizedPhone || undefined,
+      installationId,
+      ipAddress: clientIp,
+    }).catch(() => {});
+
     // Create session token and register server-side session
     const token = await createSessionToken({
       userId: user.id,
@@ -133,6 +177,7 @@ export async function POST(req: NextRequest) {
       token,
       ipAddress: clientIp,
       userAgent,
+      deviceFingerprint: installationId,
     });
 
     // Audit Event
@@ -142,7 +187,7 @@ export async function POST(req: NextRequest) {
         action: "ACCOUNT_CREATED",
         ipAddress: clientIp,
         userAgent,
-        details: JSON.stringify({ email: user.email, phone: normalizedPhone }),
+        details: JSON.stringify({ email: user.email, phone: normalizedPhone, installationId }),
       },
     }).catch(() => {});
 
@@ -163,6 +208,18 @@ export async function POST(req: NextRequest) {
 
     const cookie = setSessionCookie(token);
     res.cookies.set(cookie.name, cookie.value, cookie);
+
+    // Persist first-party device installation identifier cookie for 365 days
+    res.cookies.set({
+      name: DeviceService.COOKIE_NAME,
+      value: installationId,
+      maxAge: 365 * 24 * 60 * 60,
+      path: "/",
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      httpOnly: false,
+    });
+
     return res;
   } catch (err: any) {
     return NextResponse.json({ error: err.message || "Failed to create account" }, { status: err.statusCode || 500 });

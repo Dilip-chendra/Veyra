@@ -461,10 +461,21 @@ export async function POST(req: NextRequest) {
       },
     });
 
+    const clientBlueprint = {
+      role: effectiveRole,
+      interviewerName: resolvedName,
+      interviewerTitle: resolvedTitle,
+      interviewerGender: resolvedGender,
+      durationMinutes,
+      difficulty: effectiveDifficulty,
+      interviewerStyle: effectiveStyle,
+      initialQuestion: tailoredInitialQuestion,
+    };
+
     return NextResponse.json({
       success: true,
       interviewId: interview.id,
-      blueprint,
+      blueprint: clientBlueprint,
     });
   } catch (err: any) {
     if (reservedCredit?.id) {

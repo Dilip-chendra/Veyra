@@ -58,12 +58,25 @@ export async function POST(req: NextRequest) {
       orgId: user.orgId,
     });
 
+    const { DeviceService } = await import("@/lib/services/deviceService");
+    const { IdentityClusterService } = await import("@/lib/services/identityClusterService");
+    const installationId = DeviceService.extractInstallationId(req);
+
+    await DeviceService.registerDevice(installationId, userAgent, clientIp);
+    await DeviceService.associateAccount(installationId, user.id);
+    await IdentityClusterService.resolveCluster({
+      userId: user.id,
+      installationId,
+      phoneNumber: user.phone || undefined,
+    });
+
     // Register active session in PostgreSQL SessionRecord
     await SessionSecurityService.registerSession({
       userId: user.id,
       token,
       ipAddress: clientIp,
       userAgent,
+      deviceFingerprint: installationId,
     });
 
     // Audit event
@@ -94,6 +107,17 @@ export async function POST(req: NextRequest) {
 
     const cookie = setSessionCookie(token);
     res.cookies.set(cookie.name, cookie.value, cookie);
+
+    res.cookies.set({
+      name: DeviceService.COOKIE_NAME,
+      value: installationId,
+      maxAge: 365 * 24 * 60 * 60,
+      path: "/",
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      httpOnly: false,
+    });
+
     return res;
   } catch (err: any) {
     return NextResponse.json({ error: err.message || "Failed to log in" }, { status: err.statusCode || 500 });

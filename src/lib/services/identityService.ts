@@ -199,6 +199,7 @@ export class IdentityService {
     otp: string;
     ipAddress?: string;
     userAgent?: string;
+    installationId?: string;
   }): Promise<{
     success: boolean;
     duplicatePhone: boolean;
@@ -269,8 +270,16 @@ export class IdentityService {
       data: { verifiedAt: new Date() },
     });
 
+    // Resolve Identity Cluster before atomic transaction
+    const { IdentityClusterService } = await import("./identityClusterService.ts");
+    await IdentityClusterService.resolveCluster({
+      userId: params.userId,
+      phoneNumber: normalizedPhone,
+      installationId: params.installationId,
+    });
+
     // ─────────────────────────────────────────────────────────────────────────────
-    // CRITICAL ANTI-ABUSE ENGINE: SINGLE-PHONE FREE-ENTITLEMENT ELIGIBILITY RULE
+    // CRITICAL ANTI-ABUSE ENGINE: SINGLE-PHONE & CLUSTER-AWARE ENTITLEMENT RULE
     // ─────────────────────────────────────────────────────────────────────────────
     return await db.$transaction(async (tx) => {
       // 1. Check if this phone number is already registered in VerifiedPhone
@@ -279,7 +288,7 @@ export class IdentityService {
       });
 
       if (!existingVerifiedPhone) {
-        // CASE A: NEW PRIMARY PHONE IDENTITY -> Grant 1 primary free entitlement
+        // CASE A: NEW PRIMARY PHONE IDENTITY
         await tx.verifiedPhone.create({
           data: {
             phoneNumber: normalizedPhone,
@@ -298,14 +307,20 @@ export class IdentityService {
           },
         });
 
-        // Grant 3 free interview credits to the primary user
+        // Grant initial free interview credits if eligible according to phone and cluster policies
         await EntitlementService.ensureInitialEntitlements(params.userId, tx);
+
+        // Check whether free entitlements were actually granted
+        const freeCount = await tx.interviewEntitlement.count({
+          where: { userId: params.userId, source: "FREE" },
+        });
+        const freeGranted = freeCount > 0;
 
         await tx.auditEvent.create({
           data: {
             userId: params.userId,
             action: "PHONE_VERIFIED_PRIMARY",
-            details: JSON.stringify({ phone: normalizedPhone, freeGranted: true }),
+            details: JSON.stringify({ phone: normalizedPhone, freeGranted, installationId: params.installationId }),
             ipAddress: params.ipAddress || "",
             userAgent: params.userAgent || "",
           },
@@ -314,8 +329,10 @@ export class IdentityService {
         return {
           success: true,
           duplicatePhone: false,
-          freeGranted: true,
-          message: "Phone verified successfully. Your 3 free interview sessions are activated!",
+          freeGranted,
+          message: freeGranted
+            ? "Phone verified successfully. Your 3 free interview sessions are activated!"
+            : "Phone verified successfully. Your account is ready for use.",
         };
       }
 
@@ -372,7 +389,7 @@ export class IdentityService {
         message:
           "This phone number has already been associated with a Veyra account. Sign in to your existing account or contact support if you believe this is an error.",
       };
-    });
+    }, { maxWait: 10000, timeout: 30000 });
   }
 
   /**
