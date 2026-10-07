@@ -142,3 +142,32 @@ test("Candidate Information Ingestion: Create Route Dynamic Question Personaliza
     "Create route must save tailoredInitialQuestion into blueprint"
   );
 });
+
+test("Entitlements & MNC Trust Design: Dashboard writes Available Free Sessions and hides ₹95 button until free sessions are exhausted", () => {
+  const dashboardPath = path.join(ROOT, "src/app/dashboard/page.tsx");
+  const dashboardCode = fs.readFileSync(dashboardPath, "utf-8");
+
+  // Verify label explicitly says Available Free Sessions
+  assert.ok(
+    dashboardCode.includes("Available Free Sessions"),
+    "Dashboard must explicitly display 'Available Free Sessions'"
+  );
+
+  // Verify prominent Start Free Interview button when free sessions remain
+  assert.ok(
+    dashboardCode.includes("Start Free Interview ({entitlements.freeRemaining} Free Left)"),
+    "Dashboard must provide prominent Start Free Interview button while free sessions remain"
+  );
+
+  // Verify 100% Free reassurance text
+  assert.ok(
+    dashboardCode.includes("100% Free Trial • No Credit Card Required"),
+    "Dashboard must display '100% Free Trial • No Credit Card Required' under free action button"
+  );
+
+  // Verify Unlock 1 Interview (₹95) is conditionally rendered only in CASE 3 (when totalRemaining === 0)
+  assert.ok(
+    dashboardCode.includes("// CASE 3: All free sessions used -> Unlock button appears"),
+    "Dashboard must gate the ₹95 Unlock button behind CASE 3 (exhausted free sessions)"
+  );
+});

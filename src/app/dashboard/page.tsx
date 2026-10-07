@@ -18,6 +18,7 @@ import {
   CreditCard,
   Sparkles,
   ShieldCheck,
+  Play,
 } from "lucide-react";
 import { GithubIcon } from "@/components/ui/GithubIcon";
 import { InterviewPaywallModal } from "@/components/billing/InterviewPaywallModal";
@@ -82,10 +83,18 @@ export default function DashboardPage() {
         <div className="flex items-center gap-3">
           <Link
             href="/interviews/new"
-            className="flex items-center gap-2 px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded-xl text-xs shadow-lg shadow-indigo-600/20 transition-all"
+            className={`flex items-center gap-2 px-5 py-2.5 text-white font-bold rounded-xl text-xs shadow-lg transition-all ${
+              entitlements?.freeRemaining > 0
+                ? "bg-emerald-600 hover:bg-emerald-500 shadow-emerald-600/20"
+                : "bg-indigo-600 hover:bg-indigo-500 shadow-indigo-600/20"
+            }`}
           >
-            <Plus className="w-4 h-4" />
-            <span>Start Interview</span>
+            {entitlements?.freeRemaining > 0 ? <Play className="w-4 h-4 fill-white" /> : <Plus className="w-4 h-4" />}
+            <span>
+              {entitlements?.freeRemaining > 0
+                ? `Start Free Interview (${entitlements.freeRemaining} Left)`
+                : "Start Interview"}
+            </span>
           </Link>
         </div>
       </div>
@@ -255,28 +264,61 @@ export default function DashboardPage() {
                 <span>Interview Access & Credits</span>
               </h3>
               <span
-                className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
-                  entitlements?.totalRemaining > 0
-                    ? "bg-emerald-950/60 text-emerald-400 border-emerald-800"
-                    : "bg-amber-950/60 text-amber-400 border-amber-800"
+                className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border flex items-center gap-1.5 ${
+                  entitlements?.freeRemaining > 0
+                    ? "bg-emerald-950/60 text-emerald-300 border-emerald-800"
+                    : entitlements?.paidRemaining > 0
+                    ? "bg-indigo-950/60 text-indigo-300 border-indigo-800"
+                    : "bg-amber-950/60 text-amber-300 border-amber-800"
                 }`}
               >
-                {entitlements?.totalRemaining > 0 ? "Credits Ready" : "Top Up Needed"}
+                {entitlements?.freeRemaining > 0 && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />}
+                {entitlements?.freeRemaining > 0
+                  ? "Free Trial Active"
+                  : entitlements?.paidRemaining > 0
+                  ? "Paid Credits Ready"
+                  : "Free Trial Completed"}
               </span>
             </div>
 
             <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800/80 space-y-3">
               <div className="flex items-baseline justify-between">
-                <span className="text-xs text-slate-400 font-medium">Available Sessions</span>
+                <span className="text-xs text-slate-300 font-semibold flex items-center gap-1.5">
+                  {entitlements?.freeRemaining > 0 ? (
+                    <>
+                      <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>Available Free Sessions</span>
+                    </>
+                  ) : entitlements?.paidRemaining > 0 ? (
+                    <span>Available Paid Sessions</span>
+                  ) : (
+                    <span>Available Free Sessions</span>
+                  )}
+                </span>
                 <span className="text-2xl font-mono font-bold text-white">
-                  {entitlements ? entitlements.totalRemaining : "—"}
+                  {entitlements ? (
+                    entitlements.freeRemaining > 0 ? (
+                      <span className="text-emerald-400">
+                        {entitlements.freeRemaining}{" "}
+                        <span className="text-xs font-sans text-slate-400 font-normal">/ 3 free</span>
+                      </span>
+                    ) : entitlements.paidRemaining > 0 ? (
+                      <span className="text-indigo-400">{entitlements.paidRemaining}</span>
+                    ) : (
+                      <span className="text-slate-500">
+                        0 <span className="text-xs font-sans text-slate-500 font-normal">/ 3 used</span>
+                      </span>
+                    )
+                  ) : (
+                    "—"
+                  )}
                 </span>
               </div>
 
               <div className="space-y-1.5 text-[11px] text-slate-400 pt-2 border-t border-slate-800/80">
                 <div className="flex justify-between items-center">
                   <span>Free Trial (Lifetime):</span>
-                  <span className="text-slate-200 font-mono font-semibold">
+                  <span className={`font-mono font-semibold ${entitlements?.freeRemaining > 0 ? "text-emerald-300" : "text-slate-400"}`}>
                     {entitlements ? `${entitlements.freeRemaining} / 3 remaining` : "..."}
                   </span>
                 </div>
@@ -289,17 +331,52 @@ export default function DashboardPage() {
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setIsPaywallOpen(true)}
-              className="w-full py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-lg shadow-indigo-600/20 transition-all cursor-pointer"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Unlock 1 Interview (₹95)</span>
-            </button>
-            <p className="text-[10px] text-center text-slate-500">
-              ₹95 INR / session • No recurring subscription • Lifetime credit
-            </p>
+            {/* ACTION BUTTON: High-Trust Flow */}
+            {entitlements?.freeRemaining > 0 ? (
+              // CASE 1: Free trial active -> Direct free interview launch
+              <div className="space-y-2">
+                <Link
+                  href="/interviews/new"
+                  className="w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/25 transition-all hover:scale-[1.02]"
+                >
+                  <Play className="w-3.5 h-3.5 fill-white" />
+                  <span>Start Free Interview ({entitlements.freeRemaining} Free Left)</span>
+                </Link>
+                <p className="text-[10px] text-center text-slate-400 flex items-center justify-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span>100% Free Trial • No Credit Card Required</span>
+                </p>
+              </div>
+            ) : entitlements?.paidRemaining > 0 ? (
+              // CASE 2: Paid credits available
+              <div className="space-y-2">
+                <Link
+                  href="/interviews/new"
+                  className="w-full py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-lg shadow-indigo-600/25 transition-all hover:scale-[1.02]"
+                >
+                  <Play className="w-3.5 h-3.5 fill-white" />
+                  <span>Start Interview ({entitlements.paidRemaining} Credit Available)</span>
+                </Link>
+                <p className="text-[10px] text-center text-slate-400">
+                  Paid Credit Active • Full Diagnostic Evaluation
+                </p>
+              </div>
+            ) : (
+              // CASE 3: All free sessions used -> Unlock button appears
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={() => setIsPaywallOpen(true)}
+                  className="w-full py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-lg shadow-indigo-600/25 transition-all cursor-pointer hover:scale-[1.02]"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Unlock 1 Interview (₹95)</span>
+                </button>
+                <p className="text-[10px] text-center text-slate-500">
+                  Free trial completed • ₹95 INR / session • Lifetime credit
+                </p>
+              </div>
+            )}
           </div>
 
           <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-4 shadow-xl">

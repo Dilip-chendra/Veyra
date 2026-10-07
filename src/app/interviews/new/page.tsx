@@ -438,7 +438,7 @@ export default function NewInterviewPage() {
               />
               <span>
                 {entitlements.freeRemaining > 0
-                  ? `Free Sessions: ${entitlements.freeRemaining} / 3 remaining`
+                  ? `Available Free Sessions: ${entitlements.freeRemaining} / 3 remaining (100% Free)`
                   : entitlements.paidRemaining > 0
                   ? `Paid Credits: ${entitlements.paidRemaining} available`
                   : "0 Credits (₹95 to unlock)"}
@@ -966,7 +966,13 @@ export default function NewInterviewPage() {
                   disabled={isSubmitting}
                   className="w-full sm:w-auto px-8 py-3.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow-xl shadow-indigo-600/30 flex items-center justify-center gap-2 transition-all hover:scale-105"
                 >
-                  <span>{isSubmitting ? "Synthesizing Blueprint..." : "Enter Interview Room"}</span>
+                  <span>
+                    {isSubmitting
+                      ? "Synthesizing Blueprint..."
+                      : entitlements && entitlements.freeRemaining > 0
+                      ? "Enter Interview Room (Free Session)"
+                      : "Enter Interview Room"}
+                  </span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
               )}
