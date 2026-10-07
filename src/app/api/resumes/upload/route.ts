@@ -10,6 +10,14 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    const { RateLimitService } = await import("@/lib/services/rateLimitService");
+    await RateLimitService.assertRateLimit(
+      `resume_up:${session.userId}`,
+      10,
+      600,
+      "Too many resume uploads. Please wait a few minutes."
+    );
+
     const contentType = req.headers.get("content-type") || "";
 
     let rawText = "";
@@ -25,6 +33,11 @@ export async function POST(req: NextRequest) {
       if (!file) {
         return NextResponse.json({ error: "No file provided" }, { status: 400 });
       }
+
+      if (file.size > 10 * 1024 * 1024) {
+        return NextResponse.json({ error: "File size exceeds 10MB limit." }, { status: 400 });
+      }
+
       filename = file.name;
       const buffer = await file.arrayBuffer();
       const rawBuffer = Buffer.from(buffer);

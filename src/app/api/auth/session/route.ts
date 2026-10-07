@@ -6,5 +6,23 @@ export async function GET(req: NextRequest) {
   if (!session) {
     return NextResponse.json({ user: null });
   }
-  return NextResponse.json({ user: session });
+
+  const { db } = await import("@/lib/db");
+  const user = await db.user.findUnique({
+    where: { id: session.userId },
+    select: {
+      id: true,
+      email: true,
+      name: true,
+      role: true,
+      phone: true,
+      phoneVerified: true,
+      emailVerified: true,
+      trustState: true,
+    },
+  });
+
+  return NextResponse.json({
+    user: user || session,
+  });
 }

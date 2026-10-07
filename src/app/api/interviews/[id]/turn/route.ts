@@ -22,6 +22,18 @@ export async function POST(
 
   const { id: interviewId } = await params;
 
+  const { RateLimitService } = await import("@/lib/services/rateLimitService");
+  try {
+    await RateLimitService.assertRateLimit(
+      `iv_turn:${session.userId}`,
+      30,
+      60,
+      "You are speaking too quickly. Please pause a moment before your next response."
+    );
+  } catch (rateErr: any) {
+    return NextResponse.json({ error: rateErr.message }, { status: 429 });
+  }
+
   try {
     const body = await req.json();
     const candidateAnswer = (body.candidateAnswer || body.transcript || "").trim();

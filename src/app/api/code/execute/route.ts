@@ -2,26 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSessionFromRequest } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { CodeExecutionService } from "@/lib/services/codeExecutionService";
-
-// Rate limit: max 15 code executions per user per minute
-const codeExecRateLimit = new Map<string, { count: number; expiresAt: number }>();
-
-function checkExecRateLimit(userId: string): boolean {
-  const now = Date.now();
-  const entry = codeExecRateLimit.get(userId);
-
-  if (!entry || entry.expiresAt < now) {
-    codeExecRateLimit.set(userId, { count: 1, expiresAt: now + 60000 });
-    return true;
-  }
-
-  if (entry.count >= 15) {
-    return false;
-  }
-
-  entry.count += 1;
-  return true;
-}
+import { RateLimitService } from "@/lib/services/rateLimitService";
 
 export async function POST(req: NextRequest) {
   const session = await getSessionFromRequest(req);
@@ -32,9 +13,17 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  if (!checkExecRateLimit(session.userId)) {
+  // Durable Rate Limit: max 15 code executions per user per minute across instances
+  try {
+    await RateLimitService.assertRateLimit(
+      `code_exec:${session.userId}`,
+      15,
+      60,
+      "Code execution rate limit exceeded (max 15 executions per minute)."
+    );
+  } catch (rateErr: any) {
     return NextResponse.json(
-      { error: "Code execution rate limit exceeded (max 15 executions per minute)." },
+      { error: rateErr.message },
       { status: 429 }
     );
   }

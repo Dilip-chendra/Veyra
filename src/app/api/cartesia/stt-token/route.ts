@@ -18,35 +18,35 @@ export const runtime = "nodejs";
  */
 export async function POST(req: NextRequest) {
   const session = await getSessionFromRequest(req);
-
-  let isAuthorized = Boolean(session);
-  if (!isAuthorized) {
-    // If no direct session cookie, check if interviewId query parameter is provided and valid
-    const { searchParams } = new URL(req.url);
-    const interviewId = searchParams.get("interviewId");
-    if (interviewId) {
-      try {
-        const interview = await db.interview.findUnique({
-          where: { id: interviewId },
-          select: { id: true, status: true },
-        });
-        if (interview && interview.status !== "COMPLETED") {
-          isAuthorized = true;
-        }
-      } catch {}
-    }
+  if (!session) {
+    return NextResponse.json({ error: "Unauthorized: Active session required to generate speech recognition tokens." }, { status: 401 });
   }
 
-  // Also allow preview or health check verification if header present
-  if (!isAuthorized) {
-    const isPreview = req.headers.get("x-preview-check") === "true";
-    if (isPreview) {
-      isAuthorized = true;
-    }
-  }
+  const { RateLimitService } = await import("@/lib/services/rateLimitService");
+  const clientIp = RateLimitService.getClientIp(req);
 
-  if (!isAuthorized) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  // Rate Limiting: Max 10 STT token mints per 5 minutes per user
+  await RateLimitService.assertRateLimit(
+    `stt_token:${session.userId}`,
+    10,
+    300,
+    "Too many voice session initialization requests. Please wait a moment."
+  );
+
+  const { searchParams } = new URL(req.url);
+  const interviewId = searchParams.get("interviewId");
+  if (interviewId) {
+    const interview = await db.interview.findUnique({
+      where: { id: interviewId },
+      select: { id: true, userId: true, orgId: true, status: true },
+    });
+    if (!interview) {
+      return NextResponse.json({ error: "Interview session not found." }, { status: 404 });
+    }
+    const { AuthorizationService } = await import("@/lib/auth/authorization");
+    if (!AuthorizationService.canAccessInterview(session, interview)) {
+      return NextResponse.json({ error: "Forbidden: You cannot mint voice tokens for another user's interview." }, { status: 403 });
+    }
   }
 
   try {

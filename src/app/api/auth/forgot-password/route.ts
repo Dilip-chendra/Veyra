@@ -4,35 +4,17 @@ import { normalizeEmail, maskEmail } from "@/lib/auth";
 import { EmailService } from "@/lib/services/emailService";
 import crypto from "crypto";
 
-// Serverless in-memory sliding window rate limiter for auth endpoints
-const rateLimitMap = new Map<string, { count: number; expiresAt: number }>();
-
-function checkRateLimit(key: string, maxAttempts = 5, windowMs = 15 * 60 * 1000): boolean {
-  const now = Date.now();
-  const entry = rateLimitMap.get(key);
-
-  if (!entry || entry.expiresAt < now) {
-    rateLimitMap.set(key, { count: 1, expiresAt: now + windowMs });
-    return true;
-  }
-
-  if (entry.count >= maxAttempts) {
-    return false;
-  }
-
-  entry.count += 1;
-  return true;
-}
+import { RateLimitService } from "@/lib/services/rateLimitService";
 
 export async function POST(req: NextRequest) {
   try {
-    const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "ip_anonymous";
-    if (!checkRateLimit(`forgot_pwd_ip_${ip}`, 10)) {
-      return NextResponse.json(
-        { error: "Too many password reset requests from this network. Please try again in 15 minutes." },
-        { status: 429 }
-      );
-    }
+    const clientIp = RateLimitService.getClientIp(req);
+    await RateLimitService.assertRateLimit(
+      `forgot_pwd_ip:${clientIp}`,
+      10,
+      900,
+      "Too many password reset requests from this network. Please try again in 15 minutes."
+    );
 
     const body = await req.json().catch(() => ({}));
     const email = typeof body.email === "string" ? body.email : "";
@@ -47,7 +29,8 @@ export async function POST(req: NextRequest) {
     const cleanEmail = normalizeEmail(email);
     const masked = maskEmail(cleanEmail);
 
-    if (!checkRateLimit(`forgot_pwd_email_${cleanEmail}`, 5)) {
+    const emailRl = await RateLimitService.checkRateLimit(`forgot_pwd_email_${cleanEmail}`, 5, 900);
+    if (!emailRl.allowed) {
       return NextResponse.json(
         { error: "Too many reset attempts for this email. Please wait 15 minutes before trying again." },
         { status: 429 }

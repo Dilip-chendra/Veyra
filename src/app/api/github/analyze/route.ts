@@ -10,6 +10,14 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    const { RateLimitService } = await import("@/lib/services/rateLimitService");
+    await RateLimitService.assertRateLimit(
+      `github_an:${session.userId}`,
+      10,
+      600,
+      "Too many repository analysis requests. Please wait a few minutes."
+    );
+
     const { repoUrl, token } = await req.json();
 
     if (!repoUrl) {

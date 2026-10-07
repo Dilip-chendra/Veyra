@@ -18,6 +18,18 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  const { RateLimitService } = await import("@/lib/services/rateLimitService");
+  try {
+    await RateLimitService.assertRateLimit(
+      `iv_create:${session.userId}`,
+      8,
+      300,
+      "Too many interview sessions created in a short period. Please wait a few minutes."
+    );
+  } catch (rateErr: any) {
+    return NextResponse.json({ error: rateErr.message }, { status: 429 });
+  }
+
   let reservedCredit: any = null;
 
   try {

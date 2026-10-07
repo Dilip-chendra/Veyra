@@ -35,9 +35,29 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
   }
 
-  // Require session unless this is a short preview request (max 500 chars)
-  if (!session && (!isPreview || text.length > 500)) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const { RateLimitService } = await import("@/lib/services/rateLimitService");
+  const clientIp = RateLimitService.getClientIp(req);
+
+  // Require session unless this is a strictly throttled short landing demo preview (max 150 chars)
+  if (!session) {
+    if (!isPreview || text.length > 150) {
+      return NextResponse.json({ error: "Unauthorized: Please sign in to generate audio." }, { status: 401 });
+    }
+    // Strict IP rate limit on unauthenticated voice demos: max 6 per minute
+    await RateLimitService.assertRateLimit(
+      `tts_preview:ip:${clientIp}`,
+      6,
+      60,
+      "Voice preview rate limit reached. Please sign in to continue."
+    );
+  } else {
+    // Authenticated user rate limit: max 40 per minute
+    await RateLimitService.assertRateLimit(
+      `tts_user:${session.userId}`,
+      40,
+      60,
+      "Voice synthesis rate limit reached. Please wait a moment."
+    );
   }
 
   if (!text || text.length === 0) {

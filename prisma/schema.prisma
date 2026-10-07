@@ -13,6 +13,10 @@ model User {
   passwordHash     String
   name             String
   role             String            @default("CANDIDATE") // CANDIDATE, EMPLOYER, ADMIN
+  phone            String?
+  phoneVerified    DateTime?
+  emailVerified    DateTime?
+  trustState       String            @default("IDENTITY_UNVERIFIED") // IDENTITY_UNVERIFIED, EMAIL_VERIFIED, PHONE_VERIFIED, FULLY_VERIFIED, TRUSTED, RESTRICTED, UNDER_REVIEW, SUSPENDED
   resetToken       String?
   resetTokenExpiry DateTime?
   orgId            String?
@@ -40,6 +44,17 @@ model User {
   gapAnalyses      GapAnalysis[]
   microDrills      MicroDrill[]
   drillAttempts    DrillAttempt[]
+
+  verifiedPhones        VerifiedPhone[]
+  oauthAccounts         OAuthAccount[]
+  sessions              SessionRecord[]
+  riskProfile           IdentityRiskProfile?
+  verificationAttempts  VerificationAttempt[]
+  entitlementEvents     InterviewEntitlementEvent[]
+  promoRedemptions      PromoRedemption[]
+  referralsGiven        ReferralAttribution[]   @relation("ReferrerUser")
+  referralReceived      ReferralAttribution?    @relation("ReferredUser")
+  abuseEvents           AbuseEvent[]
 }
 
 model Organization {
@@ -421,6 +436,7 @@ model InterviewEntitlement {
   razorpayPaymentId  String?
   interviewSessionId String?       @unique
   interview          Interview?    @relation(fields: [interviewSessionId], references: [id], onDelete: SetNull)
+  phoneIdentity      String?
   createdAt          DateTime      @default(now())
   reservedAt         DateTime?
   consumedAt         DateTime?
@@ -569,4 +585,176 @@ model DrillAttempt {
   @@index([drillId])
   @@index([userId])
 }
+
+// ==============================================================================
+// ANTI-ABUSE, IDENTITY, AND CONTENT PROTECTION ENGINE (P0 Enterprise Protection)
+// ==============================================================================
+
+model VerifiedPhone {
+  id                        String    @id @default(cuid())
+  phoneNumber               String    @unique // E.164 canonical (+91XXXXXXXXXX)
+  primaryUserId             String
+  primaryUser               User      @relation(fields: [primaryUserId], references: [id], onDelete: Cascade)
+  verifiedAt                DateTime  @default(now())
+  hasClaimedFreeEntitlement Boolean   @default(true)
+  createdAt                 DateTime  @default(now())
+  updatedAt                 DateTime  @updatedAt
+
+  @@index([phoneNumber])
+  @@index([primaryUserId])
+}
+
+model VerificationAttempt {
+  id            String    @id @default(cuid())
+  userId        String?
+  user          User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  target        String    // E.164 phone or email
+  type          String    // PHONE_OTP, EMAIL_VERIFY, PASSWORD_RESET
+  codeHash      String    // Secure HMAC or bcrypt hash of OTP or token
+  expiresAt     DateTime
+  attemptsCount Int       @default(0)
+  maxAttempts   Int       @default(5)
+  verifiedAt    DateTime?
+  ipAddress     String    @default("")
+  userAgent     String    @default("")
+  createdAt     DateTime  @default(now())
+
+  @@index([target, type])
+  @@index([userId])
+}
+
+model OAuthAccount {
+  id                String   @id @default(cuid())
+  userId            String
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider          String   // "google", "github", etc.
+  providerAccountId String
+  email             String
+  createdAt         DateTime @default(now())
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+  @@index([email])
+}
+
+model SessionRecord {
+  id                String   @id @default(cuid())
+  userId            String
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessionTokenHash  String   @unique
+  ipAddress         String   @default("")
+  userAgent         String   @default("")
+  deviceFingerprint String   @default("")
+  isRevoked         Boolean  @default(false)
+  lastActiveAt      DateTime @default(now())
+  expiresAt         DateTime
+  createdAt         DateTime @default(now())
+
+  @@index([userId, isRevoked])
+  @@index([sessionTokenHash])
+}
+
+model IdentityRiskProfile {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  riskScore       Int      @default(0) // 0-100
+  riskLevel       String   @default("LOW") // LOW, MEDIUM, HIGH, CRITICAL
+  trustState      String   @default("IDENTITY_UNVERIFIED") // IDENTITY_UNVERIFIED, EMAIL_VERIFIED, PHONE_VERIFIED, FULLY_VERIFIED, TRUSTED, RESTRICTED, SUSPENDED
+  signals         String   @default("{}") // JSON details
+  lastEvaluatedAt DateTime @default(now())
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([riskLevel])
+}
+
+model InterviewEntitlementEvent {
+  id             String   @id @default(cuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  entitlementId  String?
+  eventType      String   // GRANTED, CONSUMED, REVERSED, EXPIRED, PROMO_GRANTED, PROMO_REDEEMED, ADMIN_ADJUSTED
+  source         String   @default("FREE") // FREE, PURCHASE, PROMO, ADMIN
+  quantity       Int      @default(1)
+  idempotencyKey String   @unique
+  details        String   @default("{}") // JSON string
+  createdAt      DateTime @default(now())
+
+  @@index([userId, eventType])
+}
+
+model PromoCode {
+  id                 String            @id @default(cuid())
+  code               String            @unique
+  campaign           String
+  creditsGranted     Int               @default(1)
+  maxRedemptions     Int               @default(1000)
+  currentRedemptions Int               @default(0)
+  onePerIdentity     Boolean           @default(true)
+  isActive           Boolean           @default(true)
+  expiresAt          DateTime?
+  createdAt          DateTime          @default(now())
+
+  redemptions        PromoRedemption[]
+}
+
+model PromoRedemption {
+  id                  String    @id @default(cuid())
+  promoCodeId         String
+  promoCode           PromoCode @relation(fields: [promoCodeId], references: [id], onDelete: Cascade)
+  userId              String
+  user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  verifiedPhoneNumber String?
+  redeemedAt          DateTime  @default(now())
+
+  @@unique([promoCodeId, userId])
+  @@index([verifiedPhoneNumber, promoCodeId])
+}
+
+model ReferralAttribution {
+  id              String    @id @default(cuid())
+  referrerUserId  String
+  referrer        User      @relation("ReferrerUser", fields: [referrerUserId], references: [id], onDelete: Cascade)
+  referredUserId  String    @unique
+  referred        User      @relation("ReferredUser", fields: [referredUserId], references: [id], onDelete: Cascade)
+  status          String    @default("PENDING") // PENDING, QUALIFIED, REWARDED, REJECTED
+  qualifiedAt     DateTime?
+  rewardGranted   Boolean   @default(false)
+  rejectionReason String?
+  ipAddress       String    @default("")
+  createdAt       DateTime  @default(now())
+
+  @@index([referrerUserId])
+}
+
+model AbuseEvent {
+  id          String   @id @default(cuid())
+  userId      String?
+  user        User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  identityId  String?
+  eventType   String   // DUPLICATE_PHONE_REGISTRATION, RAPID_SIGNUP, DISPOSABLE_EMAIL, OTP_BRUTE_FORCE, UNAUTHORIZED_IDOR, SCRAPING_ATTEMPT, AI_COST_SPIKE, PROMO_ABUSE
+  severity    String   @default("LOW") // LOW, MEDIUM, HIGH, CRITICAL
+  ipAddress   String   @default("")
+  userAgent   String   @default("")
+  metadata    String   @default("{}") // JSON string
+  actionTaken String   @default("LOGGED") // LOGGED, BLOCKED, RESTRICTED, CHALLENGED
+  timestamp   DateTime @default(now())
+
+  @@index([userId, eventType])
+  @@index([ipAddress])
+}
+
+model RateLimitBucket {
+  id               String   @id @default(cuid())
+  key              String   @unique
+  tokens           Int
+  maxTokens        Int
+  refillRatePerSec Float
+  lastRefillAt     DateTime
+  expiresAt        DateTime
+
+  @@index([expiresAt])
+}
+
 

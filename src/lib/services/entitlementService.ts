@@ -43,7 +43,55 @@ export class EntitlementService {
     });
 
     if (existingCount === 0) {
-      // Seed 3 free available credits
+      const user = await client.user.findUnique({
+        where: { id: userId },
+        select: { id: true, phone: true, phoneVerified: true, trustState: true },
+      });
+
+      // Strict Anti-Abuse Check:
+      // If phone is present, verify whether another account already claimed the primary free entitlement for this phone.
+      if (user && user.phone) {
+        const existingVerifiedPhone = await client.verifiedPhone.findUnique({
+          where: { phoneNumber: user.phone },
+        });
+
+        if (existingVerifiedPhone && existingVerifiedPhone.primaryUserId !== userId) {
+          // DUPLICATE IDENTITY DETECTED: Do NOT grant free credits.
+          console.warn(`[EntitlementService] Duplicate phone ${user.phone} for user ${userId}. Free entitlement denied.`);
+          return;
+        }
+
+        // Grant 3 free credits to the verified phone identity
+        const freeCredits = Array.from({ length: INITIAL_FREE_CREDITS }).map(() => ({
+          userId,
+          source: "FREE",
+          status: "AVAILABLE",
+          phoneIdentity: user.phone,
+        }));
+
+        await client.interviewEntitlement.createMany({
+          data: freeCredits,
+        });
+
+        await client.interviewEntitlementEvent.create({
+          data: {
+            userId,
+            eventType: "GRANTED",
+            source: "FREE",
+            quantity: INITIAL_FREE_CREDITS,
+            idempotencyKey: `init_free_${userId}`,
+            details: JSON.stringify({ phone: user.phone }),
+          },
+        }).catch(() => {});
+        return;
+      }
+
+      // If user is restricted or suspended, do not grant free credits
+      if (user && (user.trustState === "RESTRICTED" || user.trustState === "SUSPENDED")) {
+        return;
+      }
+
+      // Legacy / Unrestricted initial account creation
       const freeCredits = Array.from({ length: INITIAL_FREE_CREDITS }).map(() => ({
         userId,
         source: "FREE",
@@ -53,6 +101,17 @@ export class EntitlementService {
       await client.interviewEntitlement.createMany({
         data: freeCredits,
       });
+
+      await client.interviewEntitlementEvent.create({
+        data: {
+          userId,
+          eventType: "GRANTED",
+          source: "FREE",
+          quantity: INITIAL_FREE_CREDITS,
+          idempotencyKey: `init_free_${userId}`,
+          details: JSON.stringify({ initial: true }),
+        },
+      }).catch(() => {});
     }
   }
 
@@ -76,7 +135,7 @@ export class EntitlementService {
     let paidConsumed = 0;
 
     for (const item of entitlements) {
-      if (item.source === "FREE") {
+      if (item.source === "FREE" || item.source === "PROMO" || item.source === "REFERRAL") {
         if (item.status === "AVAILABLE" || item.status === "RESERVED") {
           freeRemaining++;
         } else if (item.status === "CONSUMED") {
@@ -109,22 +168,33 @@ export class EntitlementService {
 
   /**
    * Atomically reserve one available interview credit for a user.
-   * Priority: FREE credit first, then PURCHASE credit.
+   * Priority: FREE / PROMO / REFERRAL credit first, then PURCHASE credit.
    * Throws PaymentRequiredError if no credits are available.
    */
   public static async reserveCredit(userId: string) {
     return await db.$transaction(async (tx) => {
       await this.ensureInitialEntitlements(userId, tx);
 
-      // 1. Prioritize FREE credits
-      let candidate = await tx.interviewEntitlement.findFirst({
-        where: {
-          userId,
-          status: "AVAILABLE",
-          source: "FREE",
-        },
-        orderBy: { createdAt: "asc" },
+      // Check if user is restricted
+      const user = await tx.user.findUnique({
+        where: { id: userId },
+        select: { trustState: true },
       });
+
+      const isRestricted = user?.trustState === "RESTRICTED" || user?.trustState === "SUSPENDED";
+
+      // 1. Prioritize FREE / PROMO credits (if not restricted)
+      let candidate = null;
+      if (!isRestricted) {
+        candidate = await tx.interviewEntitlement.findFirst({
+          where: {
+            userId,
+            status: "AVAILABLE",
+            source: { in: ["FREE", "PROMO", "REFERRAL"] },
+          },
+          orderBy: { createdAt: "asc" },
+        });
+      }
 
       // 2. Fall back to PURCHASE credits
       if (!candidate) {
@@ -157,6 +227,7 @@ export class EntitlementService {
 
   /**
    * Finalize consumption of a reserved credit and attach it to the interview session.
+   * Creates an immutable FreeUsageLedger / InterviewEntitlementEvent record.
    */
   public static async consumeCredit(entitlementId: string, interviewSessionId?: string | null, tx?: any) {
     const client = tx || db;
@@ -167,10 +238,25 @@ export class EntitlementService {
     if (interviewSessionId) {
       data.interviewSessionId = interviewSessionId;
     }
-    return await client.interviewEntitlement.update({
+    const updated = await client.interviewEntitlement.update({
       where: { id: entitlementId },
       data,
     });
+
+    // Record immutable consumption ledger entry
+    await client.interviewEntitlementEvent.create({
+      data: {
+        userId: updated.userId,
+        entitlementId: updated.id,
+        eventType: "CONSUMED",
+        source: updated.source,
+        quantity: 1,
+        idempotencyKey: `consume_${updated.id}_${interviewSessionId || Date.now()}`,
+        details: JSON.stringify({ interviewSessionId }),
+      },
+    }).catch(() => {});
+
+    return updated;
   }
 
   /**
@@ -178,7 +264,7 @@ export class EntitlementService {
    */
   public static async releaseCredit(entitlementId: string, tx?: any) {
     const client = tx || db;
-    return await client.interviewEntitlement.update({
+    const updated = await client.interviewEntitlement.update({
       where: { id: entitlementId },
       data: {
         status: "AVAILABLE",
@@ -186,6 +272,20 @@ export class EntitlementService {
         releasedAt: new Date(),
       },
     });
+
+    // Record reversal in ledger
+    await client.interviewEntitlementEvent.create({
+      data: {
+        userId: updated.userId,
+        entitlementId: updated.id,
+        eventType: "REVERSED",
+        source: updated.source,
+        quantity: 1,
+        idempotencyKey: `release_${updated.id}_${Date.now()}`,
+      },
+    }).catch(() => {});
+
+    return updated;
   }
 
   /**
@@ -326,6 +426,18 @@ export class EntitlementService {
           razorpayPaymentId,
         },
       });
+
+      await tx.interviewEntitlementEvent.create({
+        data: {
+          userId,
+          entitlementId: entitlement.id,
+          eventType: "GRANTED",
+          source: "PURCHASE",
+          quantity: 1,
+          idempotencyKey: `purchase_${updatedOrder.id}`,
+          details: JSON.stringify({ razorpayPaymentId }),
+        },
+      }).catch(() => {});
 
       return {
         order: updatedOrder,

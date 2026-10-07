@@ -35,13 +35,17 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Check brute-force lockout
-    const failedInfo = failedAttemptsMap.get(cleanEmail);
-    if (failedInfo && failedInfo.lockedUntil > Date.now()) {
-      return NextResponse.json(
-        { error: "Too many incorrect verification attempts. Account locked for 15 minutes." },
-        { status: 429 }
+    // Check brute-force lockout with durable RateLimitService
+    const { RateLimitService } = await import("@/lib/services/rateLimitService");
+    try {
+      await RateLimitService.assertRateLimit(
+        `reset_pwd_fail:${cleanEmail}`,
+        5,
+        900,
+        "Too many incorrect verification attempts. Account locked for 15 minutes."
       );
+    } catch (rateErr: any) {
+      return NextResponse.json({ error: rateErr.message }, { status: 429 });
     }
 
     const user = await db.user.findUnique({ where: { email: cleanEmail } });
@@ -84,6 +88,7 @@ export async function POST(req: NextRequest) {
       crypto.timingSafeEqual(storedBuffer, submittedBuffer);
 
     if (!isMatch) {
+      const failedInfo = failedAttemptsMap.get(cleanEmail);
       const currentFailures = (failedInfo?.count || 0) + 1;
       if (currentFailures >= 5) {
         failedAttemptsMap.set(cleanEmail, { count: currentFailures, lockedUntil: Date.now() + 15 * 60 * 1000 });

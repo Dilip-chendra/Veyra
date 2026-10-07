@@ -1,5 +1,6 @@
 import { SignJWT, jwtVerify } from "jose";
 import bcrypt from "bcryptjs";
+import crypto from "crypto";
 import type { UserSession, UserRole } from "../types/index.ts";
 
 import { EnvConfig } from "./config/env.ts";
@@ -33,14 +34,22 @@ export async function verifyPassword(password: string, hash: string): Promise<bo
 export async function createSessionToken(payload: UserSession): Promise<string> {
   return new SignJWT({ ...payload })
     .setProtectedHeader({ alg: "HS256" })
+    .setJti(crypto.randomUUID())
     .setIssuedAt()
     .setExpirationTime("7d")
     .sign(getJwtSecret());
 }
 
+import { SessionSecurityService } from "./services/sessionSecurityService.ts";
+
 export async function verifySessionToken(token: string): Promise<UserSession | null> {
   try {
     const { payload } = await jwtVerify(token, getJwtSecret());
+    
+    // Check if session record exists and has been revoked
+    const isDbValid = await SessionSecurityService.validateSession(token);
+    if (!isDbValid) return null;
+
     return {
       userId: payload.userId as string,
       email: payload.email as string,

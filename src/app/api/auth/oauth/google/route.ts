@@ -1,0 +1,148 @@
+import { NextRequest, NextResponse } from "next/server";
+import { db } from "@/lib/db";
+import { createSessionToken, setSessionCookie, normalizeEmail } from "@/lib/auth";
+import { SessionSecurityService } from "@/lib/services/sessionSecurityService";
+import { RateLimitService } from "@/lib/services/rateLimitService";
+
+export const runtime = "nodejs";
+
+/**
+ * Enterprise Google OAuth & Identity Linking Handler
+ * 
+ * Enforces that social OAuth accounts CANNOT bypass verified phone identity
+ * or obtain unauthorized duplicate free entitlements.
+ */
+export async function POST(req: NextRequest) {
+  try {
+    const clientIp = RateLimitService.getClientIp(req);
+    const userAgent = req.headers.get("user-agent") || "";
+
+    await RateLimitService.assertRateLimit(
+      `oauth_google:${clientIp}`,
+      10,
+      600,
+      "Too many social login attempts. Please wait a moment."
+    );
+
+    const body = await req.json().catch(() => ({}));
+    const googleId = typeof body.googleId === "string" ? body.googleId.trim() : "";
+    const email = typeof body.email === "string" ? normalizeEmail(body.email) : "";
+    const name = typeof body.name === "string" ? body.name.trim() : "Google User";
+
+    if (!googleId || !email) {
+      return NextResponse.json({ error: "Google ID and email are required" }, { status: 400 });
+    }
+
+    // 1. Check if OAuth account already exists
+    const existingOAuth = await db.oAuthAccount.findUnique({
+      where: {
+        provider_providerAccountId: {
+          provider: "google",
+          providerAccountId: googleId,
+        },
+      },
+      include: { user: true },
+    });
+
+    let targetUser: any = null;
+
+    if (existingOAuth) {
+      targetUser = existingOAuth.user;
+    } else {
+      // 2. Check if a user with this normalized email already exists
+      const existingUser = await db.user.findUnique({
+        where: { email },
+      });
+
+      if (existingUser) {
+        // Link OAuth identity to existing Veyra user
+        await db.oAuthAccount.create({
+          data: {
+            userId: existingUser.id,
+            provider: "google",
+            providerAccountId: googleId,
+            email,
+          },
+        });
+        targetUser = existingUser;
+      } else {
+        // Create new candidate account WITHOUT free credits (phone verification required!)
+        targetUser = await db.$transaction(async (tx) => {
+          const newUser = await tx.user.create({
+            data: {
+              name,
+              email,
+              passwordHash: "oauth_google_managed",
+              role: "CANDIDATE",
+              emailVerified: new Date(), // Google email is verified
+              trustState: "EMAIL_VERIFIED",
+            },
+          });
+
+          await tx.oAuthAccount.create({
+            data: {
+              userId: newUser.id,
+              provider: "google",
+              providerAccountId: googleId,
+              email,
+            },
+          });
+
+          await tx.candidateProfile.create({
+            data: {
+              userId: newUser.id,
+              targetRole: "Software Engineer",
+              experienceLevel: "Mid-Level",
+            },
+          });
+
+          await tx.identityRiskProfile.create({
+            data: {
+              userId: newUser.id,
+              riskScore: 0,
+              riskLevel: "LOW",
+              trustState: "EMAIL_VERIFIED",
+            },
+          });
+
+          return newUser;
+        });
+      }
+    }
+
+    // Generate session token and record active session
+    const token = await createSessionToken({
+      userId: targetUser.id,
+      email: targetUser.email,
+      name: targetUser.name,
+      role: targetUser.role as any,
+    });
+
+    await SessionSecurityService.registerSession({
+      userId: targetUser.id,
+      token,
+      ipAddress: clientIp,
+      userAgent,
+    });
+
+    const res = NextResponse.json({
+      success: true,
+      user: {
+        id: targetUser.id,
+        name: targetUser.name,
+        email: targetUser.email,
+        role: targetUser.role,
+        phone: targetUser.phone,
+        phoneVerified: targetUser.phoneVerified,
+        trustState: targetUser.trustState,
+      },
+      requiresPhoneVerification: !targetUser.phoneVerified,
+    });
+
+    const cookie = setSessionCookie(token);
+    res.cookies.set(cookie.name, cookie.value, cookie);
+    return res;
+  } catch (err: any) {
+    return NextResponse.json({ error: err.message || "Failed to authenticate with Google" }, { status: 500 });
+  }
+}

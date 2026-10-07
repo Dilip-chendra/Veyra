@@ -10,6 +10,14 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    const { RateLimitService } = await import("@/lib/services/rateLimitService");
+    await RateLimitService.assertRateLimit(
+      `gym_sub:${session.userId}`,
+      15,
+      300,
+      "Too many drill evaluation requests. Please wait a moment."
+    );
+
     const { drillId, responseText } = await req.json();
 
     if (!drillId || !responseText || !responseText.trim()) {

@@ -8,6 +8,18 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  if (session.role !== "ADMIN") {
+    const { RiskService } = await import("@/lib/services/riskService");
+    await RiskService.logAbuseEvent({
+      userId: session.userId,
+      eventType: "UNAUTHORIZED_ADMIN_ACCESS_ATTEMPT",
+      severity: "HIGH",
+      metadata: { attemptedRoute: "/api/admin/metrics" },
+      actionTaken: "BLOCKED",
+    });
+    return NextResponse.json({ error: "Forbidden: Administrator privileges required." }, { status: 403 });
+  }
+
   try {
     const data = await AdminService.getSystemMetrics();
     return NextResponse.json(data);

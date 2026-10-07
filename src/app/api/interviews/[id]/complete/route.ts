@@ -150,6 +150,12 @@ export async function POST(
       console.warn("[Interview Complete] Failed to record candidate intelligence outcome:", intelErr.message);
     }
 
+    // Qualify referral reward if candidate has activated (phone verified + completed first interview)
+    try {
+      const { ReferralService } = await import("@/lib/services/referralService");
+      await ReferralService.checkAndQualifyReferral(session.userId);
+    } catch {}
+
     // Send transactional completion email via Resend
     let emailSent = false;
     let emailId: string | null = null;

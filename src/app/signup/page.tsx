@@ -3,13 +3,14 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Lock, Mail, User, Building2, AlertCircle } from "lucide-react";
+import { ArrowRight, Lock, Mail, User, Building2, AlertCircle, Phone } from "lucide-react";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 
 export default function SignupPage() {
   const router = useRouter();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState<"CANDIDATE" | "EMPLOYER">("CANDIDATE");
   const [error, setError] = useState<string | null>(null);
@@ -22,10 +23,18 @@ export default function SignupPage() {
 
     try {
       const cleanEmail = email.trim().toLowerCase();
+      const refCode = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("ref") : null;
       const res = await fetch("/api/auth/signup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: name.trim(), email: cleanEmail, password, role }),
+        body: JSON.stringify({
+          name: name.trim(),
+          email: cleanEmail,
+          password,
+          phone: phone.trim(),
+          role,
+          ref: refCode || undefined,
+        }),
       });
 
       const data = await res.json();
@@ -128,6 +137,25 @@ export default function SignupPage() {
                 placeholder="you@domain.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-700/80 rounded-xl pl-10 pr-4 py-2 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="signup-phone" className="text-xs font-semibold text-slate-300">
+              Mobile Number <span className="text-indigo-400 font-normal">(Required for 3 Free Sessions)</span>
+            </label>
+            <div className="relative">
+              <Phone className="w-4 h-4 absolute left-3.5 top-3 text-slate-500" />
+              <input
+                id="signup-phone"
+                name="phone"
+                type="tel"
+                autoComplete="tel"
+                placeholder="+91 98765 43210"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
                 className="w-full bg-slate-950 border border-slate-700/80 rounded-xl pl-10 pr-4 py-2 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
               />
             </div>

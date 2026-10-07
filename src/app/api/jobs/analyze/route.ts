@@ -11,6 +11,14 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    const { RateLimitService } = await import("@/lib/services/rateLimitService");
+    await RateLimitService.assertRateLimit(
+      `job_an:${session.userId}`,
+      10,
+      600,
+      "Too many job analysis requests. Please wait a few minutes."
+    );
+
     const { rawText, jobUrl, title, company, durationMinutes = 30, style = "PROFESSIONAL", difficulty = "ADAPTIVE" } = await req.json();
 
     const targetUrl = (jobUrl && jobUrl.trim()) || (rawText && (rawText.trim().startsWith("http://") || rawText.trim().startsWith("https://")) ? rawText.trim() : null);
