@@ -309,18 +309,6 @@ export function HeroExperience() {
           
           {/* Left Column: Hero Narrative & Controls */}
           <div className="lg:col-span-7 flex flex-col items-start text-left z-10">
-            
-            {/* Top Status Pill */}
-            <div className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full border border-indigo-500/30 bg-indigo-500/10 backdrop-blur-md mb-6 shadow-sm">
-              <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-              </span>
-              <span className="text-[11px] font-mono tracking-wider uppercase text-indigo-300 font-semibold">
-                Veyra AI · The Human AI Interviewer
-              </span>
-            </div>
-
             {/* Monolithic Kinetic Headline with Stable Fixed Container (Prevents Layout Jitter) */}
             <div className="w-full min-h-[160px] sm:min-h-[200px] md:min-h-[230px] flex flex-col justify-start">
               <h1 className="text-4xl sm:text-6xl md:text-7xl font-black tracking-[-0.035em] leading-[1.04] text-white drop-shadow-[0_4px_30px_rgba(0,0,0,0.8)]">
@@ -445,11 +433,7 @@ export function HeroExperience() {
             className="lg:col-span-5 flex flex-col items-center justify-center w-full"
           >
             {/* Top context badge (fully visible, aligned) */}
-            <div className="w-full max-w-[420px] mb-3 flex items-center justify-between text-xs font-mono text-slate-400 px-1">
-              <div className="flex items-center gap-2 text-indigo-300">
-                <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
-                <span>Repository Ingested</span>
-              </div>
+            <div className="w-full max-w-[420px] mb-3 flex items-center justify-end text-xs font-mono text-slate-400 px-1">
               <div className="flex items-center gap-1.5 text-emerald-400 text-[11px]">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
                 <span>Live Audio 44.1kHz</span>
