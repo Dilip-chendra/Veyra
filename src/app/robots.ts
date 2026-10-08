@@ -8,7 +8,6 @@ export default function robots(): MetadataRoute.Robots {
         allow: [
           "/",
           "/ai-interview",
-          "/ai-interview/",
           "/ai-interviewer",
           "/ai-mock-interview",
           "/ai-interview-practice",
@@ -25,9 +24,7 @@ export default function robots(): MetadataRoute.Robots {
           "/features",
           "/how-it-works",
           "/careers",
-          "/careers/",
           "/blog",
-          "/blog/",
           "/about",
           "/faq",
           "/contact",
