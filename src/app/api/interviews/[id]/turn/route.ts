@@ -7,6 +7,7 @@ import { ConversationUnderstandingService } from "@/lib/services/conversationUnd
 import { InterviewStrategyEngine } from "@/lib/services/interviewStrategyEngine";
 import { ConversationalResponseGenerator } from "@/lib/services/conversationalResponseGenerator";
 import { BehaviorController } from "@/lib/services/behaviorController";
+import { InterviewStateMachine } from "@/lib/services/interviewStateMachine";
 import { InterviewTurnResponse } from "@/types";
 
 export const runtime = "nodejs";
@@ -75,10 +76,27 @@ export async function POST(
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    if (interview.status === "COMPLETED") {
+    // Auto-recover stale state if session was interrupted or left in transient state
+    const currentStatus = await InterviewStateMachine.recoverStaleState(interview.id);
+    interview.status = currentStatus;
+
+    if (currentStatus === "COMPLETED" || currentStatus === "ABANDONED") {
       return NextResponse.json(
-        { error: "This interview session has already been completed." },
+        { error: "This interview session has already concluded." },
         { status: 400 }
+      );
+    }
+
+    // Server-authoritative transition to PROCESSING_INPUT
+    const transitionResult = await InterviewStateMachine.transition(
+      interview.id,
+      "PROCESSING_INPUT",
+      { elapsedSeconds }
+    );
+    if (!transitionResult.success) {
+      return NextResponse.json(
+        { error: transitionResult.error || "Invalid session state transition" },
+        { status: 409 }
       );
     }
 
@@ -497,17 +515,14 @@ export async function POST(
       },
     });
 
-    if (interview.status === "SCHEDULED") {
-      await db.interview.update({
-        where: { id: interview.id },
-        data: { status: "IN_PROGRESS", startedAt: new Date() },
-      });
-    }
-
     if (strategyDecision.action === "END_INTERVIEW") {
-      await db.interview.update({
-        where: { id: interview.id },
-        data: { status: "COMPLETED", completedAt: new Date() },
+      await InterviewStateMachine.transition(interview.id, "COMPLETED", {
+        reason: "END_INTERVIEW_DECISION",
+        turnElapsedSeconds: elapsedSeconds,
+      });
+    } else {
+      await InterviewStateMachine.transition(interview.id, "WAITING_FOR_INPUT", {
+        turnElapsedSeconds: elapsedSeconds,
       });
     }
 
@@ -537,6 +552,10 @@ export async function POST(
     return NextResponse.json(turnResponse);
   } catch (err: any) {
     console.error("[Turn Route] Fatal error in turn handler:", err);
+    await InterviewStateMachine.transition(interviewId, "WAITING_FOR_INPUT", {
+      reason: "TURN_ERROR_FALLBACK",
+      error: err.message,
+    }).catch(() => {});
     return NextResponse.json(
       { error: err.message || "Failed to process interview turn" },
       { status: 500 }

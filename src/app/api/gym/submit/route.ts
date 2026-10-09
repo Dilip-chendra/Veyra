@@ -120,9 +120,30 @@ OUTPUT STRICT JSON ONLY:
       },
     });
 
-    // If candidate scored >= 80, check if this resolves any matching active weakness
+    // ── Update Candidate Profile Readiness Scores ────────────────────────
+    let updatedReadinessScore: number | null = null;
+    try {
+      const profile = await db.candidateProfile.findUnique({
+        where: { userId: session.userId },
+      });
+      if (profile) {
+        const readinessBoost = finalScore >= 80 ? 2 : finalScore >= 70 ? 1 : 0;
+        updatedReadinessScore = Math.min(100, profile.overallReadinessScore + readinessBoost);
+        await db.candidateProfile.update({
+          where: { userId: session.userId },
+          data: {
+            overallReadinessScore: updatedReadinessScore,
+            technicalDepthScore: Math.min(100, profile.technicalDepthScore + (finalScore >= 80 ? 2 : 1)),
+          },
+        });
+      }
+    } catch (profErr: any) {
+      console.warn("[Gym Submit] Failed to update profile readiness:", profErr.message);
+    }
+
+    // ── Resolve Candidate Weakness (Threshold: 75+) ─────────────────────────
     let resolvedWeaknessArea: string | null = null;
-    if (finalScore >= 80) {
+    if (finalScore >= 75) {
       const activeWeakness = await db.candidateWeakness.findFirst({
         where: {
           userId: session.userId,
@@ -143,6 +164,44 @@ OUTPUT STRICT JSON ONLY:
       }
     }
 
+    // ── Generate Auto-Transfer Exercise (Threshold: 80+) ─────────────────────
+    let transferExerciseId: string | null = null;
+    if (finalScore >= 80) {
+      try {
+        const transferTitle = `[Transfer] ${drill.title.split(":")[0]?.trim() || "Architecture"}: Cross-Domain Scenario`;
+        const existingTransfer = await db.microDrill.findFirst({
+          where: {
+            userId: session.userId,
+            title: transferTitle,
+          },
+        });
+
+        if (!existingTransfer) {
+          const newTransfer = await db.microDrill.create({
+            data: {
+              userId: session.userId,
+              trainingExerciseId: drill.trainingExerciseId,
+              title: transferTitle,
+              drillType: drill.drillType === "BEHAVIORAL_STAR" ? "SYSTEM_DESIGN" : drill.drillType,
+              prompt: `Now apply the principles you mastered in "${drill.title}" to a different domain. Imagine designing a real-time event streaming pipeline processing 100k events/sec with strict idempotency and zero data loss during regional outages. Outline your architectural strategy, boundary contracts, and failure mitigations.`,
+              idealCriteria: JSON.stringify([
+                "Idempotency keys and deduplication storage",
+                "Dead-letter queues and retry mechanisms with exponential backoff",
+                "Multi-region replication with partition tolerance",
+                "Clear latency and throughput telemetry targets",
+              ]),
+              timeLimitSeconds: 180,
+            },
+          });
+          transferExerciseId = newTransfer.id;
+        } else {
+          transferExerciseId = existingTransfer.id;
+        }
+      } catch (transferErr: any) {
+        console.warn("[Gym Submit] Failed to create transfer exercise:", transferErr.message);
+      }
+    }
+
     return NextResponse.json({
       success: true,
       attemptId: attempt.id,
@@ -153,6 +212,8 @@ OUTPUT STRICT JSON ONLY:
       revisedAnswer: evalData.revisedAnswer,
       deltaImprovement,
       resolvedWeaknessArea,
+      transferExerciseId,
+      updatedReadinessScore,
     });
   } catch (err: any) {
     return NextResponse.json({ error: err.message || "Failed to submit drill answer" }, { status: 500 });

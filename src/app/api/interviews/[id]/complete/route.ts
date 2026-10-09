@@ -6,6 +6,7 @@ import { EvaluationService } from "@/lib/services/evaluationService";
 import { TrainingEngine } from "@/lib/services/trainingEngine";
 import { AIProviderRouter } from "@/lib/services/aiProviderRouter";
 import { CandidateIntelligenceService } from "@/lib/services/candidateIntelligenceService";
+import { InterviewStateMachine } from "@/lib/services/interviewStateMachine";
 
 export async function POST(
   req: NextRequest,
@@ -61,7 +62,28 @@ export async function POST(
       }
     }
 
-    // Generate evidence-backed report
+    // Query any code execution events during the session
+    const codeEvents = await db.interviewEvent.findMany({
+      where: { interviewId: interview.id, eventType: "CODE_EXECUTED" },
+      orderBy: { timestamp: "desc" },
+    });
+
+    const codeArtifacts = codeEvents
+      .map((ev) => {
+        try {
+          const payload = JSON.parse(ev.payload || "{}");
+          return {
+            code: payload.code || "",
+            language: payload.language || "python",
+            testResults: payload.testResults || [],
+          };
+        } catch {
+          return null;
+        }
+      })
+      .filter(Boolean) as { code: string; language: string; testResults?: any[] }[];
+
+    // Generate evidence-backed report with Rubric v2.1
     const reportData = EvaluationService.generateReport(
       interview.role,
       history,
@@ -69,7 +91,8 @@ export async function POST(
         claimText: c.claimText,
         status: c.status,
         evidenceNotes: c.evidenceNotes,
-      }))
+      })),
+      codeArtifacts
     );
 
     // Save InterviewReport
@@ -80,7 +103,10 @@ export async function POST(
         technicalEvidence: JSON.stringify(reportData.technicalEvidence),
         gaps: JSON.stringify(reportData.gaps),
         communicationObservations: JSON.stringify(reportData.communication),
-        problemSolvingObservations: JSON.stringify(reportData.problemSolving),
+        problemSolvingObservations: JSON.stringify({
+          ...reportData.problemSolving,
+          rubricScores: reportData.rubricScores,
+        }),
         projectDepthObservations: JSON.stringify(reportData.projectDepth),
         behavioralObservations: JSON.stringify(reportData.behavioral),
         questionBreakdown: JSON.stringify(reportData.questionBreakdown),
@@ -94,7 +120,10 @@ export async function POST(
         technicalEvidence: JSON.stringify(reportData.technicalEvidence),
         gaps: JSON.stringify(reportData.gaps),
         communicationObservations: JSON.stringify(reportData.communication),
-        problemSolvingObservations: JSON.stringify(reportData.problemSolving),
+        problemSolvingObservations: JSON.stringify({
+          ...reportData.problemSolving,
+          rubricScores: reportData.rubricScores,
+        }),
         projectDepthObservations: JSON.stringify(reportData.projectDepth),
         behavioralObservations: JSON.stringify(reportData.behavioral),
         questionBreakdown: JSON.stringify(reportData.questionBreakdown),
@@ -134,13 +163,10 @@ export async function POST(
       }
     }
 
-    // Update interview status to COMPLETED
-    await db.interview.update({
-      where: { id: interview.id },
-      data: {
-        status: "COMPLETED",
-        completedAt: new Date(),
-      },
+    // Update interview status to COMPLETED via server-authoritative state machine
+    await InterviewStateMachine.transition(interview.id, "COMPLETED", {
+      completedBy: session.userId,
+      trigger: "EXPLICIT_COMPLETION",
     });
 
     // Record outcome in Candidate Intelligence graph (weaknesses, strengths, readiness scores, micro-drills)

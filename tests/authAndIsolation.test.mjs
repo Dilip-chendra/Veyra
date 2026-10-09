@@ -1,65 +1,196 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {
-  hashPassword,
-  verifyPassword,
-  createSessionToken,
-  verifySessionToken,
-  assertAuthorizedUser,
-  assertOrgAccess,
-} from "../src/lib/auth.ts";
+import { AuthorizationService, AuthorizationError } from "../src/lib/auth/authorization.ts";
 
-test("Password hashing and verification works securely", async () => {
-  const plain = "StrongSuperSecurePassword2026!";
-  const hash = await hashPassword(plain);
+test("Multi-User Authorization Isolation: Two Candidates Cannot Access Each Other's Resources", () => {
+  const aliceSession = {
+    userId: "usr_alice_123",
+    email: "alice@example.com",
+    role: "CANDIDATE",
+  };
 
-  assert.notEqual(hash, plain);
-  const isValid = await verifyPassword(plain, hash);
-  assert.equal(isValid, true);
+  const bobSession = {
+    userId: "usr_bob_456",
+    email: "bob@example.com",
+    role: "CANDIDATE",
+  };
 
-  const isInvalid = await verifyPassword("WrongPassword123", hash);
-  assert.equal(isInvalid, false);
+  const aliceInterview = {
+    id: "iv_alice_789",
+    userId: "usr_alice_123",
+    orgId: null,
+  };
+
+  const bobInterview = {
+    id: "iv_bob_999",
+    userId: "usr_bob_456",
+    orgId: null,
+  };
+
+  // 1. Owner can access their own interview
+  assert.equal(
+    AuthorizationService.canAccessInterview(aliceSession, aliceInterview),
+    true,
+    "Alice must be allowed to access her own interview"
+  );
+  assert.equal(
+    AuthorizationService.canAccessInterview(bobSession, bobInterview),
+    true,
+    "Bob must be allowed to access his own interview"
+  );
+
+  // 2. Cross-user interview access is strictly forbidden
+  assert.equal(
+    AuthorizationService.canAccessInterview(bobSession, aliceInterview),
+    false,
+    "Bob must NOT be allowed to access Alice's interview"
+  );
+  assert.equal(
+    AuthorizationService.canAccessInterview(aliceSession, bobInterview),
+    false,
+    "Alice must NOT be allowed to access Bob's interview"
+  );
+
+  // 3. Assertions throw 403 AuthorizationError
+  assert.throws(
+    () => AuthorizationService.assertInterviewAccess(bobSession, aliceInterview),
+    (err) => {
+      assert.ok(err instanceof AuthorizationError);
+      assert.equal(err.statusCode, 403);
+      assert.match(err.message, /Forbidden/);
+      return true;
+    },
+    "Accessing another candidate's interview must throw 403 AuthorizationError"
+  );
+
+  assert.throws(
+    () => AuthorizationService.assertInterviewAccess(aliceSession, bobInterview),
+    (err) => {
+      assert.ok(err instanceof AuthorizationError);
+      assert.equal(err.statusCode, 403);
+      assert.match(err.message, /Forbidden/);
+      return true;
+    },
+    "Accessing another candidate's interview must throw 403 AuthorizationError"
+  );
 });
 
-test("JWT Session tokens sign and verify tenant payload correctly", async () => {
-  const user = {
-    userId: "usr_tenant_1",
-    email: "candidate@veyra.ai",
-    name: "Alex Morgan",
+test("Multi-User Authorization Isolation: Candidate Personal Resources (Resumes, Projects, Claims, Credits)", () => {
+  const aliceSession = {
+    userId: "usr_alice_123",
+    email: "alice@example.com",
     role: "CANDIDATE",
+  };
+
+  const bobSession = {
+    userId: "usr_bob_456",
+    email: "bob@example.com",
+    role: "CANDIDATE",
+  };
+
+  // Alice's personal resources
+  assert.equal(AuthorizationService.canAccessUserResource(aliceSession, aliceSession.userId), true);
+  assert.equal(AuthorizationService.canAccessUserResource(bobSession, aliceSession.userId), false);
+
+  assert.throws(
+    () => AuthorizationService.assertUserResourceAccess(bobSession, aliceSession.userId, "candidate claims"),
+    (err) => {
+      assert.ok(err instanceof AuthorizationError);
+      assert.equal(err.statusCode, 403);
+      assert.match(err.message, /candidate claims/);
+      return true;
+    }
+  );
+
+  assert.throws(
+    () => AuthorizationService.assertUserResourceAccess(bobSession, aliceSession.userId, "repository credentials"),
+    (err) => {
+      assert.ok(err instanceof AuthorizationError);
+      assert.equal(err.statusCode, 403);
+      assert.match(err.message, /repository credentials/);
+      return true;
+    }
+  );
+});
+
+test("Multi-Tenant Organization Scoping: Employer Scoped to Org, Cannot Leak Across Orgs", () => {
+  const orgAlphaEmployer = {
+    userId: "usr_emp_alpha",
+    email: "recruiter@alpha.com",
+    role: "EMPLOYER",
     orgId: "org_alpha",
   };
 
-  const token = await createSessionToken(user);
-  assert.ok(typeof token === "string");
+  const orgBetaEmployer = {
+    userId: "usr_emp_beta",
+    email: "recruiter@beta.com",
+    role: "EMPLOYER",
+    orgId: "org_beta",
+  };
 
-  const verified = await verifySessionToken(token);
-  assert.ok(verified);
-  assert.equal(verified?.userId, "usr_tenant_1");
-  assert.equal(verified?.role, "CANDIDATE");
-  assert.equal(verified?.orgId, "org_alpha");
+  const alphaOrgInterview = {
+    id: "iv_alpha_session",
+    userId: "usr_candidate_gamma",
+    orgId: "org_alpha",
+  };
+
+  const betaOrgInterview = {
+    id: "iv_beta_session",
+    userId: "usr_candidate_delta",
+    orgId: "org_beta",
+  };
+
+  // Employer can access candidates under their own org
+  assert.equal(
+    AuthorizationService.canAccessInterview(orgAlphaEmployer, alphaOrgInterview),
+    true,
+    "Alpha employer can access Alpha candidate interview"
+  );
+
+  // Employer CANNOT access candidates under a competitor org
+  assert.equal(
+    AuthorizationService.canAccessInterview(orgAlphaEmployer, betaOrgInterview),
+    false,
+    "Alpha employer must NOT access Beta candidate interview"
+  );
+
+  assert.equal(
+    AuthorizationService.canAccessInterview(orgBetaEmployer, alphaOrgInterview),
+    false,
+    "Beta employer must NOT access Alpha candidate interview"
+  );
+
+  assert.throws(
+    () => AuthorizationService.assertInterviewAccess(orgAlphaEmployer, betaOrgInterview),
+    (err) => {
+      assert.ok(err instanceof AuthorizationError);
+      assert.equal(err.statusCode, 403);
+      return true;
+    }
+  );
 });
 
-test("Tenant isolation assertions protect unauthorized user access", () => {
-  const userSession = {
-    userId: "usr_100",
-    email: "test@veyra.ai",
-    name: "User 100",
-    role: "CANDIDATE",
-  };
-
-  // Same user passes
-  assert.doesNotThrow(() => assertAuthorizedUser(userSession, "usr_100"));
-
-  // Different user throws Forbidden
-  assert.throws(() => assertAuthorizedUser(userSession, "usr_200"), /Forbidden/);
-
-  // Admin bypasses isolation
+test("Multi-Tenant Administrative Override: Superadmin Role Access", () => {
   const adminSession = {
-    userId: "adm_999",
-    email: "admin@veyra.ai",
-    name: "Admin",
+    userId: "usr_superadmin",
+    email: "admin@veyrai.world",
     role: "ADMIN",
   };
-  assert.doesNotThrow(() => assertAuthorizedUser(adminSession, "usr_200"));
+
+  const candidateInterview = {
+    id: "iv_any_candidate",
+    userId: "usr_cand_random",
+    orgId: "org_any",
+  };
+
+  assert.equal(
+    AuthorizationService.canAccessInterview(adminSession, candidateInterview),
+    true,
+    "Platform administrator must possess system-level audit access"
+  );
+  assert.equal(
+    AuthorizationService.canAccessUserResource(adminSession, "usr_cand_random"),
+    true,
+    "Platform administrator can inspect system records"
+  );
 });

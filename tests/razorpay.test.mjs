@@ -191,3 +191,59 @@ test("Razorpay Integration: POST /api/verify-payment route handler validation & 
   assert.equal(dataValid.order_id, orderId);
   assert.equal(dataValid.payment_id, paymentId);
 });
+
+test("Razorpay Integration: Webhook Raw Body Signature Verification & Replay Protection", async () => {
+  const webhookRoute = await import("../src/app/api/webhooks/razorpay/route.ts");
+  const secret = process.env.RAZORPAY_WEBHOOK_SECRET || process.env.RAZORPAY_KEY_SECRET || "kBWjtjJzDWjw3pae9vZkAIJs";
+
+  const rawPayload = JSON.stringify({
+    event_id: `evt_test_${Date.now()}`,
+    event: "payment.captured",
+    payload: {
+      payment: {
+        entity: {
+          id: "pay_test_wh_12345",
+          order_id: "order_test_wh_67890",
+          amount: 9500,
+          currency: "INR",
+          status: "captured",
+        },
+      },
+    },
+  });
+
+  // 1. Missing signature header
+  const reqNoSig = new Request("http://localhost:3000/api/webhooks/razorpay", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: rawPayload,
+  });
+  const resNoSig = await webhookRoute.POST(reqNoSig);
+  assert.equal(resNoSig.status, 400, "Missing signature must return 400");
+  const dataNoSig = await resNoSig.json();
+  assert.match(dataNoSig.error, /Missing x-razorpay-signature/);
+
+  // 2. Tampered signature on raw body
+  const reqBadSig = new Request("http://localhost:3000/api/webhooks/razorpay", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-razorpay-signature": "tampered_signature_hex_1234567890abcdef",
+    },
+    body: rawPayload,
+  });
+  const resBadSig = await webhookRoute.POST(reqBadSig);
+  assert.equal(resBadSig.status, 400, "Tampered signature must return 400");
+  const dataBadSig = await resBadSig.json();
+  assert.match(dataBadSig.error, /Invalid webhook signature/);
+
+  // 3. Authentic signature calculated over exact raw body string
+  const validSig = crypto
+    .createHmac("sha256", secret)
+    .update(rawPayload)
+    .digest("hex");
+
+  const isVerified = RazorpayService.verifyWebhookSignature(rawPayload, validSig);
+  assert.equal(isVerified, true, "Valid HMAC-SHA256 signature must verify as authentic");
+});
+

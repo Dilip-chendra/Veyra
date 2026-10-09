@@ -141,7 +141,7 @@ export class RazorpayService {
   }
 
   public static getWebhookSecret(): string {
-    const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
+    const secret = process.env.RAZORPAY_WEBHOOK_SECRET || process.env.RAZORPAY_KEY_SECRET;
     if (secret && secret.trim()) {
       return secret.trim();
     }

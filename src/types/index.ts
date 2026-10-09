@@ -274,6 +274,25 @@ export interface QuestionBreakdownItem {
   turnPacingSeconds: number;
 }
 
+export interface RubricDimensionResult {
+  dimension: string;
+  score: number | null; // 0-100, or null if INSUFFICIENT_EVIDENCE
+  status: "ASSESSED" | "INSUFFICIENT_EVIDENCE";
+  evidenceQuotes: { quote: string; timestampSeconds: number }[];
+  rationale: string;
+}
+
+export interface RubricScoresV2 {
+  technicalCorrectness: RubricDimensionResult;
+  problemDecomposition: RubricDimensionResult;
+  edgeCaseHandling: RubricDimensionResult;
+  algorithmicEfficiency: RubricDimensionResult;
+  architecturalTradeoffs: RubricDimensionResult;
+  reliabilityAndSecurity: RubricDimensionResult;
+  communicationClarity: RubricDimensionResult;
+  overallScore: number;
+}
+
 export interface InterviewReportData {
   overallSummary: string;
   confidenceScore: number;
@@ -309,6 +328,7 @@ export interface InterviewReportData {
   recommendations: string[];
   methodology: string;
   limitations: string;
+  rubricScores?: RubricScoresV2;
 }
 
 export interface TrainingExerciseData {

@@ -84,6 +84,22 @@ export async function POST(req: NextRequest) {
           }),
         },
       });
+
+      if (body.interviewId) {
+        await db.interviewEvent.create({
+          data: {
+            interviewId: body.interviewId,
+            eventType: "CODE_EXECUTED",
+            payload: JSON.stringify({
+              language,
+              code: code.slice(0, 10000), // bounded size
+              exitCode: executionResult.exitCode,
+              executionTimeMs: executionResult.executionTimeMs,
+              testResults: executionResult.testResults || [],
+            }),
+          },
+        });
+      }
     } catch {}
 
     return NextResponse.json({
