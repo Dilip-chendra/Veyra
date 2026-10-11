@@ -21,6 +21,15 @@ export default async function LiveInterviewPage({
     notFound();
   }
 
+  if (!session) {
+    redirect(`/login?callbackUrl=/interviews/${id}/live`);
+  }
+
+  const { AuthorizationService } = await import("@/lib/auth/authorization");
+  if (!AuthorizationService.canAccessInterview(session, interview)) {
+    redirect("/dashboard");
+  }
+
   // If already completed, redirect immediately to evaluation report
   if (interview.status === "COMPLETED") {
     redirect(`/interviews/${id}/report`);
@@ -31,7 +40,9 @@ export default async function LiveInterviewPage({
     blueprint.initialQuestion ||
     `Welcome to our session for the ${interview.role} position. To start, give me a concise overview of your background and the most architecturally challenging project you've owned recently.`;
 
-  const isEmployerReview = session?.role === "EMPLOYER" || session?.role === "ADMIN";
+  const isEmployerReview =
+    session.role === "ADMIN" ||
+    (session.role === "EMPLOYER" && Boolean(session.orgId) && session.orgId === interview.orgId && session.userId !== interview.userId);
 
   const bp = JSON.parse(interview.blueprint || "{}");
   const interviewerGender: "female" | "male" =

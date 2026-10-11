@@ -1,22 +1,28 @@
-import { NextRequest, NextResponse } from "next/server";
-import { getSessionFromRequest } from "@/lib/auth";
-import { CompanyService } from "@/lib/services/companyService";
+import { getSessionFromRequest } from "../../../../../lib/auth.ts";
+import { CompanyService } from "../../../../../lib/services/companyService.ts";
+import { AuthorizationError } from "../../../../../lib/auth/authorization.ts";
 
 export async function POST(
-  req: NextRequest,
+  req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const session = await getSessionFromRequest(req);
   if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return Response.json({ error: "Unauthorized: Please sign in." }, { status: 401 });
   }
 
   const { id: interviewId } = await params;
 
   try {
-    const briefing = await CompanyService.executeHumanTakeover(interviewId, session.name || "Human Recruiter");
-    return NextResponse.json({ success: true, briefing });
+    const briefing = await CompanyService.executeHumanTakeover(interviewId, session);
+    return Response.json({ success: true, briefing });
   } catch (err: any) {
-    return NextResponse.json({ error: err.message || "Failed to execute human takeover" }, { status: 500 });
+    if (err instanceof AuthorizationError) {
+      return Response.json({ error: err.message }, { status: err.statusCode });
+    }
+    return Response.json(
+      { error: err.message || "Failed to execute human takeover" },
+      { status: err.status || 500 }
+    );
   }
 }

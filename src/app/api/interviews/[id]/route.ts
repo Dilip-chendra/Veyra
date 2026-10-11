@@ -66,6 +66,15 @@ export async function DELETE(
       where: { id },
     });
 
+    await db.auditEvent.create({
+      data: {
+        userId: session.userId,
+        orgId: interview.orgId || undefined,
+        action: "INTERVIEW_DELETED",
+        details: JSON.stringify({ interviewId: id, candidateUserId: interview.userId }),
+      },
+    }).catch(() => {});
+
     return NextResponse.json({
       success: true,
       message: "Interview session deleted successfully",

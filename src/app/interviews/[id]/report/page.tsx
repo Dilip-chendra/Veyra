@@ -27,12 +27,19 @@ export default function InterviewReportPage() {
   const [interview, setInterview] = useState<any>(null);
   const [trainingPlan, setTrainingPlan] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (!id) return;
 
     fetch(`/api/interviews/${id}/report-data`)
-      .then((r) => (r.ok ? r.json() : null))
+      .then(async (r) => {
+        if (!r.ok) {
+          const errData = await r.json().catch(() => ({}));
+          throw new Error(errData.error || "Failed to load scorecard");
+        }
+        return r.json();
+      })
       .then((data) => {
         if (data) {
           setReport(data.report);
@@ -40,7 +47,10 @@ export default function InterviewReportPage() {
           setTrainingPlan(data.trainingPlan);
         }
       })
-      .catch((err) => console.error(err))
+      .catch((err) => {
+        console.error(err);
+        setErrorMsg(err.message);
+      })
       .finally(() => setLoading(false));
   }, [id]);
 
@@ -104,12 +114,17 @@ export default function InterviewReportPage() {
     return (
       <div className="flex-1 max-w-4xl mx-auto p-12 text-center space-y-4">
         <AlertTriangle className="w-8 h-8 text-amber-400 mx-auto" />
-        <h2 className="text-lg font-bold text-white">Scorecard Not Available</h2>
+        <h2 className="text-lg font-bold text-white">
+          {errorMsg?.includes("Forbidden") ? "Scorecard Access Restricted" : "Scorecard Not Available"}
+        </h2>
         <p className="text-xs text-slate-400">
-          This session has not been concluded yet. Return to the live room to complete your interview.
+          {errorMsg || "This session has not been concluded yet. Return to the live room to complete your interview."}
         </p>
-        <Link href={`/interviews/${id}/live`} className="inline-block px-4 py-2 bg-indigo-600 rounded-xl text-xs font-semibold text-white">
-          Return to Room
+        <Link
+          href={errorMsg?.includes("Forbidden") ? "/dashboard" : `/interviews/${id}/live`}
+          className="inline-block px-4 py-2 bg-indigo-600 hover:bg-indigo-500 rounded-xl text-xs font-semibold text-white transition-colors"
+        >
+          {errorMsg?.includes("Forbidden") ? "Return to Dashboard" : "Return to Room"}
         </Link>
       </div>
     );
