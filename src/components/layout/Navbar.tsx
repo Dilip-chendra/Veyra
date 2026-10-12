@@ -105,7 +105,7 @@ export const Navbar: React.FC = () => {
   return (
     <nav
       className="fixed top-0 left-0 right-0 z-50 transition-all duration-300"
-      style={scrolled
+      style={scrolled || pathname !== "/"
         ? { background: "rgba(6,7,13,0.85)", backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)", borderBottom: "1px solid rgba(255,255,255,0.06)" }
         : { background: "transparent" }
       }
@@ -232,13 +232,22 @@ export const Navbar: React.FC = () => {
                 </Link>
               ))}
               <div className="pt-2 border-t border-slate-800 flex justify-between items-center">
-                <Link
-                  href="/profile"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="text-xs text-slate-400 hover:text-white"
-                >
-                  Profile
-                </Link>
+                <div className="flex items-center gap-4">
+                  <Link
+                    href="/profile"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="text-xs text-slate-400 hover:text-white"
+                  >
+                    Profile
+                  </Link>
+                  <Link
+                    href="/settings"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="text-xs text-slate-400 hover:text-white"
+                  >
+                    Settings
+                  </Link>
+                </div>
                 <button
                   onClick={handleLogout}
                   className="text-xs text-rose-400 hover:text-rose-300 font-semibold"

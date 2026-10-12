@@ -231,13 +231,13 @@ export default function SettingsPage() {
   };
 
   return (
-    <div className="max-w-4xl mx-auto space-y-8 pb-12">
+    <div className="flex-1 max-w-4xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-24 pb-16 space-y-8">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight text-white flex items-center gap-2.5">
-          <Settings className="w-6 h-6 text-indigo-400" />
+        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white flex items-center gap-2.5">
+          <Settings className="w-5 h-5 sm:w-6 sm:h-6 text-indigo-400" />
           <span>Account & Security Settings</span>
         </h1>
-        <p className="text-xs text-slate-400 mt-1">
+        <p className="text-xs sm:text-sm text-slate-400 mt-1">
           Manage your verified identity, interview session defaults, active devices, and privacy controls.
         </p>
       </div>
@@ -249,14 +249,14 @@ export default function SettingsPage() {
       )}
 
       {/* Identity & Verification Security */}
-      <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-4 shadow-xl">
-        <div className="flex items-center justify-between">
+      <div className="p-5 sm:p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-4 shadow-xl">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <h2 className="text-sm font-bold text-white flex items-center gap-2">
             <Shield className="w-4 h-4 text-emerald-400" />
             <span>Verified Identity & Entitlement Trust</span>
           </h2>
           <span
-            className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${
+            className={`w-fit px-2.5 py-1 rounded-full text-[10px] font-bold border ${
               phoneInfo.isVerified
                 ? "bg-emerald-950/80 text-emerald-300 border-emerald-800"
                 : "bg-amber-950/80 text-amber-300 border-amber-800"
@@ -353,7 +353,7 @@ export default function SettingsPage() {
       </div>
 
       {/* Promotional Codes */}
-      <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-4 shadow-xl">
+      <div className="p-5 sm:p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-4 shadow-xl">
         <h2 className="text-sm font-bold text-white flex items-center gap-2">
           <Tag className="w-4 h-4 text-purple-400" />
           <span>Promotions & Access Codes</span>
@@ -394,8 +394,8 @@ export default function SettingsPage() {
       </div>
 
       {/* Active Sessions & Device Security */}
-      <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-4 shadow-xl">
-        <div className="flex items-center justify-between">
+      <div className="p-5 sm:p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-4 shadow-xl">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <h2 className="text-sm font-bold text-white flex items-center gap-2">
             <Laptop className="w-4 h-4 text-cyan-400" />
             <span>Active Sessions & Device Security</span>
@@ -404,7 +404,7 @@ export default function SettingsPage() {
             type="button"
             onClick={handleRevokeAllSessions}
             disabled={sessionLoading || sessions.length <= 1}
-            className="px-3 py-1.5 bg-slate-800 hover:bg-rose-900/60 hover:text-rose-200 text-slate-300 rounded-xl text-[11px] font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-40"
+            className="w-fit px-3 py-1.5 bg-slate-800 hover:bg-rose-900/60 hover:text-rose-200 text-slate-300 rounded-xl text-[11px] font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-40"
           >
             <LogOut className="w-3 h-3" />
             <span>Sign Out All Other Devices</span>
@@ -419,7 +419,7 @@ export default function SettingsPage() {
           {sessions.map((s, idx) => (
             <div
               key={idx}
-              className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 flex items-center justify-between text-xs"
+              className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
             >
               <div className="flex items-center gap-3">
                 <Laptop className="w-4 h-4 text-slate-500 shrink-0" />
@@ -430,7 +430,7 @@ export default function SettingsPage() {
                   </div>
                 </div>
               </div>
-              <span className="px-2.5 py-1 rounded-full bg-cyan-950 text-cyan-400 border border-cyan-800/80 text-[10px] font-bold">
+              <span className="w-fit px-2.5 py-1 rounded-full bg-cyan-950 text-cyan-400 border border-cyan-800/80 text-[10px] font-bold">
                 ACTIVE
               </span>
             </div>
@@ -439,19 +439,19 @@ export default function SettingsPage() {
       </div>
 
       {/* Candidate Session Preferences Form */}
-      <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-6 shadow-xl">
-        <div className="flex items-center justify-between">
+      <div className="p-5 sm:p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-6 shadow-xl">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <h2 className="text-sm font-bold text-white flex items-center gap-2">
             <Sliders className="w-4 h-4 text-indigo-400" />
             <span>Default Interview Blueprint Preferences</span>
           </h2>
-          <span className="text-[10px] font-mono text-indigo-400 bg-indigo-950/60 border border-indigo-800/50 px-2 py-0.5 rounded-full">
+          <span className="w-fit text-[10px] font-mono text-indigo-400 bg-indigo-950/60 border border-indigo-800/50 px-2 py-0.5 rounded-full">
             Autonomous Engine
           </span>
         </div>
 
         <form onSubmit={handleSaveDefaults} className="space-y-5">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-300">Target Role</label>
               <input
@@ -478,7 +478,7 @@ export default function SettingsPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-300">Preferred Interviewer</label>
               <select
@@ -505,7 +505,7 @@ export default function SettingsPage() {
               </select>
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-1.5 sm:col-span-2 md:col-span-1">
               <label className="text-xs font-semibold text-slate-300">Default Difficulty</label>
               <select
                 value={defaultDifficulty}
@@ -524,7 +524,7 @@ export default function SettingsPage() {
             <button
               type="submit"
               disabled={savingPreferences}
-              className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded-xl flex items-center gap-1.5 disabled:opacity-50 cursor-pointer shadow-lg shadow-indigo-600/20 transition-all"
+              className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded-xl flex items-center gap-1.5 disabled:opacity-50 cursor-pointer shadow-lg shadow-indigo-600/20 transition-all text-xs"
             >
               <Save className="w-3.5 h-3.5" />
               <span>{savingPreferences ? "Saving Defaults..." : "Save Defaults"}</span>
@@ -541,7 +541,7 @@ export default function SettingsPage() {
       </div>
 
       {/* Provider Abstraction & Status */}
-      <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-4 shadow-xl">
+      <div className="p-5 sm:p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-4 shadow-xl">
         <h2 className="text-sm font-bold text-white flex items-center gap-2">
           <Key className="w-4 h-4 text-indigo-400" />
           <span>Configured Provider Runtimes</span>
@@ -550,13 +550,13 @@ export default function SettingsPage() {
           {apiKeyStatus.map((p, idx) => (
             <div
               key={idx}
-              className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 flex items-center justify-between text-xs"
+              className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
             >
               <div className="space-y-0.5">
                 <div className="font-bold text-slate-200">{p.provider}</div>
                 <div className="text-[11px] text-slate-500 font-mono">Category: {p.type} • Latency: {p.latencyMs}ms</div>
               </div>
-              <span className="px-2.5 py-1 rounded-full bg-emerald-950 text-emerald-400 border border-emerald-800/80 text-[10px] font-bold">
+              <span className="w-fit px-2.5 py-1 rounded-full bg-emerald-950 text-emerald-400 border border-emerald-800/80 text-[10px] font-bold">
                 {p.status}
               </span>
             </div>
@@ -565,7 +565,7 @@ export default function SettingsPage() {
       </div>
 
       {/* Data Retention & Deletion */}
-      <div className="p-6 rounded-3xl bg-slate-900 border border-rose-900/40 space-y-4 shadow-xl">
+      <div className="p-5 sm:p-6 rounded-3xl bg-slate-900 border border-rose-900/40 space-y-4 shadow-xl">
         <h2 className="text-sm font-bold text-rose-400 flex items-center gap-2">
           <Trash2 className="w-4 h-4" />
           <span>Data Retention & Deletion Controls</span>
