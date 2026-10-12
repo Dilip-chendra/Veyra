@@ -9,7 +9,7 @@ import { ConversationalResponseGenerator } from "../src/lib/services/conversatio
 import { InterviewStrategyEngine } from "../src/lib/services/interviewStrategyEngine.ts";
 import { WebSocket as NodeWS } from "ws";
 
-test("Veyra AI — P0 Full Interview System Rebuild Verification", async (t) => {
+test("veyrai — P0 Full Interview System Rebuild Verification", async (t) => {
   let ephemeralToken = "";
 
   await t.test("1. Cartesia STT Ephemeral Token Generation & Scope Verification", async () => {

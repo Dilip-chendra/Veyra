@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { normalizeEmail, hashPassword, verifyPassword, createSessionToken, verifySessionToken, setSessionCookie, clearSessionCookie } from "../src/lib/auth.ts";
 import { db } from "../src/lib/db.ts";
 
-test("Veyra AI — AUTHENTICATION PERSISTENCE & CREDENTIAL NORMALIZATION SUITE", async (t) => {
+test("veyrai — AUTHENTICATION PERSISTENCE & CREDENTIAL NORMALIZATION SUITE", async (t) => {
   await t.test("1. Email Normalization Engine", () => {
     assert.equal(normalizeEmail("  TEST.User@Domain.COM  "), "test.user@domain.com");
     assert.equal(normalizeEmail("dilip.madagari@gmail.com "), "dilip.madagari@gmail.com");

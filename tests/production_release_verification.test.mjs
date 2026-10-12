@@ -9,7 +9,7 @@ import { ConversationUnderstandingService } from "../src/lib/services/conversati
 import { InterviewStrategyEngine } from "../src/lib/services/interviewStrategyEngine.ts";
 import { AIProviderRouter } from "../src/lib/services/aiProviderRouter.ts";
 
-test("Veyra AI — PRODUCTION-GRADE SYSTEM VERIFICATION SUITE", async (t) => {
+test("veyrai — PRODUCTION-GRADE SYSTEM VERIFICATION SUITE", async (t) => {
 
   // ── 1. SECURITY LOCKDOWN & ENVIRONMENT INTEGRITY ──────────────────────
   await t.test("Phase 0: Security Lockdown & Env Fail-Fast", () => {

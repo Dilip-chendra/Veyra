@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { GeminiProvider } from "../src/lib/services/geminiProvider.ts";
 
-test("Veyra AI — SECURITY, SECRET ISOLATION & GEMINI READINESS VALIDATION", async (t) => {
+test("veyrai — SECURITY, SECRET ISOLATION & GEMINI READINESS VALIDATION", async (t) => {
 
   await t.test("1. Verify No Server Secrets are Exposed via NEXT_PUBLIC_ in Source Code", () => {
     const forbiddenPublicPrefixes = [

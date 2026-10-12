@@ -11,7 +11,7 @@ export const Footer: React.FC = () => {
           <div className="col-span-2 space-y-3.5">
             <BrandLogo size={28} />
             <p className="text-slate-400 max-w-sm leading-relaxed text-xs">
-              Veyra AI is the intelligent voice-based AI interviewer. Conducting natural spoken interviews with adaptive follow-up questioning, multi-turn memory, real-time code verification, and evidence-backed candidate evaluations.
+              veyrai is the intelligent voice-based AI interviewer. Conducting natural spoken interviews with adaptive follow-up questioning, multi-turn memory, real-time code verification, and evidence-backed candidate evaluations.
             </p>
             <div className="flex items-center gap-3 pt-1 text-[11px] text-slate-500">
               <span className="flex items-center gap-1.5 text-slate-400 font-medium">
@@ -67,7 +67,7 @@ export const Footer: React.FC = () => {
           <div className="space-y-3">
             <div className="text-[11px] font-bold uppercase tracking-widest text-slate-300">Company &amp; Trust</div>
             <ul className="space-y-2">
-              <li><Link href="/about" className="hover:text-white transition-colors">About Veyra AI</Link></li>
+              <li><Link href="/about" className="hover:text-white transition-colors">About veyrai</Link></li>
               <li><Link href="/careers" className="hover:text-white transition-colors">Careers &amp; Internships</Link></li>
               <li><Link href="/pricing" className="hover:text-white transition-colors">Pricing Plans</Link></li>
               <li><Link href="/faq" className="hover:text-white transition-colors">FAQ</Link></li>
@@ -79,7 +79,7 @@ export const Footer: React.FC = () => {
         </div>
 
         <div className="pt-8 border-t border-white/5 flex flex-col sm:flex-row items-center justify-between gap-4 text-[11px] text-slate-500">
-          <div>© {new Date().getFullYear()} Veyra AI (Veyra Technologies Inc.). All rights reserved. Zero fake data policy.</div>
+          <div>© {new Date().getFullYear()} veyrai (Veyra Technologies Inc.). All rights reserved. Zero fake data policy.</div>
           <div className="flex items-center gap-4">
             <span>Sub-200ms Voice Core</span>
             <span>•</span>

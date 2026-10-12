@@ -5,16 +5,16 @@ import { Sparkles, Shield, Cpu, Brain, CheckCircle2, ArrowRight } from "lucide-r
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "About Veyra AI — Mission, Architecture & Story",
+  title: "About veyrai — Mission, Architecture & Story",
   description:
-    "Learn about Veyra AI: building the autonomous AI human interviewer platform for technical candidates and modern engineering organizations.",
+    "Learn about veyrai: building the autonomous AI human interviewer platform for technical candidates and modern engineering organizations.",
   alternates: {
     canonical: "https://veyrai.world/about",
   },
   openGraph: {
-    title: "About Veyra AI — The Human AI Interviewer",
+    title: "About veyrai — The Human AI Interviewer",
     description:
-      "Learn about Veyra AI: building the autonomous AI human interviewer platform for technical candidates and modern engineering organizations.",
+      "Learn about veyrai: building the autonomous AI human interviewer platform for technical candidates and modern engineering organizations.",
     url: "https://veyrai.world/about",
     type: "website",
   },
@@ -31,7 +31,7 @@ export default function AboutPage() {
             <Sparkles className="w-3.5 h-3.5" />
             <span>Product Mission</span>
           </div>
-          <h1 className="text-4xl sm:text-5xl font-black text-white tracking-tight">About Veyra AI</h1>
+          <h1 className="text-4xl sm:text-5xl font-black text-white tracking-tight">About veyrai</h1>
           <p className="text-base sm:text-lg text-slate-300 font-light leading-relaxed">
             Re-engineering technical interviews as genuine conversational sparring sessions.
           </p>
@@ -44,7 +44,7 @@ export default function AboutPage() {
             Most mock interview products fail because they treat an interview as a sequence of disconnected questions: &ldquo;Question 1 → answer → Question 2 → answer.&rdquo; In reality, an interview is an interactive conversational sparring session where the interviewer listens attentively, notices hesitations, probes claims, and tests the candidate&apos;s depth under pressure.
           </p>
           <p>
-            <strong>Veyra AI</strong> was engineered to build the closest practical web experience to sitting across from a seasoned engineering lead. By combining real-time streaming voice activity detection, dynamic claim cross-referencing, live Monaco code execution, and interactive system design canvases, Veyra conducts authentic technical, behavioral, and architecture interviews.
+            <strong>veyrai</strong> was engineered to build the closest practical web experience to sitting across from a seasoned engineering lead. By combining real-time streaming voice activity detection, dynamic claim cross-referencing, live Monaco code execution, and interactive system design canvases, Veyra conducts authentic technical, behavioral, and architecture interviews.
           </p>
         </div>
 
@@ -87,7 +87,7 @@ export default function AboutPage() {
               href="/signup"
               className="inline-flex items-center gap-2 px-6 py-3 rounded-xl font-bold text-xs sm:text-sm bg-indigo-600 hover:bg-indigo-500 text-white shadow-md shadow-indigo-600/30 transition-all"
             >
-              <span>Get Started With Veyra AI</span>
+              <span>Get Started With veyrai</span>
               <ArrowRight className="w-4 h-4" />
             </Link>
           </div>

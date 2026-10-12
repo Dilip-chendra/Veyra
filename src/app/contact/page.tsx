@@ -5,16 +5,16 @@ import { Sparkles, Mail, MessageSquare, Building2, Shield, ArrowRight } from "lu
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "Contact & Support — Veyra AI",
+  title: "Contact & Support — veyrai",
   description:
-    "Contact Veyra AI: candidate technical support, enterprise hiring inquiries, feedback, and platform partnerships.",
+    "Contact veyrai: candidate technical support, enterprise hiring inquiries, feedback, and platform partnerships.",
   alternates: {
     canonical: "https://veyrai.world/contact",
   },
   openGraph: {
-    title: "Contact & Support — Veyra AI Human Interviewer",
+    title: "Contact & Support — veyrai Human Interviewer",
     description:
-      "Contact Veyra AI: candidate technical support, enterprise hiring inquiries, feedback, and platform partnerships.",
+      "Contact veyrai: candidate technical support, enterprise hiring inquiries, feedback, and platform partnerships.",
     url: "https://veyrai.world/contact",
     type: "website",
   },
@@ -53,7 +53,7 @@ export default function ContactPage() {
             <span>Connect With Our Team</span>
           </div>
           <h1 className="text-4xl sm:text-5xl font-black tracking-tight leading-tight text-white">
-            Contact Veyra AI
+            Contact veyrai
           </h1>
           <p className="text-lg text-slate-300 font-light leading-relaxed">
             Have questions about our autonomous AI human interviewer platform? 
@@ -95,7 +95,7 @@ export default function ContactPage() {
 
         {/* Organization Information */}
         <div className="p-8 sm:p-10 rounded-3xl bg-white/[0.02] border border-white/10 space-y-4">
-          <h2 className="text-lg font-bold text-white">Veyra AI Headquarters &amp; Operations</h2>
+          <h2 className="text-lg font-bold text-white">veyrai Headquarters &amp; Operations</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs sm:text-sm text-slate-400 leading-relaxed">
             <div>
               <p className="text-white font-medium">Veyra Technologies Inc.</p>

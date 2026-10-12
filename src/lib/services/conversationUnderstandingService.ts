@@ -57,7 +57,7 @@ export class ConversationUnderstandingService {
       };
     }
 
-    const systemPrompt = `You are the real-time cognitive evaluation engine for Veyra AI Human Interviewer.
+    const systemPrompt = `You are the real-time cognitive evaluation engine for veyrai Human Interviewer.
 Your role is to classify the candidate's spoken utterance into precise semantic intent and meaning.
 
 CURRENT INTERVIEW CONTEXT:

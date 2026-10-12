@@ -5,16 +5,16 @@ import { Sparkles, ArrowRight, UserCheck, Mic, Brain, Code2, Award, CheckCircle2
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "How It Works — Veyra AI Human Interviewer",
+  title: "How It Works — veyrai Human Interviewer",
   description:
-    "Understand how Veyra AI works: candidate blueprint calibration, low-latency spoken voice interactions, live code execution, and evidence-backed evaluation.",
+    "Understand how veyrai works: candidate blueprint calibration, low-latency spoken voice interactions, live code execution, and evidence-backed evaluation.",
   alternates: {
     canonical: "https://veyrai.world/how-it-works",
   },
   openGraph: {
-    title: "How It Works — Veyra AI Human Interviewer",
+    title: "How It Works — veyrai Human Interviewer",
     description:
-      "Understand how Veyra AI works: candidate blueprint calibration, low-latency spoken voice interactions, live code execution, and evidence-backed evaluation.",
+      "Understand how veyrai works: candidate blueprint calibration, low-latency spoken voice interactions, live code execution, and evidence-backed evaluation.",
     url: "https://veyrai.world/how-it-works",
     type: "website",
   },
@@ -71,7 +71,7 @@ export default function HowItWorksPage() {
             <span>Under The Hood</span>
           </div>
           <h1 className="text-4xl sm:text-5xl font-black tracking-tight leading-tight text-white">
-            How Veyra AI Conducts Autonomous Human Interviews
+            How veyrai Conducts Autonomous Human Interviews
           </h1>
           <p className="text-lg text-slate-300 font-light leading-relaxed">
             From initial resume calibration to real-time voice sparring and deep code analysis, explore how Veyra delivers the most authentic technical interview simulation on the web.

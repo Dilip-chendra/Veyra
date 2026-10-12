@@ -6,14 +6,14 @@ import { JsonLd } from "@/components/seo/JsonLd";
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "Voice AI Interviewer — Real-Time Conversational Speech & Sub-200ms Latency | Veyra AI",
+  title: "Voice AI Interviewer — Real-Time Conversational Speech & Sub-200ms Latency | veyrai",
   description:
     "Experience the world's most responsive voice AI interviewer. Sub-200ms spoken latency, Cartesia streaming speech synthesis, and acoustic turn-taking for engineering interviews.",
   alternates: {
     canonical: "https://veyrai.world/voice-ai-interviewer",
   },
   openGraph: {
-    title: "Voice AI Interviewer — Real-Time Conversational Speech & Sub-200ms Latency | Veyra AI",
+    title: "Voice AI Interviewer — Real-Time Conversational Speech & Sub-200ms Latency | veyrai",
     description:
       "Experience the world's most responsive voice AI interviewer. Sub-200ms spoken latency, Cartesia streaming speech synthesis, and acoustic turn-taking for engineering interviews.",
     url: "https://veyrai.world/voice-ai-interviewer",
@@ -61,10 +61,10 @@ export default function VoiceAiInterviewerPage() {
       },
       {
         "@type": "Question",
-        "name": "What voice synthesis technology powers Veyra AI?",
+        "name": "What voice synthesis technology powers veyrai?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Veyra AI utilizes Cartesia Sonic-3.6 and Ink-2 ultra-fast streaming voice models, converting first-token text outputs directly into raw PCM audio packets over WebSockets.",
+          "text": "veyrai utilizes Cartesia Sonic-3.6 and Ink-2 ultra-fast streaming voice models, converting first-token text outputs directly into raw PCM audio packets over WebSockets.",
         },
       },
       {
@@ -100,7 +100,7 @@ export default function VoiceAiInterviewerPage() {
             Voice AI Interviewer: Sub-200ms Streaming Speech &amp; Conversational Realism
           </h1>
           <p className="text-lg text-slate-300 font-light leading-relaxed">
-            Experience conversational realism without awkward delays. Veyra AI replaces clunky chatbot prompts with streaming voice interaction powered by Cartesia Sonic-3.6, acoustic turn-taking, and active listening.
+            Experience conversational realism without awkward delays. veyrai replaces clunky chatbot prompts with streaming voice interaction powered by Cartesia Sonic-3.6, acoustic turn-taking, and active listening.
           </p>
           <div>
             <Link
@@ -128,7 +128,7 @@ export default function VoiceAiInterviewerPage() {
             </div>
 
             <div className="p-6 rounded-2xl bg-indigo-950/30 border border-indigo-500/40 space-y-3 shadow-lg shadow-indigo-500/10">
-              <span className="text-xs font-mono text-indigo-400 font-bold">Veyra AI Voice Engine</span>
+              <span className="text-xs font-mono text-indigo-400 font-bold">veyrai Voice Engine</span>
               <h3 className="text-xl font-bold text-white">Sub-200ms Streaming Audio</h3>
               <p className="text-xs text-slate-300 leading-relaxed">
                 Tokens stream directly into raw PCM audio chunks over WebSockets. The interviewer responds immediately as you finish speaking, mimicking human dialogue speed.
@@ -190,9 +190,9 @@ export default function VoiceAiInterviewerPage() {
               </p>
             </div>
             <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/10 space-y-2">
-              <h3 className="text-base font-bold text-white">What voice synthesis technology powers Veyra AI?</h3>
+              <h3 className="text-base font-bold text-white">What voice synthesis technology powers veyrai?</h3>
               <p className="text-sm text-slate-300 leading-relaxed">
-                Veyra AI utilizes Cartesia Sonic-3.6 and Ink-2 ultra-fast streaming voice models, converting first-token text outputs directly into raw PCM audio packets over WebSockets.
+                veyrai utilizes Cartesia Sonic-3.6 and Ink-2 ultra-fast streaming voice models, converting first-token text outputs directly into raw PCM audio packets over WebSockets.
               </p>
             </div>
             <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/10 space-y-2">

@@ -1,5 +1,5 @@
 /**
- * Veyra AI — Transactional Email Delivery Service
+ * veyrai — Transactional Email Delivery Service
  *
  * Handles transactional emails (password reset verification codes, interview scorecards, alerts)
  * via Resend API and extensible mailer infrastructure.
@@ -33,7 +33,7 @@ export class EmailService {
     const { to, code } = params;
     const appUrl = params.appUrl || process.env.NEXT_PUBLIC_APP_URL || "https://veyrai.world";
     const apiKey = process.env.RESEND_API_KEY?.trim();
-    const fromAddress = process.env.EMAIL_FROM?.trim() || "Veyra AI <onboarding@resend.dev>";
+    const fromAddress = process.env.EMAIL_FROM?.trim() || "veyrai <onboarding@resend.dev>";
 
     const htmlContent = `
 <!DOCTYPE html>
@@ -63,7 +63,7 @@ export class EmailService {
       <div class="brand-title">VEYRA<span class="brand-accent">.AI</span></div>
     </div>
     <h1>Reset your Veyra password</h1>
-    <p>We received a request to reset the password for your Veyra AI account associated with this email address.</p>
+    <p>We received a request to reset the password for your veyrai account associated with this email address.</p>
     
     <div class="code-box">
       <div class="code">${code}</div>
@@ -77,7 +77,7 @@ export class EmailService {
     <p>To complete your password update, return to Veyra and enter the 6-digit code above.</p>
 
     <div class="footer">
-      &copy; ${new Date().getFullYear()} Veyra AI. Autonomous Human Interview Intelligence Platform.<br>
+      &copy; ${new Date().getFullYear()} veyrai. Autonomous Human Interview Intelligence Platform.<br>
       <a href="${appUrl}" style="color: #6366f1; text-decoration: none;">veyrai.world</a>
     </div>
   </div>
@@ -95,7 +95,7 @@ This code expires in 10 minutes.
 
 If you did not request this password reset, please ignore this email. Your account remains secure.
 
-— The Veyra AI Security Team
+— The veyrai Security Team
 ${appUrl}
     `.trim();
 
@@ -137,7 +137,7 @@ ${appUrl}
         }
 
         // If custom domain is unverified, fallback to Resend verified sandbox sender
-        if (res.status === 403 && fromAddress !== "Veyra AI <onboarding@resend.dev>") {
+        if (res.status === 403 && fromAddress !== "veyrai <onboarding@resend.dev>") {
           console.log(`[EmailService] Retrying via Resend sandbox sender (onboarding@resend.dev)...`);
           const fallbackRes = await fetch("https://api.resend.com/emails", {
             method: "POST",
@@ -146,7 +146,7 @@ ${appUrl}
               "Content-Type": "application/json",
             },
             body: JSON.stringify({
-              from: "Veyra AI <onboarding@resend.dev>",
+              from: "veyrai <onboarding@resend.dev>",
               to: [to],
               subject: "Reset your Veyra password",
               html: htmlContent,

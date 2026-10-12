@@ -195,11 +195,11 @@ export async function POST(
         
         emailId = await AIProviderRouter.sendTransactionalEmail({
           to: targetEmail,
-          subject: `Veyra AI Interview Scorecard: ${interview.role}`,
+          subject: `veyrai Interview Scorecard: ${interview.role}`,
           html: `
             <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; color: #0f172a; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px;">
               <div style="border-bottom: 2px solid #6366f1; padding-bottom: 16px; margin-bottom: 20px;">
-                <h1 style="color: #4f46e5; margin: 0; font-size: 24px;">Veyra AI Interview Completed</h1>
+                <h1 style="color: #4f46e5; margin: 0; font-size: 24px;">veyrai Interview Completed</h1>
                 <p style="color: #64748b; margin: 4px 0 0 0; font-size: 14px;">Real-Time Architectural Assessment Report</p>
               </div>
 

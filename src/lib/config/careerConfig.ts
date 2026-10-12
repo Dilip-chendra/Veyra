@@ -103,7 +103,7 @@ export const SELECTION_STAGES = [
   },
   {
     stage: 3,
-    name: "Veyra AI Interview Verification",
+    name: "veyrai Interview Verification",
     summary: "Shortlisted candidates attend an adaptive technical interview conducted directly by Veyra.",
   },
   {

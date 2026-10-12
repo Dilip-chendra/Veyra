@@ -5,7 +5,7 @@ import { normalizeEmail, maskEmail, hashPassword, verifyPassword } from "../src/
 import { db } from "../src/lib/db.ts";
 import { EmailService } from "../src/lib/services/emailService.ts";
 
-test("Veyra AI — P0 PASSWORD RESET & VERIFICATION CODE VERIFICATION SUITE", async (t) => {
+test("veyrai — P0 PASSWORD RESET & VERIFICATION CODE VERIFICATION SUITE", async (t) => {
   await t.test("1. Email Masking Engine (Anti-Enumeration Privacy)", () => {
     assert.equal(maskEmail("dilip.madagari@gmail.com"), "d••••@gmail.com");
     assert.equal(maskEmail("alex.morgan@company.org"), "a••••@company.org");

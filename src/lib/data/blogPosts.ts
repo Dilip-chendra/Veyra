@@ -22,7 +22,7 @@ export const BLOG_POSTS: BlogPost[] = [
   {
     slug: "what-is-an-ai-interview",
     title: "What Is an AI Interview? How Modern AI Interviewers Evaluate Candidates in 2026",
-    metaTitle: "What Is an AI Interview? Architecture & Evaluation Explained | Veyra AI",
+    metaTitle: "What Is an AI Interview? Architecture & Evaluation Explained | veyrai",
     description: "Discover what an AI interview is, how voice-based autonomous interviewers evaluate reasoning and code in real time, and how to prepare effectively.",
     category: "Fundamentals",
     readTime: "9 min read",
@@ -69,7 +69,7 @@ An advanced AI interviewer does not evaluate you against a rigid answer key. It 
 
 ### 2. The Technical Anatomy of an AI Interviewer
 
-To understand how to succeed in an AI interview, it helps to understand what is happening under the hood. A state-of-the-art platform like Veyra AI runs a coordinated pipeline across five discrete layers:
+To understand how to succeed in an AI interview, it helps to understand what is happening under the hood. A state-of-the-art platform like veyrai runs a coordinated pipeline across five discrete layers:
 
 1. **Low-Latency Speech-to-Text (STT)**: When you speak, your analog audio is streamed via WebSocket to an ultra-low latency acoustic model (such as Cartesia Ink or Whisper Streaming) that produces timestamped phoneme and token streams with sub-80ms turnaround.
 2. **Turn-Taking & Acoustic Silence Classification**: Human conversation requires natural pacing. An intelligent interviewer must discern whether a 400ms pause means you have finished your thought or are merely pausing to think through an edge case.
@@ -122,7 +122,7 @@ A common misconception is that AI interviewers simply scan for industry buzzword
 1. **Speak Your Thoughts Aloud**: Never sit in total silence for two minutes while designing a system. Vocalize your thought process: *"I'm considering whether a message queue is necessary here or if synchronous HTTP calls would suffice..."*
 2. **Structure with Frameworks**: Use structured communication patterns (such as STAR for behavioral questions, or Scope-API-Data-Scale for system design).
 3. **Acknowledge Trade-Offs Proactively**: Don't wait for the AI to ask about edge cases. State them upfront: *"While this approach achieves O(1) lookups with a hash table, it requires O(N) auxiliary space which could be problematic under high throughput."*
-4. **Practice with Voice Tools**: Train with platforms like [Veyra AI](/ai-interviewer) to acclimate yourself to realistic turn-taking and spoken evaluation.
+4. **Practice with Voice Tools**: Train with platforms like [veyrai](/ai-interviewer) to acclimate yourself to realistic turn-taking and spoken evaluation.
     `,
     relatedSlugs: [
       "best-way-to-practice-ai-interviews",
@@ -182,7 +182,7 @@ When practicing with an AI interviewer, you have an infinite sparring partner th
 ### 2. Stage 1: Diagnostic Baseline Calibration
 
 Before attempting dozens of practice sessions, establish an unvarnished baseline:
-- Take one full-length interview session on [Veyra AI](/ai-mock-interview) across your primary discipline (e.g., Backend Systems or Fullstack Engineering).
+- Take one full-length interview session on [veyrai](/ai-mock-interview) across your primary discipline (e.g., Backend Systems or Fullstack Engineering).
 - Do not prepare special notes or cheat sheets. Treat it with authentic interview gravity.
 - Examine your evaluation dossier:
   - Did your technical depth score outpace your communication clarity?
@@ -282,7 +282,7 @@ In the final 72 hours before real interviews, conduct 2 to 3 full-length timed s
     content: `
 For over a decade, the gold standard of engineering interview preparation was the **human mock interview**: paying an engineer at Google, Meta, or Amazon between $150 and $350 per session to conduct a 45-minute practice interview and provide feedback.
 
-With the advent of autonomous conversational AI interviewers like Veyra AI, candidates now have a credible alternative. But does an AI mock interview truly replace human feedback, or does each serve a distinct purpose?
+With the advent of autonomous conversational AI interviewers like veyrai, candidates now have a credible alternative. But does an AI mock interview truly replace human feedback, or does each serve a distinct purpose?
 
 ---
 
@@ -299,7 +299,7 @@ Conversely, autonomous AI interviewers provide instantaneous availability, unifo
 
 ### 2. Head-to-Head Comparison: AI vs. Human
 
-| Feature | Human Paid Mock (Pramp / Interviewing.io) | Veyra AI Autonomous Voice Interviewer |
+| Feature | Human Paid Mock (Pramp / Interviewing.io) | veyrai Autonomous Voice Interviewer |
 | :--- | :--- | :--- |
 | **Cost Per Session** | $150 – $350 USD | Free trial (3 sessions) / ₹95 (~$1.15 USD) per session |
 | **Availability** | Requires 24h – 72h advance booking | Instant, 24/7 on-demand execution |
@@ -315,7 +315,7 @@ Conversely, autonomous AI interviewers provide instantaneous availability, unifo
 
 The cost differential represents a 100x democratization in engineering interview preparation:
 - An engineer completing 20 human mock interviews will spend roughly **$3,000 USD**.
-- The same engineer completing 20 full-length voice sessions on Veyra AI spends under **$25 USD**.
+- The same engineer completing 20 full-length voice sessions on veyrai spends under **$25 USD**.
 
 This economic reality allows candidates to adopt high-repetition training regimens that were previously accessible only to individuals with significant financial resources.
 
@@ -335,7 +335,7 @@ Furthermore, code correctness is validated via actual sandbox execution (Piston 
 
 For candidates targeting tier-1 tech companies, the most effective strategy is a **90/10 hybrid model**:
 
-1. **Use AI for 90% of your practice**: Complete 15–20 high-intensity sessions with [Veyra AI](/ai-mock-interview) to master vocal narration, eliminate verbal tics, refine system design frameworks, and build unshakable algorithmic speed.
+1. **Use AI for 90% of your practice**: Complete 15–20 high-intensity sessions with [veyrai](/ai-mock-interview) to master vocal narration, eliminate verbal tics, refine system design frameworks, and build unshakable algorithmic speed.
 2. **Use human mocks for the final 10%**: Once your AI diagnostic score consistently reaches the top 10th percentile, book 1 or 2 human mock interviews with senior industry contacts for a final sanity check and interpersonal calibration.
 
 This hybrid approach minimizes preparation expenses while maximizing candidate performance on game day.
@@ -349,7 +349,7 @@ This hybrid approach minimizes preparation expenses while maximizing candidate p
   {
     slug: "how-to-prepare-for-an-ai-ml-interview",
     title: "How to Prepare for an AI/ML Engineer Interview: Machine Learning, Transformers, and MLOps",
-    metaTitle: "How to Prepare for an AI/ML Engineer Interview | Veyra AI Guide",
+    metaTitle: "How to Prepare for an AI/ML Engineer Interview | veyrai Guide",
     description: "Comprehensive guide to passing AI and Machine Learning engineer interviews. Master transformer architectures, loss functions, training stability, and MLOps.",
     category: "AI Engineering",
     readTime: "11 min read",
@@ -431,7 +431,7 @@ In the coding round, interviewers will evaluate whether you write idiomatic tens
 
 ### 6. Simulating AI/ML Interviews with Veyra
 
-Veyra AI includes a specialized evaluation track: [AI Interview for AI/ML Engineers](/ai-interview-for-ai-ml-engineers). When you practice in this mode, our autonomous system probes your specific architectural choices, questions your loss function selection, and challenges you to justify hyperparameter configurations under realistic voice interview conditions.
+veyrai includes a specialized evaluation track: [AI Interview for AI/ML Engineers](/ai-interview-for-ai-ml-engineers). When you practice in this mode, our autonomous system probes your specific architectural choices, questions your loss function selection, and challenges you to justify hyperparameter configurations under realistic voice interview conditions.
     `,
     relatedSlugs: [
       "how-to-prepare-for-a-genai-interview",
@@ -442,7 +442,7 @@ Veyra AI includes a specialized evaluation track: [AI Interview for AI/ML Engine
   {
     slug: "how-to-prepare-for-a-genai-interview",
     title: "How to Prepare for a Generative AI & Agentic AI Interview in 2026",
-    metaTitle: "Generative AI & Agentic AI Interview Preparation Guide | Veyra AI",
+    metaTitle: "Generative AI & Agentic AI Interview Preparation Guide | veyrai",
     description: "Ace your GenAI and Agentic AI engineering interviews. Master RAG architectures, LLM fine-tuning, autonomous agent loops, prompt evaluation, and guardrails.",
     category: "AI Engineering",
     readTime: "10 min read",
@@ -524,7 +524,7 @@ A classic interview question: *"When would you fine-tune an open-source model ve
 
 ### 6. Practice Your Defenses
 
-When you practice on [Veyra AI](/ai-interview-for-ai-ml-engineers), our evaluator will probe your actual project claims. If your resume mentions building an agentic workflow or RAG pipeline, Veyra will ask you to explain your chunking boundaries, chunk overlap ratios, and embedding similarity metrics in real time.
+When you practice on [veyrai](/ai-interview-for-ai-ml-engineers), our evaluator will probe your actual project claims. If your resume mentions building an agentic workflow or RAG pipeline, Veyra will ask you to explain your chunking boundaries, chunk overlap ratios, and embedding similarity metrics in real time.
     `,
     relatedSlugs: [
       "how-to-prepare-for-an-ai-ml-interview",
@@ -563,7 +563,7 @@ When you practice on [Veyra AI](/ai-interview-for-ai-ml-engineers), our evaluato
     content: `
 Many candidates fear AI evaluation because they assume it operates as an opaque, arbitrary algorithm that penalizes candidates for minor accent variations, eye movements, or missing keywords.
 
-While early video-screening startups did rely on dubious facial emotion analysis, modern **engineering AI interviewers** have abandoned those approaches entirely. Today, platforms like Veyra AI evaluate candidates using **evidence-based rubric synthesis grounded in timestamped transcripts and verified code execution**.
+While early video-screening startups did rely on dubious facial emotion analysis, modern **engineering AI interviewers** have abandoned those approaches entirely. Today, platforms like veyrai evaluate candidates using **evidence-based rubric synthesis grounded in timestamped transcripts and verified code execution**.
 
 Here is an inside look at how AI interview scoring actually works.
 
@@ -579,7 +579,7 @@ Instead, a production evaluation engine acts as an objective, tireless scribe. I
 
 ### 2. The Multi-Dimensional Evaluation Matrix
 
-At Veyra AI, candidates are evaluated across seven core competency vectors:
+At veyrai, candidates are evaluated across seven core competency vectors:
 
 1. **Problem Decomposition & Requirements Gathering (15%)**: Did the candidate jump straight into coding, or did they clarify ambiguous constraints, edge conditions, and scale requirements?
 2. **Algorithmic Correctness & Complexity (20%)**: Did the written solution pass all unit and boundary test cases? Could the candidate accurately state time and space complexity without prompting?
@@ -618,7 +618,7 @@ In a voice-based interview, the acoustic layer provides crucial signal on candid
 
 ### 5. How to Interpret and Act on Your Diagnostic Report
 
-After completing a session on Veyra AI, your candidate dossier provides:
+After completing a session on veyrai, your candidate dossier provides:
 1. **Radar Competency Chart**: A visual breakdown showing your balance between technical implementation and communication.
 2. **Key Strengths**: Verified claims and strong engineering patterns observed.
 3. **Critical Blind Spots**: Specific topics where your explanation fell short of industry standards.
@@ -635,7 +635,7 @@ By reviewing your dossier after each practice session, you transform interview p
   {
     slug: "how-to-practice-technical-interviews-with-ai",
     title: "How to Practice Technical & Coding Interviews with an AI Interviewer",
-    metaTitle: "Practice Technical & Coding Interviews with AI | Veyra AI Guide",
+    metaTitle: "Practice Technical & Coding Interviews with AI | veyrai Guide",
     description: "Learn how to practice live coding, data structures, and system design interviews with an AI interviewer. Master verbal explanation, sandbox execution, and Big-O defense.",
     category: "Technical",
     readTime: "8 min read",
@@ -656,7 +656,7 @@ By reviewing your dossier after each practice session, you transform interview p
     tableOfContents: [
       { id: "the-silent-coder-trap", title: "1. The 'Silent Coder' Trap" },
       { id: "the-three-channel-challenge", title: "2. The Three-Channel Cognitive Challenge" },
-      { id: "how-ai-coding-interviews-work", title: "3. How Live Coding Works in Veyra AI" },
+      { id: "how-ai-coding-interviews-work", title: "3. How Live Coding Works in veyrai" },
       { id: "step-by-step-walkthrough", title: "4. Step-by-Step Coding Interview Walkthrough" },
       { id: "handling-hints-and-pushback", title: "5. How to Handle Interviewer Hints and Pushback" },
     ],
@@ -691,9 +691,9 @@ This trifecta creates immense cognitive friction if you have never practiced it 
 
 ---
 
-### 3. How Live Coding Works in Veyra AI
+### 3. How Live Coding Works in veyrai
 
-Veyra AI integrates an interactive Monaco code editor with a secure cloud execution sandbox (Piston runtime) and an autonomous voice agent:
+veyrai integrates an interactive Monaco code editor with a secure cloud execution sandbox (Piston runtime) and an autonomous voice agent:
 
 1. **Problem Briefing**: The AI interviewer verbally introduces the problem scenario and test constraints.
 2. **Verbal Clarification**: You ask questions through your microphone: *"Are negative integers allowed?"* Veyra responds verbally with clarifications.
@@ -734,7 +734,7 @@ An AI interviewer evaluates your receptivity to feedback. Showing intellectual h
   {
     slug: "ai-interview-questions",
     title: "Top 25 AI Interview Questions Asked Across Technical & Behavioral Rounds",
-    metaTitle: "Top 25 AI Interview Questions & Expert Answers | Veyra AI Guide",
+    metaTitle: "Top 25 AI Interview Questions & Expert Answers | veyrai Guide",
     description: "Curated collection of 25 top AI interview questions spanning coding, system design, behavioral, and AI/ML engineering with detailed model responses.",
     category: "Technical",
     readTime: "12 min read",
@@ -825,7 +825,7 @@ Whether you are preparing for an autonomous AI interview on Veyra or an intervie
 
 ### 5. How to Practice These Questions with Voice AI
 
-Memorizing these answers on paper will not prepare you to deliver them conversationally under pressure. Use [Veyra AI](/ai-interview-practice) to practice answering these exact questions out loud, receiving immediate feedback on your vocal clarity, structural coherence, and technical precision.
+Memorizing these answers on paper will not prepare you to deliver them conversationally under pressure. Use [veyrai](/ai-interview-practice) to practice answering these exact questions out loud, receiving immediate feedback on your vocal clarity, structural coherence, and technical precision.
     `,
     relatedSlugs: [
       "what-is-an-ai-interview",
@@ -836,7 +836,7 @@ Memorizing these answers on paper will not prepare you to deliver them conversat
   {
     slug: "common-ai-interview-mistakes",
     title: "10 Common Mistakes Candidates Make in AI Interviews (And How to Avoid Them)",
-    metaTitle: "10 Common AI Interview Mistakes & Solutions | Veyra AI",
+    metaTitle: "10 Common AI Interview Mistakes & Solutions | veyrai",
     description: "Avoid the top 10 mistakes in AI interviews. Learn why keyword stuffing fails, how to overcome silent pauses, and how to defend technical tradeoffs.",
     category: "Preparation",
     readTime: "8 min read",
@@ -868,7 +868,7 @@ Memorizing these answers on paper will not prepare you to deliver them conversat
     content: `
 As more companies incorporate AI-driven technical screenings into their hiring funnels, candidates encounter an unfamiliar interview dynamic. Many experienced engineers fail AI interviews not due to inadequate technical acumen, but because they commit simple tactical mistakes during conversational interactions.
 
-Here are the 10 most frequent mistakes observed across thousands of sessions on Veyra AI, along with actionable remedies.
+Here are the 10 most frequent mistakes observed across thousands of sessions on veyrai, along with actionable remedies.
 
 ---
 
@@ -939,7 +939,7 @@ Here are the 10 most frequent mistakes observed across thousands of sessions on 
   {
     slug: "how-voice-ai-is-changing-interview-practice",
     title: "How Voice AI Is Changing Interview Practice: Sub-200ms Latency & Conversational Realism",
-    metaTitle: "How Voice AI Is Changing Interview Practice | Veyra AI Insights",
+    metaTitle: "How Voice AI Is Changing Interview Practice | veyrai Insights",
     description: "Explore the technological breakthroughs in Voice AI interviews. Discover how sub-200ms streaming audio, acoustic turn-taking, and LLM reasoning revolutionize interview prep.",
     category: "Industry Insights",
     readTime: "9 min read",
@@ -988,7 +988,7 @@ Achieving sub-200ms voice turn-taking is therefore not merely a technical benchm
 
 ### 2. The Sub-200ms Voice Streaming Pipeline
 
-How does Veyra AI achieve instantaneous voice response times? By dismantling the traditional sequential batch pipeline (Record $\\rightarrow$ Transcribe $\\rightarrow$ LLM Generate $\\rightarrow$ Synthesize $\\rightarrow$ Play) in favor of **bidirectional streaming pipelines**:
+How does veyrai achieve instantaneous voice response times? By dismantling the traditional sequential batch pipeline (Record $\\rightarrow$ Transcribe $\\rightarrow$ LLM Generate $\\rightarrow$ Synthesize $\\rightarrow$ Play) in favor of **bidirectional streaming pipelines**:
 
 1. **Streaming Audio Input**: Raw PCM audio is streamed over WebSockets in 40ms packets.
 2. **First-Token Streaming LLM**: Rather than waiting for the complete response to generate, the LLM streams tokens immediately.
@@ -1027,7 +1027,7 @@ These nuanced voice personalities create the psychological pressure and focus re
 
 As voice AI matures, the traditional resume-screening paradigm will inevitably shift. Instead of recruiters reviewing keyword-stuffed PDFs, candidates will have the opportunity to showcase their authentic problem-solving and architectural capabilities through high-fidelity, unbiased voice interactions.
 
-Experience the future of interview preparation firsthand with [Veyra AI's Autonomous Voice Interviewer](/voice-ai-interviewer).
+Experience the future of interview preparation firsthand with [veyrai's Autonomous Voice Interviewer](/voice-ai-interviewer).
     `,
     relatedSlugs: [
       "what-is-an-ai-interview",

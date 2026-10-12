@@ -10,7 +10,7 @@ import { EvaluationService } from "../src/lib/services/evaluationService.ts";
 import { TrainingEngine } from "../src/lib/services/trainingEngine.ts";
 import { AIProviderRouter } from "../src/lib/services/aiProviderRouter.ts";
 
-test("Veyra AI — LIVE NEON POSTGRESQL & END-TO-END ADVERSARIAL CERTIFICATION", async (t) => {
+test("veyrai — LIVE NEON POSTGRESQL & END-TO-END ADVERSARIAL CERTIFICATION", async (t) => {
   const testRunId = `test_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   const candidateEmailA = `${testRunId}_candA@example.com`;
   const candidateEmailB = `${testRunId}_candB@example.com`;

@@ -6,16 +6,16 @@ import { JsonLd } from "@/components/seo/JsonLd";
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "Veyra AI Human Interviewer — Next-Gen Autonomous Voice Interviewing",
+  title: "veyrai Human Interviewer — Next-Gen Autonomous Voice Interviewing",
   description:
-    "Veyra AI is the autonomous AI human interviewer that listens, probes, and challenges you like a senior engineering leader with sub-200ms voice response times.",
+    "veyrai is the autonomous AI human interviewer that listens, probes, and challenges you like a senior engineering leader with sub-200ms voice response times.",
   alternates: {
     canonical: "https://veyrai.world/ai-interviewer",
   },
   openGraph: {
-    title: "Veyra AI Human Interviewer — Autonomous Voice Technical Interviews",
+    title: "veyrai Human Interviewer — Autonomous Voice Technical Interviews",
     description:
-      "Veyra AI is the autonomous AI human interviewer that listens, probes, and challenges you like a senior engineering leader with sub-200ms voice response times.",
+      "veyrai is the autonomous AI human interviewer that listens, probes, and challenges you like a senior engineering leader with sub-200ms voice response times.",
     url: "https://veyrai.world/ai-interviewer",
     type: "website",
   },
@@ -119,11 +119,11 @@ export default function AiInterviewerPage() {
             <span>Autonomous AI Interviewer</span>
           </div>
           <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black tracking-tight leading-[1.06] text-white">
-            Veyra AI Human Interviewer: Conversational Realism for Engineers
+            veyrai Human Interviewer: Conversational Realism for Engineers
           </h1>
           <p className="text-lg text-slate-300 font-light leading-relaxed">
             Standard interview practice tools treat candidates like test-takers completing forms. 
-            Veyra AI interviews you like an experienced human interviewer: reacting to your reasoning, 
+            veyrai interviews you like an experienced human interviewer: reacting to your reasoning, 
             questioning your assumptions, and pushing you to demonstrate true engineering depth.
           </p>
           <div className="pt-2 flex flex-wrap gap-4 items-center">
@@ -131,7 +131,7 @@ export default function AiInterviewerPage() {
               href="/signup"
               className="inline-flex items-center gap-2 px-7 py-3.5 rounded-xl font-bold text-sm bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-600/30 transition-all"
             >
-              <span>Practice With Veyra AI Now</span>
+              <span>Practice With veyrai Now</span>
               <ArrowRight className="w-4 h-4" />
             </Link>
             <Link
@@ -146,7 +146,7 @@ export default function AiInterviewerPage() {
         {/* Comparison Table */}
         <div className="space-y-6">
           <div className="space-y-2">
-            <h2 className="text-2xl sm:text-3xl font-extrabold text-white">Why Veyra AI Outperforms Legacy Tools</h2>
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-white">Why veyrai Outperforms Legacy Tools</h2>
             <p className="text-sm text-slate-400">Direct comparison against traditional mock interview chatbots.</p>
           </div>
 
@@ -156,7 +156,7 @@ export default function AiInterviewerPage() {
                 <tr className="border-b border-white/10 text-slate-400 uppercase font-mono text-[11px] tracking-wider">
                   <th className="p-4 sm:p-6">Capability</th>
                   <th className="p-4 sm:p-6 text-slate-400">Legacy Mock Bots</th>
-                  <th className="p-4 sm:p-6 text-indigo-300 bg-indigo-500/10">Veyra AI Human Interviewer</th>
+                  <th className="p-4 sm:p-6 text-indigo-300 bg-indigo-500/10">veyrai Human Interviewer</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/5">

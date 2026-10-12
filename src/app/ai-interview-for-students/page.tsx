@@ -6,16 +6,16 @@ import { JsonLd } from "@/components/seo/JsonLd";
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "AI Interview for Students & Freshers — Placement & Internship Prep | Veyra AI",
+  title: "AI Interview for Students & Freshers — Placement & Internship Prep | veyrai",
   description:
-    "Prepare for campus placements and software engineering internships with Veyra AI. Learn to defend college projects, master core CS fundamentals, and build interview confidence.",
+    "Prepare for campus placements and software engineering internships with veyrai. Learn to defend college projects, master core CS fundamentals, and build interview confidence.",
   alternates: {
     canonical: "https://veyrai.world/ai-interview-for-students",
   },
   openGraph: {
-    title: "AI Interview for Students & Freshers — Placement & Internship Prep | Veyra AI",
+    title: "AI Interview for Students & Freshers — Placement & Internship Prep | veyrai",
     description:
-      "Prepare for campus placements and software engineering internships with Veyra AI. Learn to defend college projects, master core CS fundamentals, and build interview confidence.",
+      "Prepare for campus placements and software engineering internships with veyrai. Learn to defend college projects, master core CS fundamentals, and build interview confidence.",
     url: "https://veyrai.world/ai-interview-for-students",
     type: "website",
   },
@@ -53,15 +53,15 @@ export default function AiInterviewForStudentsPage() {
     "mainEntity": [
       {
         "@type": "Question",
-        "name": "Can I practice on Veyra AI if I have zero professional experience?",
+        "name": "Can I practice on veyrai if I have zero professional experience?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Yes. Veyra AI is specifically tailored to evaluate students and freshers based on core computer science foundations, problem-solving reasoning, academic coursework, and personal project defense rather than corporate experience.",
+          "text": "Yes. veyrai is specifically tailored to evaluate students and freshers based on core computer science foundations, problem-solving reasoning, academic coursework, and personal project defense rather than corporate experience.",
         },
       },
       {
         "@type": "Question",
-        "name": "How does Veyra AI evaluate student projects?",
+        "name": "How does veyrai evaluate student projects?",
         "acceptedAnswer": {
           "@type": "Answer",
           "text": "The AI reads the projects listed on your profile or resume and asks probing questions about your exact technical contributions, technology choices, trade-offs, and how you verified your implementations.",
@@ -114,7 +114,7 @@ export default function AiInterviewForStudentsPage() {
               href="/careers"
               className="text-xs text-slate-400 hover:text-white transition-colors"
             >
-              Check Veyra AI Internship Opportunities →
+              Check veyrai Internship Opportunities →
             </Link>
           </div>
         </header>
@@ -185,13 +185,13 @@ export default function AiInterviewForStudentsPage() {
           <h2 className="text-2xl font-bold text-white">Frequently Asked Questions</h2>
           <div className="space-y-4">
             <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/10 space-y-2">
-              <h3 className="text-base font-bold text-white">Can I practice on Veyra AI if I have zero professional experience?</h3>
+              <h3 className="text-base font-bold text-white">Can I practice on veyrai if I have zero professional experience?</h3>
               <p className="text-sm text-slate-300 leading-relaxed">
-                Yes. Veyra AI is specifically tailored to evaluate students and freshers based on core computer science foundations, problem-solving reasoning, academic coursework, and personal project defense rather than corporate experience.
+                Yes. veyrai is specifically tailored to evaluate students and freshers based on core computer science foundations, problem-solving reasoning, academic coursework, and personal project defense rather than corporate experience.
               </p>
             </div>
             <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/10 space-y-2">
-              <h3 className="text-base font-bold text-white">How does Veyra AI evaluate student projects?</h3>
+              <h3 className="text-base font-bold text-white">How does veyrai evaluate student projects?</h3>
               <p className="text-sm text-slate-300 leading-relaxed">
                 The AI reads the projects listed on your profile or resume and asks probing questions about your exact technical contributions, technology choices, trade-offs, and how you verified your implementations.
               </p>

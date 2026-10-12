@@ -395,7 +395,7 @@ export class AIProviderRouter {
           Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`,
           "Content-Type": "application/json",
           "HTTP-Referer": process.env.NEXT_PUBLIC_APP_URL || "https://veyra-three-mu.vercel.app",
-          "X-Title": "Veyra AI Interviewer",
+          "X-Title": "veyrai Interviewer",
         },
         body: JSON.stringify({
           model,
@@ -813,7 +813,7 @@ export class AIProviderRouter {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        from: "Veyra AI <onboarding@resend.dev>",
+        from: "veyrai <onboarding@resend.dev>",
         to: [params.to],
         subject: params.subject,
         html: params.html,

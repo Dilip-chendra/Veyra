@@ -8,7 +8,7 @@ import { ConversationalResponseGenerator } from "../src/lib/services/conversatio
 
 const db = new PrismaClient();
 
-test("Veyra AI — Candidate Intelligence, Gap Analysis & Gym Test Suite", async (t) => {
+test("veyrai — Candidate Intelligence, Gap Analysis & Gym Test Suite", async (t) => {
   const timestamp = Date.now();
   const testEmail = `test_candidate_intel_${timestamp}@example.com`;
   let testUser = null;

@@ -6,14 +6,14 @@ import { JsonLd } from "@/components/seo/JsonLd";
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "AI Interview for AI/ML Engineers — LLMs, RAG & Foundation Models | Veyra AI",
+  title: "AI Interview for AI/ML Engineers — LLMs, RAG & Foundation Models | veyrai",
   description:
     "Prepare for Machine Learning and Generative AI interviews. Defend transformer attention, fine-tuning (LoRA), vector search, and agentic workflows under live voice evaluation.",
   alternates: {
     canonical: "https://veyrai.world/ai-interview-for-ai-ml-engineers",
   },
   openGraph: {
-    title: "AI Interview for AI/ML Engineers — LLMs, RAG & Foundation Models | Veyra AI",
+    title: "AI Interview for AI/ML Engineers — LLMs, RAG & Foundation Models | veyrai",
     description:
       "Prepare for Machine Learning and Generative AI interviews. Defend transformer attention, fine-tuning (LoRA), vector search, and agentic workflows under live voice evaluation.",
     url: "https://veyrai.world/ai-interview-for-ai-ml-engineers",

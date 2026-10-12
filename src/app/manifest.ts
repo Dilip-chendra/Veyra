@@ -2,9 +2,9 @@ import { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Veyra AI — Human AI Interviewer",
-    short_name: "Veyra AI",
-    description: "Adaptive real-time voice, coding, and system design interviews powered by Veyra AI.",
+    name: "veyrai — Human AI Interviewer",
+    short_name: "veyrai",
+    description: "Adaptive real-time voice, coding, and system design interviews powered by veyrai.",
     start_url: "/",
     display: "standalone",
     background_color: "#06070d",

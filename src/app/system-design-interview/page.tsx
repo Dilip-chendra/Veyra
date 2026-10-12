@@ -5,16 +5,16 @@ import { Sparkles, ArrowRight, Layers, Database, Cpu, Network, Shield, ArrowUpRi
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "AI System Design Interview Practice — Veyra AI",
+  title: "AI System Design Interview Practice — veyrai",
   description:
-    "Master distributed system design interviews with Veyra AI: interactive architecture whiteboard, capacity estimation, and spoken trade-off defense.",
+    "Master distributed system design interviews with veyrai: interactive architecture whiteboard, capacity estimation, and spoken trade-off defense.",
   alternates: {
     canonical: "https://veyrai.world/system-design-interview",
   },
   openGraph: {
-    title: "AI System Design Interview Practice — Veyra AI Human Interviewer",
+    title: "AI System Design Interview Practice — veyrai Human Interviewer",
     description:
-      "Master distributed system design interviews with Veyra AI: interactive architecture whiteboard, capacity estimation, and spoken trade-off defense.",
+      "Master distributed system design interviews with veyrai: interactive architecture whiteboard, capacity estimation, and spoken trade-off defense.",
     url: "https://veyrai.world/system-design-interview",
     type: "website",
   },
@@ -63,7 +63,7 @@ export default function SystemDesignInterviewPage() {
           </h1>
           <p className="text-lg text-slate-300 font-light leading-relaxed">
             System design interviews at senior and staff levels require rigorous trade-off articulation. 
-            Veyra AI challenges your architecture diagram in real time, querying your data flow, failure modes, and scalability limits.
+            veyrai challenges your architecture diagram in real time, querying your data flow, failure modes, and scalability limits.
           </p>
           <div className="flex flex-wrap items-center gap-4 pt-2">
             <Link

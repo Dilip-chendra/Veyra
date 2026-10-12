@@ -30,7 +30,7 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
         className={`shrink-0 transition-transform duration-300 group-hover:scale-105 ${iconClassName}`}
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
-        aria-label="Veyra V Logo"
+        aria-label="veyrai Logo"
       >
         <defs>
           {/* Left Wing Gradient: Luminous Periwinkle to Royal Indigo */}
@@ -89,14 +89,14 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
         />
       </svg>
 
-      {/* Styled Wordmark "VEYRA." */}
+      {/* Styled Wordmark "VEYRAI." */}
       {showWordmark && (
         <span
           className={`font-sans font-black tracking-[-0.035em] text-white flex items-baseline leading-none ${
             size >= 40 ? "text-2xl" : size >= 32 ? "text-xl" : "text-base"
           } ${wordmarkClassName}`}
         >
-          <span>VEYRA</span>
+          <span>VEYRAI</span>
           <span 
             className="inline-block rounded-full bg-[#8194F8] shrink-0 shadow-[0_0_8px_rgba(129,148,248,0.6)]"
             style={{

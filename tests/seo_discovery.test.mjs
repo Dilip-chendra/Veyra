@@ -11,7 +11,7 @@ test("SEO & Discovery: Canonical production domain is veyrai.world", () => {
   
   assert.match(layoutContent, /new URL\("https:\/\/veyrai\.world"\)/, "metadataBase must be https://veyrai.world");
   assert.match(layoutContent, /https:\/\/veyrai\.world/, "Canonical URL must reference veyrai.world");
-  assert.match(layoutContent, /Veyra AI — AI Interviewer & Interview Practice Platform/, "Default title must establish Veyra AI brand");
+  assert.match(layoutContent, /veyrai — AI Interviewer & Interview Practice Platform/, "Default title must establish veyrai brand");
 });
 
 test("SEO & Discovery: JSON-LD Schemas present for Organization, WebSite, and SoftwareApplication", () => {
@@ -19,7 +19,7 @@ test("SEO & Discovery: JSON-LD Schemas present for Organization, WebSite, and So
   const layoutContent = fs.readFileSync(layoutPath, "utf-8");
 
   assert.ok(layoutContent.includes('"@type": "Organization"'), "Must include Organization schema");
-  assert.ok(layoutContent.includes('"name": "Veyra AI"'), "Organization must be named Veyra AI");
+  assert.ok(layoutContent.includes('"name": "veyrai"'), "Organization must be named veyrai");
   assert.ok(layoutContent.includes('"@type": "WebSite"'), "Must include WebSite schema");
   assert.ok(layoutContent.includes('"@type": "SoftwareApplication"'), "Must include SoftwareApplication schema");
   assert.ok(layoutContent.includes('application/ld+json'), "Must render application/ld+json script tag");
@@ -114,11 +114,11 @@ test("SEO & Discovery: Private routes enforce robots noindex and nofollow", () =
   }
 });
 
-test("SEO & Discovery: Homepage H1 contains 'Veyra AI — The Human AI Interviewer'", () => {
+test("SEO & Discovery: Homepage H1 contains 'veyrai — The Human AI Interviewer'", () => {
   const heroPath = path.join(ROOT, "src/components/landing/HeroExperience.tsx");
   const heroContent = fs.readFileSync(heroPath, "utf-8");
 
-  assert.match(heroContent, /<h1[\s\S]*?Veyra AI — The Human AI Interviewer[\s\S]*?<\/h1>/, "H1 must contain brand title 'Veyra AI — The Human AI Interviewer'");
+  assert.match(heroContent, /<h1[\s\S]*?veyrai — The Human AI Interviewer[\s\S]*?<\/h1>/, "H1 must contain brand title 'veyrai — The Human AI Interviewer'");
 });
 
 test("SEO & Discovery: OpenGraph card exists and is non-empty", () => {

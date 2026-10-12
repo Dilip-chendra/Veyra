@@ -6,14 +6,14 @@ import { JsonLd } from "@/components/seo/JsonLd";
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "Technical AI Interview — Code, System Design & Architecture Defense | Veyra AI",
+  title: "Technical AI Interview — Code, System Design & Architecture Defense | veyrai",
   description:
     "Practice technical coding and system design interviews with an AI interviewer. Live code editor, Piston cloud execution, Big-O complexity challenge, and trade-off defense.",
   alternates: {
     canonical: "https://veyrai.world/technical-ai-interview",
   },
   openGraph: {
-    title: "Technical AI Interview — Code, System Design & Architecture Defense | Veyra AI",
+    title: "Technical AI Interview — Code, System Design & Architecture Defense | veyrai",
     description:
       "Practice technical coding and system design interviews with an AI interviewer. Live code editor, Piston cloud execution, Big-O complexity challenge, and trade-off defense.",
     url: "https://veyrai.world/technical-ai-interview",
@@ -100,7 +100,7 @@ export default function TechnicalAiInterviewPage() {
             Technical AI Interview: Code, Execute &amp; Defend Engineering Decisions
           </h1>
           <p className="text-lg text-slate-300 font-light leading-relaxed">
-            Standard LeetCode practice prepares you to type solutions in silence. Veyra AI trains you to write production code while verbally explaining algorithms, data structures, and system scalability trade-offs to senior evaluators.
+            Standard LeetCode practice prepares you to type solutions in silence. veyrai trains you to write production code while verbally explaining algorithms, data structures, and system scalability trade-offs to senior evaluators.
           </p>
           <div className="flex flex-wrap gap-4 items-center pt-2">
             <Link

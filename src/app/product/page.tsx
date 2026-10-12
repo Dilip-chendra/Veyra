@@ -5,16 +5,16 @@ import { Sparkles, ArrowRight, Mic, Code, Layers, Shield, Brain, CheckCircle2 } 
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "Product Overview — Veyra AI Human Interviewer",
+  title: "Product Overview — veyrai Human Interviewer",
   description:
-    "Explore Veyra AI: the premier autonomous AI human interviewer platform featuring sub-200ms spoken conversation, adaptive follow-ups, live coding, and evidence-backed scoring.",
+    "Explore veyrai: the premier autonomous AI human interviewer platform featuring sub-200ms spoken conversation, adaptive follow-ups, live coding, and evidence-backed scoring.",
   alternates: {
     canonical: "https://veyrai.world/product",
   },
   openGraph: {
-    title: "Veyra AI Product Overview — The Autonomous Human Interviewer",
+    title: "veyrai Product Overview — The Autonomous Human Interviewer",
     description:
-      "Explore Veyra AI: the premier autonomous AI human interviewer platform featuring sub-200ms spoken conversation, adaptive follow-ups, live coding, and evidence-backed scoring.",
+      "Explore veyrai: the premier autonomous AI human interviewer platform featuring sub-200ms spoken conversation, adaptive follow-ups, live coding, and evidence-backed scoring.",
     url: "https://veyrai.world/product",
     type: "website",
   },
@@ -35,7 +35,7 @@ export default function ProductPage() {
             The Autonomous AI Human Interviewer for Modern Engineering
           </h1>
           <p className="text-lg sm:text-xl text-slate-300 font-light leading-relaxed">
-            Veyra AI replaces passive test questionnaires with an authentic conversational interviewer. 
+            veyrai replaces passive test questionnaires with an authentic conversational interviewer. 
             It listens, interrupts, probes technical trade-offs, inspects your live code, and compiles 
             an evidence-backed scorecard cited directly from the transcript.
           </p>

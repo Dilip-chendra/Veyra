@@ -5,16 +5,16 @@ import { Sparkles, ArrowRight, BookOpen, CheckCircle2, TrendingUp, Target, Brain
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "Technical Interview Preparation Guide & Practice — Veyra AI",
+  title: "Technical Interview Preparation Guide & Practice — veyrai",
   description:
-    "Comprehensive engineering interview preparation with Veyra AI: practice coding rounds, system design defense, and behavioral leadership with immediate evidence-backed feedback.",
+    "Comprehensive engineering interview preparation with veyrai: practice coding rounds, system design defense, and behavioral leadership with immediate evidence-backed feedback.",
   alternates: {
     canonical: "https://veyrai.world/interview-prep",
   },
   openGraph: {
-    title: "Technical Interview Preparation Guide & Practice — Veyra AI Human Interviewer",
+    title: "Technical Interview Preparation Guide & Practice — veyrai Human Interviewer",
     description:
-      "Comprehensive engineering interview preparation with Veyra AI: practice coding rounds, system design defense, and behavioral leadership with immediate evidence-backed feedback.",
+      "Comprehensive engineering interview preparation with veyrai: practice coding rounds, system design defense, and behavioral leadership with immediate evidence-backed feedback.",
     url: "https://veyrai.world/interview-prep",
     type: "website",
   },
@@ -63,7 +63,7 @@ export default function InterviewPrepPage() {
           </h1>
           <p className="text-lg text-slate-300 font-light leading-relaxed">
             Stop doing passive practice problems in silence. 
-            Veyra AI puts you through realistic conversational simulations so you walk into real interviews confident, articulate, and prepared.
+            veyrai puts you through realistic conversational simulations so you walk into real interviews confident, articulate, and prepared.
           </p>
           <div className="pt-2">
             <Link
@@ -122,7 +122,7 @@ export default function InterviewPrepPage() {
         <div className="p-8 sm:p-12 rounded-3xl bg-slate-900 border border-slate-800 text-center space-y-5">
           <h2 className="text-2xl sm:text-3xl font-bold text-white">Begin Your Preparation Today</h2>
           <p className="text-sm text-slate-300 max-w-xl mx-auto">
-            Test your readiness across coding, architecture, and system engineering with Veyra AI.
+            Test your readiness across coding, architecture, and system engineering with veyrai.
           </p>
           <div className="pt-2">
             <Link

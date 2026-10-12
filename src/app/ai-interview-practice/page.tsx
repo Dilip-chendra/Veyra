@@ -6,14 +6,14 @@ import { JsonLd } from "@/components/seo/JsonLd";
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "AI Interview Practice — Deliberate Voice & Technical Interview Preparation | Veyra AI",
+  title: "AI Interview Practice — Deliberate Voice & Technical Interview Preparation | veyrai",
   description:
     "Practice coding, system design, and behavioral interviews out loud with an intelligent voice AI interviewer. Get instant feedback on your reasoning, delivery, and trade-offs.",
   alternates: {
     canonical: "https://veyrai.world/ai-interview-practice",
   },
   openGraph: {
-    title: "AI Interview Practice — Deliberate Voice & Technical Interview Preparation | Veyra AI",
+    title: "AI Interview Practice — Deliberate Voice & Technical Interview Preparation | veyrai",
     description:
       "Practice coding, system design, and behavioral interviews out loud with an intelligent voice AI interviewer. Get instant feedback on your reasoning, delivery, and trade-offs.",
     url: "https://veyrai.world/ai-interview-practice",
@@ -69,7 +69,7 @@ export default function AiInterviewPracticePage() {
       },
       {
         "@type": "Question",
-        "name": "Does Veyra AI provide coding feedback or just speech feedback?",
+        "name": "Does veyrai provide coding feedback or just speech feedback?",
         "acceptedAnswer": {
           "@type": "Answer",
           "text": "Both. Veyra provides an integrated Monaco code editor and cloud execution sandbox that runs real unit tests against your solution, while simultaneously evaluating your spoken reasoning, Big-O complexity explanation, and trade-off defense.",
@@ -100,7 +100,7 @@ export default function AiInterviewPracticePage() {
             AI Interview Practice: Master Spoken Technical &amp; System Design Interviews
           </h1>
           <p className="text-lg text-slate-300 font-light leading-relaxed">
-            Eliminate interview freeze by training in a real-time conversational arena. Veyra AI listens to your reasoning, interrogates assumptions, and scores your performance against industry engineering rubrics.
+            Eliminate interview freeze by training in a real-time conversational arena. veyrai listens to your reasoning, interrogates assumptions, and scores your performance against industry engineering rubrics.
           </p>
           <div>
             <Link
@@ -212,7 +212,7 @@ export default function AiInterviewPracticePage() {
               </p>
             </div>
             <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/10 space-y-2">
-              <h3 className="text-base font-bold text-white">Does Veyra AI provide coding feedback or just speech feedback?</h3>
+              <h3 className="text-base font-bold text-white">Does veyrai provide coding feedback or just speech feedback?</h3>
               <p className="text-sm text-slate-300 leading-relaxed">
                 Both. Veyra provides an integrated Monaco code editor and cloud execution sandbox that runs real unit tests against your solution, while simultaneously evaluating your spoken reasoning, Big-O complexity explanation, and trade-off defense.
               </p>

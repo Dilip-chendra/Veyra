@@ -6,14 +6,14 @@ import { JsonLd } from "@/components/seo/JsonLd";
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "AI Interview for Developers — Technical Rigor for Mid & Senior Engineers | Veyra AI",
+  title: "AI Interview for Developers — Technical Rigor for Mid & Senior Engineers | veyrai",
   description:
     "Interview practice designed for experienced software engineers. Defend distributed systems architectures, debug production concurrency, and master Staff-level technical rounds.",
   alternates: {
     canonical: "https://veyrai.world/ai-interview-for-developers",
   },
   openGraph: {
-    title: "AI Interview for Developers — Technical Rigor for Mid & Senior Engineers | Veyra AI",
+    title: "AI Interview for Developers — Technical Rigor for Mid & Senior Engineers | veyrai",
     description:
       "Interview practice designed for experienced software engineers. Defend distributed systems architectures, debug production concurrency, and master Staff-level technical rounds.",
     url: "https://veyrai.world/ai-interview-for-developers",
@@ -69,7 +69,7 @@ export default function AiInterviewForDevelopersPage() {
       },
       {
         "@type": "Question",
-        "name": "Does Veyra AI support system design and concurrency questions?",
+        "name": "Does veyrai support system design and concurrency questions?",
         "acceptedAnswer": {
           "@type": "Answer",
           "text": "Yes. Veyra includes dedicated tracks for distributed caching, database sharding, event-driven pipelines, deadlock prevention, and thread-safety verification in code.",
@@ -201,7 +201,7 @@ export default function AiInterviewForDevelopersPage() {
               </p>
             </div>
             <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/10 space-y-2">
-              <h3 className="text-base font-bold text-white">Does Veyra AI support system design and concurrency questions?</h3>
+              <h3 className="text-base font-bold text-white">Does veyrai support system design and concurrency questions?</h3>
               <p className="text-sm text-slate-300 leading-relaxed">
                 Yes. Veyra includes dedicated tracks for distributed caching, database sharding, event-driven pipelines, deadlock prevention, and thread-safety verification in code.
               </p>

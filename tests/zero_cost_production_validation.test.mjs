@@ -6,7 +6,7 @@ import { ConversationalResponseGenerator } from "../src/lib/services/conversatio
 import { AIProviderRouter } from "../src/lib/services/aiProviderRouter.ts";
 import { CodeExecutionService } from "../src/lib/services/codeExecutionService.ts";
 
-test("Veyra AI — ZERO-COST VERCEL PRODUCTION ARCHITECTURE VALIDATION", async (t) => {
+test("veyrai — ZERO-COST VERCEL PRODUCTION ARCHITECTURE VALIDATION", async (t) => {
 
   await t.test("1. Zero-Cost Policy Enforcement", async () => {
     assert.strictEqual(AIProviderRouter.isFreeOnly(), true, "Free-only policy should be active");

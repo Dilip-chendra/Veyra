@@ -6,14 +6,14 @@ import { JsonLd } from "@/components/seo/JsonLd";
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "AI Mock Interview Online — Full-Fidelity Spoken Technical Simulations | Veyra AI",
+  title: "AI Mock Interview Online — Full-Fidelity Spoken Technical Simulations | veyrai",
   description:
     "Simulate full 45-minute technical and behavioral mock interviews with an autonomous voice AI interviewer. Live code editor, adaptive pushback, and instant feedback reports.",
   alternates: {
     canonical: "https://veyrai.world/ai-mock-interview",
   },
   openGraph: {
-    title: "AI Mock Interview Online — Full-Fidelity Spoken Technical Simulations | Veyra AI",
+    title: "AI Mock Interview Online — Full-Fidelity Spoken Technical Simulations | veyrai",
     description:
       "Simulate full 45-minute technical and behavioral mock interviews with an autonomous voice AI interviewer. Live code editor, adaptive pushback, and instant feedback reports.",
     url: "https://veyrai.world/ai-mock-interview",
@@ -56,7 +56,7 @@ export default function AiMockInterviewPage() {
         "name": "How does an AI mock interview differ from a human peer mock interview?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Human peer mocks are unpredictable in quality, require days to schedule, cost up to $200 per session, and often produce subjective or superficial notes. Veyra AI mock interviews are available 24/7, cost a fraction of human mocks, maintain rigorous standardized engineering rubrics, and deliver immediate timestamped transcript citations.",
+          "text": "Human peer mocks are unpredictable in quality, require days to schedule, cost up to $200 per session, and often produce subjective or superficial notes. veyrai mock interviews are available 24/7, cost a fraction of human mocks, maintain rigorous standardized engineering rubrics, and deliver immediate timestamped transcript citations.",
         },
       },
       {
@@ -100,7 +100,7 @@ export default function AiMockInterviewPage() {
             AI Mock Interview Online: Experience Realistic 45-Minute Technical Screenings
           </h1>
           <p className="text-lg text-slate-300 font-light leading-relaxed">
-            Stop paying $200+ for inconsistent human mock interviews. Veyra AI provides 24/7 on-demand mock simulations with spoken dialogue, live code execution, adversarial edge-case inquiries, and comprehensive scorecards.
+            Stop paying $200+ for inconsistent human mock interviews. veyrai provides 24/7 on-demand mock simulations with spoken dialogue, live code execution, adversarial edge-case inquiries, and comprehensive scorecards.
           </p>
           <div>
             <Link
@@ -116,7 +116,7 @@ export default function AiMockInterviewPage() {
         {/* What Happens in a Simulation */}
         <section className="space-y-6">
           <h2 className="text-2xl sm:text-3xl font-extrabold text-white">
-            What Happens During a Veyra AI Mock Interview?
+            What Happens During a veyrai Mock Interview?
           </h2>
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
             <div className="p-5 rounded-2xl bg-white/[0.02] border border-white/10 space-y-2">
@@ -164,7 +164,7 @@ export default function AiMockInterviewPage() {
                 <tr>
                   <th className="p-4">Feature</th>
                   <th className="p-4 text-slate-400">Human Mock Interview (Pramp, Interviewing.io)</th>
-                  <th className="p-4 text-indigo-300 bg-indigo-500/10">Veyra AI Mock Interview</th>
+                  <th className="p-4 text-indigo-300 bg-indigo-500/10">veyrai Mock Interview</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/5 text-slate-300">
@@ -204,7 +204,7 @@ export default function AiMockInterviewPage() {
             <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/10 space-y-2">
               <h3 className="text-base font-bold text-white">How does an AI mock interview differ from a human peer mock interview?</h3>
               <p className="text-sm text-slate-300 leading-relaxed">
-                Human peer mocks are unpredictable in quality, require days to schedule, cost up to $200 per session, and often produce subjective or superficial notes. Veyra AI mock interviews are available 24/7, cost a fraction of human mocks, maintain rigorous standardized engineering rubrics, and deliver immediate timestamped transcript citations.
+                Human peer mocks are unpredictable in quality, require days to schedule, cost up to $200 per session, and often produce subjective or superficial notes. veyrai mock interviews are available 24/7, cost a fraction of human mocks, maintain rigorous standardized engineering rubrics, and deliver immediate timestamped transcript citations.
               </p>
             </div>
             <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/10 space-y-2">
