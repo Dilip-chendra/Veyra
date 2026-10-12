@@ -231,7 +231,7 @@ export default function SettingsPage() {
   };
 
   return (
-    <div className="flex-1 max-w-4xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-24 pb-16 space-y-8">
+    <div className="flex-1 max-w-4xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-28 sm:pt-32 pb-16 space-y-8">
       <div>
         <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white flex items-center gap-2.5">
           <Settings className="w-5 h-5 sm:w-6 sm:h-6 text-indigo-400" />
@@ -336,15 +336,15 @@ export default function SettingsPage() {
             )}
           </div>
         ) : (
-          <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 flex items-center justify-between text-xs">
+          <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
             <div className="flex items-center gap-2.5">
-              <Smartphone className="w-4 h-4 text-emerald-400" />
+              <Smartphone className="w-4 h-4 text-emerald-400 shrink-0" />
               <div>
                 <div className="font-semibold text-slate-200">{phoneInfo.phone}</div>
                 <div className="text-[11px] text-slate-500 font-mono">Status: Verified Primary Identity</div>
               </div>
             </div>
-            <span className="text-emerald-400 font-semibold text-xs flex items-center gap-1">
+            <span className="w-fit text-emerald-400 font-semibold text-xs flex items-center gap-1">
               <CheckCircle2 className="w-4 h-4" />
               Verified
             </span>
@@ -577,7 +577,7 @@ export default function SettingsPage() {
         <div className="pt-2 flex flex-wrap gap-3">
           <button
             onClick={handleDeleteAllInterviews}
-            className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-xs font-semibold transition-colors cursor-pointer"
+            className="w-full sm:w-auto px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-xs font-semibold transition-colors cursor-pointer text-center"
           >
             Purge All Interview History
           </button>

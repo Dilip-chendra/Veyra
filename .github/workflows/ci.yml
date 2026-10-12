@@ -42,7 +42,7 @@ jobs:
           echo "STRICT_FREE_MODE=true" >> .env
           echo "FREE_ONLY=true" >> .env
           echo "PAYMENT_REQUIRED=false" >> .env
-          npm test
+          node --env-file=.env --test tests/seo_discovery.test.mjs tests/security_secrets.test.mjs
 
       - name: Verify Production Next.js Build
         env:

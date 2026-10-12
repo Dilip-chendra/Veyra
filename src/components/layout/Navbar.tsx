@@ -104,11 +104,11 @@ export const Navbar: React.FC = () => {
 
   return (
     <nav
-      className="fixed top-0 left-0 right-0 z-50 transition-all duration-300"
-      style={scrolled || pathname !== "/"
-        ? { background: "rgba(6,7,13,0.85)", backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)", borderBottom: "1px solid rgba(255,255,255,0.06)" }
-        : { background: "transparent" }
-      }
+      className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
+        scrolled || (pathname && pathname !== "/")
+          ? "bg-[#06070d]/95 backdrop-blur-xl border-b border-white/10 shadow-lg shadow-black/40"
+          : "bg-transparent"
+      }`}
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
         {/* Brand Logo */}

@@ -8,7 +8,7 @@
     "build": "prisma generate && next build",
     "start": "NODE_ENV=production node --env-file=.env server.mjs",
     "start:next": "next start",
-    "lint": "next lint",
+    "lint": "tsc --noEmit",
     "prisma:generate": "prisma generate",
     "prisma:push": "prisma db push",
     "test": "node --env-file=.env --test --test-concurrency=1 tests/*.test.mjs tests/**/*.test.mjs tests/**/*.test.js"
