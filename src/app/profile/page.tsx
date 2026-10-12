@@ -94,7 +94,7 @@ export default function ProfilePage() {
         </div>
         <h1 className="text-3xl font-extrabold text-white tracking-tight">Candidate Profile & Interview Memory</h1>
         <p className="text-xs text-slate-400 leading-relaxed">
-          Configure your preferences once. Veyra persistently remembers your target role, seniority, preferred interviewer, and claims to automatically customize all upcoming interview sessions.
+          Configure your preferences once. Veyrai persistently remembers your target role, seniority, preferred interviewer, and claims to automatically customize all upcoming interview sessions.
         </p>
       </div>
 

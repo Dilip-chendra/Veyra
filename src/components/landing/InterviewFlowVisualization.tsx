@@ -18,7 +18,7 @@ export function InterviewFlowVisualization() {
           </span>
         </h2>
         <p className="text-slate-400 text-base sm:text-lg max-w-2xl mx-auto leading-relaxed">
-          Standard practice platforms read pre-written questions off a list. Veyra branches intelligently based on the specific architectural choices and trade-offs you articulate.
+          Standard practice platforms read pre-written questions off a list. Veyrai branches intelligently based on the specific architectural choices and trade-offs you articulate.
         </p>
       </div>
 
@@ -62,12 +62,12 @@ export function InterviewFlowVisualization() {
           </div>
         </div>
 
-        {/* Right: Veyra Branching Engine */}
+        {/* Right: Veyrai Branching Engine */}
         <div className="rounded-3xl border border-indigo-500/30 bg-gradient-to-b from-indigo-950/20 to-transparent p-8 sm:p-10 flex flex-col justify-between relative overflow-hidden shadow-2xl shadow-indigo-950/30">
           <div className="space-y-3">
             <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-widest text-indigo-400">
               <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-pulse" />
-              Dynamic Reasoning Tree (Veyra Core)
+              Dynamic Reasoning Tree (Veyrai Core)
             </div>
             <h3 className="text-2xl font-bold text-white tracking-tight">Contextual Follow-Up Branching</h3>
             <p className="text-slate-400 text-sm leading-relaxed">

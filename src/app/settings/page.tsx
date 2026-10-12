@@ -267,7 +267,7 @@ export default function SettingsPage() {
         </div>
 
         <p className="text-xs text-slate-300 leading-relaxed">
-          Veyra associates primary free interview quotas with verified mobile identities to ensure unbiased, non-transferable evaluation records.
+          Veyrai associates primary free interview quotas with verified mobile identities to ensure unbiased, non-transferable evaluation records.
         </p>
 
         {phoneMessage && (
@@ -571,7 +571,7 @@ export default function SettingsPage() {
           <span>Data Retention & Deletion Controls</span>
         </h2>
         <p className="text-xs text-slate-300 leading-relaxed">
-          Under Veyra&apos;s privacy architecture, all candidate session audio, transcripts, and claims belong exclusively to your tenant. You can purge all session data at any time.
+          Under Veyrai&apos;s privacy architecture, all candidate session audio, transcripts, and claims belong exclusively to your tenant. You can purge all session data at any time.
         </p>
 
         <div className="pt-2 flex flex-wrap gap-3">

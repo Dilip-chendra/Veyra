@@ -8,20 +8,20 @@ const inter = Inter({ subsets: ["latin"], display: "swap" });
 export const metadata: Metadata = {
   metadataBase: new URL("https://veyrai.world"),
   title: {
-    default: "veyrai — AI Interviewer & Interview Practice Platform",
-    template: "%s | veyrai",
+    default: "Veyrai — AI Interviewer & Interview Practice Platform",
+    template: "%s | Veyrai",
   },
   description:
-    "veyrai is an intelligent voice-based AI interviewer for realistic interview practice, adaptive follow-up questions, and AI-powered interview evaluation.",
+    "Veyrai is an intelligent voice-based AI interviewer for realistic interview practice, adaptive follow-up questions, and AI-powered interview evaluation.",
   keywords: [
-    "veyrai",
     "Veyrai",
+    "veyrai",
     "veyrai.world",
-    "Veyra AI",
+    "Veyrai AI",
     "Veyra",
-    "veyrai AI",
-    "veyrai interview",
-    "veyrai ai interviewer",
+    "Veyra AI",
+    "Veyrai interview",
+    "Veyrai ai interviewer",
     "AI Interview",
     "AI Interviewer",
     "AI Interview Practice",
@@ -36,9 +36,9 @@ export const metadata: Metadata = {
     "AI coding interview",
     "AI system design interview",
   ],
-  authors: [{ name: "veyrai" }],
-  creator: "veyrai",
-  publisher: "veyrai",
+  authors: [{ name: "Veyrai" }],
+  creator: "Veyrai",
+  publisher: "Veyrai",
   alternates: {
     canonical: "https://veyrai.world",
   },
@@ -46,8 +46,8 @@ export const metadata: Metadata = {
     type: "website",
     locale: "en_US",
     url: "https://veyrai.world",
-    siteName: "veyrai",
-    title: "veyrai — AI Interviewer",
+    siteName: "Veyrai",
+    title: "Veyrai — AI Interviewer",
     description:
       "Practice realistic interviews with an intelligent voice-based AI interviewer.",
     images: [
@@ -55,13 +55,13 @@ export const metadata: Metadata = {
         url: "/og-image.png",
         width: 1200,
         height: 630,
-        alt: "veyrai — AI Interviewer & Interview Practice Platform",
+        alt: "Veyrai — AI Interviewer & Interview Practice Platform",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "veyrai — AI Interviewer & Interview Practice Platform",
+    title: "Veyrai — AI Interviewer & Interview Practice Platform",
     description:
       "Practice realistic interviews with an intelligent voice-based AI interviewer. Adaptive follow-up questions, live code verification, and AI-powered evaluation.",
     images: ["/og-image.png"],
@@ -101,31 +101,31 @@ const jsonLdData = [
   {
     "@context": "https://schema.org",
     "@type": "Organization",
-    "name": "veyrai",
+    "name": "Veyrai",
     "alternateName": [
-      "Veyrai",
+      "veyrai",
+      "Veyra",
       "Veyra AI",
       "veyrai.world",
-      "Veyra",
-      "veyrai AI",
-      "veyrai Interviewer",
-      "veyrai Human Interviewer",
-      "veyrai Interview"
+      "Veyrai AI",
+      "Veyrai Interviewer",
+      "Veyrai Human Interviewer",
+      "Veyrai Interview"
     ],
     "url": "https://veyrai.world",
     "logo": "https://veyrai.world/logo.png",
     "description":
-      "veyrai is an intelligent voice-based AI interviewer for realistic interview practice, adaptive follow-up questions, and AI-powered interview evaluation.",
+      "Veyrai is an intelligent voice-based AI interviewer for realistic interview practice, adaptive follow-up questions, and AI-powered interview evaluation.",
     "email": "contact@veyrai.world"
   },
   {
     "@context": "https://schema.org",
     "@type": "WebSite",
-    "name": "veyrai",
-    "alternateName": ["Veyrai", "Veyra AI", "veyrai.world", "Veyra", "veyrai AI"],
+    "name": "Veyrai",
+    "alternateName": ["veyrai", "Veyra", "Veyra AI", "veyrai.world", "Veyrai AI"],
     "url": "https://veyrai.world",
     "description":
-      "Official website of veyrai — Intelligent voice-based AI interviewer and interview practice platform.",
+      "Official website of Veyrai — Intelligent voice-based AI interviewer and interview practice platform.",
     "potentialAction": {
       "@type": "SearchAction",
       "target": "https://veyrai.world/blog?q={search_term_string}",
@@ -135,7 +135,7 @@ const jsonLdData = [
   {
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
-    "name": "veyrai",
+    "name": "Veyrai",
     "applicationCategory": "EducationalApplication",
     "applicationSubCategory": "AI Interview Platform",
     "operatingSystem": "Web",

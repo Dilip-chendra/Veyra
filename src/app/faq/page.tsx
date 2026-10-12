@@ -5,16 +5,16 @@ import { Sparkles, ArrowRight, HelpCircle, ChevronDown } from "lucide-react";
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "Frequently Asked Questions — veyrai Human Interviewer",
+  title: "Frequently Asked Questions — Veyrai Human Interviewer",
   description:
-    "Common questions about veyrai: voice latency, supported programming languages, system design evaluations, privacy safeguards, and pricing plans.",
+    "Common questions about Veyrai: voice latency, supported programming languages, system design evaluations, privacy safeguards, and pricing plans.",
   alternates: {
     canonical: "https://veyrai.world/faq",
   },
   openGraph: {
-    title: "Frequently Asked Questions — veyrai Human Interviewer",
+    title: "Frequently Asked Questions — Veyrai Human Interviewer",
     description:
-      "Common questions about veyrai: voice latency, supported programming languages, system design evaluations, privacy safeguards, and pricing plans.",
+      "Common questions about Veyrai: voice latency, supported programming languages, system design evaluations, privacy safeguards, and pricing plans.",
     url: "https://veyrai.world/faq",
     type: "website",
   },
@@ -23,12 +23,12 @@ export const metadata: Metadata = {
 export default function FaqPage() {
   const faqs = [
     {
-      q: "What is veyrai and how is it different from other interview tools?",
-      a: "veyrai is an autonomous AI human interviewer engineered for conversational realism. Unlike traditional mock test bots that run scripted question-and-answer forms, Veyra conducts dynamic, low-latency spoken conversations. It listens attentively, asks probing follow-ups based on your specific claims, inspects live code, and compiles evidence-backed evaluations cited directly from the transcript.",
+      q: "What is Veyrai and how is it different from other interview tools?",
+      a: "Veyrai is an autonomous AI human interviewer engineered for conversational realism. Unlike traditional mock test bots that run scripted question-and-answer forms, Veyrai conducts dynamic, low-latency spoken conversations. It listens attentively, asks probing follow-ups based on your specific claims, inspects live code, and compiles evidence-backed evaluations cited directly from the transcript.",
     },
     {
       q: "How does the real-time voice system achieve low latency?",
-      a: "Veyra utilizes streaming WebSockets paired directly with Cartesia Ink-2 speech-to-text and Sonic-3.6 speech synthesis. This yields sub-200ms turn-taking latency. You can speak naturally, pause without getting cut off, and interrupt the interviewer at any point just like a real person.",
+      a: "Veyrai utilizes streaming WebSockets paired directly with Cartesia Ink-2 speech-to-text and Sonic-3.6 speech synthesis. This yields sub-200ms turn-taking latency. You can speak naturally, pause without getting cut off, and interrupt the interviewer at any point just like a real person.",
     },
     {
       q: "What programming languages are supported in the live coding arena?",
@@ -39,8 +39,8 @@ export default function FaqPage() {
       a: "Candidates can sketch architectures on an interactive canvas with microservices, databases, load balancers, and message brokers. As you construct components, the AI interviewer queries capacity limits, partitioning strategies, cache eviction, and disaster recovery.",
     },
     {
-      q: "How are candidate scores calculated? Does Veyra invent ratings?",
-      a: "Veyra adheres to a strict Zero Fake Data policy. We do not generate arbitrary single-number scores. Every evaluated competency (algorithmic efficiency, architecture depth, communication clarity, problem decomposition) links to verbatim quotes and timestamps from the interview transcript.",
+      q: "How are candidate scores calculated? Does Veyrai invent ratings?",
+      a: "Veyrai adheres to a strict Zero Fake Data policy. We do not generate arbitrary single-number scores. Every evaluated competency (algorithmic efficiency, architecture depth, communication clarity, problem decomposition) links to verbatim quotes and timestamps from the interview transcript.",
     },
     {
       q: "Is my personal data or interview audio private?",
@@ -51,8 +51,8 @@ export default function FaqPage() {
       a: "Yes. During interview configuration, you can specify your target company (e.g., Tier-1 tech, early-stage startup), seniority level (Junior, Mid, Senior, Staff, Director), and focus area (Distributed Systems, Frontend Architecture, Algorithms, Behavioral Leadership).",
     },
     {
-      q: "Is veyrai free to try?",
-      a: "Yes! Veyra offers a free tier that allows anyone to experience full voice interviews, live coding, and evidence-backed scorecards without requiring a credit card.",
+      q: "Is Veyrai free to try?",
+      a: "Yes! Veyrai offers a free tier that allows anyone to experience full voice interviews, live coding, and evidence-backed scorecards without requiring a credit card.",
     },
   ];
 
@@ -89,7 +89,7 @@ export default function FaqPage() {
             Frequently Asked Questions
           </h1>
           <p className="text-base sm:text-lg text-slate-300 font-light leading-relaxed">
-            Everything you need to know about the veyrai Human Interviewer platform, architecture, privacy, and preparation.
+            Everything you need to know about the Veyrai Human Interviewer platform, architecture, privacy, and preparation.
           </p>
         </div>
 

@@ -7,14 +7,14 @@ import { JsonLd } from "@/components/seo/JsonLd";
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "veyrai Insights & Blog — Engineering & AI Interview Intelligence",
+  title: "Veyrai Insights & Blog — Engineering & AI Interview Intelligence",
   description:
     "Authoritative guides, architectural breakdowns, and deliberate practice strategies for voice AI interviews, coding evaluations, and system design screenings.",
   alternates: {
     canonical: "https://veyrai.world/blog",
   },
   openGraph: {
-    title: "veyrai Insights & Blog — Engineering & AI Interview Intelligence",
+    title: "Veyrai Insights & Blog — Engineering & AI Interview Intelligence",
     description:
       "Authoritative guides, architectural breakdowns, and deliberate practice strategies for voice AI interviews, coding evaluations, and system design screenings.",
     url: "https://veyrai.world/blog",
@@ -48,13 +48,13 @@ export default function BlogIndexPage() {
   const blogCollectionSchema = {
     "@context": "https://schema.org",
     "@type": "CollectionPage",
-    "name": "veyrai Insights & Blog",
+    "name": "Veyrai Insights & Blog",
     "url": "https://veyrai.world/blog",
     "description":
       "Authoritative engineering articles on AI interviews, voice latency, coding evaluation rubrics, and technical preparation.",
     "publisher": {
       "@type": "Organization",
-      "name": "veyrai",
+      "name": "Veyrai",
       "url": "https://veyrai.world",
       "logo": "https://veyrai.world/logo.png",
     },
@@ -69,7 +69,7 @@ export default function BlogIndexPage() {
         <div className="max-w-3xl space-y-5">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-xs font-mono text-indigo-400">
             <BookOpen className="w-3.5 h-3.5" />
-            <span>veyrai Insights &amp; Engineering</span>
+            <span>Veyrai Insights &amp; Engineering</span>
           </div>
           <h1 className="text-4xl sm:text-5xl font-black tracking-tight leading-[1.08] text-white">
             Interview Intelligence, Voice AI &amp; Engineering Evaluation
@@ -176,7 +176,7 @@ export default function BlogIndexPage() {
             <Sparkles className="w-4 h-4" />
             <span>Targeted Interview Practice Tracks</span>
           </div>
-          <h3 className="text-xl font-bold text-white">Explore veyrai Practice Hubs</h3>
+          <h3 className="text-xl font-bold text-white">Explore Veyrai Practice Hubs</h3>
           <p className="text-sm text-slate-300 max-w-2xl">
             Dive into specialized landing pages built around your specific discipline and career stage:
           </p>

@@ -78,7 +78,7 @@ export class CodeExecutionService {
         const fnMatch = sourceCode.match(/def\s+([a-zA-Z0-9_]+)\s*\(/);
         const fnName = fnMatch ? fnMatch[1] : null;
         if (fnName) {
-          codeToExecute += "\n\n# --- Veyra Automated Test Harness ---\n";
+          codeToExecute += "\n\n# --- Veyrai Automated Test Harness ---\n";
           testCases.forEach((tc, idx) => {
             const callExpr = tc.input.includes("(") ? tc.input : `${fnName}(${tc.input})`;
             codeToExecute += `try:\n    print("__TC_${idx}__:", ${callExpr})\nexcept Exception as _e:\n    print("__TC_${idx}__:", _e)\n`;
@@ -90,7 +90,7 @@ export class CodeExecutionService {
           sourceCode.match(/(?:const|let|var)\s+([a-zA-Z0-9_]+)\s*=\s*\(/);
         const fnName = fnMatch ? fnMatch[1] : null;
         if (fnName) {
-          codeToExecute += "\n\n// --- Veyra Automated Test Harness ---\n";
+          codeToExecute += "\n\n// --- Veyrai Automated Test Harness ---\n";
           testCases.forEach((tc, idx) => {
             const callExpr = tc.input.includes("(") ? tc.input : `${fnName}(${tc.input})`;
             codeToExecute += `try {\n  console.log("__TC_${idx}__:", ${callExpr});\n} catch (_e) {\n  console.log("__TC_${idx}__:", _e);\n}\n`;

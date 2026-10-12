@@ -94,7 +94,7 @@ export async function POST(req: NextRequest) {
       maskedEmail: masked,
     });
   } catch (err: any) {
-    console.error("[Veyra Auth] Forgot password exception:", err);
+    console.error("[Veyrai Auth] Forgot password exception:", err);
     return NextResponse.json(
       { error: "Failed to process password reset request." },
       { status: 500 }

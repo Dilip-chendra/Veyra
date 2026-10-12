@@ -137,7 +137,7 @@ export async function POST(req: NextRequest) {
     res.cookies.set(cookie.name, cookie.value, cookie);
     return res;
   } catch (err: any) {
-    console.error("[Veyra Auth] Reset password error:", err);
+    console.error("[Veyrai Auth] Reset password error:", err);
     return NextResponse.json(
       { error: "Failed to reset password." },
       { status: 500 }

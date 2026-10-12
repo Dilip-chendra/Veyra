@@ -6,16 +6,16 @@ import { JsonLd } from "@/components/seo/JsonLd";
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "veyrai Human Interviewer — Next-Gen Autonomous Voice Interviewing",
+  title: "Veyrai Human Interviewer — Next-Gen Autonomous Voice Interviewing",
   description:
-    "veyrai is the autonomous AI human interviewer that listens, probes, and challenges you like a senior engineering leader with sub-200ms voice response times.",
+    "Veyrai is the autonomous AI human interviewer that listens, probes, and challenges you like a senior engineering leader with sub-200ms voice response times.",
   alternates: {
     canonical: "https://veyrai.world/ai-interviewer",
   },
   openGraph: {
-    title: "veyrai Human Interviewer — Autonomous Voice Technical Interviews",
+    title: "Veyrai Human Interviewer — Autonomous Voice Technical Interviews",
     description:
-      "veyrai is the autonomous AI human interviewer that listens, probes, and challenges you like a senior engineering leader with sub-200ms voice response times.",
+      "Veyrai is the autonomous AI human interviewer that listens, probes, and challenges you like a senior engineering leader with sub-200ms voice response times.",
     url: "https://veyrai.world/ai-interviewer",
     type: "website",
   },
@@ -83,7 +83,7 @@ export default function AiInterviewerPage() {
       },
       {
         "@type": "Question",
-        "name": "How does Veyra achieve sub-200ms voice latency?",
+        "name": "How does Veyrai achieve sub-200ms voice latency?",
         "acceptedAnswer": {
           "@type": "Answer",
           "text": "By replacing batch audio conversion pipelines with bidirectional WebSockets, streaming LLM token generation, and real-time raw PCM synthesis powered by Cartesia Sonic-3.6.",
@@ -91,10 +91,10 @@ export default function AiInterviewerPage() {
       },
       {
         "@type": "Question",
-        "name": "Does Veyra remember what I said earlier in the interview?",
+        "name": "Does Veyrai remember what I said earlier in the interview?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Yes. Veyra maintains a multi-turn conversational context graph across the entire interview session, detecting contradictions, checking resume claims, and following up on earlier statements.",
+          "text": "Yes. Veyrai maintains a multi-turn conversational context graph across the entire interview session, detecting contradictions, checking resume claims, and following up on earlier statements.",
         },
       },
     ],
@@ -119,7 +119,7 @@ export default function AiInterviewerPage() {
             <span>Autonomous AI Interviewer</span>
           </div>
           <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black tracking-tight leading-[1.06] text-white">
-            veyrai Human Interviewer: Conversational Realism for Engineers
+            Veyrai Human Interviewer: Conversational Realism for Engineers
           </h1>
           <p className="text-lg text-slate-300 font-light leading-relaxed">
             Standard interview practice tools treat candidates like test-takers completing forms. 
@@ -131,7 +131,7 @@ export default function AiInterviewerPage() {
               href="/signup"
               className="inline-flex items-center gap-2 px-7 py-3.5 rounded-xl font-bold text-sm bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-600/30 transition-all"
             >
-              <span>Practice With veyrai Now</span>
+              <span>Practice With Veyrai Now</span>
               <ArrowRight className="w-4 h-4" />
             </Link>
             <Link
@@ -146,7 +146,7 @@ export default function AiInterviewerPage() {
         {/* Comparison Table */}
         <div className="space-y-6">
           <div className="space-y-2">
-            <h2 className="text-2xl sm:text-3xl font-extrabold text-white">Why veyrai Outperforms Legacy Tools</h2>
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-white">Why Veyrai Outperforms Legacy Tools</h2>
             <p className="text-sm text-slate-400">Direct comparison against traditional mock interview chatbots.</p>
           </div>
 
@@ -227,15 +227,15 @@ export default function AiInterviewerPage() {
               </p>
             </div>
             <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/10 space-y-2">
-              <h3 className="text-base font-bold text-white">How does Veyra achieve sub-200ms voice latency?</h3>
+              <h3 className="text-base font-bold text-white">How does Veyrai achieve sub-200ms voice latency?</h3>
               <p className="text-sm text-slate-300 leading-relaxed">
                 By replacing batch audio conversion pipelines with bidirectional WebSockets, streaming LLM token generation, and real-time raw PCM synthesis powered by Cartesia Sonic-3.6.
               </p>
             </div>
             <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/10 space-y-2">
-              <h3 className="text-base font-bold text-white">Does Veyra remember what I said earlier in the interview?</h3>
+              <h3 className="text-base font-bold text-white">Does Veyrai remember what I said earlier in the interview?</h3>
               <p className="text-sm text-slate-300 leading-relaxed">
-                Yes. Veyra maintains a multi-turn conversational context graph across the entire interview session, detecting contradictions, checking resume claims, and following up on earlier statements.
+                Yes. Veyrai maintains a multi-turn conversational context graph across the entire interview session, detecting contradictions, checking resume claims, and following up on earlier statements.
               </p>
             </div>
           </div>

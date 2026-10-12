@@ -101,7 +101,7 @@ export default function PracticeHubPage() {
       <div className="space-y-2">
         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-950 border border-indigo-800/80 text-xs font-semibold text-indigo-300">
           <Zap className="w-3.5 h-3.5 text-indigo-400" />
-          <span>Veyra Interview Gym • 5-Minute Micro-Drills</span>
+          <span>Veyrai Interview Gym • 5-Minute Micro-Drills</span>
         </div>
         <h1 className="text-3xl font-extrabold text-white tracking-tight">Verbal & Technical Drill Arena</h1>
         <p className="text-xs text-slate-400">
@@ -268,7 +268,7 @@ export default function PracticeHubPage() {
                   </div>
 
                   <div className="p-4 rounded-xl bg-indigo-950/60 border border-indigo-700/60 space-y-1.5">
-                    <div className="text-[10px] font-mono text-indigo-400 uppercase">Veyra Gold-Standard Upgrade:</div>
+                    <div className="text-[10px] font-mono text-indigo-400 uppercase">Veyrai Gold-Standard Upgrade:</div>
                     <p className="text-xs text-slate-100 font-medium leading-relaxed">&ldquo;{evalResult.revisedAnswer}&rdquo;</p>
                   </div>
                 </div>

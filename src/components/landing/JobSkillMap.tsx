@@ -27,7 +27,7 @@ export function JobSkillMap() {
           </span>
         </h2>
         <p className="text-slate-400 text-base sm:text-lg max-w-2xl mx-auto leading-relaxed">
-          Paste any job description. Veyra deconstructs the role requirements, assigns interview priority weights, and creates a customized rubric.
+          Paste any job description. Veyrai deconstructs the role requirements, assigns interview priority weights, and creates a customized rubric.
         </p>
       </div>
 

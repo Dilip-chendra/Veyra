@@ -102,7 +102,7 @@ export function ReportPreview() {
     {
       day: "Day 7",
       title: "Simulated 45-Min Follow-up Calibration",
-      focus: "Veyra Live Simulation",
+      focus: "Veyrai Live Simulation",
       description: "Full rehearsal with Marcus Vance specifically testing your newly implemented fencing token architecture under simulated network latency.",
       badge: "Final Validation"
     }
@@ -130,7 +130,7 @@ export function ReportPreview() {
             </span>
           </h2>
           <p className="mt-4 text-base sm:text-lg text-slate-400 font-light leading-relaxed">
-            Within 90 seconds of your interview concluding, Veyra synthesizes every spoken sentence, 
+            Within 90 seconds of your interview concluding, Veyrai synthesizes every spoken sentence, 
             maps code assertions against industry benchmarks, and synthesizes your exact 7-day preparation trajectory.
           </p>
         </div>
@@ -306,7 +306,7 @@ export function ReportPreview() {
                       {/* Evaluator notes */}
                       <div className="bg-slate-50/70 p-4 rounded-xl border border-slate-100">
                         <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400 block mb-1 font-semibold">
-                          Veyra Autonomous Reasoning & Assessment:
+                          Veyrai Autonomous Reasoning & Assessment:
                         </span>
                         <p className="text-slate-700 leading-relaxed">
                           {turns[selectedTurn].interviewerAssessment}

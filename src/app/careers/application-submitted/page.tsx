@@ -43,7 +43,7 @@ function ApplicationSuccessContent() {
               Application received.
             </h1>
             <p className="text-base sm:text-lg text-slate-300">
-              Thank you for applying to Veyra.
+              Thank you for applying to Veyrai.
             </p>
             <p className="text-xs sm:text-sm text-slate-400 max-w-md mx-auto">
               Your product investigation has been submitted successfully to the engineering review queue.
@@ -103,7 +103,7 @@ function ApplicationSuccessContent() {
                 2
               </span>
               <div>
-                <strong className="text-white">Interview Verification:</strong> We confirm your completed Veyra interview sessions to evaluate your firsthand experience.
+                <strong className="text-white">Interview Verification:</strong> We confirm your completed Veyrai interview sessions to evaluate your firsthand experience.
               </div>
             </div>
 

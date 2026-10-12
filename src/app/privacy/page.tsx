@@ -4,16 +4,16 @@ import { Shield, Lock, Eye, Trash2 } from "lucide-react";
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "Privacy Policy & Candidate Trust — veyrai",
+  title: "Privacy Policy & Candidate Trust — Veyrai",
   description:
-    "Read the veyrai Privacy Policy: our commitment to multi-tenant database isolation, transparent media permissions, and zero public model training on candidate data.",
+    "Read the Veyrai Privacy Policy: our commitment to multi-tenant database isolation, transparent media permissions, and zero public model training on candidate data.",
   alternates: {
     canonical: "https://veyrai.world/privacy",
   },
   openGraph: {
-    title: "Privacy Policy — veyrai Human Interviewer",
+    title: "Privacy Policy — Veyrai Human Interviewer",
     description:
-      "Read the veyrai Privacy Policy: our commitment to multi-tenant database isolation, transparent media permissions, and zero public model training on candidate data.",
+      "Read the Veyrai Privacy Policy: our commitment to multi-tenant database isolation, transparent media permissions, and zero public model training on candidate data.",
     url: "https://veyrai.world/privacy",
     type: "website",
   },
@@ -39,7 +39,7 @@ export default function PrivacyPage() {
               <span>1. Complete Multi-Tenant Data Isolation</span>
             </h2>
             <p>
-              Every user on Veyra operates inside an isolated tenant boundary. Candidate A will never have visibility or access into Candidate B&apos;s resumes, transcripts, scores, video replays, or GitHub repository analyses. Authorization checks are enforced at both database and server middleware layers.
+              Every user on Veyrai operates inside an isolated tenant boundary. Candidate A will never have visibility or access into Candidate B&apos;s resumes, transcripts, scores, video replays, or GitHub repository analyses. Authorization checks are enforced at both database and server middleware layers.
             </p>
           </section>
 
@@ -69,7 +69,7 @@ export default function PrivacyPage() {
               <span>4. Zero Public Foundation Model Training</span>
             </h2>
             <p>
-              Veyra does not use candidate audio recordings, resumes, interview answers, or code submissions to train public artificial intelligence models.
+              Veyrai does not use candidate audio recordings, resumes, interview answers, or code submissions to train public artificial intelligence models.
             </p>
           </section>
         </div>

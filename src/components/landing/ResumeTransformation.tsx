@@ -30,7 +30,7 @@ export function ResumeTransformation() {
           </h2>
 
           <p className="text-slate-400 text-base leading-relaxed">
-            Every bullet point is a potential probe waiting to happen. Veyra extracts concrete technical claims, cross-checks them against the job requirements, and formulates evidence-seeking inquiries.
+            Every bullet point is a potential probe waiting to happen. Veyrai extracts concrete technical claims, cross-checks them against the job requirements, and formulates evidence-seeking inquiries.
           </p>
 
           <div className="space-y-3 pt-2">
@@ -99,7 +99,7 @@ export function ResumeTransformation() {
             </div>
 
             <div className="p-4 rounded-2xl bg-indigo-600/10 border border-indigo-500/40">
-              <div className="text-[10px] font-mono uppercase text-indigo-300 mb-1">Veyra Follow-Up Probe</div>
+              <div className="text-[10px] font-mono uppercase text-indigo-300 mb-1">Veyrai Follow-Up Probe</div>
               <p className="text-sm text-white font-medium">
                 &quot;You cited reducing p99 from 180ms to 42ms. What profiling instrumentation did you use to isolate the tail-latency culprit, and did that reduction sacrifice consistency during concurrent updates?&quot;
               </p>

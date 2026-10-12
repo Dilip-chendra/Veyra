@@ -5,16 +5,16 @@ import { Sparkles, ArrowRight, UserCheck, Mic, Brain, Code2, Award, CheckCircle2
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "How It Works — veyrai Human Interviewer",
+  title: "How It Works — Veyrai Human Interviewer",
   description:
-    "Understand how veyrai works: candidate blueprint calibration, low-latency spoken voice interactions, live code execution, and evidence-backed evaluation.",
+    "Understand how Veyrai works: candidate blueprint calibration, low-latency spoken voice interactions, live code execution, and evidence-backed evaluation.",
   alternates: {
     canonical: "https://veyrai.world/how-it-works",
   },
   openGraph: {
-    title: "How It Works — veyrai Human Interviewer",
+    title: "How It Works — Veyrai Human Interviewer",
     description:
-      "Understand how veyrai works: candidate blueprint calibration, low-latency spoken voice interactions, live code execution, and evidence-backed evaluation.",
+      "Understand how Veyrai works: candidate blueprint calibration, low-latency spoken voice interactions, live code execution, and evidence-backed evaluation.",
     url: "https://veyrai.world/how-it-works",
     type: "website",
   },
@@ -27,7 +27,7 @@ export default function HowItWorksPage() {
       icon: UserCheck,
       title: "Context & Blueprint Extraction",
       description:
-        "Upload your resume, specify your target role, level (Mid, Senior, Staff, Director), and connect GitHub repositories. Veyra extracts key achievements, architectural claims, and tech stack proficiencies to tailor an authentic interview plan.",
+        "Upload your resume, specify your target role, level (Mid, Senior, Staff, Director), and connect GitHub repositories. Veyrai extracts key achievements, architectural claims, and tech stack proficiencies to tailor an authentic interview plan.",
     },
     {
       num: "02",
@@ -35,14 +35,14 @@ export default function HowItWorksPage() {
       title: "Real-Time Spoken Dialogue",
       badge: "Sub-200ms Latency",
       description:
-        "Join the session with your microphone enabled. Veyra’s streaming voice pipeline uses Cartesia Ink-2 STT and Sonic-3.6 TTS. Speak naturally without awkward delays, and interrupt the interviewer anytime to clarify constraints.",
+        "Join the session with your microphone enabled. Veyrai’s streaming voice pipeline uses Cartesia Ink-2 STT and Sonic-3.6 TTS. Speak naturally without awkward delays, and interrupt the interviewer anytime to clarify constraints.",
     },
     {
       num: "03",
       icon: Brain,
       title: "Dynamic Conversational Branching",
       description:
-        "Veyra doesn't follow a rigid script. If you provide a shallow answer, the interviewer asks probing follow-ups. If you demonstrate deep mastery of a topic, it escalates difficulty to test boundary conditions.",
+        "Veyrai doesn't follow a rigid script. If you provide a shallow answer, the interviewer asks probing follow-ups. If you demonstrate deep mastery of a topic, it escalates difficulty to test boundary conditions.",
     },
     {
       num: "04",
@@ -71,10 +71,10 @@ export default function HowItWorksPage() {
             <span>Under The Hood</span>
           </div>
           <h1 className="text-4xl sm:text-5xl font-black tracking-tight leading-tight text-white">
-            How veyrai Conducts Autonomous Human Interviews
+            How Veyrai Conducts Autonomous Human Interviews
           </h1>
           <p className="text-lg text-slate-300 font-light leading-relaxed">
-            From initial resume calibration to real-time voice sparring and deep code analysis, explore how Veyra delivers the most authentic technical interview simulation on the web.
+            From initial resume calibration to real-time voice sparring and deep code analysis, explore how Veyrai delivers the most authentic technical interview simulation on the web.
           </p>
         </div>
 

@@ -6,14 +6,14 @@ import { JsonLd } from "@/components/seo/JsonLd";
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "Technical AI Interview — Code, System Design & Architecture Defense | veyrai",
+  title: "Technical AI Interview — Code, System Design & Architecture Defense | Veyrai",
   description:
     "Practice technical coding and system design interviews with an AI interviewer. Live code editor, Piston cloud execution, Big-O complexity challenge, and trade-off defense.",
   alternates: {
     canonical: "https://veyrai.world/technical-ai-interview",
   },
   openGraph: {
-    title: "Technical AI Interview — Code, System Design & Architecture Defense | veyrai",
+    title: "Technical AI Interview — Code, System Design & Architecture Defense | Veyrai",
     description:
       "Practice technical coding and system design interviews with an AI interviewer. Live code editor, Piston cloud execution, Big-O complexity challenge, and trade-off defense.",
     url: "https://veyrai.world/technical-ai-interview",
@@ -53,10 +53,10 @@ export default function TechnicalAiInterviewPage() {
     "mainEntity": [
       {
         "@type": "Question",
-        "name": "What programming languages are supported in Veyra technical interviews?",
+        "name": "What programming languages are supported in Veyrai technical interviews?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Veyra supports Python, TypeScript, JavaScript, Java, C++, and Go inside the integrated Monaco editor, with real-time compilation and execution via a cloud sandbox.",
+          "text": "Veyrai supports Python, TypeScript, JavaScript, Java, C++, and Go inside the integrated Monaco editor, with real-time compilation and execution via a cloud sandbox.",
         },
       },
       {
@@ -72,7 +72,7 @@ export default function TechnicalAiInterviewPage() {
         "name": "Can I practice system design diagrams and architecture?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Yes. Veyra includes an interactive system design whiteboard where you can map load balancers, caching tiers, message brokers, and databases while verbally defending trade-offs.",
+          "text": "Yes. Veyrai includes an interactive system design whiteboard where you can map load balancers, caching tiers, message brokers, and databases while verbally defending trade-offs.",
         },
       },
     ],
@@ -122,7 +122,7 @@ export default function TechnicalAiInterviewPage() {
         {/* Technical Features Grid */}
         <section className="space-y-6">
           <h2 className="text-2xl sm:text-3xl font-extrabold text-white">
-            The Veyra Technical Interview Environment
+            The Veyrai Technical Interview Environment
           </h2>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/10 space-y-3">
@@ -188,9 +188,9 @@ export default function TechnicalAiInterviewPage() {
           <h2 className="text-2xl font-bold text-white">Frequently Asked Questions</h2>
           <div className="space-y-4">
             <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/10 space-y-2">
-              <h3 className="text-base font-bold text-white">What programming languages are supported in Veyra technical interviews?</h3>
+              <h3 className="text-base font-bold text-white">What programming languages are supported in Veyrai technical interviews?</h3>
               <p className="text-sm text-slate-300 leading-relaxed">
-                Veyra supports Python, TypeScript, JavaScript, Java, C++, and Go inside the integrated Monaco editor, with real-time compilation and execution via a cloud sandbox.
+                Veyrai supports Python, TypeScript, JavaScript, Java, C++, and Go inside the integrated Monaco editor, with real-time compilation and execution via a cloud sandbox.
               </p>
             </div>
             <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/10 space-y-2">
@@ -202,7 +202,7 @@ export default function TechnicalAiInterviewPage() {
             <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/10 space-y-2">
               <h3 className="text-base font-bold text-white">Can I practice system design diagrams and architecture?</h3>
               <p className="text-sm text-slate-300 leading-relaxed">
-                Yes. Veyra includes an interactive system design whiteboard where you can map load balancers, caching tiers, message brokers, and databases while verbally defending trade-offs.
+                Yes. Veyrai includes an interactive system design whiteboard where you can map load balancers, caching tiers, message brokers, and databases while verbally defending trade-offs.
               </p>
             </div>
           </div>

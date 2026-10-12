@@ -57,7 +57,7 @@ export function InterviewTypeExplorer() {
           </span>
         </h2>
         <p className="text-slate-400 text-base sm:text-lg max-w-2xl mx-auto leading-relaxed">
-          Select an interview track to see how Veyra shifts its evaluation engine from whiteboard architectures to real-time coding execution.
+          Select an interview track to see how Veyrai shifts its evaluation engine from whiteboard architectures to real-time coding execution.
         </p>
       </div>
 

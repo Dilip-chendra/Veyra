@@ -172,7 +172,7 @@ function ForgotPasswordContent() {
             {step === 3 && "Password Updated Successfully"}
           </h1>
           <p className="text-xs text-slate-400">
-            {step === 1 && "Enter the email address associated with your Veyra account"}
+            {step === 1 && "Enter the email address associated with your Veyrai account"}
             {step === 2 && "Enter your 6-digit verification code and new password"}
             {step === 3 && "Your password has been changed. You can now sign in with your new password"}
           </p>

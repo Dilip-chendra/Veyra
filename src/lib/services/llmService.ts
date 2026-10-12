@@ -144,7 +144,7 @@ export class LLMService {
   private static async understandTurn(context: LiveTurnContext): Promise<TurnUnderstandingDecision> {
     const { AIProviderRouter } = await import("./aiProviderRouter");
 
-    const systemPrompt = `You are the real-time cognitive evaluation engine for Veyra, an adaptive AI technical interview platform.
+    const systemPrompt = `You are the real-time cognitive evaluation engine for Veyrai, an adaptive AI technical interview platform.
 Your job is to understand the candidate's spoken utterance in the context of the live technical interview and decide the exact conversational strategy.
 
 INTERVIEW CONTEXT:
@@ -311,7 +311,7 @@ Output valid JSON ONLY matching:
   ): Promise<string> {
     const { AIProviderRouter } = await import("./aiProviderRouter");
 
-    const systemPrompt = `You are ${context.interviewerName || "Elena Rostova"}, ${context.interviewerTitle || "Principal Technical Architect"} at Veyra, speaking out loud to the candidate in a live technical interview for a ${context.role} role.
+    const systemPrompt = `You are ${context.interviewerName || "Elena Rostova"}, ${context.interviewerTitle || "Principal Technical Architect"} at Veyrai, speaking out loud to the candidate in a live technical interview for a ${context.role} role.
 
 INTERVIEW CONTEXT:
 - Last Interviewer Question: "${context.lastQuestion}"

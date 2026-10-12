@@ -17,7 +17,7 @@ export function InterviewMemoryTimeline() {
           </span>
         </h2>
         <p className="text-slate-400 text-base sm:text-lg max-w-2xl mx-auto leading-relaxed">
-          Veyra remembers what you said ten minutes ago. If you make a claim in Turn 2, Veyra connects it when cross-examining your system design choices in Turn 14.
+          Veyrai remembers what you said ten minutes ago. If you make a claim in Turn 2, Veyrai connects it when cross-examining your system design choices in Turn 14.
         </p>
       </div>
 

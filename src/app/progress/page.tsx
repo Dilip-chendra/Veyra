@@ -80,7 +80,7 @@ export default function ProgressTrackerPage() {
         </div>
         <h1 className="text-3xl font-extrabold text-white tracking-tight">Candidate Intelligence & Progress</h1>
         <p className="text-xs text-slate-400">
-          Veyra learns how you interview over time. Track your verified competencies, recurring mistake elimination, and overall hiring readiness.
+          Veyrai learns how you interview over time. Track your verified competencies, recurring mistake elimination, and overall hiring readiness.
         </p>
       </div>
 

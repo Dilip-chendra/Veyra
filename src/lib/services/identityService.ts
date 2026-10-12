@@ -387,7 +387,7 @@ export class IdentityService {
         duplicatePhone: true,
         freeGranted: false,
         message:
-          "This phone number has already been associated with a Veyra account. Sign in to your existing account or contact support if you believe this is an error.",
+          "This phone number has already been associated with a Veyrai account. Sign in to your existing account or contact support if you believe this is an error.",
       };
     }, { maxWait: 10000, timeout: 30000 });
   }

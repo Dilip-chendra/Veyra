@@ -57,7 +57,7 @@ export function InterviewPaywallModal({
         key: keyId,
         amount: orderData.amount, // 9500 paise
         currency: orderData.currency || "INR",
-        name: "veyrai",
+        name: "Veyrai",
         description: "1 Full-Length AI Interview Credit",
         order_id: orderData.order_id,
         handler: async (response: {

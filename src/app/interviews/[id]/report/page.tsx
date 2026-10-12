@@ -59,7 +59,7 @@ export default function InterviewReportPage() {
     const doc = new jsPDF();
     doc.setFont("helvetica", "bold");
     doc.setFontSize(18);
-    doc.text(`Veyra Evidence-Based Scorecard: ${interview.role}`, 14, 20);
+    doc.text(`Veyrai Evidence-Based Scorecard: ${interview.role}`, 14, 20);
 
     doc.setFont("helvetica", "normal");
     doc.setFontSize(10);

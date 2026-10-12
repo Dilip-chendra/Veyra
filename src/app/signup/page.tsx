@@ -68,7 +68,7 @@ export default function SignupPage() {
           <div className="inline-flex p-3 rounded-2xl bg-indigo-600/10 border border-indigo-500/20 mb-2">
             <BrandLogo size={36} showWordmark={false} />
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-white">Create Your Veyra Account</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-white">Create Your Veyrai Account</h1>
           <p className="text-xs text-slate-400">Step across from an autonomous human interviewer</p>
         </div>
 

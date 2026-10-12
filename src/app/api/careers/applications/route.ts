@@ -118,7 +118,7 @@ export async function POST(req: Request) {
       return Response.json(
         {
           error:
-            "You already have an application associated with this email. If you need to update your application, please contact the Veyra team at careers@veyrai.world.",
+            "You already have an application associated with this email. If you need to update your application, please contact the Veyrai team at careers@veyrai.world.",
         },
         { status: 409 }
       );
@@ -180,7 +180,7 @@ export async function POST(req: Request) {
       message:
         interviewVerification === "VERIFIED"
           ? "Application received and interview requirement verified."
-          : "Application received. Interview verification is pending completion of 2 Veyra interviews.",
+          : "Application received. Interview verification is pending completion of 2 Veyrai interviews.",
     });
   } catch (err: any) {
     console.error("[CareerApplicationAPI] Submission error:", err);

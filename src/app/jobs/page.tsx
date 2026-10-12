@@ -71,7 +71,7 @@ export default function JobsPage() {
         </div>
         <h1 className="text-3xl font-extrabold text-white tracking-tight">Saved Job Targets & Blueprints</h1>
         <p className="text-xs text-slate-400">
-          Paste any authentic job description. Veyra extracts technical and behavioral competencies and synthesizes an interview blueprint.
+          Paste any authentic job description. Veyrai extracts technical and behavioral competencies and synthesizes an interview blueprint.
         </p>
       </div>
 

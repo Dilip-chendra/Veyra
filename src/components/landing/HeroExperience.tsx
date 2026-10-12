@@ -313,7 +313,7 @@ export function HeroExperience() {
             <div className="w-full min-h-[160px] sm:min-h-[200px] md:min-h-[230px] flex flex-col justify-start">
               <h1 className="text-4xl sm:text-6xl md:text-7xl font-black tracking-[-0.035em] leading-[1.04] text-white drop-shadow-[0_4px_30px_rgba(0,0,0,0.8)]">
                 <span className="block text-sm sm:text-base font-mono tracking-widest uppercase text-indigo-400 mb-3 font-bold">
-                  veyrai — The Human AI Interviewer
+                  Veyrai — The Human AI Interviewer
                 </span>
                 THE INTERVIEW <br />
                 <span className="text-transparent bg-clip-text bg-gradient-to-r from-white via-indigo-100 to-slate-400">
@@ -329,7 +329,7 @@ export function HeroExperience() {
 
             {/* Subhead with strict product philosophy */}
             <p className="mt-6 text-base sm:text-lg md:text-xl text-slate-300 font-light leading-relaxed max-w-2xl">
-              Veyra doesn&apos;t just ask questions. Veyra <strong className="text-white font-semibold underline decoration-indigo-500/50 underline-offset-4">interviews you</strong>. 
+              Veyrai doesn&apos;t just ask questions. Veyrai <strong className="text-white font-semibold underline decoration-indigo-500/50 underline-offset-4">interviews you</strong>. 
               An autonomous engineering director that inspects your actual code, listens to your architectural choices, 
               and interrogates edge cases in real time with sub-200ms voice turn latency.
             </p>

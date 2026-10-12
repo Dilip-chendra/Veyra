@@ -246,7 +246,7 @@ export default function CompanyPortalPage() {
               <input
                 type="text"
                 required
-                placeholder="e.g. Acme Technologies, Stripe, or Veyra Labs"
+                placeholder="e.g. Acme Technologies, Stripe, or Veyrai Labs"
                 value={orgNameInput}
                 onChange={(e) => setOrgNameInput(e.target.value)}
                 className="w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-xs text-slate-200 placeholder:text-slate-600 focus:outline-none focus:ring-1 focus:ring-indigo-500"

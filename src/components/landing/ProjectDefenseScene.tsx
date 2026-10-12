@@ -19,7 +19,7 @@ export function ProjectDefenseScene() {
           </span>
         </h2>
         <p className="text-slate-400 text-base sm:text-lg max-w-2xl mx-auto leading-relaxed">
-          Connect your GitHub or paste a repo URL. Veyra inspects your actual commits, framework choices, and edge cases, testing if you wrote and understand the code you claim.
+          Connect your GitHub or paste a repo URL. Veyrai inspects your actual commits, framework choices, and edge cases, testing if you wrote and understand the code you claim.
         </p>
       </div>
 

@@ -132,7 +132,7 @@ export class ConversationalResponseGenerator {
     const { understandingResult, strategyDecision } = ctx;
 
     const profile = ctx.candidateProfile;
-    const systemPrompt = `You are ${ctx.interviewerName || "Elena Rostova"}, ${ctx.interviewerTitle || "Principal Technical Architect"} at Veyra, speaking out loud in a live technical interview for a ${ctx.role} role.
+    const systemPrompt = `You are ${ctx.interviewerName || "Elena Rostova"}, ${ctx.interviewerTitle || "Principal Technical Architect"} at Veyrai, speaking out loud in a live technical interview for a ${ctx.role} role.
 
 INTERVIEW CONTEXT:
 - Active Technical Question: "${ctx.currentQuestion}"

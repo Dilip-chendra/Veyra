@@ -16,7 +16,7 @@ export class LLMProviderService {
         provider: "builtin_interview_brain",
         isConfigured: true,
         isActive: !hasOpenAI && !hasAnthropic && !hasGemini,
-        statusMessage: "Active: Veyra Autonomous Interview Brain with structured reasoning, claim cross-referencing, and adaptive follow-up engine.",
+        statusMessage: "Active: Veyrai Autonomous Interview Brain with structured reasoning, claim cross-referencing, and adaptive follow-up engine.",
       },
       {
         provider: "openai",

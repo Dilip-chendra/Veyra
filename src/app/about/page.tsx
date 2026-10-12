@@ -5,16 +5,16 @@ import { Sparkles, Shield, Cpu, Brain, CheckCircle2, ArrowRight } from "lucide-r
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "About veyrai — Mission, Architecture & Story",
+  title: "About Veyrai — Mission, Architecture & Story",
   description:
-    "Learn about veyrai: building the autonomous AI human interviewer platform for technical candidates and modern engineering organizations.",
+    "Learn about Veyrai: building the autonomous AI human interviewer platform for technical candidates and modern engineering organizations.",
   alternates: {
     canonical: "https://veyrai.world/about",
   },
   openGraph: {
-    title: "About veyrai — The Human AI Interviewer",
+    title: "About Veyrai — The Human AI Interviewer",
     description:
-      "Learn about veyrai: building the autonomous AI human interviewer platform for technical candidates and modern engineering organizations.",
+      "Learn about Veyrai: building the autonomous AI human interviewer platform for technical candidates and modern engineering organizations.",
     url: "https://veyrai.world/about",
     type: "website",
   },
@@ -31,7 +31,7 @@ export default function AboutPage() {
             <Sparkles className="w-3.5 h-3.5" />
             <span>Product Mission</span>
           </div>
-          <h1 className="text-4xl sm:text-5xl font-black text-white tracking-tight">About veyrai</h1>
+          <h1 className="text-4xl sm:text-5xl font-black text-white tracking-tight">About Veyrai</h1>
           <p className="text-base sm:text-lg text-slate-300 font-light leading-relaxed">
             Re-engineering technical interviews as genuine conversational sparring sessions.
           </p>
@@ -44,7 +44,7 @@ export default function AboutPage() {
             Most mock interview products fail because they treat an interview as a sequence of disconnected questions: &ldquo;Question 1 → answer → Question 2 → answer.&rdquo; In reality, an interview is an interactive conversational sparring session where the interviewer listens attentively, notices hesitations, probes claims, and tests the candidate&apos;s depth under pressure.
           </p>
           <p>
-            <strong>veyrai</strong> was engineered to build the closest practical web experience to sitting across from a seasoned engineering lead. By combining real-time streaming voice activity detection, dynamic claim cross-referencing, live Monaco code execution, and interactive system design canvases, Veyra conducts authentic technical, behavioral, and architecture interviews.
+            <strong>Veyrai</strong> was engineered to build the closest practical web experience to sitting across from a seasoned engineering lead. By combining real-time streaming voice activity detection, dynamic claim cross-referencing, live Monaco code execution, and interactive system design canvases, Veyrai conducts authentic technical, behavioral, and architecture interviews.
           </p>
         </div>
 
@@ -79,7 +79,7 @@ export default function AboutPage() {
         <div className="p-8 rounded-3xl bg-slate-900 border border-slate-800 space-y-4">
           <h2 className="text-lg font-bold text-white">Company Information</h2>
           <p className="text-slate-300">
-            Veyra Technologies Inc. is headquartered on the web at <a href="https://veyrai.world" className="text-indigo-400 underline underline-offset-4">veyrai.world</a>. 
+            Veyrai Technologies Inc. is headquartered on the web at <a href="https://veyrai.world" className="text-indigo-400 underline underline-offset-4">Veyrai.world</a>. 
             For inquiries, partnerships, or support, visit our <Link href="/contact" className="text-indigo-400 underline underline-offset-4">Contact page</Link> or email <span className="font-mono text-white">contact@veyrai.world</span>.
           </p>
           <div className="pt-2">
@@ -87,7 +87,7 @@ export default function AboutPage() {
               href="/signup"
               className="inline-flex items-center gap-2 px-6 py-3 rounded-xl font-bold text-xs sm:text-sm bg-indigo-600 hover:bg-indigo-500 text-white shadow-md shadow-indigo-600/30 transition-all"
             >
-              <span>Get Started With veyrai</span>
+              <span>Get Started With Veyrai</span>
               <ArrowRight className="w-4 h-4" />
             </Link>
           </div>

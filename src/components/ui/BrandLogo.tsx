@@ -9,7 +9,7 @@ export interface BrandLogoProps {
 }
 
 /**
- * Official Veyra Brand Logo & Icon Mark.
+ * Official Veyrai Brand Logo & Icon Mark.
  * Faithfully matches the exact signature folded-ribbon V silhouette
  * and dual-spectrum periwinkle-to-violet linear gradients with origami facet.
  */
@@ -30,7 +30,7 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
         className={`shrink-0 transition-transform duration-300 group-hover:scale-105 ${iconClassName}`}
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
-        aria-label="veyrai Logo"
+        aria-label="Veyrai Logo"
       >
         <defs>
           {/* Left Wing Gradient: Luminous Periwinkle to Royal Indigo */}

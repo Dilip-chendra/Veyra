@@ -4,16 +4,16 @@ import { FileText, CheckCircle2 } from "lucide-react";
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "Terms of Service — veyrai",
+  title: "Terms of Service — Veyrai",
   description:
-    "Read the Terms of Service for veyrai: terms and conditions governing the use of our autonomous AI human interviewer platform and sandbox environments.",
+    "Read the Terms of Service for Veyrai: terms and conditions governing the use of our autonomous AI human interviewer platform and sandbox environments.",
   alternates: {
     canonical: "https://veyrai.world/terms",
   },
   openGraph: {
-    title: "Terms of Service — veyrai Human Interviewer",
+    title: "Terms of Service — Veyrai Human Interviewer",
     description:
-      "Read the Terms of Service for veyrai: terms and conditions governing the use of our autonomous AI human interviewer platform and sandbox environments.",
+      "Read the Terms of Service for Veyrai: terms and conditions governing the use of our autonomous AI human interviewer platform and sandbox environments.",
     url: "https://veyrai.world/terms",
     type: "website",
   },
@@ -36,21 +36,21 @@ export default function TermsPage() {
           <section className="space-y-2">
             <h2 className="text-base font-bold text-white">1. Platform Scope &amp; Purpose</h2>
             <p>
-              Veyra provides autonomous, real-time AI human interviewer simulation for technical practice and organizational candidate evaluation assistance. The platform is designed to provide actionable evidence and structured feedback.
+              Veyrai provides autonomous, real-time AI human interviewer simulation for technical practice and organizational candidate evaluation assistance. The platform is designed to provide actionable evidence and structured feedback.
             </p>
           </section>
 
           <section className="space-y-2">
             <h2 className="text-base font-bold text-white">2. Permitted Use</h2>
             <p>
-              You agree to use Veyra in compliance with all applicable laws. You shall not attempt to reverse engineer the conversational audio pipeline, inject adversarial prompts through resumes or repositories, or overload the sandboxed code execution cluster.
+              You agree to use Veyrai in compliance with all applicable laws. You shall not attempt to reverse engineer the conversational audio pipeline, inject adversarial prompts through resumes or repositories, or overload the sandboxed code execution cluster.
             </p>
           </section>
 
           <section className="space-y-2">
             <h2 className="text-base font-bold text-white">3. Zero Fake Data Commitment</h2>
             <p>
-              Veyra commits to presenting honest evaluation metrics. We do not generate arbitrary single-number ratings without citing verbatim transcript evidence.
+              Veyrai commits to presenting honest evaluation metrics. We do not generate arbitrary single-number ratings without citing verbatim transcript evidence.
             </p>
           </section>
 

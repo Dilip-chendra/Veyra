@@ -5,16 +5,16 @@ import { Sparkles, ArrowRight, Code, Terminal, CheckCircle2, Zap, Shield, Play }
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "AI Coding Interview Practice — veyrai",
+  title: "AI Coding Interview Practice — Veyrai",
   description:
-    "Practice coding interviews with veyrai: live multi-language execution, spoken constraint clarification, complexity analysis, and edge case probing.",
+    "Practice coding interviews with Veyrai: live multi-language execution, spoken constraint clarification, complexity analysis, and edge case probing.",
   alternates: {
     canonical: "https://veyrai.world/coding-interview",
   },
   openGraph: {
-    title: "AI Coding Interview Practice — veyrai Human Interviewer",
+    title: "AI Coding Interview Practice — Veyrai Human Interviewer",
     description:
-      "Practice coding interviews with veyrai: live multi-language execution, spoken constraint clarification, complexity analysis, and edge case probing.",
+      "Practice coding interviews with Veyrai: live multi-language execution, spoken constraint clarification, complexity analysis, and edge case probing.",
     url: "https://veyrai.world/coding-interview",
     type: "website",
   },
@@ -86,7 +86,7 @@ export default function CodingInterviewPage() {
             </div>
             <h3 className="text-lg font-bold text-white">Real-Time Complexity Analysis</h3>
             <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-              Veyra analyzes your algorithmic loops, recursion depth, and memory allocations, challenging you on O(n log n) vs O(n) improvements.
+              Veyrai analyzes your algorithmic loops, recursion depth, and memory allocations, challenging you on O(n log n) vs O(n) improvements.
             </p>
           </div>
         </div>

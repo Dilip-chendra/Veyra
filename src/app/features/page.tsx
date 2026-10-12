@@ -17,16 +17,16 @@ import {
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "Features — veyrai Human Interviewer",
+  title: "Features — Veyrai Human Interviewer",
   description:
-    "Explore veyrai features: low-latency voice turn-taking, contextual memory, Monaco code editor, system design whiteboard, and evidence-backed evaluation scorecards.",
+    "Explore Veyrai features: low-latency voice turn-taking, contextual memory, Monaco code editor, system design whiteboard, and evidence-backed evaluation scorecards.",
   alternates: {
     canonical: "https://veyrai.world/features",
   },
   openGraph: {
-    title: "veyrai Features — Engineered for Conversational Realism",
+    title: "Veyrai Features — Engineered for Conversational Realism",
     description:
-      "Explore veyrai features: low-latency voice turn-taking, contextual memory, Monaco code editor, system design whiteboard, and evidence-backed evaluation scorecards.",
+      "Explore Veyrai features: low-latency voice turn-taking, contextual memory, Monaco code editor, system design whiteboard, and evidence-backed evaluation scorecards.",
     url: "https://veyrai.world/features",
     type: "website",
   },
@@ -46,7 +46,7 @@ export default function FeaturesPage() {
       title: "Dynamic Contextual Memory",
       badge: "Deep Claim Tracking",
       description:
-        "Veyra tracks claims across the entire conversation. If a candidate claims expertise in optimizing PostgreSQL query plans early on, the interviewer dynamically challenges them with real indexing and locking scenarios later.",
+        "Veyrai tracks claims across the entire conversation. If a candidate claims expertise in optimizing PostgreSQL query plans early on, the interviewer dynamically challenges them with real indexing and locking scenarios later.",
     },
     {
       icon: Code,
@@ -60,7 +60,7 @@ export default function FeaturesPage() {
       title: "Interactive System Design Canvas",
       badge: "Distributed Architecture",
       description:
-        "Drag-and-drop architecture whiteboard to design complex distributed backends. Veyra evaluates cache eviction strategies, database partitioning, API gateway design, and failure modes.",
+        "Drag-and-drop architecture whiteboard to design complex distributed backends. Veyrai evaluates cache eviction strategies, database partitioning, API gateway design, and failure modes.",
     },
     {
       icon: FileText,
@@ -89,10 +89,10 @@ export default function FeaturesPage() {
             <span>Platform Capabilities</span>
           </div>
           <h1 className="text-4xl sm:text-5xl font-black tracking-tight leading-tight text-white">
-            veyrai Features — Built for Conversational Depth &amp; Technical Rigor
+            Veyrai Features — Built for Conversational Depth &amp; Technical Rigor
           </h1>
           <p className="text-lg text-slate-300 font-light leading-relaxed">
-            Every feature in Veyra is designed to recreate the nuance, challenge, and intelligence of sitting with a senior engineering director.
+            Every feature in Veyrai is designed to recreate the nuance, challenge, and intelligence of sitting with a senior engineering director.
           </p>
         </div>
 
@@ -127,7 +127,7 @@ export default function FeaturesPage() {
         {/* CTA Banner */}
         <div className="p-8 sm:p-12 rounded-3xl bg-gradient-to-r from-indigo-950/40 via-purple-950/20 to-slate-900 border border-indigo-500/30 flex flex-col sm:flex-row items-center justify-between gap-6">
           <div className="space-y-2 text-center sm:text-left">
-            <h2 className="text-2xl font-bold text-white">Experience veyrai Firsthand</h2>
+            <h2 className="text-2xl font-bold text-white">Experience Veyrai Firsthand</h2>
             <p className="text-sm text-slate-300">Test your skills in our live voice and coding arena.</p>
           </div>
           <Link

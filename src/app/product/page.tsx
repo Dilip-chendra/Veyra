@@ -5,16 +5,16 @@ import { Sparkles, ArrowRight, Mic, Code, Layers, Shield, Brain, CheckCircle2 } 
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "Product Overview — veyrai Human Interviewer",
+  title: "Product Overview — Veyrai Human Interviewer",
   description:
-    "Explore veyrai: the premier autonomous AI human interviewer platform featuring sub-200ms spoken conversation, adaptive follow-ups, live coding, and evidence-backed scoring.",
+    "Explore Veyrai: the premier autonomous AI human interviewer platform featuring sub-200ms spoken conversation, adaptive follow-ups, live coding, and evidence-backed scoring.",
   alternates: {
     canonical: "https://veyrai.world/product",
   },
   openGraph: {
-    title: "veyrai Product Overview — The Autonomous Human Interviewer",
+    title: "Veyrai Product Overview — The Autonomous Human Interviewer",
     description:
-      "Explore veyrai: the premier autonomous AI human interviewer platform featuring sub-200ms spoken conversation, adaptive follow-ups, live coding, and evidence-backed scoring.",
+      "Explore Veyrai: the premier autonomous AI human interviewer platform featuring sub-200ms spoken conversation, adaptive follow-ups, live coding, and evidence-backed scoring.",
     url: "https://veyrai.world/product",
     type: "website",
   },
@@ -35,7 +35,7 @@ export default function ProductPage() {
             The Autonomous AI Human Interviewer for Modern Engineering
           </h1>
           <p className="text-lg sm:text-xl text-slate-300 font-light leading-relaxed">
-            veyrai replaces passive test questionnaires with an authentic conversational interviewer. 
+            Veyrai replaces passive test questionnaires with an authentic conversational interviewer. 
             It listens, interrupts, probes technical trade-offs, inspects your live code, and compiles 
             an evidence-backed scorecard cited directly from the transcript.
           </p>
@@ -81,7 +81,7 @@ export default function ProductPage() {
               </div>
               <h3 className="text-xl font-bold text-white">Contextual Memory &amp; Adaptive Branching</h3>
               <p className="text-sm text-slate-300 leading-relaxed">
-                Veyra extracts candidate profile claims, tech stacks, and career milestones. If you mention designing 
+                Veyrai extracts candidate profile claims, tech stacks, and career milestones. If you mention designing 
                 a high-throughput Kafka pipeline, the interviewer dives into partition rebalancing, backpressure, and exactly-once semantics.
               </p>
             </div>
@@ -104,7 +104,7 @@ export default function ProductPage() {
               <h3 className="text-xl font-bold text-white">System Design Canvas</h3>
               <p className="text-sm text-slate-300 leading-relaxed">
                 Interactive architecture whiteboard allowing candidates to draw microservices, message queues, caches, and database replicas. 
-                Veyra tests your distributed consensus, failover models, and scaling bottlenecks in real time.
+                Veyrai tests your distributed consensus, failover models, and scaling bottlenecks in real time.
               </p>
             </div>
           </div>
@@ -118,7 +118,7 @@ export default function ProductPage() {
           </div>
           <h2 className="text-2xl sm:text-3xl font-extrabold text-white">Zero Fake Data, Absolute Objectivity</h2>
           <p className="text-base text-slate-300 leading-relaxed max-w-3xl">
-            Generic interview tools produce arbitrary percentages with no justification. Veyra operates on strict evidentiary principles: 
+            Generic interview tools produce arbitrary percentages with no justification. Veyrai operates on strict evidentiary principles: 
             every competency score links directly to timestamped audio clips and transcript excerpts, giving candidates actionable insights and employers defensible assessment records.
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4">

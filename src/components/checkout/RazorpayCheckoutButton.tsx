@@ -111,7 +111,7 @@ export const RazorpayCheckoutButton: React.FC<RazorpayCheckoutButtonProps> = ({
         key: keyId,
         amount: orderData.amount,
         currency: orderData.currency,
-        name: "veyrai",
+        name: "Veyrai",
         description: `${planName} Subscription`,
         image: "/logo.png",
         order_id: orderData.order_id,

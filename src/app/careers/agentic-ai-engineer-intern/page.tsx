@@ -26,16 +26,16 @@ import {
 } from "@/lib/config/careerConfig";
 
 export const metadata: Metadata = {
-  title: "Agentic AI Engineer Intern at Veyra | No Experience Required",
+  title: "Agentic AI Engineer Intern at Veyrai | No Experience Required",
   description:
-    "Join Veyra as an Agentic AI Engineer Intern. Zero professional experience required. Conduct product analysis, evaluate conversational AI, and help engineer autonomous interview agents.",
+    "Join Veyrai as an Agentic AI Engineer Intern. Zero professional experience required. Conduct product analysis, evaluate conversational AI, and help engineer autonomous interview agents.",
   alternates: {
     canonical: "https://veyrai.world/careers/agentic-ai-engineer-intern",
   },
   openGraph: {
-    title: "Agentic AI Engineer Intern at Veyra | No Experience Required",
+    title: "Agentic AI Engineer Intern at Veyrai | No Experience Required",
     description:
-      "Join Veyra as an Agentic AI Engineer Intern. Zero professional experience required. Conduct product analysis, evaluate conversational AI, and help engineer autonomous interview agents.",
+      "Join Veyrai as an Agentic AI Engineer Intern. Zero professional experience required. Conduct product analysis, evaluate conversational AI, and help engineer autonomous interview agents.",
     url: "https://veyrai.world/careers/agentic-ai-engineer-intern",
     type: "website",
   },
@@ -71,7 +71,7 @@ export default function InternshipDetailPage() {
             </h1>
 
             <p className="text-base sm:text-lg text-slate-300 max-w-3xl leading-relaxed">
-              Explore Veyra as a candidate, investigate the product, evaluate conversational agent behavior, and help us engineer more adaptive, reliable AI interviewers.
+              Explore Veyrai as a candidate, investigate the product, evaluate conversational agent behavior, and help us engineer more adaptive, reliable AI interviewers.
             </p>
           </div>
 
@@ -109,7 +109,7 @@ export default function InternshipDetailPage() {
               href="/dashboard"
               className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border border-white/10 font-semibold text-sm transition-all"
             >
-              <span>Explore Veyra Platform</span>
+              <span>Explore Veyrai Platform</span>
             </Link>
           </div>
         </div>
@@ -133,7 +133,7 @@ export default function InternshipDetailPage() {
               <strong className="text-white">product intelligence</strong>.
             </p>
             <p>
-              Your primary responsibility during the selection stage is to use Veyra as a real candidate, attend interviews, and critically analyze the product from end to end.
+              Your primary responsibility during the selection stage is to use Veyrai as a real candidate, attend interviews, and critically analyze the product from end to end.
             </p>
             <p>
               After selection, your responsibilities will expand based on your demonstrated skill level:
@@ -276,7 +276,7 @@ export default function InternshipDetailPage() {
             </span>
             <h2 className="text-2xl sm:text-3xl font-bold text-white">What You Must Do Before Applying</h2>
             <p className="text-slate-400 text-sm">
-              The application itself evaluates your firsthand investigation of Veyra. Follow these 6 steps:
+              The application itself evaluates your firsthand investigation of Veyrai. Follow these 6 steps:
             </p>
           </div>
 
@@ -285,7 +285,7 @@ export default function InternshipDetailPage() {
               {
                 step: "01",
                 title: "Create Your Profile",
-                text: "Sign up for Veyra and complete your candidate profile, target roles, and resume details.",
+                text: "Sign up for Veyrai and complete your candidate profile, target roles, and resume details.",
               },
               {
                 step: "02",
@@ -305,7 +305,7 @@ export default function InternshipDetailPage() {
               {
                 step: "05",
                 title: "Analyze Root Causes",
-                text: "Document what happened, why it matters, who is affected, and what Veyra should do instead.",
+                text: "Document what happened, why it matters, who is affected, and what Veyrai should do instead.",
               },
               {
                 step: "06",
@@ -416,7 +416,7 @@ export default function InternshipDetailPage() {
           <div className="space-y-1 text-center sm:text-left">
             <h3 className="text-xl font-bold text-white">Ready to submit your investigation?</h3>
             <p className="text-xs text-slate-300">
-              Complete your Veyra interviews and share your insights.
+              Complete your Veyrai interviews and share your insights.
             </p>
           </div>
 

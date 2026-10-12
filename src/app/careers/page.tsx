@@ -17,16 +17,16 @@ import {
 import { CAREER_CONFIG, SELECTION_STAGES } from "@/lib/config/careerConfig";
 
 export const metadata: Metadata = {
-  title: "Careers at Veyra — Build the Future of AI Interviews",
+  title: "Careers at Veyrai — Build the Future of AI Interviews",
   description:
-    "Join Veyra and work on agentic AI, conversational intelligence, AI evaluation and the future of intelligent interviews.",
+    "Join Veyrai and work on agentic AI, conversational intelligence, AI evaluation and the future of intelligent interviews.",
   alternates: {
     canonical: "https://veyrai.world/careers",
   },
   openGraph: {
-    title: "Careers at Veyra — Build the Future of AI Interviews",
+    title: "Careers at Veyrai — Build the Future of AI Interviews",
     description:
-      "Join Veyra and work on agentic AI, conversational intelligence, AI evaluation and the future of intelligent interviews.",
+      "Join Veyrai and work on agentic AI, conversational intelligence, AI evaluation and the future of intelligent interviews.",
     url: "https://veyrai.world/careers",
     type: "website",
   },
@@ -46,7 +46,7 @@ export default function CareersPage() {
         <div className="space-y-6 max-w-4xl">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
             <Sparkles className="w-3.5 h-3.5" />
-            <span>CAREERS AT VEYRA • AGENTIC AI INITIATIVE</span>
+            <span>CAREERS AT VEYRAI • AGENTIC AI INITIATIVE</span>
           </div>
 
           <h1 className="text-4xl sm:text-6xl font-bold tracking-tight text-white leading-[1.1]">
@@ -54,7 +54,7 @@ export default function CareersPage() {
           </h1>
 
           <p className="text-lg sm:text-xl text-slate-300 leading-relaxed max-w-3xl">
-            Join Veyra as an Agentic AI Engineer Intern and help us discover how an AI interviewer can become more adaptive, reliable, and human.
+            Join Veyrai as an Agentic AI Engineer Intern and help us discover how an AI interviewer can become more adaptive, reliable, and human.
           </p>
 
           {/* Hero Metadata Badges */}
@@ -102,13 +102,13 @@ export default function CareersPage() {
             </div>
             <div className="lg:col-span-7 space-y-5 text-slate-300 leading-relaxed text-base">
               <p>
-                Veyra is building a new generation of AI-powered interviewing systems.
+                Veyrai is building a new generation of AI-powered interviewing systems.
               </p>
               <p>
                 We&apos;re looking for curious engineers who don&apos;t just use software — they investigate it.
               </p>
               <p>
-                As an Agentic AI Engineer Intern, you&apos;ll explore Veyra from the perspective of a real user, identify meaningful problems, understand why they happen, and think about how intelligent systems can solve them.
+                As an Agentic AI Engineer Intern, you&apos;ll explore Veyrai from the perspective of a real user, identify meaningful problems, understand why they happen, and think about how intelligent systems can solve them.
               </p>
               <p className="text-slate-200 font-medium">
                 You don&apos;t need years of experience. You need curiosity, technical thinking, and the ability to look at a system and ask:
@@ -316,7 +316,7 @@ export default function CareersPage() {
               Ready to investigate?
             </h2>
             <p className="text-slate-300 text-sm sm:text-base max-w-2xl mx-auto leading-relaxed">
-              Complete two Veyra interviews. Explore the system. Find what others miss. Show us how you think.
+              Complete two Veyrai interviews. Explore the system. Find what others miss. Show us how you think.
             </p>
             <div className="flex flex-wrap items-center justify-center gap-4 pt-2">
               <Link
@@ -330,7 +330,7 @@ export default function CareersPage() {
                 href="/dashboard"
                 className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border border-white/10 font-semibold text-sm transition-all"
               >
-                <span>Explore Veyra First</span>
+                <span>Explore Veyrai First</span>
               </Link>
             </div>
           </div>

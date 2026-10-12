@@ -5,16 +5,16 @@ import { Sparkles, ArrowRight, BookOpen, CheckCircle2, TrendingUp, Target, Brain
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "Technical Interview Preparation Guide & Practice — veyrai",
+  title: "Technical Interview Preparation Guide & Practice — Veyrai",
   description:
-    "Comprehensive engineering interview preparation with veyrai: practice coding rounds, system design defense, and behavioral leadership with immediate evidence-backed feedback.",
+    "Comprehensive engineering interview preparation with Veyrai: practice coding rounds, system design defense, and behavioral leadership with immediate evidence-backed feedback.",
   alternates: {
     canonical: "https://veyrai.world/interview-prep",
   },
   openGraph: {
-    title: "Technical Interview Preparation Guide & Practice — veyrai Human Interviewer",
+    title: "Technical Interview Preparation Guide & Practice — Veyrai Human Interviewer",
     description:
-      "Comprehensive engineering interview preparation with veyrai: practice coding rounds, system design defense, and behavioral leadership with immediate evidence-backed feedback.",
+      "Comprehensive engineering interview preparation with Veyrai: practice coding rounds, system design defense, and behavioral leadership with immediate evidence-backed feedback.",
     url: "https://veyrai.world/interview-prep",
     type: "website",
   },
@@ -26,13 +26,13 @@ export default function InterviewPrepPage() {
       icon: Target,
       title: "1. Spoken Technical Articulation",
       description:
-        "The number one reason candidates fail technical rounds is not knowing how to speak while thinking. Veyra trains you to communicate assumptions, outline solutions before writing code, and speak clearly under time pressure.",
+        "The number one reason candidates fail technical rounds is not knowing how to speak while thinking. Veyrai trains you to communicate assumptions, outline solutions before writing code, and speak clearly under time pressure.",
     },
     {
       icon: Brain,
       title: "2. Algorithmic Depth & Defense",
       description:
-        "Beyond memorizing patterns, Veyra challenges your logic. When you write a solution, the AI interviewer probes boundary conditions, empty inputs, duplicate keys, and memory tradeoffs.",
+        "Beyond memorizing patterns, Veyrai challenges your logic. When you write a solution, the AI interviewer probes boundary conditions, empty inputs, duplicate keys, and memory tradeoffs.",
     },
     {
       icon: BookOpen,
@@ -112,7 +112,7 @@ export default function InterviewPrepPage() {
           </div>
           <h2 className="text-2xl font-bold text-white">Instant Feedback &amp; 5-Part Remediation</h2>
           <p className="text-sm sm:text-base text-slate-300 leading-relaxed max-w-3xl">
-            After every interview session, Veyra generates a detailed scorecard citing your exact spoken words, 
+            After every interview session, Veyrai generates a detailed scorecard citing your exact spoken words, 
             pointing out moments of hesitation or conceptual gaps, and assembling a customized 5-part study schedule 
             to help you improve fast.
           </p>
@@ -122,7 +122,7 @@ export default function InterviewPrepPage() {
         <div className="p-8 sm:p-12 rounded-3xl bg-slate-900 border border-slate-800 text-center space-y-5">
           <h2 className="text-2xl sm:text-3xl font-bold text-white">Begin Your Preparation Today</h2>
           <p className="text-sm text-slate-300 max-w-xl mx-auto">
-            Test your readiness across coding, architecture, and system engineering with veyrai.
+            Test your readiness across coding, architecture, and system engineering with Veyrai.
           </p>
           <div className="pt-2">
             <Link

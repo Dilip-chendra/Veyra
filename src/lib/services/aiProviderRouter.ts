@@ -395,7 +395,7 @@ export class AIProviderRouter {
           Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`,
           "Content-Type": "application/json",
           "HTTP-Referer": process.env.NEXT_PUBLIC_APP_URL || "https://veyra-three-mu.vercel.app",
-          "X-Title": "veyrai Interviewer",
+          "X-Title": "Veyrai Interviewer",
         },
         body: JSON.stringify({
           model,
@@ -700,7 +700,7 @@ export class AIProviderRouter {
         const res = await fetch("https://api.github.com/user", {
           headers: {
             Authorization: `Bearer ${process.env.GITHUB_TOKEN}`,
-            "User-Agent": "Veyra-Platform",
+            "User-Agent": "Veyrai-Platform",
           },
         });
         health.github = {
@@ -813,7 +813,7 @@ export class AIProviderRouter {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        from: "veyrai <onboarding@resend.dev>",
+        from: "Veyrai <onboarding@resend.dev>",
         to: [params.to],
         subject: params.subject,
         html: params.html,

@@ -20,7 +20,7 @@ export class GitHubService {
     const { owner, repo } = parsed;
     const headers: Record<string, string> = {
       Accept: "application/vnd.github.v3+json",
-      "User-Agent": "Veyra-AI-Interviewer",
+      "User-Agent": "Veyrai-AI-Interviewer",
     };
 
     const authToken = token || process.env.GITHUB_TOKEN;

@@ -6,14 +6,14 @@ import { JsonLd } from "@/components/seo/JsonLd";
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "AI Interview Preparation — How to Prepare for AI-Led & Technical Screenings | veyrai",
+  title: "AI Interview Preparation — How to Prepare for AI-Led & Technical Screenings | Veyrai",
   description:
     "Complete preparation guide for AI-led interviews and technical screenings. Learn what AI evaluators listen for, how to structure responses, and how to avoid critical errors.",
   alternates: {
     canonical: "https://veyrai.world/ai-interview-preparation",
   },
   openGraph: {
-    title: "AI Interview Preparation — How to Prepare for AI-Led & Technical Screenings | veyrai",
+    title: "AI Interview Preparation — How to Prepare for AI-Led & Technical Screenings | Veyrai",
     description:
       "Complete preparation guide for AI-led interviews and technical screenings. Learn what AI evaluators listen for, how to structure responses, and how to avoid critical errors.",
     url: "https://veyrai.world/ai-interview-preparation",
@@ -107,7 +107,7 @@ export default function AiInterviewPreparationPage() {
               href="/signup"
               className="inline-flex items-center gap-2 px-7 py-3.5 rounded-xl font-bold text-sm bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-600/30 transition-all"
             >
-              <span>Test Your Readiness with veyrai</span>
+              <span>Test Your Readiness with Veyrai</span>
               <ArrowRight className="w-4 h-4" />
             </Link>
           </div>
@@ -183,7 +183,7 @@ export default function AiInterviewPreparationPage() {
               <div>
                 <h3 className="text-sm font-bold text-white">Simulate Under Authentic Time Pressure</h3>
                 <p className="text-xs text-slate-300 mt-1">
-                  Complete at least two full 45-minute timed sessions on <Link href="/ai-mock-interview" className="text-indigo-400 underline">veyrai</Link> to acclimate to conversational turn-taking.
+                  Complete at least two full 45-minute timed sessions on <Link href="/ai-mock-interview" className="text-indigo-400 underline">Veyrai</Link> to acclimate to conversational turn-taking.
                 </p>
               </div>
             </div>

@@ -61,7 +61,7 @@ export function HumanCinematicMoment() {
           </h2>
           <p className="mt-4 text-base sm:text-lg text-slate-400 font-light leading-relaxed max-w-2xl mx-auto">
             Generic interview tools accept your answer and move to the next scripted question on the rubric. 
-            Veyra pauses, examines the unspoken assumptions in your architecture, and asks why.
+            Veyrai pauses, examines the unspoken assumptions in your architecture, and asks why.
           </p>
 
           {/* Persona Switcher Buttons */}
@@ -186,7 +186,7 @@ export function HumanCinematicMoment() {
               </p>
             </div>
 
-            {/* 3. What Veyra Does (The Adaptive Probe) */}
+            {/* 3. What Veyrai Does (The Adaptive Probe) */}
             <div className="p-6 sm:p-7 rounded-2xl bg-gradient-to-br from-indigo-950/40 via-purple-950/30 to-black/60 border border-indigo-500/40 shadow-xl shadow-indigo-950/40 relative">
               <div className="flex items-center justify-between text-xs font-mono uppercase tracking-wider mb-3">
                 <div className="flex items-center gap-2 text-indigo-300">

@@ -94,7 +94,7 @@ export const SELECTION_STAGES = [
   {
     stage: 1,
     name: "Application & Investigation",
-    summary: "Submit your candidate profile along with your comprehensive Veyra product analysis and defect log.",
+    summary: "Submit your candidate profile along with your comprehensive Veyrai product analysis and defect log.",
   },
   {
     stage: 2,
@@ -103,8 +103,8 @@ export const SELECTION_STAGES = [
   },
   {
     stage: 3,
-    name: "veyrai Interview Verification",
-    summary: "Shortlisted candidates attend an adaptive technical interview conducted directly by Veyra.",
+    name: "Veyrai Interview Verification",
+    summary: "Shortlisted candidates attend an adaptive technical interview conducted directly by Veyrai.",
   },
   {
     stage: 4,

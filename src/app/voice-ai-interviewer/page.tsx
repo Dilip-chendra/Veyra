@@ -6,14 +6,14 @@ import { JsonLd } from "@/components/seo/JsonLd";
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "Voice AI Interviewer — Real-Time Conversational Speech & Sub-200ms Latency | veyrai",
+  title: "Voice AI Interviewer — Real-Time Conversational Speech & Sub-200ms Latency | Veyrai",
   description:
     "Experience the world's most responsive voice AI interviewer. Sub-200ms spoken latency, Cartesia streaming speech synthesis, and acoustic turn-taking for engineering interviews.",
   alternates: {
     canonical: "https://veyrai.world/voice-ai-interviewer",
   },
   openGraph: {
-    title: "Voice AI Interviewer — Real-Time Conversational Speech & Sub-200ms Latency | veyrai",
+    title: "Voice AI Interviewer — Real-Time Conversational Speech & Sub-200ms Latency | Veyrai",
     description:
       "Experience the world's most responsive voice AI interviewer. Sub-200ms spoken latency, Cartesia streaming speech synthesis, and acoustic turn-taking for engineering interviews.",
     url: "https://veyrai.world/voice-ai-interviewer",
@@ -56,15 +56,15 @@ export default function VoiceAiInterviewerPage() {
         "name": "Why is voice latency critical in an AI interview?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Human conversation occurs with turn-taking latency around 200–300ms. When an AI bot takes 2,000–4,000ms to respond, it causes awkward pauses, broken trains of thought, and speaking collisions. Veyra achieves sub-200ms streaming responses for authentic human conversational flow.",
+          "text": "Human conversation occurs with turn-taking latency around 200–300ms. When an AI bot takes 2,000–4,000ms to respond, it causes awkward pauses, broken trains of thought, and speaking collisions. Veyrai achieves sub-200ms streaming responses for authentic human conversational flow.",
         },
       },
       {
         "@type": "Question",
-        "name": "What voice synthesis technology powers veyrai?",
+        "name": "What voice synthesis technology powers Veyrai?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "veyrai utilizes Cartesia Sonic-3.6 and Ink-2 ultra-fast streaming voice models, converting first-token text outputs directly into raw PCM audio packets over WebSockets.",
+          "text": "Veyrai utilizes Cartesia Sonic-3.6 and Ink-2 ultra-fast streaming voice models, converting first-token text outputs directly into raw PCM audio packets over WebSockets.",
         },
       },
       {
@@ -72,7 +72,7 @@ export default function VoiceAiInterviewerPage() {
         "name": "Can I interrupt the AI interviewer while it is speaking?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Yes. Veyra supports full-duplex conversational audio streaming with acoustic barge-in. If you speak to clarify or correct a point, the interviewer yields the turn naturally.",
+          "text": "Yes. Veyrai supports full-duplex conversational audio streaming with acoustic barge-in. If you speak to clarify or correct a point, the interviewer yields the turn naturally.",
         },
       },
     ],
@@ -128,7 +128,7 @@ export default function VoiceAiInterviewerPage() {
             </div>
 
             <div className="p-6 rounded-2xl bg-indigo-950/30 border border-indigo-500/40 space-y-3 shadow-lg shadow-indigo-500/10">
-              <span className="text-xs font-mono text-indigo-400 font-bold">veyrai Voice Engine</span>
+              <span className="text-xs font-mono text-indigo-400 font-bold">Veyrai Voice Engine</span>
               <h3 className="text-xl font-bold text-white">Sub-200ms Streaming Audio</h3>
               <p className="text-xs text-slate-300 leading-relaxed">
                 Tokens stream directly into raw PCM audio chunks over WebSockets. The interviewer responds immediately as you finish speaking, mimicking human dialogue speed.
@@ -186,19 +186,19 @@ export default function VoiceAiInterviewerPage() {
             <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/10 space-y-2">
               <h3 className="text-base font-bold text-white">Why is voice latency critical in an AI interview?</h3>
               <p className="text-sm text-slate-300 leading-relaxed">
-                Human conversation occurs with turn-taking latency around 200–300ms. When an AI bot takes 2,000–4,000ms to respond, it causes awkward pauses, broken trains of thought, and speaking collisions. Veyra achieves sub-200ms streaming responses for authentic human conversational flow.
+                Human conversation occurs with turn-taking latency around 200–300ms. When an AI bot takes 2,000–4,000ms to respond, it causes awkward pauses, broken trains of thought, and speaking collisions. Veyrai achieves sub-200ms streaming responses for authentic human conversational flow.
               </p>
             </div>
             <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/10 space-y-2">
-              <h3 className="text-base font-bold text-white">What voice synthesis technology powers veyrai?</h3>
+              <h3 className="text-base font-bold text-white">What voice synthesis technology powers Veyrai?</h3>
               <p className="text-sm text-slate-300 leading-relaxed">
-                veyrai utilizes Cartesia Sonic-3.6 and Ink-2 ultra-fast streaming voice models, converting first-token text outputs directly into raw PCM audio packets over WebSockets.
+                Veyrai utilizes Cartesia Sonic-3.6 and Ink-2 ultra-fast streaming voice models, converting first-token text outputs directly into raw PCM audio packets over WebSockets.
               </p>
             </div>
             <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/10 space-y-2">
               <h3 className="text-base font-bold text-white">Can I interrupt the AI interviewer while it is speaking?</h3>
               <p className="text-sm text-slate-300 leading-relaxed">
-                Yes. Veyra supports full-duplex conversational audio streaming with acoustic barge-in. If you speak to clarify or correct a point, the interviewer yields the turn naturally.
+                Yes. Veyrai supports full-duplex conversational audio streaming with acoustic barge-in. If you speak to clarify or correct a point, the interviewer yields the turn naturally.
               </p>
             </div>
           </div>
@@ -208,7 +208,7 @@ export default function VoiceAiInterviewerPage() {
         <section className="p-8 sm:p-12 rounded-3xl bg-slate-900 border border-slate-800 text-center space-y-4">
           <h2 className="text-2xl sm:text-3xl font-bold text-white">Experience Sub-200ms Conversational Realism</h2>
           <p className="text-sm text-slate-300 max-w-xl mx-auto">
-            Try a live voice interview session and experience why engineering leaders call Veyra the closest simulation to human sparring.
+            Try a live voice interview session and experience why engineering leaders call Veyrai the closest simulation to human sparring.
           </p>
           <div className="pt-2">
             <Link

@@ -421,7 +421,7 @@ export default function CareerApplyPage() {
               {step === 2 && "Education Background"}
               {step === 3 && "AI & Technical Skills"}
               {step === 4 && "Projects (Optional)"}
-              {step === 5 && "Veyra Product Investigation"}
+              {step === 5 && "Veyrai Product Investigation"}
               {step === 6 && "Thought Questions & Submission"}
             </span>
           </div>
@@ -888,7 +888,7 @@ export default function CareerApplyPage() {
             </div>
           )}
 
-          {/* STEP 5: Veyra Product Investigation (Core Section) */}
+          {/* STEP 5: Veyrai Product Investigation (Core Section) */}
           {step === 5 && (
             <div className="space-y-8">
               <div className="space-y-2">
@@ -896,9 +896,9 @@ export default function CareerApplyPage() {
                   <Sparkles className="w-3.5 h-3.5" />
                   <span>CORE EVALUATION • HIGHEST WEIGHT</span>
                 </div>
-                <h2 className="text-2xl sm:text-3xl font-bold text-white">Your Veyra Product Investigation</h2>
+                <h2 className="text-2xl sm:text-3xl font-bold text-white">Your Veyrai Product Investigation</h2>
                 <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                  You have used Veyra and completed at least two interviews. Tell us what you discovered. We evaluate your depth of observation, root-cause analysis, and practical solutions.
+                  You have used Veyrai and completed at least two interviews. Tell us what you discovered. We evaluate your depth of observation, root-cause analysis, and practical solutions.
                 </p>
               </div>
 
@@ -991,7 +991,7 @@ export default function CareerApplyPage() {
                   </span>
                 </div>
                 <p className="text-xs text-slate-400">
-                  What functionality do you believe Veyra currently lacks that would make it dramatically more effective?
+                  What functionality do you believe Veyrai currently lacks that would make it dramatically more effective?
                 </p>
                 <textarea
                   rows={4}
@@ -1011,7 +1011,7 @@ export default function CareerApplyPage() {
                   </span>
                 </div>
                 <p className="text-xs text-slate-400">
-                  Where could autonomous AI agents (with tools, planning, memory, and reflection) make Veyra far more intelligent?
+                  Where could autonomous AI agents (with tools, planning, memory, and reflection) make Veyrai far more intelligent?
                 </p>
                 <textarea
                   rows={4}
@@ -1031,7 +1031,7 @@ export default function CareerApplyPage() {
                   </span>
                 </div>
                 <p className="text-xs text-slate-400">
-                  If you were an engineer on the Veyra team, what would you architect, refactor, or optimize first?
+                  If you were an engineer on the Veyrai team, what would you architect, refactor, or optimize first?
                 </p>
                 <textarea
                   rows={4}
@@ -1103,7 +1103,7 @@ export default function CareerApplyPage() {
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <Video className="w-4 h-4 text-indigo-400" />
-                    <h3 className="text-sm font-semibold text-white">Veyra Interview Activity Check</h3>
+                    <h3 className="text-sm font-semibold text-white">Veyrai Interview Activity Check</h3>
                   </div>
 
                   {eligibility.isEligible ? (
@@ -1120,7 +1120,7 @@ export default function CareerApplyPage() {
                 <p className="text-xs text-slate-300 leading-relaxed">
                   {eligibility.isAuthenticated ? (
                     eligibility.isEligible ? (
-                      `Your account has completed ${eligibility.interviewCount} full Veyra interview sessions. Your candidate observation is verified against actual production records.`
+                      `Your account has completed ${eligibility.interviewCount} full Veyrai interview sessions. Your candidate observation is verified against actual production records.`
                     ) : (
                       `You currently have ${eligibility.interviewCount} completed interviews. You may submit your application now, and complete your remaining interview session to fulfill the full selection requirement.`
                     )
@@ -1183,7 +1183,7 @@ export default function CareerApplyPage() {
 
                 <div className="space-y-1.5">
                   <label className="text-xs font-medium text-slate-300">
-                    3. If you could improve one thing in Veyra immediately, what would it be? *
+                    3. If you could improve one thing in Veyrai immediately, what would it be? *
                   </label>
                   <textarea
                     rows={3}
@@ -1279,12 +1279,12 @@ export default function CareerApplyPage() {
                     className="mt-0.5 rounded border-white/20 bg-slate-900 text-indigo-600 focus:ring-indigo-500"
                   />
                   <span>
-                    I understand that completing the Veyra interviews and submitting my product observations are part of the internship selection process.
+                    I understand that completing the Veyrai interviews and submitting my product observations are part of the internship selection process.
                   </span>
                 </label>
 
                 <p className="text-[11px] text-slate-500 pt-1 leading-relaxed">
-                  Your application information will be used solely for recruitment and evaluation purposes. By submitting, you agree to Veyra&apos;s{" "}
+                  Your application information will be used solely for recruitment and evaluation purposes. By submitting, you agree to Veyrai&apos;s{" "}
                   <Link href="/privacy" className="text-indigo-400 hover:underline">
                     Privacy Policy
                   </Link>{" "}

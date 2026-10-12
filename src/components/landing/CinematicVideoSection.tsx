@@ -61,7 +61,7 @@ export function CinematicVideoSection() {
           02 / Product Film
         </div>
         <h2 className="text-3xl sm:text-5xl lg:text-6xl font-black text-white tracking-tight leading-tight max-w-4xl mx-auto uppercase">
-          SEE WHAT AN INTERVIEW WITH VEYRA{" "}
+          SEE WHAT AN INTERVIEW WITH VEYRAI{" "}
           <span className="font-serif italic font-normal tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-[#FFE57F] via-amber-300 to-amber-100">
             FEELS LIKE.
           </span>

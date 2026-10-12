@@ -42,7 +42,7 @@ export function KineticHeadline() {
             </span>
           </h2>
           <p className="text-slate-400 text-lg sm:text-xl max-w-2xl leading-relaxed">
-            Conventional mock interviews use rigid question banks. Veyra operates as a live cross-examination system that listens, reasons, and probes deeper based on your answers.
+            Conventional mock interviews use rigid question banks. Veyrai operates as a live cross-examination system that listens, reasons, and probes deeper based on your answers.
           </p>
         </div>
 

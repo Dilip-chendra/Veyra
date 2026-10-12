@@ -55,7 +55,7 @@ export async function POST(req: NextRequest) {
       });
 
       if (existingUser) {
-        // Link OAuth identity to existing Veyra user
+        // Link OAuth identity to existing Veyrai user
         await db.oAuthAccount.create({
           data: {
             userId: existingUser.id,

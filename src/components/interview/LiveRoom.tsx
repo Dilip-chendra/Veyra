@@ -505,7 +505,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
         <div className="flex items-center gap-2 sm:gap-3">
           <div className="flex items-center gap-2 font-bold text-sm text-slate-100 tracking-tight">
             <span className="w-2 h-2 rounded-full bg-indigo-500 animate-pulse" />
-            <span className="hidden sm:inline">Veyra Live</span>
+            <span className="hidden sm:inline">Veyrai Live</span>
             <span className="sm:hidden">Live</span>
           </div>
           <span className="text-slate-700 hidden sm:inline">|</span>

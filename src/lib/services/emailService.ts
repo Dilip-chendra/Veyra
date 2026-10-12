@@ -41,7 +41,7 @@ export class EmailService {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Reset your Veyra password</title>
+  <title>Reset your Veyrai password</title>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #06070d; color: #f1f5f9; margin: 0; padding: 0; }
     .container { max-width: 560px; margin: 40px auto; background-color: #0f172a; border: 1px solid #1e293b; border-radius: 16px; padding: 40px; }
@@ -60,10 +60,10 @@ export class EmailService {
 <body>
   <div class="container">
     <div class="brand">
-      <div class="brand-title">VEYRA<span class="brand-accent">.AI</span></div>
+      <div class="brand-title">VEYRAI<span class="brand-accent">.AI</span></div>
     </div>
-    <h1>Reset your Veyra password</h1>
-    <p>We received a request to reset the password for your veyrai account associated with this email address.</p>
+    <h1>Reset your Veyrai password</h1>
+    <p>We received a request to reset the password for your Veyrai account associated with this email address.</p>
     
     <div class="code-box">
       <div class="code">${code}</div>
@@ -74,11 +74,11 @@ export class EmailService {
       <strong>Security notice:</strong> If you did not request a password reset, you can safely ignore this email. Your existing password remains secure and will not change.
     </div>
 
-    <p>To complete your password update, return to Veyra and enter the 6-digit code above.</p>
+    <p>To complete your password update, return to Veyrai and enter the 6-digit code above.</p>
 
     <div class="footer">
       &copy; ${new Date().getFullYear()} veyrai. Autonomous Human Interview Intelligence Platform.<br>
-      <a href="${appUrl}" style="color: #6366f1; text-decoration: none;">veyrai.world</a>
+      <a href="${appUrl}" style="color: #6366f1; text-decoration: none;">Veyrai.world</a>
     </div>
   </div>
 </body>
@@ -87,7 +87,7 @@ export class EmailService {
     `.trim();
 
     const textContent = `
-Reset your Veyra password
+Reset your Veyrai password
 
 Your 6-digit verification code is: ${code}
 
@@ -111,7 +111,7 @@ ${appUrl}
           body: JSON.stringify({
             from: fromAddress,
             to: [to],
-            subject: "Reset your Veyra password",
+            subject: "Reset your Veyrai password",
             html: htmlContent,
             text: textContent,
           }),
@@ -137,7 +137,7 @@ ${appUrl}
         }
 
         // If custom domain is unverified, fallback to Resend verified sandbox sender
-        if (res.status === 403 && fromAddress !== "veyrai <onboarding@resend.dev>") {
+        if (res.status === 403 && fromAddress !== "Veyrai <onboarding@resend.dev>") {
           console.log(`[EmailService] Retrying via Resend sandbox sender (onboarding@resend.dev)...`);
           const fallbackRes = await fetch("https://api.resend.com/emails", {
             method: "POST",
@@ -146,9 +146,9 @@ ${appUrl}
               "Content-Type": "application/json",
             },
             body: JSON.stringify({
-              from: "veyrai <onboarding@resend.dev>",
+              from: "Veyrai <onboarding@resend.dev>",
               to: [to],
-              subject: "Reset your Veyra password",
+              subject: "Reset your Veyrai password",
               html: htmlContent,
               text: textContent,
             }),

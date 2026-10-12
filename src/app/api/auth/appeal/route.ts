@@ -47,7 +47,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       success: true,
       appealId: appeal.id,
-      message: "Your appeal has been submitted to the Veyra Trust & Safety team for review.",
+      message: "Your appeal has been submitted to the Veyrai Trust & Safety team for review.",
     });
   } catch (err: any) {
     return NextResponse.json({ error: err.message || "Failed to submit appeal." }, { status: 500 });

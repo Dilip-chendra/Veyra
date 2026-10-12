@@ -46,7 +46,7 @@ export function AdaptiveInterviewScene() {
             </span>
           </h2>
           <p className="text-slate-400 text-base sm:text-lg leading-relaxed">
-            Watch the dialogue evolve in real time. Veyra doesn&apos;t just verify keywords; it tests trade-off justifications, ranking mathematics, and fail-safe defenses.
+            Watch the dialogue evolve in real time. Veyrai doesn&apos;t just verify keywords; it tests trade-off justifications, ranking mathematics, and fail-safe defenses.
           </p>
 
           <div className="pt-2 flex items-center gap-3">
@@ -99,7 +99,7 @@ export function AdaptiveInterviewScene() {
                     }`}
                   >
                     <div className="text-[10px] font-mono font-bold mb-1 opacity-60">
-                      {isVeyra ? "VEYRA (ELENA ROSTOVA)" : "CANDIDATE"}
+                      {isVeyra ? "VEYRAI (ELENA ROSTOVA)" : "CANDIDATE"}
                     </div>
                     {msg.text}
                   </div>

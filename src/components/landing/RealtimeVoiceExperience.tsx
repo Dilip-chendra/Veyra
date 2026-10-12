@@ -203,7 +203,7 @@ export function RealtimeVoiceExperience() {
           </h2>
 
           <p className="text-slate-400 text-base sm:text-lg leading-relaxed max-w-xl">
-            Powered by Cartesia Sonic-3.6 and Ink-2. Veyra streams speech with human cadence, sub-400ms turnaround, and natural interruption handling. Click below to hear live generation.
+            Powered by Cartesia Sonic-3.6 and Ink-2. Veyrai streams speech with human cadence, sub-400ms turnaround, and natural interruption handling. Click below to hear live generation.
           </p>
 
           {/* Persona Selector */}

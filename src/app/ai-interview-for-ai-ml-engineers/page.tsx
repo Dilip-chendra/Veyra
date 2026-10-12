@@ -6,14 +6,14 @@ import { JsonLd } from "@/components/seo/JsonLd";
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "AI Interview for AI/ML Engineers — LLMs, RAG & Foundation Models | veyrai",
+  title: "AI Interview for AI/ML Engineers — LLMs, RAG & Foundation Models | Veyrai",
   description:
     "Prepare for Machine Learning and Generative AI interviews. Defend transformer attention, fine-tuning (LoRA), vector search, and agentic workflows under live voice evaluation.",
   alternates: {
     canonical: "https://veyrai.world/ai-interview-for-ai-ml-engineers",
   },
   openGraph: {
-    title: "AI Interview for AI/ML Engineers — LLMs, RAG & Foundation Models | veyrai",
+    title: "AI Interview for AI/ML Engineers — LLMs, RAG & Foundation Models | Veyrai",
     description:
       "Prepare for Machine Learning and Generative AI interviews. Defend transformer attention, fine-tuning (LoRA), vector search, and agentic workflows under live voice evaluation.",
     url: "https://veyrai.world/ai-interview-for-ai-ml-engineers",
@@ -64,12 +64,12 @@ export default function AiInterviewForAiMlEngineersPage() {
         "name": "Can I practice defending my personal LLM or ML projects?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Yes. Veyra extracts your exact project claims, prompting you to defend your chunking strategies, embedding dimensions, loss functions, evaluation benchmarks, and GPU inference latencies.",
+          "text": "Yes. Veyrai extracts your exact project claims, prompting you to defend your chunking strategies, embedding dimensions, loss functions, evaluation benchmarks, and GPU inference latencies.",
         },
       },
       {
         "@type": "Question",
-        "name": "Does Veyra test ML system design or mathematical foundations?",
+        "name": "Does Veyrai test ML system design or mathematical foundations?",
         "acceptedAnswer": {
           "@type": "Answer",
           "text": "Both. You will be evaluated on the mathematical rationale behind loss functions and attention scaling, as well as production ML system design (caching embeddings, handling model drift, and optimizing KV-cache throughput).",
@@ -188,11 +188,11 @@ export default function AiInterviewForAiMlEngineersPage() {
             <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/10 space-y-2">
               <h3 className="text-base font-bold text-white">Can I practice defending my personal LLM or ML projects?</h3>
               <p className="text-sm text-slate-300 leading-relaxed">
-                Yes. Veyra extracts your exact project claims, prompting you to defend your chunking strategies, embedding dimensions, loss functions, evaluation benchmarks, and GPU inference latencies.
+                Yes. Veyrai extracts your exact project claims, prompting you to defend your chunking strategies, embedding dimensions, loss functions, evaluation benchmarks, and GPU inference latencies.
               </p>
             </div>
             <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/10 space-y-2">
-              <h3 className="text-base font-bold text-white">Does Veyra test ML system design or mathematical foundations?</h3>
+              <h3 className="text-base font-bold text-white">Does Veyrai test ML system design or mathematical foundations?</h3>
               <p className="text-sm text-slate-300 leading-relaxed">
                 Both. You will be evaluated on the mathematical rationale behind loss functions and attention scaling, as well as production ML system design (caching embeddings, handling model drift, and optimizing KV-cache throughput).
               </p>

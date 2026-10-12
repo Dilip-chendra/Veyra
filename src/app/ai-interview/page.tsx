@@ -65,7 +65,7 @@ export default function AiInterviewPillarPage() {
         "name": "What is an AI interview?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "An AI interview is a live technical, behavioral, or system design interview conducted by an autonomous artificial intelligence system. Modern platforms like veyrai interact using real-time voice, analyze candidate code in sandbox environments, ask adaptive follow-up questions, and evaluate responses against objective industry rubrics.",
+          "text": "An AI interview is a live technical, behavioral, or system design interview conducted by an autonomous artificial intelligence system. Modern platforms like Veyrai interact using real-time voice, analyze candidate code in sandbox environments, ask adaptive follow-up questions, and evaluate responses against objective industry rubrics.",
         },
       },
       {
@@ -78,7 +78,7 @@ export default function AiInterviewPillarPage() {
       },
       {
         "@type": "Question",
-        "name": "How is veyrai different from a static question generator?",
+        "name": "How is Veyrai different from a static question generator?",
         "acceptedAnswer": {
           "@type": "Answer",
           "text": "Static question generators spit out pre-scripted question lists without listening or adapting. veyrai is an autonomous engineering evaluator: it operates with sub-200ms voice turn-taking, remembers earlier claims, pushes back on weak trade-offs, runs real unit tests against candidate code, and delivers an evidence-backed scorecard with timestamped transcript citations.",
@@ -89,7 +89,7 @@ export default function AiInterviewPillarPage() {
         "name": "Can I practice technical coding and system design with an AI?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Yes. Veyra provides an interactive Monaco code editor with an integrated sandbox supporting Python, TypeScript, Java, C++, and Go, alongside a system design canvas. The AI interviewer challenges your Big-O complexity, concurrency bugs, and architectural boundaries while you code.",
+          "text": "Yes. Veyrai provides an interactive Monaco code editor with an integrated sandbox supporting Python, TypeScript, Java, C++, and Go, alongside a system design canvas. The AI interviewer challenges your Big-O complexity, concurrency bugs, and architectural boundaries while you code.",
         },
       },
       {
@@ -119,7 +119,7 @@ export default function AiInterviewPillarPage() {
         <header className="space-y-6 max-w-4xl">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-xs font-mono text-indigo-400">
             <Sparkles className="w-3.5 h-3.5" />
-            <span>The Definitive Guide · veyrai</span>
+            <span>The Definitive Guide · Veyrai</span>
           </div>
 
           <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black tracking-tight leading-[1.06] text-white">
@@ -135,7 +135,7 @@ export default function AiInterviewPillarPage() {
               href="/signup"
               className="inline-flex items-center gap-2 px-7 py-3.5 rounded-xl font-bold text-sm bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-600/30 transition-all"
             >
-              <span>Practice Free with veyrai</span>
+              <span>Practice Free with Veyrai</span>
               <ArrowRight className="w-4 h-4" />
             </Link>
             <Link
@@ -198,7 +198,7 @@ export default function AiInterviewPillarPage() {
               An <strong>AI interview</strong> is an interactive evaluation conducted by an artificial intelligence platform acting in the role of an interviewer. Unlike simple questionnaires or video recorders that store candidate monologues for later human review, an autonomous AI interviewer <strong>listens, reasons, adapts, and converses</strong> in real time.
             </p>
             <p>
-              When interviewing with an AI platform such as <strong>veyrai</strong>, the session mirrors a meeting with an experienced engineering director:
+              When interviewing with an AI platform such as <strong>Veyrai</strong>, the session mirrors a meeting with an experienced engineering director:
             </p>
             <ul className="list-disc pl-5 space-y-1.5 text-slate-300">
               <li>You speak via microphone with natural conversational turn-taking.</li>
@@ -432,7 +432,7 @@ export default function AiInterviewPillarPage() {
         {/* Section 6: Step-by-Step Guide: How to Practice Effectively */}
         <section className="space-y-6">
           <h2 className="text-2xl sm:text-3xl font-extrabold text-white">
-            6. How to Practice Effectively with veyrai
+            6. How to Practice Effectively with Veyrai
           </h2>
           <div className="space-y-4">
             <div className="p-5 rounded-2xl bg-white/[0.02] border border-white/10 flex items-start gap-4">
@@ -491,7 +491,7 @@ export default function AiInterviewPillarPage() {
             <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/10 space-y-2">
               <h3 className="text-base font-bold text-white">What is an AI interview?</h3>
               <p className="text-sm text-slate-300 leading-relaxed">
-                An AI interview is a live technical, behavioral, or system design interview conducted by an autonomous artificial intelligence system. Modern platforms like veyrai interact using real-time voice, analyze candidate code in sandbox environments, ask adaptive follow-up questions, and evaluate responses against objective industry rubrics.
+                An AI interview is a live technical, behavioral, or system design interview conducted by an autonomous artificial intelligence system. Modern platforms like Veyrai interact using real-time voice, analyze candidate code in sandbox environments, ask adaptive follow-up questions, and evaluate responses against objective industry rubrics.
               </p>
             </div>
 
@@ -503,7 +503,7 @@ export default function AiInterviewPillarPage() {
             </div>
 
             <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/10 space-y-2">
-              <h3 className="text-base font-bold text-white">How is veyrai different from a static question generator?</h3>
+              <h3 className="text-base font-bold text-white">How is Veyrai different from a static question generator?</h3>
               <p className="text-sm text-slate-300 leading-relaxed">
                 Static question generators spit out pre-scripted question lists without listening or adapting. veyrai is an autonomous engineering evaluator: it operates with sub-200ms voice turn-taking, remembers earlier claims, pushes back on weak trade-offs, runs real unit tests against candidate code, and delivers an evidence-backed scorecard with timestamped transcript citations.
               </p>
@@ -512,7 +512,7 @@ export default function AiInterviewPillarPage() {
             <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/10 space-y-2">
               <h3 className="text-base font-bold text-white">Can I practice technical coding and system design with an AI?</h3>
               <p className="text-sm text-slate-300 leading-relaxed">
-                Yes. Veyra provides an interactive Monaco code editor with an integrated sandbox supporting Python, TypeScript, Java, C++, and Go, alongside a system design canvas. The AI interviewer challenges your Big-O complexity, concurrency bugs, and architectural boundaries while you code.
+                Yes. Veyrai provides an interactive Monaco code editor with an integrated sandbox supporting Python, TypeScript, Java, C++, and Go, alongside a system design canvas. The AI interviewer challenges your Big-O complexity, concurrency bugs, and architectural boundaries while you code.
               </p>
             </div>
 
@@ -534,7 +534,7 @@ export default function AiInterviewPillarPage() {
             Experience the Future of Technical Sparring
           </h2>
           <p className="text-slate-300 text-sm max-w-xl mx-auto leading-relaxed">
-            Stop guessing whether your interview answers sound convincing. Step into the arena with veyrai and build unshakable engineering confidence.
+            Stop guessing whether your interview answers sound convincing. Step into the arena with Veyrai and build unshakable engineering confidence.
           </p>
           <div className="pt-2">
             <Link

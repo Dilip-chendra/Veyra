@@ -6,14 +6,14 @@ import { JsonLd } from "@/components/seo/JsonLd";
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "AI Mock Interview Online — Full-Fidelity Spoken Technical Simulations | veyrai",
+  title: "AI Mock Interview Online — Full-Fidelity Spoken Technical Simulations | Veyrai",
   description:
     "Simulate full 45-minute technical and behavioral mock interviews with an autonomous voice AI interviewer. Live code editor, adaptive pushback, and instant feedback reports.",
   alternates: {
     canonical: "https://veyrai.world/ai-mock-interview",
   },
   openGraph: {
-    title: "AI Mock Interview Online — Full-Fidelity Spoken Technical Simulations | veyrai",
+    title: "AI Mock Interview Online — Full-Fidelity Spoken Technical Simulations | Veyrai",
     description:
       "Simulate full 45-minute technical and behavioral mock interviews with an autonomous voice AI interviewer. Live code editor, adaptive pushback, and instant feedback reports.",
     url: "https://veyrai.world/ai-mock-interview",
@@ -116,7 +116,7 @@ export default function AiMockInterviewPage() {
         {/* What Happens in a Simulation */}
         <section className="space-y-6">
           <h2 className="text-2xl sm:text-3xl font-extrabold text-white">
-            What Happens During a veyrai Mock Interview?
+            What Happens During a Veyrai Mock Interview?
           </h2>
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
             <div className="p-5 rounded-2xl bg-white/[0.02] border border-white/10 space-y-2">

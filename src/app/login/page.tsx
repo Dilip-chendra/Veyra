@@ -74,7 +74,7 @@ export default function LoginPage() {
           <div className="inline-flex p-3 rounded-2xl bg-indigo-600/10 border border-indigo-500/20 mb-2">
             <BrandLogo size={36} showWordmark={false} />
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-white">Welcome Back to Veyra</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-white">Welcome Back to Veyrai</h1>
           <p className="text-xs text-slate-400">Sign in to your isolated candidate or employer account</p>
         </div>
 

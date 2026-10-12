@@ -206,7 +206,7 @@ export function InterviewIntelligence3D() {
           </h2>
 
           <p className="text-slate-400 text-base sm:text-lg leading-relaxed max-w-xl">
-            Veyra does not query a static database of interview prompts. Every turn operates through an evolving multi-dimensional reasoning engine that continuously balances ownership verification, latency diagnostics, and first-principles depth.
+            Veyrai does not query a static database of interview prompts. Every turn operates through an evolving multi-dimensional reasoning engine that continuously balances ownership verification, latency diagnostics, and first-principles depth.
           </p>
 
           <div className="grid grid-cols-2 gap-4 pt-4">

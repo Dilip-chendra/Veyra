@@ -5,16 +5,16 @@ import { Sparkles, ArrowRight, Layers, Database, Cpu, Network, Shield, ArrowUpRi
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "AI System Design Interview Practice — veyrai",
+  title: "AI System Design Interview Practice — Veyrai",
   description:
-    "Master distributed system design interviews with veyrai: interactive architecture whiteboard, capacity estimation, and spoken trade-off defense.",
+    "Master distributed system design interviews with Veyrai: interactive architecture whiteboard, capacity estimation, and spoken trade-off defense.",
   alternates: {
     canonical: "https://veyrai.world/system-design-interview",
   },
   openGraph: {
-    title: "AI System Design Interview Practice — veyrai Human Interviewer",
+    title: "AI System Design Interview Practice — Veyrai Human Interviewer",
     description:
-      "Master distributed system design interviews with veyrai: interactive architecture whiteboard, capacity estimation, and spoken trade-off defense.",
+      "Master distributed system design interviews with Veyrai: interactive architecture whiteboard, capacity estimation, and spoken trade-off defense.",
     url: "https://veyrai.world/system-design-interview",
     type: "website",
   },
@@ -87,7 +87,7 @@ export default function SystemDesignInterviewPage() {
         <div className="space-y-6">
           <div className="space-y-2">
             <h2 className="text-2xl sm:text-3xl font-extrabold text-white">Key Architecture Competencies Evaluated</h2>
-            <p className="text-sm text-slate-400">Veyra probes deeper than textbook definitions.</p>
+            <p className="text-sm text-slate-400">Veyrai probes deeper than textbook definitions.</p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -110,7 +110,7 @@ export default function SystemDesignInterviewPage() {
           <h2 className="text-2xl font-bold text-white">Interactive Diagramming &amp; Spoken Evaluation</h2>
           <p className="text-sm sm:text-base text-slate-300 leading-relaxed max-w-3xl">
             Place microservices, Redis caching layers, PostgreSQL sharded nodes, and Kafka streaming queues. 
-            As you draw connections, Veyra asks you why you chose asynchronous processing over synchronous gRPC, 
+            As you draw connections, Veyrai asks you why you chose asynchronous processing over synchronous gRPC, 
             how you handle network partitions between data centers, and what happens when the primary database crashes mid-transaction.
           </p>
         </div>

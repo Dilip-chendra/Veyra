@@ -21,7 +21,7 @@ export interface ProfessionalHumanInterviewerProps {
 }
 
 /**
- * ProfessionalHumanInterviewer — Veyra v1 Executive Interviewer Presentation.
+ * ProfessionalHumanInterviewer — Veyrai v1 Executive Interviewer Presentation.
  *
  * Renders ONLY the authentic, high-resolution photograph of the interviewer:
  * - Marcus Vance: /avatars/interviewer_male.jpg

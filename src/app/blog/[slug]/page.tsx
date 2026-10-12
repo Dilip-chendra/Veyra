@@ -104,7 +104,7 @@ export default async function BlogPostPage({ params }: PageProps) {
     },
     "publisher": {
       "@type": "Organization",
-      "name": "veyrai",
+      "name": "Veyrai",
       "url": "https://veyrai.world",
       "logo": {
         "@type": "ImageObject",
@@ -293,7 +293,7 @@ export default async function BlogPostPage({ params }: PageProps) {
         <section className="p-8 sm:p-10 rounded-3xl bg-gradient-to-r from-indigo-900/40 via-purple-900/30 to-slate-900 border border-indigo-500/30 space-y-4 shadow-xl">
           <div className="flex items-center gap-2 text-indigo-400 text-xs font-mono">
             <Sparkles className="w-4 h-4" />
-            <span>Practice This Live on veyrai</span>
+            <span>Practice This Live on Veyrai</span>
           </div>
           <h2 className="text-2xl sm:text-3xl font-extrabold text-white">
             Put This Engineering Theory Into Spoken Practice
