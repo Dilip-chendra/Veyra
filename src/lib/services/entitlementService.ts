@@ -977,7 +977,7 @@ export class EntitlementService {
     return await db.subscription.findFirst({
       where: { userId },
       orderBy: { createdAt: "desc" },
-    });
+    }).catch(() => null);
   }
 }
 
