@@ -56,7 +56,7 @@ export default function AiInterviewForStudentsPage() {
         "name": "Can I practice on Veyrai if I have zero professional experience?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Yes. veyrai is specifically tailored to evaluate students and freshers based on core computer science foundations, problem-solving reasoning, academic coursework, and personal project defense rather than corporate experience.",
+          "text": "Yes. Veyrai is specifically tailored to evaluate students and freshers based on core computer science foundations, problem-solving reasoning, academic coursework, and personal project defense rather than corporate experience.",
         },
       },
       {
@@ -187,7 +187,7 @@ export default function AiInterviewForStudentsPage() {
             <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/10 space-y-2">
               <h3 className="text-base font-bold text-white">Can I practice on Veyrai if I have zero professional experience?</h3>
               <p className="text-sm text-slate-300 leading-relaxed">
-                Yes. veyrai is specifically tailored to evaluate students and freshers based on core computer science foundations, problem-solving reasoning, academic coursework, and personal project defense rather than corporate experience.
+                Yes. Veyrai is specifically tailored to evaluate students and freshers based on core computer science foundations, problem-solving reasoning, academic coursework, and personal project defense rather than corporate experience.
               </p>
             </div>
             <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/10 space-y-2">

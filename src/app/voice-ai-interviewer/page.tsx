@@ -100,7 +100,7 @@ export default function VoiceAiInterviewerPage() {
             Voice AI Interviewer: Sub-200ms Streaming Speech &amp; Conversational Realism
           </h1>
           <p className="text-lg text-slate-300 font-light leading-relaxed">
-            Experience conversational realism without awkward delays. veyrai replaces clunky chatbot prompts with streaming voice interaction powered by Cartesia Sonic-3.6, acoustic turn-taking, and active listening.
+            Experience conversational realism without awkward delays. Veyrai replaces clunky chatbot prompts with streaming voice interaction powered by Cartesia Sonic-3.6, acoustic turn-taking, and active listening.
           </p>
           <div>
             <Link

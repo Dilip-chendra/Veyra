@@ -100,7 +100,7 @@ export default function TechnicalAiInterviewPage() {
             Technical AI Interview: Code, Execute &amp; Defend Engineering Decisions
           </h1>
           <p className="text-lg text-slate-300 font-light leading-relaxed">
-            Standard LeetCode practice prepares you to type solutions in silence. veyrai trains you to write production code while verbally explaining algorithms, data structures, and system scalability trade-offs to senior evaluators.
+            Standard LeetCode practice prepares you to type solutions in silence. Veyrai trains you to write production code while verbally explaining algorithms, data structures, and system scalability trade-offs to senior evaluators.
           </p>
           <div className="flex flex-wrap gap-4 items-center pt-2">
             <Link

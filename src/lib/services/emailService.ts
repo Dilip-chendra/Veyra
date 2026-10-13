@@ -1,5 +1,5 @@
 /**
- * veyrai — Transactional Email Delivery Service
+ * Veyrai — Transactional Email Delivery Service
  *
  * Handles transactional emails (password reset verification codes, interview scorecards, alerts)
  * via Resend API and extensible mailer infrastructure.
@@ -33,7 +33,7 @@ export class EmailService {
     const { to, code } = params;
     const appUrl = params.appUrl || process.env.NEXT_PUBLIC_APP_URL || "https://veyrai.world";
     const apiKey = process.env.RESEND_API_KEY?.trim();
-    const fromAddress = process.env.EMAIL_FROM?.trim() || "veyrai <onboarding@resend.dev>";
+    const fromAddress = process.env.EMAIL_FROM?.trim() || "Veyrai <onboarding@resend.dev>";
 
     const htmlContent = `
 <!DOCTYPE html>
@@ -77,7 +77,7 @@ export class EmailService {
     <p>To complete your password update, return to Veyrai and enter the 6-digit code above.</p>
 
     <div class="footer">
-      &copy; ${new Date().getFullYear()} veyrai. Autonomous Human Interview Intelligence Platform.<br>
+      &copy; ${new Date().getFullYear()} Veyrai. Autonomous Human Interview Intelligence Platform.<br>
       <a href="${appUrl}" style="color: #6366f1; text-decoration: none;">Veyrai.world</a>
     </div>
   </div>
@@ -95,7 +95,7 @@ This code expires in 10 minutes.
 
 If you did not request this password reset, please ignore this email. Your account remains secure.
 
-— The veyrai Security Team
+— The Veyrai Security Team
 ${appUrl}
     `.trim();
 

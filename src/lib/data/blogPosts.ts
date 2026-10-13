@@ -299,7 +299,7 @@ Conversely, autonomous AI interviewers provide instantaneous availability, unifo
 
 ### 2. Head-to-Head Comparison: AI vs. Human
 
-| Feature | Human Paid Mock (Pramp / Interviewing.io) | veyrai Autonomous Voice Interviewer |
+| Feature | Human Paid Mock (Pramp / Interviewing.io) | Veyrai Autonomous Voice Interviewer |
 | :--- | :--- | :--- |
 | **Cost Per Session** | $150 – $350 USD | Free trial (3 sessions) / ₹95 (~$1.15 USD) per session |
 | **Availability** | Requires 24h – 72h advance booking | Instant, 24/7 on-demand execution |
@@ -825,7 +825,7 @@ Whether you are preparing for an autonomous AI interview on Veyrai or an intervi
 
 ### 5. How to Practice These Questions with Voice AI
 
-Memorizing these answers on paper will not prepare you to deliver them conversationally under pressure. Use [veyrai](/ai-interview-practice) to practice answering these exact questions out loud, receiving immediate feedback on your vocal clarity, structural coherence, and technical precision.
+Memorizing these answers on paper will not prepare you to deliver them conversationally under pressure. Use [Veyrai](/ai-interview-practice) to practice answering these exact questions out loud, receiving immediate feedback on your vocal clarity, structural coherence, and technical precision.
     `,
     relatedSlugs: [
       "what-is-an-ai-interview",

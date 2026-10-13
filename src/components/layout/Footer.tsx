@@ -79,7 +79,7 @@ export const Footer: React.FC = () => {
         </div>
 
         <div className="pt-8 border-t border-white/5 flex flex-col sm:flex-row items-center justify-between gap-4 text-[11px] text-slate-500">
-          <div>© {new Date().getFullYear()} veyrai (Veyrai Technologies Inc.). All rights reserved. Zero fake data policy.</div>
+          <div>© {new Date().getFullYear()} Veyrai (Veyrai Technologies Inc.). All rights reserved. Zero fake data policy.</div>
           <div className="flex items-center gap-4">
             <span>Sub-200ms Voice Core</span>
             <span>•</span>

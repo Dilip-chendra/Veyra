@@ -100,7 +100,7 @@ export default function AiInterviewPracticePage() {
             AI Interview Practice: Master Spoken Technical &amp; System Design Interviews
           </h1>
           <p className="text-lg text-slate-300 font-light leading-relaxed">
-            Eliminate interview freeze by training in a real-time conversational arena. veyrai listens to your reasoning, interrogates assumptions, and scores your performance against industry engineering rubrics.
+            Eliminate interview freeze by training in a real-time conversational arena. Veyrai listens to your reasoning, interrogates assumptions, and scores your performance against industry engineering rubrics.
           </p>
           <div>
             <Link

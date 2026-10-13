@@ -81,7 +81,7 @@ export default function AiInterviewPillarPage() {
         "name": "How is Veyrai different from a static question generator?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Static question generators spit out pre-scripted question lists without listening or adapting. veyrai is an autonomous engineering evaluator: it operates with sub-200ms voice turn-taking, remembers earlier claims, pushes back on weak trade-offs, runs real unit tests against candidate code, and delivers an evidence-backed scorecard with timestamped transcript citations.",
+          "text": "Static question generators spit out pre-scripted question lists without listening or adapting. Veyrai is an autonomous engineering evaluator: it operates with sub-200ms voice turn-taking, remembers earlier claims, pushes back on weak trade-offs, runs real unit tests against candidate code, and delivers an evidence-backed scorecard with timestamped transcript citations.",
         },
       },
       {
@@ -283,7 +283,7 @@ export default function AiInterviewPillarPage() {
                 <tr>
                   <th className="p-4">Capability</th>
                   <th className="p-4 text-slate-400">Static Question Generators / Chatbots</th>
-                  <th className="p-4 text-indigo-300 bg-indigo-500/10">veyrai Autonomous Interviewer</th>
+                  <th className="p-4 text-indigo-300 bg-indigo-500/10">Veyrai Autonomous Interviewer</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/5 text-slate-300">
@@ -505,7 +505,7 @@ export default function AiInterviewPillarPage() {
             <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/10 space-y-2">
               <h3 className="text-base font-bold text-white">How is Veyrai different from a static question generator?</h3>
               <p className="text-sm text-slate-300 leading-relaxed">
-                Static question generators spit out pre-scripted question lists without listening or adapting. veyrai is an autonomous engineering evaluator: it operates with sub-200ms voice turn-taking, remembers earlier claims, pushes back on weak trade-offs, runs real unit tests against candidate code, and delivers an evidence-backed scorecard with timestamped transcript citations.
+                Static question generators spit out pre-scripted question lists without listening or adapting. Veyrai is an autonomous engineering evaluator: it operates with sub-200ms voice turn-taking, remembers earlier claims, pushes back on weak trade-offs, runs real unit tests against candidate code, and delivers an evidence-backed scorecard with timestamped transcript citations.
               </p>
             </div>
 

@@ -26,27 +26,27 @@ export default function AiInterviewerPage() {
     {
       feature: "Spoken Response Latency",
       legacy: "2,000ms – 4,000ms awkward delays",
-      veyra: "Sub-200ms streaming turn-taking",
+      veyrai: "Sub-200ms streaming turn-taking",
     },
     {
       feature: "Interview Strategy",
       legacy: "Rigid sequential question lists",
-      veyra: "Dynamic context-driven dialogue branching",
+      veyrai: "Dynamic context-driven dialogue branching",
     },
     {
       feature: "Candidate Memory",
       legacy: "Resets every turn or question",
-      veyra: "Tracks claims, tech stacks & contradictions",
+      veyrai: "Tracks claims, tech stacks & contradictions",
     },
     {
       feature: "Code & Architecture Evaluation",
       legacy: "Binary test pass/fail checkers",
-      veyra: "Real-time verbal trade-off & complexity defense",
+      veyrai: "Real-time verbal trade-off & complexity defense",
     },
     {
       feature: "Scoring Integrity",
       legacy: "Opaque single-number ratings",
-      veyra: "Zero fake data — timestamped transcript citations",
+      veyrai: "Zero fake data — timestamped transcript citations",
     },
   ];
 
@@ -123,7 +123,7 @@ export default function AiInterviewerPage() {
           </h1>
           <p className="text-lg text-slate-300 font-light leading-relaxed">
             Standard interview practice tools treat candidates like test-takers completing forms. 
-            veyrai interviews you like an experienced human interviewer: reacting to your reasoning, 
+            Veyrai interviews you like an experienced human interviewer: reacting to your reasoning, 
             questioning your assumptions, and pushing you to demonstrate true engineering depth.
           </p>
           <div className="pt-2 flex flex-wrap gap-4 items-center">
@@ -156,7 +156,7 @@ export default function AiInterviewerPage() {
                 <tr className="border-b border-white/10 text-slate-400 uppercase font-mono text-[11px] tracking-wider">
                   <th className="p-4 sm:p-6">Capability</th>
                   <th className="p-4 sm:p-6 text-slate-400">Legacy Mock Bots</th>
-                  <th className="p-4 sm:p-6 text-indigo-300 bg-indigo-500/10">veyrai Human Interviewer</th>
+                  <th className="p-4 sm:p-6 text-indigo-300 bg-indigo-500/10">Veyrai Human Interviewer</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/5">
@@ -170,7 +170,7 @@ export default function AiInterviewerPage() {
                     <td className="p-4 sm:p-6 text-slate-200 bg-indigo-500/[0.05] font-medium">
                       <div className="flex items-center gap-2 text-indigo-200">
                         <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-                        <span>{item.veyra}</span>
+                        <span>{item.veyrai}</span>
                       </div>
                     </td>
                   </tr>

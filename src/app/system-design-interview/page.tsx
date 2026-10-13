@@ -63,7 +63,7 @@ export default function SystemDesignInterviewPage() {
           </h1>
           <p className="text-lg text-slate-300 font-light leading-relaxed">
             System design interviews at senior and staff levels require rigorous trade-off articulation. 
-            veyrai challenges your architecture diagram in real time, querying your data flow, failure modes, and scalability limits.
+            Veyrai challenges your architecture diagram in real time, querying your data flow, failure modes, and scalability limits.
           </p>
           <div className="flex flex-wrap items-center gap-4 pt-2">
             <Link

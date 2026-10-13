@@ -63,7 +63,7 @@ export default function InterviewPrepPage() {
           </h1>
           <p className="text-lg text-slate-300 font-light leading-relaxed">
             Stop doing passive practice problems in silence. 
-            veyrai puts you through realistic conversational simulations so you walk into real interviews confident, articulate, and prepared.
+            Veyrai puts you through realistic conversational simulations so you walk into real interviews confident, articulate, and prepared.
           </p>
           <div className="pt-2">
             <Link

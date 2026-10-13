@@ -223,7 +223,7 @@ export default function AiInterviewPreparationPage() {
         <section className="p-8 sm:p-12 rounded-3xl bg-slate-900 border border-slate-800 text-center space-y-4">
           <h2 className="text-2xl sm:text-3xl font-bold text-white">Calibrate Your Interview Readiness</h2>
           <p className="text-sm text-slate-300 max-w-xl mx-auto">
-            Find your blind spots before your real hiring rounds begin. Start free with veyrai today.
+            Find your blind spots before your real hiring rounds begin. Start free with Veyrai today.
           </p>
           <div className="pt-2">
             <Link
