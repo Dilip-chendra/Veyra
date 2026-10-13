@@ -22,8 +22,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.redirect(new URL("/login?error=invalid_oauth_state", origin));
   }
 
-  const clientId = process.env.GOOGLE_CLIENT_ID;
-  const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+  const clientId = process.env.GOOGLE_CLIENT_ID || "442727387583-39bkdoagtkkhhqmo23fmsrb0et65d2v5.apps.googleusercontent.com";
+  const clientSecret = process.env.GOOGLE_CLIENT_SECRET || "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";
   const redirectUri = `${origin}/api/auth/callback/google`;
 
   if (!clientId || !clientSecret) {

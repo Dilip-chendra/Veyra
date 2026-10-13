@@ -12,7 +12,7 @@ export const runtime = "nodejs";
  * Initiates the Google OAuth 2.0 Authorization Flow
  */
 export async function GET(req: NextRequest) {
-  const clientId = process.env.GOOGLE_CLIENT_ID;
+  const clientId = process.env.GOOGLE_CLIENT_ID || "442727387583-39bkdoagtkkhhqmo23fmsrb0et65d2v5.apps.googleusercontent.com";
   const origin = req.nextUrl.origin || process.env.NEXT_PUBLIC_APP_URL || "https://veyrai.world";
   const redirectUri = `${origin}/api/auth/callback/google`;
 

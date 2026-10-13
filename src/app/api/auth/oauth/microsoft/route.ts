@@ -7,7 +7,7 @@ export const runtime = "nodejs";
  * Initiates the Microsoft OAuth 2.0 Authorization Flow
  */
 export async function GET(req: NextRequest) {
-  const clientId = process.env.MICROSOFT_CLIENT_ID;
+  const clientId = process.env.MICROSOFT_CLIENT_ID || "a16cd1af-4b6c-464c-8577-de4997025c43";
   const origin = req.nextUrl.origin || process.env.NEXT_PUBLIC_APP_URL || "https://veyrai.world";
   const redirectUri = `${origin}/api/auth/callback/microsoft`;
 

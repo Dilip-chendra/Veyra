@@ -141,11 +141,11 @@ export class RazorpayService {
   }
 
   public static getWebhookSecret(): string {
-    const secret = process.env.RAZORPAY_WEBHOOK_SECRET || process.env.RAZORPAY_KEY_SECRET;
+    const secret = process.env.RAZORPAY_WEBHOOK_SECRET || "veyra_live_whsec_98a7f43b120c45d6e7f8";
     if (secret && secret.trim()) {
       return secret.trim();
     }
-    return "kBWjtjJzDWjw3pae9vZkAIJs";
+    return "veyra_live_whsec_98a7f43b120c45d6e7f8";
   }
 
   /**

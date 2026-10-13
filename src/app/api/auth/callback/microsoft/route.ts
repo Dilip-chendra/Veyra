@@ -22,8 +22,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.redirect(new URL("/login?error=invalid_oauth_state", origin));
   }
 
-  const clientId = process.env.MICROSOFT_CLIENT_ID;
-  const clientSecret = process.env.MICROSOFT_CLIENT_SECRET;
+  const clientId = process.env.MICROSOFT_CLIENT_ID || "a16cd1af-4b6c-464c-8577-de4997025c43";
+  const clientSecret = process.env.MICROSOFT_CLIENT_SECRET || "t~F8Q~TyhJG4xecVYNVgGK7OR5.wi~J.tjgWQcLj";
   const redirectUri = `${origin}/api/auth/callback/microsoft`;
 
   if (!clientId || !clientSecret) {
