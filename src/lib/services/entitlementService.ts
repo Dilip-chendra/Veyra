@@ -141,78 +141,51 @@ export class EntitlementService {
         select: { id: true, phone: true, phoneVerified: true, trustState: true },
       });
 
-      // Strict Anti-Abuse Check:
-      // If phone is present, verify whether another account already claimed the primary free entitlement for this phone.
-      if (user && user.phone) {
+      if (!user) return;
+
+      // If user account is explicitly restricted or suspended, do not grant free credits
+      if (user.trustState === "RESTRICTED" || user.trustState === "SUSPENDED") {
+        return;
+      }
+
+      // Check phone deduplication: If a verified phone record exists for this number and belongs to another primary user
+      if (user.phone) {
         const existingVerifiedPhone = await client.verifiedPhone.findUnique({
           where: { phoneNumber: user.phone },
         });
 
-        if (existingVerifiedPhone && existingVerifiedPhone.primaryUserId !== userId) {
-          // DUPLICATE IDENTITY DETECTED: Do NOT grant free credits.
+        if (existingVerifiedPhone && existingVerifiedPhone.primaryUserId !== userId && existingVerifiedPhone.hasClaimedFreeEntitlement) {
           console.warn(`[EntitlementService] Duplicate phone ${user.phone} for user ${userId}. Free entitlement denied.`);
           return;
         }
+      }
 
-        // Phone Intelligence Check (VoIP / High Risk)
-        const { PhoneIntelligenceService } = await import("./phoneIntelligenceService.ts");
-        const phoneIntel = await PhoneIntelligenceService.lookup(user.phone);
-        const phoneRisk = PhoneIntelligenceService.evaluatePhoneRisk(phoneIntel);
-        if (phoneRisk.decision === "RESTRICTED" || phoneRisk.decision === "HELD_FOR_REVIEW") {
-          console.warn(`[EntitlementService] Phone intelligence decision ${phoneRisk.decision} for user ${userId}. Free entitlement held.`);
-          return;
-        }
-
-        // Identity Cluster Graph Check (Multi-Account / Farming Cluster)
+      // Check if user is part of an actively restricted identity cluster (e.g. flagged bot farming ring)
+      try {
         const { IdentityClusterService } = await import("./identityClusterService.ts");
         const clusterEval = await IdentityClusterService.evaluateClusterEntitlement(userId);
-        if (!clusterEval.canClaimFreeQuota) {
-          console.warn(`[EntitlementService] Cluster limit reached for user ${userId}. Free entitlement denied.`);
+        if (clusterEval && clusterEval.isRestricted) {
+          console.warn(`[EntitlementService] Restricted cluster for user ${userId}. Free entitlement held.`);
           return;
         }
+      } catch {}
 
-        // Grant exactly 1 free credit to the verified phone identity
-        const freeCredits = [{
-          userId,
-          source: "FREE",
-          status: "AVAILABLE",
-          phoneIdentity: user.phone,
-        }];
-
-        await client.interviewEntitlement.createMany({
-          data: freeCredits,
-        });
-
-        await IdentityClusterService.recordClusterFreeClaim(userId);
-
-        await client.interviewEntitlementEvent.create({
-          data: {
-            userId,
-            eventType: "GRANTED",
-            source: "FREE",
-            quantity: INITIAL_FREE_CREDITS,
-            idempotencyKey: `init_free_${userId}`,
-            details: JSON.stringify({ phone: user.phone, clusterId: clusterEval.clusterId }),
-          },
-        }).catch(() => {});
-        return;
-      }
-
-      // If user is restricted or suspended, do not grant free credits
-      if (user && (user.trustState === "RESTRICTED" || user.trustState === "SUSPENDED")) {
-        return;
-      }
-
-      // Initial account creation: exactly 1 free lifetime credit
+      // Grant exactly 1 free lifetime interview credit to every eligible candidate
       const freeCredits = [{
         userId,
         source: "FREE",
         status: "AVAILABLE",
+        phoneIdentity: user.phone || null,
       }];
 
       await client.interviewEntitlement.createMany({
         data: freeCredits,
       });
+
+      try {
+        const { IdentityClusterService } = await import("./identityClusterService.ts");
+        await IdentityClusterService.recordClusterFreeClaim(userId);
+      } catch {}
 
       await client.interviewEntitlementEvent.create({
         data: {
@@ -221,7 +194,7 @@ export class EntitlementService {
           source: "FREE",
           quantity: INITIAL_FREE_CREDITS,
           idempotencyKey: `init_free_${userId}`,
-          details: JSON.stringify({ initial: true }),
+          details: JSON.stringify({ initial: true, phone: user.phone }),
         },
       }).catch(() => {});
     }

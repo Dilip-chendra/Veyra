@@ -84,15 +84,21 @@ export default function DashboardPage() {
           <Link
             href="/interviews/new"
             className={`flex items-center gap-2 px-5 py-2.5 text-white font-bold rounded-xl text-xs shadow-lg transition-all ${
-              entitlements?.freeRemaining > 0
+              !entitlements
+                ? "bg-indigo-600/80 hover:bg-indigo-600"
+                : entitlements.freeRemaining > 0
                 ? "bg-emerald-600 hover:bg-emerald-500 shadow-emerald-600/20"
                 : "bg-indigo-600 hover:bg-indigo-500 shadow-indigo-600/20"
             }`}
           >
             {entitlements?.freeRemaining > 0 ? <Play className="w-4 h-4 fill-white" /> : <Plus className="w-4 h-4" />}
             <span>
-              {entitlements?.freeRemaining > 0
-                ? `Start Free Interview (${entitlements.freeRemaining} Left)`
+              {!entitlements
+                ? "Start Interview"
+                : entitlements.freeRemaining > 0
+                ? `Start Free Interview (${entitlements.freeRemaining} Available)`
+                : entitlements.activeSubscription && entitlements.activeSubscription.interviewsRemaining > 0
+                ? `Start Interview (${entitlements.activeSubscription.interviewsRemaining} Left)`
                 : "Start Interview"}
             </span>
           </Link>
@@ -265,19 +271,31 @@ export default function DashboardPage() {
               </h3>
               <span
                 className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border flex items-center gap-1.5 ${
-                  entitlements?.freeRemaining > 0
+                  !entitlements
+                    ? "bg-slate-800/80 text-slate-400 border-slate-700"
+                    : entitlements.freeRemaining > 0
                     ? "bg-emerald-950/60 text-emerald-300 border-emerald-800"
-                    : entitlements?.paidRemaining > 0
+                    : entitlements.activeSubscription && entitlements.activeSubscription.interviewsRemaining > 0
+                    ? "bg-indigo-950/60 text-indigo-300 border-indigo-800"
+                    : entitlements.paidRemaining > 0
                     ? "bg-indigo-950/60 text-indigo-300 border-indigo-800"
                     : "bg-amber-950/60 text-amber-300 border-amber-800"
                 }`}
               >
-                {entitlements?.freeRemaining > 0 && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />}
-                {entitlements?.freeRemaining > 0
-                  ? "Free Trial Active"
-                  : entitlements?.paidRemaining > 0
-                  ? "Paid Credits Ready"
-                  : "Free Trial Completed"}
+                {!entitlements ? (
+                  <span>Checking Access...</span>
+                ) : entitlements.freeRemaining > 0 ? (
+                  <>
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                    <span>Free Trial Active</span>
+                  </>
+                ) : entitlements.activeSubscription && entitlements.activeSubscription.interviewsRemaining > 0 ? (
+                  <span>Subscription Active</span>
+                ) : entitlements.paidRemaining > 0 ? (
+                  <span>Paid Credits Ready</span>
+                ) : (
+                  <span>Free Trial Completed</span>
+                )}
               </span>
             </div>
 
@@ -296,28 +314,26 @@ export default function DashboardPage() {
                   )}
                 </span>
                 <span className="text-2xl font-mono font-bold text-white">
-                  {entitlements ? (
-                    entitlements.activeSubscription ? (
-                      <span className="text-indigo-400">
-                        {entitlements.activeSubscription.interviewsRemaining}{" "}
-                        <span className="text-xs font-sans text-slate-400 font-normal">
-                          / {entitlements.activeSubscription.interviewsIncluded} {entitlements.activeSubscription.plan}
-                        </span>
+                  {!entitlements ? (
+                    <span className="text-slate-500 text-sm font-sans animate-pulse">Loading...</span>
+                  ) : entitlements.activeSubscription ? (
+                    <span className="text-indigo-400">
+                      {entitlements.activeSubscription.interviewsRemaining}{" "}
+                      <span className="text-xs font-sans text-slate-400 font-normal">
+                        / {entitlements.activeSubscription.interviewsIncluded} {entitlements.activeSubscription.plan}
                       </span>
-                    ) : entitlements.freeRemaining > 0 ? (
-                      <span className="text-emerald-400">
-                        {entitlements.freeRemaining}{" "}
-                        <span className="text-xs font-sans text-slate-400 font-normal">/ 1 free</span>
-                      </span>
-                    ) : entitlements.paidRemaining > 0 ? (
-                      <span className="text-indigo-400">{entitlements.paidRemaining}</span>
-                    ) : (
-                      <span className="text-slate-500">
-                        0 <span className="text-xs font-sans text-slate-500 font-normal">available</span>
-                      </span>
-                    )
+                    </span>
+                  ) : entitlements.freeRemaining > 0 ? (
+                    <span className="text-emerald-400">
+                      {entitlements.freeRemaining}{" "}
+                      <span className="text-xs font-sans text-slate-400 font-normal">/ 1 free</span>
+                    </span>
+                  ) : entitlements.paidRemaining > 0 ? (
+                    <span className="text-indigo-400">{entitlements.paidRemaining}</span>
                   ) : (
-                    "—"
+                    <span className="text-slate-500">
+                      0 <span className="text-xs font-sans text-slate-500 font-normal">available</span>
+                    </span>
                   )}
                 </span>
               </div>
@@ -348,7 +364,9 @@ export default function DashboardPage() {
                     </div>
                     <div className="flex justify-between items-center">
                       <span>Subscription Status:</span>
-                      <span className="text-amber-400 font-semibold">Free Trial Tier</span>
+                      <span className={`${entitlements?.freeRemaining > 0 ? "text-emerald-400" : "text-amber-400"} font-semibold`}>
+                        {entitlements?.freeRemaining > 0 ? "1 Free Session Active" : "Free Trial Tier"}
+                      </span>
                     </div>
                   </>
                 )}
@@ -356,7 +374,13 @@ export default function DashboardPage() {
             </div>
 
             {/* ACTION BUTTON: High-Trust Flow */}
-            {entitlements?.activeSubscription && entitlements.activeSubscription.interviewsRemaining > 0 ? (
+            {!entitlements ? (
+              <div className="space-y-2">
+                <div className="w-full py-2.5 px-3 rounded-xl bg-slate-800 text-slate-400 text-xs font-bold flex items-center justify-center gap-2 animate-pulse">
+                  <span>Checking Interview Access...</span>
+                </div>
+              </div>
+            ) : entitlements.activeSubscription && entitlements.activeSubscription.interviewsRemaining > 0 ? (
               // CASE 1: Active Subscription with allowance
               <div className="space-y-2">
                 <Link
@@ -370,7 +394,7 @@ export default function DashboardPage() {
                   {entitlements.activeSubscription.plan} Plan Active • Full Diagnostic Evaluation
                 </p>
               </div>
-            ) : entitlements?.freeRemaining > 0 ? (
+            ) : entitlements.freeRemaining > 0 ? (
               // CASE 2: Free calibration active
               <div className="space-y-2">
                 <Link
@@ -385,7 +409,7 @@ export default function DashboardPage() {
                   <span>100% Free Lifetime Calibration • No Card Needed</span>
                 </p>
               </div>
-            ) : entitlements?.paidRemaining > 0 ? (
+            ) : entitlements.paidRemaining > 0 ? (
               // CASE 3: Legacy paid credits available
               <div className="space-y-2">
                 <Link

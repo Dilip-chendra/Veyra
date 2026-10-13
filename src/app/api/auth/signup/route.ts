@@ -11,6 +11,7 @@ import { EmailIntelligenceService } from "@/lib/services/emailIntelligenceServic
 import { BotVerificationService } from "@/lib/services/botVerificationService";
 import { IdentityClusterService } from "@/lib/services/identityClusterService";
 import { RiskEngine } from "@/lib/services/riskEngine";
+import { EntitlementService } from "@/lib/services/entitlementService";
 
 export async function POST(req: NextRequest) {
   try {
@@ -135,6 +136,11 @@ export async function POST(req: NextRequest) {
       });
 
       return newUser;
+    });
+
+    // Ensure 1 free lifetime interview entitlement is seeded immediately at registration
+    await EntitlementService.ensureInitialEntitlements(user.id).catch((err) => {
+      console.warn("[Signup] Failed to seed initial entitlement:", err);
     });
 
     // Handle Referral attribution if referral code provided

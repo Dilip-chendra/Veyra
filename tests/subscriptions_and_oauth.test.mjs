@@ -165,3 +165,54 @@ test("Subscriptions: Razorpay Webhook Signature Verification and Event Parsing",
 
   assert.equal(validSignature, computed, "HMAC SHA256 must match exactly");
 });
+
+test("Free Trial: Signup and Login Direct Entitlement Seeding Verification", () => {
+  const signupRoutePath = path.join(ROOT, "src/app/api/auth/signup/route.ts");
+  const signupRouteContent = fs.readFileSync(signupRoutePath, "utf-8");
+  assert.ok(
+    signupRouteContent.includes("EntitlementService.ensureInitialEntitlements"),
+    "Signup route must call EntitlementService.ensureInitialEntitlements immediately on account registration"
+  );
+
+  const loginRoutePath = path.join(ROOT, "src/app/api/auth/login/route.ts");
+  const loginRouteContent = fs.readFileSync(loginRoutePath, "utf-8");
+  assert.ok(
+    loginRouteContent.includes("EntitlementService.ensureInitialEntitlements"),
+    "Login route must call EntitlementService.ensureInitialEntitlements to recover any unseeded accounts"
+  );
+});
+
+test("Free Trial: Dashboard and Interview Page Direct Experience Verification", () => {
+  const dashboardPath = path.join(ROOT, "src/app/dashboard/page.tsx");
+  const dashboardContent = fs.readFileSync(dashboardPath, "utf-8");
+
+  assert.ok(
+    dashboardContent.includes("Checking Access..."),
+    "Dashboard must display neutral loading state while entitlements are loading, never premature paywall"
+  );
+  assert.ok(
+    dashboardContent.includes("Start Free Interview"),
+    "Dashboard must display Start Free Interview CTA when free trials are available"
+  );
+  assert.ok(
+    dashboardContent.includes("Free Trial Active"),
+    "Dashboard must display Free Trial Active badge when free trials are available"
+  );
+
+  const newInterviewPath = path.join(ROOT, "src/app/interviews/new/page.tsx");
+  const newInterviewContent = fs.readFileSync(newInterviewPath, "utf-8");
+
+  assert.ok(
+    !newInterviewContent.includes("₹95"),
+    "New interview page must not display legacy ₹95 per session pricing"
+  );
+  assert.ok(
+    newInterviewContent.includes("Start Free Interview (1 Available)"),
+    "New interview page must offer direct Start Free Interview CTA for eligible users"
+  );
+  assert.ok(
+    newInterviewContent.includes("1 Free Lifetime Calibration Session Available"),
+    "New interview page must clearly indicate exactly 1 free lifetime calibration session"
+  );
+});
+

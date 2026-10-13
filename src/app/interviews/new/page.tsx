@@ -86,12 +86,7 @@ export default function NewInterviewPage() {
   // Submission & Entitlement State
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [entitlements, setEntitlements] = useState<{
-    freeRemaining: number;
-    paidRemaining: number;
-    totalRemaining: number;
-    requiresPayment: boolean;
-  } | null>(null);
+  const [entitlements, setEntitlements] = useState<any>(null);
   const [isPaywallOpen, setIsPaywallOpen] = useState(false);
 
   const fetchEntitlements = async () => {
@@ -438,10 +433,12 @@ export default function NewInterviewPage() {
               />
               <span>
                 {entitlements.freeRemaining > 0
-                  ? `Available Free Sessions: ${entitlements.freeRemaining} / 3 remaining (100% Free)`
+                  ? "1 Free Lifetime Calibration Session Available (100% Free)"
+                  : entitlements.activeSubscription && entitlements.activeSubscription.interviewsRemaining > 0
+                  ? `Subscription Allowance: ${entitlements.activeSubscription.interviewsRemaining} of ${entitlements.activeSubscription.interviewsIncluded} left (${entitlements.activeSubscription.plan})`
                   : entitlements.paidRemaining > 0
                   ? `Paid Credits: ${entitlements.paidRemaining} available`
-                  : "0 Credits (₹95 to unlock)"}
+                  : "Free trial completed • Subscription required"}
               </span>
               {entitlements.totalRemaining === 0 && (
                 <button
@@ -449,7 +446,7 @@ export default function NewInterviewPage() {
                   onClick={() => setIsPaywallOpen(true)}
                   className="underline font-bold text-amber-200 hover:text-white ml-1 cursor-pointer"
                 >
-                  Unlock (₹95)
+                  Subscribe
                 </button>
               )}
             </div>
@@ -955,22 +952,26 @@ export default function NewInterviewPage() {
                 <button
                   type="button"
                   onClick={() => setIsPaywallOpen(true)}
-                  className="w-full sm:w-auto px-8 py-3.5 bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold rounded-xl shadow-xl shadow-amber-600/30 flex items-center justify-center gap-2 transition-all hover:scale-105 cursor-pointer"
+                  className="w-full sm:w-auto px-8 py-3.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl shadow-xl shadow-indigo-600/30 flex items-center justify-center gap-2 transition-all hover:scale-105 cursor-pointer"
                 >
-                  <CreditCard className="w-4 h-4" />
-                  <span>Unlock Interview (₹95)</span>
+                  <Sparkles className="w-4 h-4" />
+                  <span>Subscribe to Start Interview</span>
                 </button>
               ) : (
                 <button
                   onClick={handleStartInterview}
                   disabled={isSubmitting}
-                  className="w-full sm:w-auto px-8 py-3.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow-xl shadow-indigo-600/30 flex items-center justify-center gap-2 transition-all hover:scale-105"
+                  className={`w-full sm:w-auto px-8 py-3.5 text-white text-xs font-bold rounded-xl shadow-xl flex items-center justify-center gap-2 transition-all hover:scale-105 ${
+                    entitlements && entitlements.freeRemaining > 0
+                      ? "bg-emerald-600 hover:bg-emerald-500 shadow-emerald-600/30"
+                      : "bg-indigo-600 hover:bg-indigo-500 shadow-indigo-600/30"
+                  } disabled:opacity-50`}
                 >
                   <span>
                     {isSubmitting
                       ? "Synthesizing Blueprint..."
                       : entitlements && entitlements.freeRemaining > 0
-                      ? "Enter Interview Room (Free Session)"
+                      ? "Start Free Interview (1 Available)"
                       : "Enter Interview Room"}
                   </span>
                   <ArrowRight className="w-4 h-4" />

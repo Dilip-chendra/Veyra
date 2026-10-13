@@ -4,6 +4,7 @@ import { verifyPassword, createSessionToken, setSessionCookie, normalizeEmail } 
 import { RateLimitService } from "@/lib/services/rateLimitService";
 import { RiskService } from "@/lib/services/riskService";
 import { SessionSecurityService } from "@/lib/services/sessionSecurityService";
+import { EntitlementService } from "@/lib/services/entitlementService";
 
 export async function POST(req: NextRequest) {
   try {
@@ -89,6 +90,9 @@ export async function POST(req: NextRequest) {
         details: JSON.stringify({ email: user.email }),
       },
     }).catch(() => {});
+
+    // Ensure 1 free lifetime interview entitlement exists
+    await EntitlementService.ensureInitialEntitlements(user.id).catch(() => {});
 
     const res = NextResponse.json({
       success: true,
