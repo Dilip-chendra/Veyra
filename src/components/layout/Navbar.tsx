@@ -23,10 +23,15 @@ import {
 import { UserSession } from "@/types";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 
-export const Navbar: React.FC = () => {
+export interface NavbarProps {
+  initialSession?: UserSession | null;
+}
+
+export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
   const pathname = usePathname();
   const router = useRouter();
   const [session, setSession] = useState<UserSession | null>(() => {
+    if (initialSession) return initialSession;
     if (typeof window !== "undefined") {
       try {
         const saved = localStorage.getItem("veyra_user");
@@ -37,6 +42,15 @@ export const Navbar: React.FC = () => {
   });
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [scrolled, setScrolled] = useState(false);
+
+  useEffect(() => {
+    if (initialSession) {
+      setSession(initialSession);
+      try {
+        localStorage.setItem("veyra_user", JSON.stringify(initialSession));
+      } catch (e) {}
+    }
+  }, [initialSession]);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 24);
@@ -85,8 +99,7 @@ export const Navbar: React.FC = () => {
       window.dispatchEvent(new Event("veyra_auth_change"));
     } catch (e) {}
     setSession(null);
-    router.push("/");
-    router.refresh();
+    window.location.href = "/";
   };
 
   // Do not render standard navbar inside the full-screen live interview room

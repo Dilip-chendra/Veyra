@@ -216,3 +216,34 @@ test("Free Trial: Dashboard and Interview Page Direct Experience Verification", 
   );
 });
 
+test("Auth Route Guards: Landing Page and Dashboard Layout Redirection Integrity", () => {
+  const landingPagePath = path.join(ROOT, "src/app/page.tsx");
+  const landingPageContent = fs.readFileSync(landingPagePath, "utf-8");
+  assert.ok(
+    landingPageContent.includes("getSession") && landingPageContent.includes('redirect("/dashboard")'),
+    "Landing page must check session and redirect authenticated users directly to /dashboard"
+  );
+
+  const dashboardLayoutPath = path.join(ROOT, "src/app/dashboard/layout.tsx");
+  const dashboardLayoutContent = fs.readFileSync(dashboardLayoutPath, "utf-8");
+  assert.ok(
+    dashboardLayoutContent.includes("getSession") && dashboardLayoutContent.includes('redirect("/login")'),
+    "Dashboard layout must check session and redirect unauthenticated users to /login"
+  );
+
+  const rootLayoutPath = path.join(ROOT, "src/app/layout.tsx");
+  const rootLayoutContent = fs.readFileSync(rootLayoutPath, "utf-8");
+  assert.ok(
+    rootLayoutContent.includes("getSession") && rootLayoutContent.includes("initialSession={session}"),
+    "RootLayout must retrieve server session and pass initialSession to Navbar for instant SSR auth state"
+  );
+
+  const navbarPath = path.join(ROOT, "src/components/layout/Navbar.tsx");
+  const navbarContent = fs.readFileSync(navbarPath, "utf-8");
+  assert.ok(
+    navbarContent.includes("initialSession") && navbarContent.includes('window.location.href = "/"'),
+    "Navbar must accept initialSession prop to avoid auth flash and execute full hard reload on logout"
+  );
+});
+
+

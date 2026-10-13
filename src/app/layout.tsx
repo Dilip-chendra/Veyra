@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
 import { Navbar } from "@/components/layout/Navbar";
+import { getSession } from "@/lib/auth";
 
 const inter = Inter({ subsets: ["latin"], display: "swap" });
 
@@ -232,11 +233,13 @@ const jsonLdData = [
   }
 ];
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const session = await getSession();
+
   return (
     <html lang="en" className="dark">
       <head>
@@ -251,7 +254,7 @@ export default function RootLayout({
         />
       </head>
       <body className={`${inter.className} min-h-screen text-slate-100 flex flex-col antialiased`}>
-        <Navbar />
+        <Navbar initialSession={session} />
         <div className="flex-1 flex flex-col">{children}</div>
       </body>
     </html>

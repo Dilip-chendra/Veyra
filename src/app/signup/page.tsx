@@ -19,6 +19,16 @@ export default function SignupPage() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
+    // Check if user is already authenticated
+    fetch("/api/auth/session")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.user) {
+          window.location.href = "/dashboard";
+        }
+      })
+      .catch(() => {});
+
     if (typeof window !== "undefined") {
       try {
         const params = new URLSearchParams(window.location.search);
@@ -71,8 +81,7 @@ export default function SignupPage() {
         } catch (e) {}
       }
 
-      router.push("/onboarding");
-      router.refresh();
+      window.location.href = "/onboarding";
     } catch (err: any) {
       setError(err.message);
     } finally {

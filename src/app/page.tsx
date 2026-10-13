@@ -1,4 +1,6 @@
 import React from "react";
+import { getSession } from "@/lib/auth";
+import { redirect } from "next/navigation";
 import { GlobalSpatialBackground } from "@/components/landing/GlobalSpatialBackground";
 import { HeroExperience } from "@/components/landing/HeroExperience";
 import { CinematicVideoSection } from "@/components/landing/CinematicVideoSection";
@@ -17,7 +19,12 @@ import { HumanCinematicMoment } from "@/components/landing/HumanCinematicMoment"
 import { FinalCTA } from "@/components/landing/FinalCTA";
 import { Footer } from "@/components/layout/Footer";
 
-export default function LandingPage() {
+export default async function LandingPage() {
+  const session = await getSession();
+  if (session) {
+    redirect("/dashboard");
+  }
+
   return (
     <main className="veyra-grain relative flex flex-col w-full overflow-x-hidden bg-[#06070d] text-white">
       {/* Global 3D Spatial Constellation & Particle Background Across Entire Page */}

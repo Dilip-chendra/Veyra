@@ -17,6 +17,16 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
+    // Check if user is already authenticated
+    fetch("/api/auth/session")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.user) {
+          window.location.href = "/dashboard";
+        }
+      })
+      .catch(() => {});
+
     if (typeof window !== "undefined") {
       try {
         const params = new URLSearchParams(window.location.search);
@@ -76,8 +86,7 @@ export default function LoginPage() {
         } catch (e) {}
       }
 
-      router.push("/dashboard");
-      router.refresh();
+      window.location.href = "/dashboard";
     } catch (err: any) {
       setError(err.message);
     } finally {
