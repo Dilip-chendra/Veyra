@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
+import { ArrowRight } from "lucide-react";
 
 const TYPES = [
   {
@@ -9,6 +11,8 @@ const TYPES = [
     tagline: "High-throughput architectural trade-offs at scale.",
     previewType: "architecture",
     bullets: ["CAP theorem trade-offs", "Sharding & read replicas", "Partition recovery & caches"],
+    href: "/system-design-interview",
+    ctaLabel: "Practice System Design Interview",
   },
   {
     id: "coding",
@@ -16,6 +20,8 @@ const TYPES = [
     tagline: "Real Monaco editor execution with Piston runtime.",
     previewType: "code",
     bullets: ["Algorithmic complexity (Big-O)", "Edge-case test execution", "Memory allocation efficiency"],
+    href: "/coding-interview",
+    ctaLabel: "Practice Coding Interview",
   },
   {
     id: "aiml",
@@ -23,6 +29,8 @@ const TYPES = [
     tagline: "RAG pipelines, inference serving, and quantization.",
     previewType: "pipeline",
     bullets: ["Embedding drift detection", "Context-window compression", "GPU utilization budgeting"],
+    href: "/ai-interview-for-ai-ml-engineers",
+    ctaLabel: "Practice AI & ML Systems Interview",
   },
   {
     id: "defense",
@@ -30,6 +38,8 @@ const TYPES = [
     tagline: "Live cross-examination on your actual GitHub codebase.",
     previewType: "repository",
     bullets: ["Framework selection defense", "Concurrency primitives", "Failure recovery handling"],
+    href: "/technical-ai-interview",
+    ctaLabel: "Practice Technical Project Defense",
   },
   {
     id: "behavioral",
@@ -37,6 +47,8 @@ const TYPES = [
     tagline: "First-principles conflict resolution and cross-team trade-offs.",
     previewType: "matrix",
     bullets: ["Stakeholder prioritization", "Incident post-mortems", "Engineering trade-off rationale"],
+    href: "/ai-mock-interview",
+    ctaLabel: "Practice Behavioral Mock Interview",
   },
 ];
 
@@ -96,6 +108,16 @@ export function InterviewTypeExplorer() {
                 <span>{b}</span>
               </div>
             ))}
+          </div>
+
+          <div className="pt-2">
+            <Link
+              href={activeType.href}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs shadow-md shadow-indigo-600/20 transition-all"
+            >
+              <span>{activeType.ctaLabel}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
           </div>
         </div>
 

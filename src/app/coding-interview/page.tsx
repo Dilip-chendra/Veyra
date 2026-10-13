@@ -5,14 +5,14 @@ import { Sparkles, ArrowRight, Code, Terminal, CheckCircle2, Zap, Shield, Play }
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "AI Coding Interview Practice — Veyrai",
+  title: "AI Coding Interview Practice — Live Code Execution",
   description:
     "Practice coding interviews with Veyrai: live multi-language execution, spoken constraint clarification, complexity analysis, and edge case probing.",
   alternates: {
     canonical: "https://veyrai.world/coding-interview",
   },
   openGraph: {
-    title: "AI Coding Interview Practice — Veyrai Human Interviewer",
+    title: "AI Coding Interview Practice — Live Code Execution",
     description:
       "Practice coding interviews with Veyrai: live multi-language execution, spoken constraint clarification, complexity analysis, and edge case probing.",
     url: "https://veyrai.world/coding-interview",

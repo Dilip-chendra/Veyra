@@ -6,14 +6,14 @@ import { JsonLd } from "@/components/seo/JsonLd";
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "Technical AI Interview — Code, System Design & Architecture Defense | Veyrai",
+  title: "Technical AI Interview — Code & Architecture Defense",
   description:
     "Practice technical coding and system design interviews with an AI interviewer. Live code editor, Piston cloud execution, Big-O complexity challenge, and trade-off defense.",
   alternates: {
     canonical: "https://veyrai.world/technical-ai-interview",
   },
   openGraph: {
-    title: "Technical AI Interview — Code, System Design & Architecture Defense | Veyrai",
+    title: "Technical AI Interview — Code & Architecture Defense",
     description:
       "Practice technical coding and system design interviews with an AI interviewer. Live code editor, Piston cloud execution, Big-O complexity challenge, and trade-off defense.",
     url: "https://veyrai.world/technical-ai-interview",

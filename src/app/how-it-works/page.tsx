@@ -5,14 +5,14 @@ import { Sparkles, ArrowRight, UserCheck, Mic, Brain, Code2, Award, CheckCircle2
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "How It Works — Veyrai Human Interviewer",
+  title: "How It Works — Autonomous Spoken Interviewing",
   description:
     "Understand how Veyrai works: candidate blueprint calibration, low-latency spoken voice interactions, live code execution, and evidence-backed evaluation.",
   alternates: {
     canonical: "https://veyrai.world/how-it-works",
   },
   openGraph: {
-    title: "How It Works — Veyrai Human Interviewer",
+    title: "How It Works — Autonomous Spoken Interviewing",
     description:
       "Understand how Veyrai works: candidate blueprint calibration, low-latency spoken voice interactions, live code execution, and evidence-backed evaluation.",
     url: "https://veyrai.world/how-it-works",

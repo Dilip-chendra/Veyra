@@ -6,14 +6,14 @@ import { JsonLd } from "@/components/seo/JsonLd";
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "AI Interview Preparation — How to Prepare for AI-Led & Technical Screenings | Veyrai",
+  title: "AI Interview Preparation — How to Ace AI-Led Screenings",
   description:
     "Complete preparation guide for AI-led interviews and technical screenings. Learn what AI evaluators listen for, how to structure responses, and how to avoid critical errors.",
   alternates: {
     canonical: "https://veyrai.world/ai-interview-preparation",
   },
   openGraph: {
-    title: "AI Interview Preparation — How to Prepare for AI-Led & Technical Screenings | Veyrai",
+    title: "AI Interview Preparation — How to Ace AI-Led Screenings",
     description:
       "Complete preparation guide for AI-led interviews and technical screenings. Learn what AI evaluators listen for, how to structure responses, and how to avoid critical errors.",
     url: "https://veyrai.world/ai-interview-preparation",

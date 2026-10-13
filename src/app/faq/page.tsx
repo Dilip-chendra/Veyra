@@ -5,14 +5,14 @@ import { Sparkles, ArrowRight, HelpCircle, ChevronDown } from "lucide-react";
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "Frequently Asked Questions — Veyrai Human Interviewer",
+  title: "Frequently Asked Questions — Platform & Pricing",
   description:
     "Common questions about Veyrai: voice latency, supported programming languages, system design evaluations, privacy safeguards, and pricing plans.",
   alternates: {
     canonical: "https://veyrai.world/faq",
   },
   openGraph: {
-    title: "Frequently Asked Questions — Veyrai Human Interviewer",
+    title: "Frequently Asked Questions — Platform & Pricing",
     description:
       "Common questions about Veyrai: voice latency, supported programming languages, system design evaluations, privacy safeguards, and pricing plans.",
     url: "https://veyrai.world/faq",

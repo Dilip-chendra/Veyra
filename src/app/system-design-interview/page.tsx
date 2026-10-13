@@ -5,14 +5,14 @@ import { Sparkles, ArrowRight, Layers, Database, Cpu, Network, Shield, ArrowUpRi
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "AI System Design Interview Practice — Veyrai",
+  title: "AI System Design Interview — Architecture Whiteboard",
   description:
     "Master distributed system design interviews with Veyrai: interactive architecture whiteboard, capacity estimation, and spoken trade-off defense.",
   alternates: {
     canonical: "https://veyrai.world/system-design-interview",
   },
   openGraph: {
-    title: "AI System Design Interview Practice — Veyrai Human Interviewer",
+    title: "AI System Design Interview — Architecture Whiteboard",
     description:
       "Master distributed system design interviews with Veyrai: interactive architecture whiteboard, capacity estimation, and spoken trade-off defense.",
     url: "https://veyrai.world/system-design-interview",

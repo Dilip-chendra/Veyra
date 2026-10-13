@@ -5,14 +5,14 @@ import { Sparkles, Shield, Cpu, Brain, CheckCircle2, ArrowRight } from "lucide-r
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "About Veyrai — Mission, Architecture & Story",
+  title: "About Us — Mission, Architecture & Story",
   description:
     "Learn about Veyrai: building the autonomous AI human interviewer platform for technical candidates and modern engineering organizations.",
   alternates: {
     canonical: "https://veyrai.world/about",
   },
   openGraph: {
-    title: "About Veyrai — The Human AI Interviewer",
+    title: "About Us — Mission, Architecture & Story",
     description:
       "Learn about Veyrai: building the autonomous AI human interviewer platform for technical candidates and modern engineering organizations.",
     url: "https://veyrai.world/about",

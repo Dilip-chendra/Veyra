@@ -6,14 +6,14 @@ import { JsonLd } from "@/components/seo/JsonLd";
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "Voice AI Interviewer — Real-Time Conversational Speech & Sub-200ms Latency | Veyrai",
+  title: "Voice AI Interviewer — Sub-200ms Conversational Realism",
   description:
     "Experience the world's most responsive voice AI interviewer. Sub-200ms spoken latency, Cartesia streaming speech synthesis, and acoustic turn-taking for engineering interviews.",
   alternates: {
     canonical: "https://veyrai.world/voice-ai-interviewer",
   },
   openGraph: {
-    title: "Voice AI Interviewer — Real-Time Conversational Speech & Sub-200ms Latency | Veyrai",
+    title: "Voice AI Interviewer — Sub-200ms Conversational Realism",
     description:
       "Experience the world's most responsive voice AI interviewer. Sub-200ms spoken latency, Cartesia streaming speech synthesis, and acoustic turn-taking for engineering interviews.",
     url: "https://veyrai.world/voice-ai-interviewer",

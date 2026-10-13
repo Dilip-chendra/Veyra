@@ -5,14 +5,14 @@ import { Sparkles, Mail, MessageSquare, Building2, Shield, ArrowRight } from "lu
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "Contact & Support — Veyrai",
+  title: "Contact & Support — Candidate & Team Assistance",
   description:
     "Contact Veyrai: candidate technical support, enterprise hiring inquiries, feedback, and platform partnerships.",
   alternates: {
     canonical: "https://veyrai.world/contact",
   },
   openGraph: {
-    title: "Contact & Support — Veyrai Human Interviewer",
+    title: "Contact & Support — Candidate & Team Assistance",
     description:
       "Contact Veyrai: candidate technical support, enterprise hiring inquiries, feedback, and platform partnerships.",
     url: "https://veyrai.world/contact",

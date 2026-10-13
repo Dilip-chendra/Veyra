@@ -138,15 +138,14 @@ export const Navbar: React.FC = () => {
               );
             })
           ) : (
-            <div className="flex items-center gap-5 text-[13px] font-medium text-slate-400">
-              <Link href="/ai-interview" className="hover:text-white text-indigo-300 font-semibold transition-colors">AI Interview</Link>
-              <Link href="/product" className="hover:text-white transition-colors">Product</Link>
-              <Link href="/features" className="hover:text-white transition-colors">Features</Link>
-              <Link href="/how-it-works" className="hover:text-white transition-colors">How it Works</Link>
+            <div className="flex items-center gap-4 lg:gap-6 text-xs lg:text-[13px] font-medium text-slate-300">
+              <Link href="/ai-mock-interview" className="hover:text-white transition-colors">AI Mock Interview</Link>
+              <Link href="/ai-interview-practice" className="hover:text-white transition-colors">Interview Practice</Link>
+              <Link href="/technical-ai-interview" className="hover:text-white transition-colors">Technical</Link>
+              <Link href="/coding-interview" className="hover:text-white transition-colors">Coding</Link>
+              <Link href="/system-design-interview" className="hover:text-white transition-colors">System Design</Link>
               <Link href="/pricing" className="hover:text-white transition-colors">Pricing</Link>
-              <Link href="/blog" className="hover:text-white transition-colors">Blog</Link>
-              <Link href="/careers" className="hover:text-white transition-colors">Careers</Link>
-              <Link href="/about" className="hover:text-white transition-colors">About</Link>
+              <Link href="/blog" className="hover:text-white text-slate-400 transition-colors">Blog</Link>
             </div>
           )}
         </div>
@@ -258,15 +257,15 @@ export const Navbar: React.FC = () => {
             </>
           ) : (
             <div className="flex flex-col gap-2 pt-2">
-              <Link href="/ai-interview" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-indigo-300 font-semibold hover:bg-slate-800 rounded-lg">AI Interview</Link>
-              <Link href="/product" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 rounded-lg">Product</Link>
-              <Link href="/features" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 rounded-lg">Features</Link>
-              <Link href="/how-it-works" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 rounded-lg">How it Works</Link>
-              <Link href="/pricing" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 rounded-lg">Pricing</Link>
+              <Link href="/ai-mock-interview" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-indigo-300 font-semibold hover:bg-slate-800 rounded-lg">AI Mock Interview</Link>
+              <Link href="/ai-interview-practice" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-200 hover:bg-slate-800 rounded-lg">Interview Practice</Link>
+              <Link href="/technical-ai-interview" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-200 hover:bg-slate-800 rounded-lg">Technical Interview</Link>
+              <Link href="/coding-interview" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-200 hover:bg-slate-800 rounded-lg">Coding Interview</Link>
+              <Link href="/system-design-interview" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-200 hover:bg-slate-800 rounded-lg">System Design Interview</Link>
+              <Link href="/pricing" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-200 hover:bg-slate-800 rounded-lg">Pricing</Link>
               <Link href="/blog" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 rounded-lg">Blog</Link>
-              <Link href="/careers" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 rounded-lg">Careers</Link>
-              <Link href="/faq" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 rounded-lg">FAQ</Link>
-              <Link href="/about" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 rounded-lg">About</Link>
+              <Link href="/faq" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-400 hover:bg-slate-800 rounded-lg">FAQ</Link>
+              <Link href="/about" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-400 hover:bg-slate-800 rounded-lg">About</Link>
               <div className="pt-2 border-t border-slate-800 flex flex-col gap-2">
                 <Link
                   href="/login"

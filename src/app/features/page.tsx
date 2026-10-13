@@ -17,14 +17,14 @@ import {
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "Features — Veyrai Human Interviewer",
+  title: "Platform Features — Voice AI & Code Sandbox",
   description:
     "Explore Veyrai features: low-latency voice turn-taking, contextual memory, Monaco code editor, system design whiteboard, and evidence-backed evaluation scorecards.",
   alternates: {
     canonical: "https://veyrai.world/features",
   },
   openGraph: {
-    title: "Veyrai Features — Engineered for Conversational Realism",
+    title: "Platform Features — Voice AI & Code Sandbox",
     description:
       "Explore Veyrai features: low-latency voice turn-taking, contextual memory, Monaco code editor, system design whiteboard, and evidence-backed evaluation scorecards.",
     url: "https://veyrai.world/features",

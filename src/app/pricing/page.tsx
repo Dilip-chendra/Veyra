@@ -5,14 +5,14 @@ import { Footer } from "@/components/layout/Footer";
 import { RazorpayPricingCards } from "@/components/checkout/RazorpayPricingCards";
 
 export const metadata: Metadata = {
-  title: "Pricing Plans — Veyrai Human Interviewer",
+  title: "Pricing Plans — Free Trial & Flexible Passes",
   description:
     "Explore Veyrai pricing: start with 3 free lifetime AI interviews with all premium features unlocked, or purchase additional session passes for ₹95 INR.",
   alternates: {
     canonical: "https://veyrai.world/pricing",
   },
   openGraph: {
-    title: "Pricing Plans — Veyrai Human Interviewer",
+    title: "Pricing Plans — Free Trial & Flexible Passes",
     description:
       "Explore Veyrai pricing: start with 3 free lifetime AI interviews with all premium features unlocked, or purchase additional session passes for ₹95 INR.",
     url: "https://veyrai.world/pricing",

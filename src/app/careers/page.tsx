@@ -17,14 +17,14 @@ import {
 import { CAREER_CONFIG, SELECTION_STAGES } from "@/lib/config/careerConfig";
 
 export const metadata: Metadata = {
-  title: "Careers at Veyrai — Build the Future of AI Interviews",
+  title: "Careers — Build the Future of AI Interviewing",
   description:
     "Join Veyrai and work on agentic AI, conversational intelligence, AI evaluation and the future of intelligent interviews.",
   alternates: {
     canonical: "https://veyrai.world/careers",
   },
   openGraph: {
-    title: "Careers at Veyrai — Build the Future of AI Interviews",
+    title: "Careers — Build the Future of AI Interviewing",
     description:
       "Join Veyrai and work on agentic AI, conversational intelligence, AI evaluation and the future of intelligent interviews.",
     url: "https://veyrai.world/careers",

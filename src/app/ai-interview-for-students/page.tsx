@@ -6,14 +6,14 @@ import { JsonLd } from "@/components/seo/JsonLd";
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "AI Interview for Students & Freshers — Placement & Internship Prep | Veyrai",
+  title: "AI Interview for Students & Freshers — Campus Placement Prep",
   description:
     "Prepare for campus placements and software engineering internships with Veyrai. Learn to defend college projects, master core CS fundamentals, and build interview confidence.",
   alternates: {
     canonical: "https://veyrai.world/ai-interview-for-students",
   },
   openGraph: {
-    title: "AI Interview for Students & Freshers — Placement & Internship Prep | Veyrai",
+    title: "AI Interview for Students & Freshers — Campus Placement Prep",
     description:
       "Prepare for campus placements and software engineering internships with Veyrai. Learn to defend college projects, master core CS fundamentals, and build interview confidence.",
     url: "https://veyrai.world/ai-interview-for-students",

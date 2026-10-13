@@ -4,14 +4,14 @@ import { FileText, CheckCircle2 } from "lucide-react";
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "Terms of Service — Veyrai",
+  title: "Terms of Service — Platform Usage & Candidate Terms",
   description:
     "Read the Terms of Service for Veyrai: terms and conditions governing the use of our autonomous AI human interviewer platform and sandbox environments.",
   alternates: {
     canonical: "https://veyrai.world/terms",
   },
   openGraph: {
-    title: "Terms of Service — Veyrai Human Interviewer",
+    title: "Terms of Service — Platform Usage & Candidate Terms",
     description:
       "Read the Terms of Service for Veyrai: terms and conditions governing the use of our autonomous AI human interviewer platform and sandbox environments.",
     url: "https://veyrai.world/terms",

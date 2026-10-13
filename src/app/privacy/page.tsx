@@ -4,14 +4,14 @@ import { Shield, Lock, Eye, Trash2 } from "lucide-react";
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "Privacy Policy & Candidate Trust — Veyrai",
+  title: "Privacy Policy — Candidate Data Protection & Zero Public Training",
   description:
     "Read the Veyrai Privacy Policy: our commitment to multi-tenant database isolation, transparent media permissions, and zero public model training on candidate data.",
   alternates: {
     canonical: "https://veyrai.world/privacy",
   },
   openGraph: {
-    title: "Privacy Policy — Veyrai Human Interviewer",
+    title: "Privacy Policy — Candidate Data Protection & Zero Public Training",
     description:
       "Read the Veyrai Privacy Policy: our commitment to multi-tenant database isolation, transparent media permissions, and zero public model training on candidate data.",
     url: "https://veyrai.world/privacy",

@@ -6,14 +6,14 @@ import { JsonLd } from "@/components/seo/JsonLd";
 import { Footer } from "@/components/layout/Footer";
 
 export const metadata: Metadata = {
-  title: "AI Interview Practice — Deliberate Voice & Technical Interview Preparation | Veyrai",
+  title: "AI Interview Practice — Spoken Technical Preparation",
   description:
     "Practice coding, system design, and behavioral interviews out loud with an intelligent voice AI interviewer. Get instant feedback on your reasoning, delivery, and trade-offs.",
   alternates: {
     canonical: "https://veyrai.world/ai-interview-practice",
   },
   openGraph: {
-    title: "AI Interview Practice — Deliberate Voice & Technical Interview Preparation | Veyrai",
+    title: "AI Interview Practice — Spoken Technical Preparation",
     description:
       "Practice coding, system design, and behavioral interviews out loud with an intelligent voice AI interviewer. Get instant feedback on your reasoning, delivery, and trade-offs.",
     url: "https://veyrai.world/ai-interview-practice",
