@@ -160,7 +160,7 @@ const jsonLdData = [
       {
         "@type": "WebPage",
         "name": "Pricing Plans",
-        "description": "3 free lifetime interview sessions and affordable passes at ₹95.",
+        "description": "1 free lifetime interview session and affordable subscription plans.",
         "url": "https://veyrai.world/pricing"
       }
     ]
@@ -208,7 +208,7 @@ const jsonLdData = [
         "@type": "SiteNavigationElement",
         "position": 6,
         "name": "Pricing Plans",
-        "description": "3 free lifetime interview sessions and affordable passes at ₹95.",
+        "description": "1 free lifetime interview session and affordable subscription plans.",
         "url": "https://veyrai.world/pricing"
       }
     ]
@@ -227,7 +227,7 @@ const jsonLdData = [
       "@type": "Offer",
       "price": "0",
       "priceCurrency": "INR",
-      "description": "3 free interview calibrations upon account creation"
+      "description": "1 free lifetime interview calibration upon account creation"
     }
   }
 ];

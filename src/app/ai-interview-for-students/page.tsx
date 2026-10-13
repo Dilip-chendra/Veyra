@@ -72,7 +72,7 @@ export default function AiInterviewForStudentsPage() {
         "name": "Is there a free trial for college students?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Every new account automatically receives 3 free full-length interview sessions upon signup, allowing students to diagnose their readiness without requiring a credit card.",
+          "text": "Every new eligible account automatically receives 1 free full-length interview session upon signup, allowing students to diagnose their readiness without requiring a credit card.",
         },
       },
     ],
@@ -107,7 +107,7 @@ export default function AiInterviewForStudentsPage() {
               href="/signup"
               className="inline-flex items-center gap-2 px-7 py-3.5 rounded-xl font-bold text-sm bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-600/30 transition-all"
             >
-              <span>Get 3 Free Student Calibrations</span>
+              <span>Get 1 Free Student Calibration</span>
               <ArrowRight className="w-4 h-4" />
             </Link>
             <Link
@@ -199,7 +199,7 @@ export default function AiInterviewForStudentsPage() {
             <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/10 space-y-2">
               <h3 className="text-base font-bold text-white">Is there a free trial for college students?</h3>
               <p className="text-sm text-slate-300 leading-relaxed">
-                Every new account automatically receives 3 free full-length interview sessions upon signup, allowing students to diagnose their readiness without requiring a credit card.
+                Every new eligible account automatically receives 1 free full-length interview session upon signup, allowing students to diagnose their readiness without requiring a credit card.
               </p>
             </div>
           </div>

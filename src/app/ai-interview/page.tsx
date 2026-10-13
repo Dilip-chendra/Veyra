@@ -528,7 +528,7 @@ export default function AiInterviewPillarPage() {
         {/* Section 8: Final Call to Action */}
         <section className="p-8 sm:p-12 rounded-3xl bg-gradient-to-br from-indigo-950/60 via-slate-900 to-purple-950/40 border border-indigo-500/30 text-center space-y-5 shadow-2xl">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/20 text-indigo-300 text-xs font-mono">
-            <span>3 Free Interview Calibrations</span>
+            <span>1 Free Lifetime Interview</span>
           </div>
           <h2 className="text-3xl sm:text-4xl font-extrabold text-white">
             Experience the Future of Technical Sparring

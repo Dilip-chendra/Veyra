@@ -297,16 +297,23 @@ export default function DashboardPage() {
                 </span>
                 <span className="text-2xl font-mono font-bold text-white">
                   {entitlements ? (
-                    entitlements.freeRemaining > 0 ? (
+                    entitlements.activeSubscription ? (
+                      <span className="text-indigo-400">
+                        {entitlements.activeSubscription.interviewsRemaining}{" "}
+                        <span className="text-xs font-sans text-slate-400 font-normal">
+                          / {entitlements.activeSubscription.interviewsIncluded} {entitlements.activeSubscription.plan}
+                        </span>
+                      </span>
+                    ) : entitlements.freeRemaining > 0 ? (
                       <span className="text-emerald-400">
                         {entitlements.freeRemaining}{" "}
-                        <span className="text-xs font-sans text-slate-400 font-normal">/ 3 free</span>
+                        <span className="text-xs font-sans text-slate-400 font-normal">/ 1 free</span>
                       </span>
                     ) : entitlements.paidRemaining > 0 ? (
                       <span className="text-indigo-400">{entitlements.paidRemaining}</span>
                     ) : (
                       <span className="text-slate-500">
-                        0 <span className="text-xs font-sans text-slate-500 font-normal">/ 3 used</span>
+                        0 <span className="text-xs font-sans text-slate-500 font-normal">available</span>
                       </span>
                     )
                   ) : (
@@ -316,39 +323,70 @@ export default function DashboardPage() {
               </div>
 
               <div className="space-y-1.5 text-[11px] text-slate-400 pt-2 border-t border-slate-800/80">
-                <div className="flex justify-between items-center">
-                  <span>Free Trial (Lifetime):</span>
-                  <span className={`font-mono font-semibold ${entitlements?.freeRemaining > 0 ? "text-emerald-300" : "text-slate-400"}`}>
-                    {entitlements ? `${entitlements.freeRemaining} / 3 remaining` : "..."}
-                  </span>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span>Paid Sessions:</span>
-                  <span className="text-slate-200 font-mono font-semibold">
-                    {entitlements ? `${entitlements.paidRemaining} available` : "..."}
-                  </span>
-                </div>
+                {entitlements?.activeSubscription ? (
+                  <>
+                    <div className="flex justify-between items-center">
+                      <span>Active Plan:</span>
+                      <span className="font-semibold text-indigo-300">
+                        {entitlements.activeSubscription.plan} ({entitlements.activeSubscription.interval})
+                      </span>
+                    </div>
+                    <div className="flex justify-between items-center">
+                      <span>Allowance:</span>
+                      <span className="font-mono font-semibold text-emerald-300">
+                        {entitlements.activeSubscription.interviewsRemaining} of {entitlements.activeSubscription.interviewsIncluded} left
+                      </span>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex justify-between items-center">
+                      <span>Free Calibration:</span>
+                      <span className={`font-mono font-semibold ${entitlements?.freeRemaining > 0 ? "text-emerald-300" : "text-slate-400"}`}>
+                        {entitlements ? `${entitlements.freeRemaining} / 1 remaining` : "..."}
+                      </span>
+                    </div>
+                    <div className="flex justify-between items-center">
+                      <span>Subscription Status:</span>
+                      <span className="text-amber-400 font-semibold">Free Trial Tier</span>
+                    </div>
+                  </>
+                )}
               </div>
             </div>
 
             {/* ACTION BUTTON: High-Trust Flow */}
-            {entitlements?.freeRemaining > 0 ? (
-              // CASE 1: Free trial active -> Direct free interview launch
+            {entitlements?.activeSubscription && entitlements.activeSubscription.interviewsRemaining > 0 ? (
+              // CASE 1: Active Subscription with allowance
+              <div className="space-y-2">
+                <Link
+                  href="/interviews/new"
+                  className="w-full py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-lg shadow-indigo-600/25 transition-all hover:scale-[1.02]"
+                >
+                  <Play className="w-3.5 h-3.5 fill-white" />
+                  <span>Start Interview ({entitlements.activeSubscription.interviewsRemaining} Left)</span>
+                </Link>
+                <p className="text-[10px] text-center text-slate-400">
+                  {entitlements.activeSubscription.plan} Plan Active • Full Diagnostic Evaluation
+                </p>
+              </div>
+            ) : entitlements?.freeRemaining > 0 ? (
+              // CASE 2: Free calibration active
               <div className="space-y-2">
                 <Link
                   href="/interviews/new"
                   className="w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/25 transition-all hover:scale-[1.02]"
                 >
                   <Play className="w-3.5 h-3.5 fill-white" />
-                  <span>Start Free Interview ({entitlements.freeRemaining} Free Left)</span>
+                  <span>Start Free Interview (1 Available)</span>
                 </Link>
                 <p className="text-[10px] text-center text-slate-400 flex items-center justify-center gap-1.5">
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  <span>100% Free Trial • No Credit Card Required</span>
+                  <span>100% Free Lifetime Calibration • No Card Needed</span>
                 </p>
               </div>
             ) : entitlements?.paidRemaining > 0 ? (
-              // CASE 2: Paid credits available
+              // CASE 3: Legacy paid credits available
               <div className="space-y-2">
                 <Link
                   href="/interviews/new"
@@ -357,12 +395,9 @@ export default function DashboardPage() {
                   <Play className="w-3.5 h-3.5 fill-white" />
                   <span>Start Interview ({entitlements.paidRemaining} Credit Available)</span>
                 </Link>
-                <p className="text-[10px] text-center text-slate-400">
-                  Paid Credit Active • Full Diagnostic Evaluation
-                </p>
               </div>
             ) : (
-              // CASE 3: All free sessions used -> Unlock button appears
+              // CASE 4: Quota exhausted -> Subscribe button
               <div className="space-y-2">
                 <button
                   type="button"
@@ -370,11 +405,12 @@ export default function DashboardPage() {
                   className="w-full py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-lg shadow-indigo-600/25 transition-all cursor-pointer hover:scale-[1.02]"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
-                  <span>Unlock 1 Interview (₹95)</span>
+                  <span>Subscribe to Continue Practice</span>
                 </button>
-                <p className="text-[10px] text-center text-slate-500">
-                  Free trial completed • ₹95 INR / session • Lifetime credit
-                </p>
+                <div className="flex items-center justify-between text-[10px] text-slate-500 px-1">
+                  <span>Free calibration completed</span>
+                  <Link href="/pricing" className="text-indigo-400 hover:underline">View All Plans</Link>
+                </div>
               </div>
             )}
           </div>

@@ -224,7 +224,7 @@ export default function AiInterviewPracticePage() {
         <section className="p-8 sm:p-12 rounded-3xl bg-slate-900 border border-slate-800 text-center space-y-4">
           <h2 className="text-2xl sm:text-3xl font-bold text-white">Ready to Practice Out Loud?</h2>
           <p className="text-sm text-slate-300 max-w-xl mx-auto">
-            Get 3 free interview calibrations. Select your target role and start practicing within seconds.
+            Claim your free lifetime interview calibration. Select your target role and start practicing within seconds.
           </p>
           <div className="pt-2">
             <Link

@@ -1,102 +1,91 @@
 import React from "react";
 import type { Metadata } from "next";
-import { Sparkles } from "lucide-react";
+import { Sparkles, HelpCircle } from "lucide-react";
 import { Footer } from "@/components/layout/Footer";
 import { RazorpayPricingCards } from "@/components/checkout/RazorpayPricingCards";
 
 export const metadata: Metadata = {
-  title: "Pricing Plans — Free Trial & Flexible Passes",
+  title: "Pricing Plans — Free Calibration & Subscriptions",
   description:
-    "Explore Veyrai pricing: start with 3 free lifetime AI interviews with all premium features unlocked, or purchase additional session passes for ₹95 INR.",
+    "Explore Veyrai pricing: start with 1 free lifetime AI interview with 100% full features, or choose an affordable Starter, Pro, or Premium subscription for ongoing interview preparation.",
   alternates: {
     canonical: "https://veyrai.world/pricing",
   },
   openGraph: {
-    title: "Pricing Plans — Free Trial & Flexible Passes",
+    title: "Pricing Plans — Free Calibration & Subscriptions",
     description:
-      "Explore Veyrai pricing: start with 3 free lifetime AI interviews with all premium features unlocked, or purchase additional session passes for ₹95 INR.",
+      "Explore Veyrai pricing: start with 1 free lifetime AI interview with 100% full features, or choose an affordable Starter, Pro, or Premium subscription for ongoing interview preparation.",
     url: "https://veyrai.world/pricing",
     type: "website",
   },
 };
 
-export default function PricingPage() {
-  const tiers = [
-    {
-      name: "Free Trial",
-      price: "₹0",
-      description: "Every new account receives 3 lifetime full-length AI interviews with 100% full features.",
-      features: [
-        "3 Full-Length Adaptive AI Interviews (up to 45 mins each)",
-        "All Modes: Technical, Live Coding, System Design, Behavioral, Defense",
-        "Elena Rostova & Marcus Vance photorealistic personas",
-        "Personalized questions anchored in Resume & GitHub projects",
-        "Interactive whiteboard & Monaco code execution in 8 languages",
-        "Real-time voice turn-taking and low-latency speech synthesis",
-        "Full diagnostic scorecard, rubric analysis & gap remediation plan",
-        "Zero feature restrictions • No credit card required",
-      ],
-      cta: "Get 3 Free Interviews",
-      href: "/signup",
-      popular: false,
-    },
-    {
-      name: "Single Session Pass",
-      price: "₹95",
-      period: "/ interview",
-      amountInPaise: 9500,
-      description: "Pay-as-you-go. Unlock 1 additional full-length session whenever you need.",
-      features: [
-        "1 Additional Full-Length Adaptive AI Interview (up to 45 mins)",
-        "All Modes: Technical, Live Coding, System Design, Behavioral, Defense",
-        "Elena Rostova & Marcus Vance photorealistic personas",
-        "Personalized questions anchored in Resume & GitHub projects",
-        "Interactive whiteboard & Monaco code execution in 8 languages",
-        "Real-time voice turn-taking and low-latency speech synthesis",
-        "Full diagnostic scorecard, rubric analysis & gap remediation plan",
-        "No recurring subscription • Lifetime credit valid until consumed",
-      ],
-      cta: "Unlock Interview (₹95)",
-      href: "/interviews/new",
-      popular: true,
-    },
-    {
-      name: "Enterprise & Teams",
-      price: "Custom",
-      description: "For hiring organizations seeking evidence-backed candidate screening.",
-      features: [
-        "Custom competency rubrics & job requisition builder",
-        "Multi-candidate pipeline evaluation & comparison",
-        "Live stealth recruiter join & AI human handoff",
-        "Multi-tenant isolation with audit logs",
-        "Dedicated provider configuration (Gemini, Claude, OpenAI)",
-        "Custom interviewer personas and company branding",
-        "Dedicated customer success and enterprise SLA",
-        "Volume candidate evaluation discounting",
-      ],
-      cta: "Contact Sales",
-      href: "/contact",
-      popular: false,
-    },
-  ];
+const PRICING_FAQS = [
+  {
+    q: "How does the free lifetime interview work?",
+    a: "Every new candidate receives exactly 1 full-length, unconstrained adaptive interview with full diagnostic scoring, code sandbox execution, and actionable gap analysis upon registration. No credit card is required to claim it.",
+  },
+  {
+    q: "What happens when my subscription period renews?",
+    a: "Subscription plans renew on a monthly or annual cadence. Your interview allowance refreshes automatically at the beginning of each billing cycle (e.g. 8 interviews for Starter, 25 for Pro, and 60 for Premium).",
+  },
+  {
+    q: "Can I cancel or upgrade my subscription?",
+    a: "Yes. You can upgrade, downgrade, or cancel anytime from your account settings. If you cancel, your account retains full access to your remaining interviews until the current billing period concludes.",
+  },
+  {
+    q: "Are all interview modes included in every subscription?",
+    a: "Yes. All paid tiers include technical screening, live coding with multi-language execution, system design architecture with whiteboarding, behavioral STAR sessions, and resume defense probing.",
+  },
+  {
+    q: "Which payment methods are supported?",
+    a: "We support all major payment methods via Razorpay, including UPI, NetBanking, Credit Cards, Debit Cards, and international cards.",
+  },
+];
 
+export default function PricingPage() {
   return (
     <div className="flex flex-col min-h-screen">
-      <div className="flex-1 max-w-6xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-28 pb-16 space-y-12">
-      <div className="text-center space-y-3 max-w-2xl mx-auto">
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-950 border border-indigo-800/80 text-xs font-semibold text-indigo-300">
-          <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
-          <span>Transparent Pricing</span>
+      <div className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-28 pb-16 space-y-16">
+        {/* Header */}
+        <div className="text-center space-y-3 max-w-3xl mx-auto">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-950 border border-indigo-800/80 text-xs font-semibold text-indigo-300">
+            <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
+            <span>Transparent Subscription Pricing</span>
+          </div>
+          <h1 className="text-3xl sm:text-5xl font-extrabold text-white tracking-tight">
+            Invest in Continuous Interview Readiness
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-400 max-w-2xl mx-auto leading-relaxed">
+            Begin with 1 free lifetime full-length adaptive interview featuring 100% platform access. Subscribe to a recurring plan for repeatable, rigorous practice across all technical rounds.
+          </p>
         </div>
-        <h1 className="text-3xl sm:text-5xl font-extrabold text-white tracking-tight">
-          Invest in Realistic Interview Scrutiny
-        </h1>
-        <p className="text-xs sm:text-sm text-slate-400">
-          Start with 3 free lifetime interviews featuring 100% full platform access. No trial limitations, no locked features, and no credit card required.
-        </p>
-      </div>
 
-        <RazorpayPricingCards tiers={tiers} />
+        {/* Pricing Cards with Monthly / Annual Toggle */}
+        <RazorpayPricingCards />
+
+        {/* Pricing FAQ Section */}
+        <div className="max-w-4xl mx-auto pt-8 border-t border-slate-800/80 space-y-8 w-full">
+          <div className="text-center space-y-1">
+            <h2 className="text-xl sm:text-2xl font-bold text-white flex items-center justify-center gap-2">
+              <HelpCircle className="w-5 h-5 text-indigo-400" />
+              <span>Frequently Asked Questions</span>
+            </h2>
+            <p className="text-xs text-slate-400">Clear policies on allowances, renewals, and cancellations.</p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {PRICING_FAQS.map((faq, idx) => (
+              <div
+                key={idx}
+                className="p-5 rounded-2xl bg-slate-900/50 border border-slate-800 space-y-1.5"
+              >
+                <h3 className="text-xs font-bold text-white">{faq.q}</h3>
+                <p className="text-xs text-slate-400 leading-relaxed">{faq.a}</p>
+              </div>
+            ))}
+          </div>
+        </div>
       </div>
       <Footer />
     </div>

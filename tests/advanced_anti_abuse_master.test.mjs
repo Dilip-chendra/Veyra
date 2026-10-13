@@ -66,7 +66,7 @@ test("Scenario 1: Multi-Account Different-Phone Farming Defense on Same Device C
   assert.equal(res1.freeGranted, true, "Account 1 must receive initial free entitlement as primary cluster member");
 
   const ent1 = await EntitlementService.getEntitlements(user1.id);
-  assert.equal(ent1.freeRemaining, 3);
+  assert.equal(ent1.freeRemaining, 1);
 
   // --- Account 2 (Attacker uses a DIFFERENT phone number on the SAME device) ---
   const user2 = await db.user.create({
@@ -244,14 +244,14 @@ test("Scenario 3: Single Legitimate User Across Multiple Devices (Laptop, Mobile
 
   // Entitlement balance is consistent and accessible across all devices
   const ent = await EntitlementService.getEntitlements(user.id);
-  assert.equal(ent.freeRemaining, 3, "User has normal 3 free credits across devices");
+  assert.equal(ent.freeRemaining, 1, "User has normal 1 free credit across devices");
 
   // Consume 1 credit
   const reserved = await EntitlementService.reserveCredit(user.id);
   await EntitlementService.consumeCredit(reserved.id);
 
   const updatedEnt = await EntitlementService.getEntitlements(user.id);
-  assert.equal(updatedEnt.freeRemaining, 2, "Consumed credit updates correctly across all devices");
+  assert.equal(updatedEnt.freeRemaining, 0, "Consumed credit updates correctly across all devices");
 
   await db.verifiedPhone.deleteMany({ where: { phoneNumber: testPhone } });
   await db.user.deleteMany({ where: { email: testEmail } });

@@ -57,6 +57,7 @@ model User {
   abuseEvents           AbuseEvent[]
   clusterMembers        IdentityClusterMember[]
   securityAppeals       SecurityAppeal[]
+  subscriptions         Subscription[]
 }
 
 model Organization {
@@ -473,6 +474,27 @@ model PaymentWebhookEvent {
   eventType   String
   processedAt DateTime @default(now())
   createdAt   DateTime @default(now())
+}
+
+model Subscription {
+  id                     String    @id @default(cuid())
+  userId                 String
+  user                   User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan                   String    // "STARTER", "PRO", "PREMIUM"
+  interval               String    @default("monthly") // "monthly", "yearly"
+  status                 String    @default("ACTIVE") // "ACTIVE", "PAST_DUE", "CANCELLED", "EXPIRED"
+  interviewsIncluded     Int       @default(8)
+  interviewsUsed         Int       @default(0)
+  currentPeriodStart     DateTime  @default(now())
+  currentPeriodEnd       DateTime
+  cancelAtPeriodEnd      Boolean   @default(false)
+  razorpaySubscriptionId String?   @unique
+  razorpayPaymentId      String?
+  razorpayOrderId        String?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  @@index([userId, status])
 }
 
 // ==============================================================================

@@ -6,6 +6,8 @@ import { Loader2, ShieldCheck, AlertCircle, CheckCircle2 } from "lucide-react";
 export interface RazorpayCheckoutButtonProps {
   amount: number; // in paise (e.g. 100 = 1 INR)
   currency?: string;
+  planId?: string; // "starter" | "pro" | "premium"
+  interval?: "monthly" | "yearly";
   planName?: string;
   buttonText?: string;
   className?: string;
@@ -47,6 +49,8 @@ export function loadRazorpayScript(): Promise<boolean> {
 export const RazorpayCheckoutButton: React.FC<RazorpayCheckoutButtonProps> = ({
   amount,
   currency = "INR",
+  planId,
+  interval = "monthly",
   planName = "Pro Plan",
   buttonText,
   className,
@@ -77,24 +81,44 @@ export const RazorpayCheckoutButton: React.FC<RazorpayCheckoutButtonProps> = ({
         return;
       }
 
-      // 2. Call backend endpoint to create order: POST /api/create-order
-      const orderRes = await fetch("/api/create-order", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          amount: Math.max(100, Math.round(amount)),
-          currency,
-          receipt: `rcpt_${Date.now()}`,
-          notes: {
-            plan: planName,
-          },
-        }),
-      });
+      let orderData: any = null;
 
-      const orderData = await orderRes.json();
+      // 2. Call backend endpoint to create order
+      if (planId) {
+        const subRes = await fetch("/api/billing/subscriptions/create", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            planId,
+            interval,
+          }),
+        });
 
-      if (!orderRes.ok || !orderData.order_id) {
-        const errorMsg = orderData.error || "Failed to create payment order.";
+        if (subRes.status === 401) {
+          // Unauthenticated user: direct them to login
+          window.location.href = `/login?redirect=${encodeURIComponent(window.location.pathname)}`;
+          return;
+        }
+
+        orderData = await subRes.json();
+      } else {
+        const orderRes = await fetch("/api/create-order", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            amount: Math.max(100, Math.round(amount)),
+            currency,
+            receipt: `rcpt_${Date.now()}`,
+            notes: {
+              plan: planName,
+            },
+          }),
+        });
+        orderData = await orderRes.json();
+      }
+
+      if (!orderData || !orderData.order_id) {
+        const errorMsg = orderData?.error || "Failed to create payment order.";
         setStatusMessage({ type: "error", text: errorMsg });
         onError?.(errorMsg);
         setLoading(false);
@@ -105,14 +129,15 @@ export const RazorpayCheckoutButton: React.FC<RazorpayCheckoutButtonProps> = ({
       const keyId =
         process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID ||
         orderData.key_id ||
-        "rzp_test_Tk2xTo5xAuGiZx";
+        orderData.keyId ||
+        "rzp_live_Tkee6Qg2OkX83F";
 
       const options = {
         key: keyId,
         amount: orderData.amount,
-        currency: orderData.currency,
+        currency: orderData.currency || "INR",
         name: "Veyrai",
-        description: `${planName} Subscription`,
+        description: `${planName} (${interval === "yearly" ? "Annual" : "Monthly"})`,
         image: "/logo.png",
         order_id: orderData.order_id,
         handler: async (response: {
@@ -122,29 +147,47 @@ export const RazorpayCheckoutButton: React.FC<RazorpayCheckoutButtonProps> = ({
         }) => {
           setVerifying(true);
           try {
-            // 4. Verify signature via backend endpoint: POST /api/verify-payment
-            const verifyRes = await fetch("/api/verify-payment", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                razorpay_order_id: response.razorpay_order_id,
-                razorpay_payment_id: response.razorpay_payment_id,
-                razorpay_signature: response.razorpay_signature,
-              }),
-            });
+            // 4. Verify signature via backend endpoint
+            let verifyRes: Response;
+            if (planId) {
+              verifyRes = await fetch("/api/billing/subscriptions/verify", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  razorpay_order_id: response.razorpay_order_id,
+                  razorpay_payment_id: response.razorpay_payment_id,
+                  razorpay_signature: response.razorpay_signature,
+                  planId,
+                  interval,
+                }),
+              });
+            } else {
+              verifyRes = await fetch("/api/verify-payment", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  razorpay_order_id: response.razorpay_order_id,
+                  razorpay_payment_id: response.razorpay_payment_id,
+                  razorpay_signature: response.razorpay_signature,
+                }),
+              });
+            }
 
             const verifyData = await verifyRes.json();
 
-            if (verifyRes.ok && verifyData.success) {
-              const successText = `Payment successful! Payment ID: ${response.razorpay_payment_id}`;
+            if (verifyRes.ok && (verifyData.success || verifyData.subscription)) {
+              const successText = `Subscription active! Payment ID: ${response.razorpay_payment_id}`;
               setStatusMessage({ type: "success", text: successText });
               onSuccess?.({
                 order_id: response.razorpay_order_id,
                 payment_id: response.razorpay_payment_id,
               });
+              // Refresh or route to dashboard after 1.5 seconds
+              setTimeout(() => {
+                window.location.href = "/dashboard";
+              }, 1500);
             } else {
-              const errorText =
-                verifyData.error || "Payment signature verification failed.";
+              const errorText = verifyData.error || "Payment signature verification failed.";
               setStatusMessage({ type: "error", text: errorText });
               onError?.(errorText);
             }

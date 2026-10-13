@@ -3,8 +3,9 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Lock, Mail, AlertCircle, Check } from "lucide-react";
+import { ArrowRight, Lock, Mail, AlertCircle, Check, Info } from "lucide-react";
 import { BrandLogo } from "@/components/ui/BrandLogo";
+import { OAuthButtons } from "@/components/auth/OAuthButtons";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -12,11 +13,28 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [rememberEmail, setRememberEmail] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [oauthNotice, setOauthNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
       try {
+        const params = new URLSearchParams(window.location.search);
+        const errParam = params.get("error");
+        const providerParam = params.get("provider");
+
+        if (errParam === "oauth_config_missing") {
+          setOauthNotice(
+            `${providerParam || "Social"} authentication is pending client ID setup in environment settings. Please sign in with email/password or configure credentials.`
+          );
+        } else if (errParam === "oauth_credentials_missing") {
+          setOauthNotice("OAuth client secret is not configured in server environment.");
+        } else if (errParam === "invalid_oauth_state") {
+          setError("OAuth state verification failed. Please try again.");
+        } else if (errParam) {
+          setError(`Authentication error: ${errParam.replace(/_/g, " ")}`);
+        }
+
         const savedEmail = localStorage.getItem("veyra_remembered_email");
         if (savedEmail) {
           setEmail(savedEmail);
@@ -97,6 +115,16 @@ export default function LoginPage() {
             )}
           </div>
         )}
+
+        {oauthNotice && (
+          <div className="flex items-start gap-2 p-3 bg-amber-950/70 border border-amber-800 rounded-xl text-xs text-amber-200">
+            <Info className="w-4 h-4 shrink-0 text-amber-400 mt-0.5" />
+            <span>{oauthNotice}</span>
+          </div>
+        )}
+
+        {/* Social Authentication */}
+        <OAuthButtons mode="login" />
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-1.5">

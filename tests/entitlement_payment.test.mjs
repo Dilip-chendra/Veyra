@@ -22,14 +22,14 @@ import { db } from "../src/lib/db.ts";
 const ROOT = process.cwd();
 
 test("Interview Entitlements: Constants & Commercial Model Configuration", () => {
-  assert.equal(INITIAL_FREE_CREDITS, 3, "New authenticated users must receive exactly 3 free lifetime interviews");
+  assert.equal(INITIAL_FREE_CREDITS, 1, "New authenticated users must receive exactly 1 free lifetime interview");
   assert.equal(PRICE_PER_INTERVIEW_PAISE, 9500, "1 additional interview must cost exactly 9500 paise (₹95.00 INR)");
   assert.equal(PRICE_PER_INTERVIEW_INR, 95, "Display price must be exactly ₹95 INR");
   assert.equal(PAYMENT_CURRENCY, "INR", "Billing currency must be strictly INR");
 });
 
 test("Interview Entitlements: PaymentRequiredError Structure & HTTP 402", () => {
-  const error = new PaymentRequiredError("Your 3 free interviews are complete.");
+  const error = new PaymentRequiredError("Your free lifetime interview calibration is complete.");
   assert.equal(error.statusCode, 402, "PaymentRequiredError must define HTTP status 402");
   assert.equal(error.code, "PAYMENT_REQUIRED", "Error code must be PAYMENT_REQUIRED");
   assert.equal(error.pricePaise, 9500, "Price paise must be 9500");
@@ -43,11 +43,13 @@ test("Interview Entitlements: Prisma Schema Integrity", () => {
   assert.ok(schemaContent.includes("model InterviewEntitlement"), "InterviewEntitlement model must exist in Prisma schema");
   assert.ok(schemaContent.includes("model PaymentOrder"), "PaymentOrder model must exist in Prisma schema");
   assert.ok(schemaContent.includes("model PaymentWebhookEvent"), "PaymentWebhookEvent model must exist in Prisma schema");
+  assert.ok(schemaContent.includes("model Subscription"), "Subscription model must exist in Prisma schema");
   assert.match(schemaContent, /entitlements\s+InterviewEntitlement\[\]/, "User must have relation to InterviewEntitlement");
   assert.match(schemaContent, /paymentOrders\s+PaymentOrder\[\]/, "User must have relation to PaymentOrder");
+  assert.match(schemaContent, /subscriptions\s+Subscription\[\]/, "User must have relation to Subscription");
 });
 
-test("Interview Entitlements: Full Lifecycle (3 Free -> Blocked 4th -> ₹95 Purchase -> Granted -> Blocked 5th)", async () => {
+test("Interview Entitlements: Full Lifecycle (1 Free -> Blocked 2nd -> Purchase -> Granted -> Blocked 3rd)", async () => {
   // Create an actual user row in PostgreSQL so foreign key constraints resolve cleanly
   const testUser = await db.user.create({
     data: {
@@ -64,66 +66,42 @@ test("Interview Entitlements: Full Lifecycle (3 Free -> Blocked 4th -> ₹95 Pur
     await EntitlementService.ensureInitialEntitlements(testUserId);
     const initialBalance = await EntitlementService.getEntitlements(testUserId);
 
-    assert.equal(initialBalance.freeRemaining, 3, "User must start with exactly 3 free remaining interviews");
+    assert.equal(initialBalance.freeRemaining, 1, "User must start with exactly 1 free remaining interview");
     assert.equal(initialBalance.paidRemaining, 0, "User must start with 0 paid interviews");
-    assert.equal(initialBalance.totalRemaining, 3, "User must have 3 total available interviews");
+    assert.equal(initialBalance.totalRemaining, 1, "User must have 1 total available interview");
     assert.equal(initialBalance.requiresPayment, false, "User must not require payment initially");
 
-  // Calling ensureInitialEntitlements again should be idempotent
-  await EntitlementService.ensureInitialEntitlements(testUserId);
-  const idempotentBalance = await EntitlementService.getEntitlements(testUserId);
-  assert.equal(idempotentBalance.totalRemaining, 3, "Idempotent ensureInitialEntitlements must not duplicate credits");
+    // Calling ensureInitialEntitlements again should be idempotent
+    await EntitlementService.ensureInitialEntitlements(testUserId);
+    const idempotentBalance = await EntitlementService.getEntitlements(testUserId);
+    assert.equal(idempotentBalance.totalRemaining, 1, "Idempotent ensureInitialEntitlements must not duplicate credits");
 
-  // 2. Consume 1st interview
-  const interview1 = await db.interview.create({
-    data: { userId: testUserId, role: "Software Engineer", status: "SCHEDULED" },
-  });
-  const reserved1 = await EntitlementService.reserveCredit(testUserId);
-  assert.equal(reserved1.source, "FREE", "First interview must consume FREE credit");
-  await EntitlementService.consumeCredit(reserved1.id, interview1.id);
+    // 2. Consume 1st interview (the 1 free lifetime interview)
+    const interview1 = await db.interview.create({
+      data: { userId: testUserId, role: "Software Engineer", status: "SCHEDULED" },
+    });
+    const reserved1 = await EntitlementService.reserveCredit(testUserId);
+    assert.equal(reserved1.source, "FREE", "First interview must consume FREE credit");
+    await EntitlementService.consumeCredit(reserved1.id, interview1.id);
 
-  const balanceAfter1 = await EntitlementService.getEntitlements(testUserId);
-  assert.equal(balanceAfter1.freeRemaining, 2, "Must have 2 free interviews left after first consumption");
-  assert.equal(balanceAfter1.requiresPayment, false);
+    const balanceAfter1 = await EntitlementService.getEntitlements(testUserId);
+    assert.equal(balanceAfter1.freeRemaining, 0, "Must have 0 free interviews left after first consumption");
+    assert.equal(balanceAfter1.totalRemaining, 0, "Must have 0 total interviews left");
+    assert.equal(balanceAfter1.requiresPayment, true, "Must require payment once 1 free credit is exhausted");
 
-  // 3. Consume 2nd interview
-  const interview2 = await db.interview.create({
-    data: { userId: testUserId, role: "Software Engineer", status: "SCHEDULED" },
-  });
-  const reserved2 = await EntitlementService.reserveCredit(testUserId);
-  assert.equal(reserved2.source, "FREE");
-  await EntitlementService.consumeCredit(reserved2.id, interview2.id);
-
-  const balanceAfter2 = await EntitlementService.getEntitlements(testUserId);
-  assert.equal(balanceAfter2.freeRemaining, 1, "Must have 1 free interview left after second consumption");
-  assert.equal(balanceAfter2.requiresPayment, false);
-
-  // 4. Consume 3rd interview (Last free interview)
-  const interview3 = await db.interview.create({
-    data: { userId: testUserId, role: "Software Engineer", status: "SCHEDULED" },
-  });
-  const reserved3 = await EntitlementService.reserveCredit(testUserId);
-  assert.equal(reserved3.source, "FREE");
-  await EntitlementService.consumeCredit(reserved3.id, interview3.id);
-
-  const balanceAfter3 = await EntitlementService.getEntitlements(testUserId);
-  assert.equal(balanceAfter3.freeRemaining, 0, "Must have 0 free interviews left after third consumption");
-  assert.equal(balanceAfter3.totalRemaining, 0, "Must have 0 total interviews left");
-  assert.equal(balanceAfter3.requiresPayment, true, "Must require payment once 3 free credits are exhausted");
-
-  // 5. Attempt 4th interview -> MUST BE REJECTED WITH PaymentRequiredError (402)
-  await assert.rejects(
-    async () => {
-      await EntitlementService.reserveCredit(testUserId);
-    },
-    (err) => {
-      assert.ok(err instanceof PaymentRequiredError, "Must throw PaymentRequiredError");
-      assert.equal(err.statusCode, 402, "Error status must be 402");
-      assert.equal(err.code, "PAYMENT_REQUIRED", "Error code must be PAYMENT_REQUIRED");
-      return true;
-    },
-    "4th interview must fail with 402 PAYMENT_REQUIRED when 0 credits remain"
-  );
+    // 3. Attempt 2nd interview -> MUST BE REJECTED WITH PaymentRequiredError (402)
+    await assert.rejects(
+      async () => {
+        await EntitlementService.reserveCredit(testUserId);
+      },
+      (err) => {
+        assert.ok(err instanceof PaymentRequiredError, "Must throw PaymentRequiredError");
+        assert.equal(err.statusCode, 402, "Error status must be 402");
+        assert.equal(err.code, "PAYMENT_REQUIRED", "Error code must be PAYMENT_REQUIRED");
+        return true;
+      },
+      "2nd interview must fail with 402 PAYMENT_REQUIRED when 0 credits remain"
+    );
 
   // 6. Paid Access: Create Razorpay Order for ₹95
   const orderResult = await EntitlementService.createOrderForInterview(testUserId);
@@ -167,7 +145,7 @@ test("Interview Entitlements: Full Lifecycle (3 Free -> Blocked 4th -> ₹95 Pur
   });
   assert.equal(reGrantResult.granted, false, "Must not double grant credit on duplicate verify");
 
-  // 9. Consume the purchased 4th credit
+  // 4. Consume the purchased credit
   const interview4 = await db.interview.create({
     data: { userId: testUserId, role: "Software Engineer", status: "SCHEDULED" },
   });
@@ -179,7 +157,7 @@ test("Interview Entitlements: Full Lifecycle (3 Free -> Blocked 4th -> ₹95 Pur
   assert.equal(balanceAfter4thConsumed.totalRemaining, 0, "Balance must return to 0 after paid credit is consumed");
   assert.equal(balanceAfter4thConsumed.requiresPayment, true, "Requires payment must be true again");
 
-    // 10. Attempt 5th interview -> MUST BE REJECTED AGAIN WITH 402
+    // 5. Attempt 3rd interview -> MUST BE REJECTED AGAIN WITH 402
     await assert.rejects(
       async () => {
         await EntitlementService.reserveCredit(testUserId);
@@ -188,7 +166,7 @@ test("Interview Entitlements: Full Lifecycle (3 Free -> Blocked 4th -> ₹95 Pur
         assert.ok(err instanceof PaymentRequiredError);
         return true;
       },
-      "5th interview must fail with 402 once purchased credit is consumed"
+      "Subsequent interview must fail with 402 once purchased credit is consumed"
     );
   } finally {
     await db.user.delete({ where: { id: testUserId } }).catch(() => {});
@@ -303,9 +281,10 @@ test("Interview Entitlements: UI Paywall & Pricing Components Exist", () => {
   assert.ok(fs.existsSync(paywallModalPath), "InterviewPaywallModal.tsx must exist");
 
   const paywallContent = fs.readFileSync(paywallModalPath, "utf-8");
-  assert.ok(paywallContent.includes("₹95"), "Paywall must display ₹95");
-  assert.ok(paywallContent.includes("/api/payments/create-order"), "Paywall must call /api/payments/create-order");
-  assert.ok(paywallContent.includes("/api/payments/verify"), "Paywall must call /api/payments/verify");
+  assert.ok(paywallContent.includes("Starter"), "Paywall must offer Starter tier");
+  assert.ok(paywallContent.includes("Pro"), "Paywall must offer Pro tier");
+  assert.ok(paywallContent.includes("/api/billing/subscriptions/create"), "Paywall must call subscription create API");
+  assert.ok(paywallContent.includes("/api/billing/subscriptions/verify"), "Paywall must call subscription verify API");
 
   const newInterviewPath = path.join(ROOT, "src/app/interviews/new/page.tsx");
   const newInterviewContent = fs.readFileSync(newInterviewPath, "utf-8");

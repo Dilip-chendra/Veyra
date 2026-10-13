@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Lock, Mail, User, Building2, AlertCircle, Phone } from "lucide-react";
+import { ArrowRight, Lock, Mail, User, Building2, AlertCircle, Phone, Info } from "lucide-react";
 import { BrandLogo } from "@/components/ui/BrandLogo";
+import { OAuthButtons } from "@/components/auth/OAuthButtons";
 
 export default function SignupPage() {
   const router = useRouter();
@@ -14,7 +15,25 @@ export default function SignupPage() {
   const [password, setPassword] = useState("");
   const [role, setRole] = useState<"CANDIDATE" | "EMPLOYER">("CANDIDATE");
   const [error, setError] = useState<string | null>(null);
+  const [oauthNotice, setOauthNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const errParam = params.get("error");
+        const providerParam = params.get("provider");
+        if (errParam === "oauth_config_missing") {
+          setOauthNotice(
+            `${providerParam || "Social"} sign-up is pending client ID setup. Please create an account with email below.`
+          );
+        } else if (errParam) {
+          setError(`Sign up error: ${errParam.replace(/_/g, " ")}`);
+        }
+      } catch (e) {}
+    }
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -103,6 +122,16 @@ export default function SignupPage() {
           </div>
         )}
 
+        {oauthNotice && (
+          <div className="flex items-start gap-2 p-3 bg-amber-950/70 border border-amber-800 rounded-xl text-xs text-amber-200">
+            <Info className="w-4 h-4 shrink-0 text-amber-400 mt-0.5" />
+            <span>{oauthNotice}</span>
+          </div>
+        )}
+
+        {/* Social Authentication */}
+        <OAuthButtons mode="signup" />
+
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-1.5">
             <label htmlFor="signup-name" className="text-xs font-semibold text-slate-300">Full Name</label>
@@ -144,7 +173,7 @@ export default function SignupPage() {
 
           <div className="space-y-1.5">
             <label htmlFor="signup-phone" className="text-xs font-semibold text-slate-300">
-              Mobile Number <span className="text-indigo-400 font-normal">(Required for 3 Free Sessions)</span>
+              Mobile Number <span className="text-indigo-400 font-normal">(Required for Free Calibration)</span>
             </label>
             <div className="relative">
               <Phone className="w-4 h-4 absolute left-3.5 top-3 text-slate-500" />

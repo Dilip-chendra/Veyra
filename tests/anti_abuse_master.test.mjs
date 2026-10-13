@@ -69,9 +69,9 @@ test("Scenario A: Multi-Account Gmail & Phone Farming Defense", async () => {
   assert.equal(verifyResA.duplicatePhone, false);
   assert.equal(verifyResA.freeGranted, true);
 
-  // Check User A entitlements: should have 3 free credits
+  // Check User A entitlements: should have 1 free credit
   const entitlementsA = await EntitlementService.getEntitlements(userA.id);
-  assert.equal(entitlementsA.freeRemaining, 3, "Primary user must receive initial 3 free credits");
+  assert.equal(entitlementsA.freeRemaining, 1, "Primary user must receive initial 1 free credit");
 
   // Check VerifiedPhone table: phone is recorded as claimed
   const verifiedPhoneRecord = await db.verifiedPhone.findUnique({
@@ -174,17 +174,17 @@ test("Scenario C, D, E: Server-Side Persistence & Session Security Across Device
     },
   });
 
-  // User gets 3 free credits
+  // User gets 1 free credit
   await EntitlementService.ensureInitialEntitlements(user.id);
   let summary = await EntitlementService.getEntitlements(user.id);
-  assert.equal(summary.freeRemaining, 3);
+  assert.equal(summary.freeRemaining, 1);
 
   // User consumes 1 credit on Device 1 (Laptop)
   const reserved = await EntitlementService.reserveCredit(user.id);
   await EntitlementService.consumeCredit(reserved.id);
 
   summary = await EntitlementService.getEntitlements(user.id);
-  assert.equal(summary.freeRemaining, 2, "Consumed credit must reduce remaining balance");
+  assert.equal(summary.freeRemaining, 0, "Consumed credit must reduce remaining balance");
   assert.equal(summary.freeConsumed, 1, "Consumed count must be recorded");
 
   // Simulate User clearing browser cookies / switching to Device 2 (Mobile)
@@ -210,9 +210,9 @@ test("Scenario C, D, E: Server-Side Persistence & Session Security Across Device
   const activeSessions = await SessionSecurityService.getActiveSessions(user.id);
   assert.equal(activeSessions.length, 2, "Both active sessions must be tracked server-side");
 
-  // Server-authoritative balance on Device 2 MUST still be 2 remaining!
+  // Server-authoritative balance on Device 2 MUST still be 0 remaining!
   const summaryOnDevice2 = await EntitlementService.getEntitlements(user.id);
-  assert.equal(summaryOnDevice2.freeRemaining, 2, "New device or browser reset cannot restore consumed credits");
+  assert.equal(summaryOnDevice2.freeRemaining, 0, "New device or browser reset cannot restore consumed credits");
 
   // Test "Sign out all devices"
   await SessionSecurityService.revokeAllUserSessions(user.id);
@@ -254,8 +254,8 @@ test("Scenario F: Shared Network Safe Policy (University / Office Campus)", asyn
   const summary1 = await EntitlementService.getEntitlements(student1.id);
   const summary2 = await EntitlementService.getEntitlements(student2.id);
 
-  assert.equal(summary1.freeRemaining, 3, "Student 1 must get 3 free credits on shared IP");
-  assert.equal(summary2.freeRemaining, 3, "Student 2 must get 3 free credits on shared IP");
+  assert.equal(summary1.freeRemaining, 1, "Student 1 must get 1 free credit on shared IP");
+  assert.equal(summary2.freeRemaining, 1, "Student 2 must get 1 free credit on shared IP");
 
   await db.verifiedPhone.deleteMany({ where: { phoneNumber: { in: [phone1, phone2] } } });
   await db.user.deleteMany({ where: { email: { in: ["student_1@univ.edu", "student_2@univ.edu"] } } });

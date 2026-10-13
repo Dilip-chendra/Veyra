@@ -331,7 +331,7 @@ export class IdentityService {
           duplicatePhone: false,
           freeGranted,
           message: freeGranted
-            ? "Phone verified successfully. Your 3 free interview sessions are activated!"
+            ? "Phone verified successfully. Your free interview session is activated!"
             : "Phone verified successfully. Your account is ready for use.",
         };
       }

@@ -1,10 +1,91 @@
 import { db } from "../db.ts";
 import { RazorpayService } from "./razorpayService.ts";
 
-export const INITIAL_FREE_CREDITS = 3;
-export const PRICE_PER_INTERVIEW_PAISE = 9500; // ₹95.00 INR
+export const INITIAL_FREE_CREDITS = 1;
+export const PRICE_PER_INTERVIEW_PAISE = 9500; // Legacy fallback
 export const PRICE_PER_INTERVIEW_INR = 95;
 export const PAYMENT_CURRENCY = "INR";
+
+export interface PlanConfig {
+  id: string; // "starter" | "pro" | "premium"
+  name: string;
+  monthlyPriceInr: number;
+  annualPriceInr: number;
+  monthlyPriceUsd: number;
+  annualPriceUsd: number;
+  monthlyPaise: number;
+  annualPaise: number;
+  monthlyInterviews: number;
+  annualInterviews: number;
+  description: string;
+  features: string[];
+}
+
+export const SUBSCRIPTION_PLANS: Record<string, PlanConfig> = {
+  starter: {
+    id: "starter",
+    name: "Starter",
+    monthlyPriceInr: 499,
+    annualPriceInr: 4990,
+    monthlyPriceUsd: 9,
+    annualPriceUsd: 90,
+    monthlyPaise: 49900,
+    annualPaise: 499000,
+    monthlyInterviews: 8,
+    annualInterviews: 96,
+    description: "Essential interview calibration for targeted job searches.",
+    features: [
+      "8 Full-Length Adaptive AI Interviews per month",
+      "All Modes: Technical, Live Coding, System Design, Behavioral",
+      "Resume & GitHub context grounding",
+      "Interactive code execution in 8 languages",
+      "Instant rubric scorecards & diagnostic analysis",
+      "Detailed gap remediation plan",
+    ],
+  },
+  pro: {
+    id: "pro",
+    name: "Pro",
+    monthlyPriceInr: 999,
+    annualPriceInr: 9990,
+    monthlyPriceUsd: 19,
+    annualPriceUsd: 190,
+    monthlyPaise: 99900,
+    annualPaise: 999000,
+    monthlyInterviews: 25,
+    annualInterviews: 300,
+    description: "Intensive preparation for active technical interview rounds.",
+    features: [
+      "25 Full-Length Adaptive AI Interviews per month",
+      "All Interview Modes + Project Defense & System Design",
+      "Elena Rostova & Marcus Vance executive personas",
+      "Whiteboard architecture & live canvas diagramming",
+      "Deep skill trajectory & weakness drill tracking",
+      "Priority AI inference & ultra-low latency voice",
+    ],
+  },
+  premium: {
+    id: "premium",
+    name: "Premium",
+    monthlyPriceInr: 1999,
+    annualPriceInr: 19990,
+    monthlyPriceUsd: 39,
+    annualPriceUsd: 390,
+    monthlyPaise: 199900,
+    annualPaise: 1999000,
+    monthlyInterviews: 60,
+    annualInterviews: 720,
+    description: "Maximum mastery for career transitions and staff-level interviews.",
+    features: [
+      "60 Full-Length Adaptive AI Interviews per month",
+      "Comprehensive multi-round mock simulation loops",
+      "Custom company interview rubrics (Google, Meta, Amazon styles)",
+      "Unlimited micro-drills & targeted answer repairs",
+      "Full exportable candidate diagnostic PDF reports",
+      "Dedicated high-speed voice & LLM streaming channels",
+    ],
+  },
+};
 
 export class PaymentRequiredError extends Error {
   public statusCode = 402;
@@ -13,7 +94,7 @@ export class PaymentRequiredError extends Error {
   public priceInr = PRICE_PER_INTERVIEW_INR;
   public currency = PAYMENT_CURRENCY;
 
-  constructor(message = "Your 3 free interviews are complete. Please unlock another interview.") {
+  constructor(message = "Your 1 free interview is complete. Please choose a subscription plan to continue practicing.") {
     super(message);
     this.name = "PaymentRequiredError";
   }
@@ -22,10 +103,22 @@ export class PaymentRequiredError extends Error {
 export interface UserEntitlementsSummary {
   freeRemaining: number;
   paidRemaining: number;
+  subscriptionRemaining: number;
   totalRemaining: number;
   freeConsumed: number;
   paidConsumed: number;
+  subscriptionConsumed: number;
   requiresPayment: boolean;
+  activeSubscription?: {
+    plan: string;
+    interval: string;
+    status: string;
+    interviewsIncluded: number;
+    interviewsUsed: number;
+    interviewsRemaining: number;
+    currentPeriodEnd: string;
+    cancelAtPeriodEnd: boolean;
+  } | null;
   pricePaise: number;
   priceInr: number;
   currency: string;
@@ -33,7 +126,7 @@ export interface UserEntitlementsSummary {
 
 export class EntitlementService {
   /**
-   * Idempotently ensure that a user has their initial 3 free interview credits.
+   * Idempotently ensure that a user has their initial 1 free lifetime interview credit.
    * If the user already has any entitlement rows, do nothing.
    */
   public static async ensureInitialEntitlements(userId: string, tx?: any): Promise<void> {
@@ -78,13 +171,13 @@ export class EntitlementService {
           return;
         }
 
-        // Grant 3 free credits to the verified phone identity
-        const freeCredits = Array.from({ length: INITIAL_FREE_CREDITS }).map(() => ({
+        // Grant exactly 1 free credit to the verified phone identity
+        const freeCredits = [{
           userId,
           source: "FREE",
           status: "AVAILABLE",
           phoneIdentity: user.phone,
-        }));
+        }];
 
         await client.interviewEntitlement.createMany({
           data: freeCredits,
@@ -110,12 +203,12 @@ export class EntitlementService {
         return;
       }
 
-      // Legacy / Unrestricted initial account creation
-      const freeCredits = Array.from({ length: INITIAL_FREE_CREDITS }).map(() => ({
+      // Initial account creation: exactly 1 free lifetime credit
+      const freeCredits = [{
         userId,
         source: "FREE",
         status: "AVAILABLE",
-      }));
+      }];
 
       await client.interviewEntitlement.createMany({
         data: freeCredits,
@@ -135,7 +228,7 @@ export class EntitlementService {
   }
 
   /**
-   * Get the entitlement balance summary for a user.
+   * Get the entitlement balance summary for a user, including active subscription allowances.
    */
   public static async getEntitlements(userId: string): Promise<UserEntitlementsSummary> {
     await this.ensureInitialEntitlements(userId);
@@ -147,6 +240,34 @@ export class EntitlementService {
         status: true,
       },
     });
+
+    // Check active subscription
+    const activeSub = await db.subscription.findFirst({
+      where: {
+        userId,
+        status: "ACTIVE",
+        currentPeriodEnd: { gt: new Date() },
+      },
+    });
+
+    let subscriptionRemaining = 0;
+    let subscriptionConsumed = 0;
+    let activeSubscriptionData = null;
+
+    if (activeSub) {
+      subscriptionRemaining = Math.max(0, activeSub.interviewsIncluded - activeSub.interviewsUsed);
+      subscriptionConsumed = activeSub.interviewsUsed;
+      activeSubscriptionData = {
+        plan: activeSub.plan,
+        interval: activeSub.interval,
+        status: activeSub.status,
+        interviewsIncluded: activeSub.interviewsIncluded,
+        interviewsUsed: activeSub.interviewsUsed,
+        interviewsRemaining: subscriptionRemaining,
+        currentPeriodEnd: activeSub.currentPeriodEnd.toISOString(),
+        cancelAtPeriodEnd: activeSub.cancelAtPeriodEnd,
+      };
+    }
 
     let freeRemaining = 0;
     let paidRemaining = 0;
@@ -169,16 +290,19 @@ export class EntitlementService {
       }
     }
 
-    const totalRemaining = freeRemaining + paidRemaining;
+    const totalRemaining = freeRemaining + paidRemaining + subscriptionRemaining;
     const requiresPayment = totalRemaining === 0;
 
     return {
       freeRemaining,
       paidRemaining,
+      subscriptionRemaining,
       totalRemaining,
       freeConsumed,
       paidConsumed,
+      subscriptionConsumed,
       requiresPayment,
+      activeSubscription: activeSubscriptionData,
       pricePaise: PRICE_PER_INTERVIEW_PAISE,
       priceInr: PRICE_PER_INTERVIEW_INR,
       currency: PAYMENT_CURRENCY,
@@ -187,7 +311,7 @@ export class EntitlementService {
 
   /**
    * Atomically reserve one available interview credit for a user.
-   * Priority: FREE / PROMO / REFERRAL credit first, then PURCHASE credit.
+   * Priority: Active Subscription Allowance first, then FREE / PROMO / REFERRAL credit, then PURCHASE credit.
    * Throws PaymentRequiredError if no credits are available.
    */
   public static async reserveCredit(userId: string) {
@@ -202,7 +326,40 @@ export class EntitlementService {
 
       const isRestricted = user?.trustState === "RESTRICTED" || user?.trustState === "SUSPENDED";
 
-      // 1. Prioritize FREE / PROMO credits (if not restricted)
+      // 1. Prioritize active SUBSCRIPTION allowance
+      if (!isRestricted) {
+        const activeSub = await tx.subscription.findFirst({
+          where: {
+            userId,
+            status: "ACTIVE",
+            currentPeriodEnd: { gt: new Date() },
+          },
+        });
+
+        if (activeSub && activeSub.interviewsUsed < activeSub.interviewsIncluded) {
+          // Increment interviewsUsed on the active subscription
+          await tx.subscription.update({
+            where: { id: activeSub.id },
+            data: {
+              interviewsUsed: { increment: 1 },
+            },
+          });
+
+          // Create an explicit SUBSCRIPTION entitlement marked as RESERVED
+          const subEntitlement = await tx.interviewEntitlement.create({
+            data: {
+              userId,
+              source: "SUBSCRIPTION",
+              status: "RESERVED",
+              reservedAt: new Date(),
+            },
+          });
+
+          return subEntitlement;
+        }
+      }
+
+      // 2. Prioritize FREE / PROMO credits (if not restricted)
       let candidate = null;
       if (!isRestricted) {
         candidate = await tx.interviewEntitlement.findFirst({
@@ -215,7 +372,7 @@ export class EntitlementService {
         });
       }
 
-      // 2. Fall back to PURCHASE credits
+      // 3. Fall back to legacy PURCHASE credits
       if (!candidate) {
         candidate = await tx.interviewEntitlement.findFirst({
           where: {
@@ -231,7 +388,7 @@ export class EntitlementService {
         throw new PaymentRequiredError();
       }
 
-      // 3. Mark as RESERVED atomically with conditional WHERE check
+      // 4. Mark as RESERVED atomically with conditional WHERE check
       const updateRes = await tx.interviewEntitlement.updateMany({
         where: {
           id: candidate.id,
@@ -290,6 +447,24 @@ export class EntitlementService {
    */
   public static async releaseCredit(entitlementId: string, tx?: any) {
     const client = tx || db;
+    const current = await client.interviewEntitlement.findUnique({
+      where: { id: entitlementId },
+      select: { id: true, userId: true, source: true },
+    });
+
+    if (current && current.source === "SUBSCRIPTION") {
+      // Revert the incremented interviewsUsed on the active subscription
+      const activeSub = await client.subscription.findFirst({
+        where: { userId: current.userId, status: "ACTIVE" },
+      });
+      if (activeSub && activeSub.interviewsUsed > 0) {
+        await client.subscription.update({
+          where: { id: activeSub.id },
+          data: { interviewsUsed: { decrement: 1 } },
+        }).catch(() => {});
+      }
+    }
+
     const updated = await client.interviewEntitlement.update({
       where: { id: entitlementId },
       data: {
@@ -543,6 +718,84 @@ export class EntitlementService {
       }
     }
 
+    // Handle Razorpay subscription webhook events
+    if (eventType === "subscription.activated" || eventType === "subscription.charged") {
+      const subEntity = payload.payload?.subscription?.entity;
+      const paymentEntity = payload.payload?.payment?.entity;
+      const notes = subEntity?.notes || paymentEntity?.notes || {};
+      const userId = notes.userId;
+      const planId = notes.planId || "starter";
+      const interval = (notes.interval === "yearly" ? "yearly" : "monthly") as "monthly" | "yearly";
+
+      if (userId) {
+        const plan = SUBSCRIPTION_PLANS[planId.toLowerCase()] || SUBSCRIPTION_PLANS.starter;
+        const interviewsIncluded = interval === "yearly" ? plan.annualInterviews : plan.monthlyInterviews;
+        const now = new Date();
+        const durationDays = interval === "yearly" ? 365 : 30;
+        const currentPeriodEnd = new Date(now.getTime() + durationDays * 24 * 60 * 60 * 1000);
+
+        await db.$transaction(async (tx) => {
+          let existingSub = await tx.subscription.findFirst({
+            where: { userId },
+            orderBy: { createdAt: "desc" },
+          });
+
+          if (existingSub) {
+            await tx.subscription.update({
+              where: { id: existingSub.id },
+              data: {
+                plan: plan.name.toUpperCase(),
+                interval,
+                status: "ACTIVE",
+                interviewsIncluded,
+                interviewsUsed: 0,
+                currentPeriodStart: now,
+                currentPeriodEnd,
+                cancelAtPeriodEnd: false,
+                razorpaySubscriptionId: subEntity?.id || null,
+                razorpayPaymentId: paymentEntity?.id || null,
+              },
+            });
+          } else {
+            await tx.subscription.create({
+              data: {
+                userId,
+                plan: plan.name.toUpperCase(),
+                interval,
+                status: "ACTIVE",
+                interviewsIncluded,
+                interviewsUsed: 0,
+                currentPeriodStart: now,
+                currentPeriodEnd,
+                cancelAtPeriodEnd: false,
+                razorpaySubscriptionId: subEntity?.id || null,
+                razorpayPaymentId: paymentEntity?.id || null,
+              },
+            });
+          }
+
+          await tx.interviewEntitlementEvent.create({
+            data: {
+              userId,
+              eventType: "GRANTED",
+              source: "SUBSCRIPTION",
+              quantity: interviewsIncluded,
+              idempotencyKey: `webhook_sub_${eventId}`,
+              details: JSON.stringify({ eventType, planId: plan.id, interval }),
+            },
+          }).catch(() => {});
+        });
+      }
+    } else if (eventType === "subscription.cancelled" || eventType === "subscription.halted") {
+      const subEntity = payload.payload?.subscription?.entity;
+      if (subEntity?.id) {
+        await db.subscription.updateMany({
+          where: { razorpaySubscriptionId: subEntity.id },
+          data: { status: "CANCELLED", cancelAtPeriodEnd: true },
+        });
+      }
+    }
+
     // 4. Record event
     await db.paymentWebhookEvent.create({
       data: {
@@ -553,4 +806,204 @@ export class EntitlementService {
 
     return { success: true, eventId, eventType };
   }
+
+  /**
+   * Create Razorpay Order for starting or renewing a recurring subscription plan.
+   */
+  public static async createSubscriptionOrder(params: {
+    userId: string;
+    planId: "starter" | "pro" | "premium";
+    interval: "monthly" | "yearly";
+    notes?: Record<string, string>;
+  }) {
+    const { userId, planId, interval, notes } = params;
+    const plan = SUBSCRIPTION_PLANS[planId.toLowerCase()];
+    if (!plan) {
+      const err: any = new Error(`Invalid plan identifier: ${planId}`);
+      err.status = 400;
+      throw err;
+    }
+
+    const amountPaise = interval === "yearly" ? plan.annualPaise : plan.monthlyPaise;
+    const interviewsIncluded = interval === "yearly" ? plan.annualInterviews : plan.monthlyInterviews;
+
+    const rzpOrder = await RazorpayService.createOrder({
+      amount: amountPaise,
+      currency: PAYMENT_CURRENCY,
+      receipt: `sub_${plan.id}_${interval.slice(0, 1)}_${Date.now()}_${userId.slice(-6)}`,
+      notes: {
+        userId,
+        planId: plan.id,
+        planName: plan.name,
+        interval,
+        interviewsIncluded: String(interviewsIncluded),
+        purpose: "SUBSCRIPTION",
+        ...notes,
+      },
+    });
+
+    const paymentOrder = await db.paymentOrder.create({
+      data: {
+        userId,
+        razorpayOrderId: rzpOrder.order_id,
+        amount: amountPaise,
+        currency: PAYMENT_CURRENCY,
+        status: "CREATED",
+        purpose: `SUBSCRIPTION_${plan.name.toUpperCase()}_${interval.toUpperCase()}`,
+      },
+    });
+
+    return {
+      orderId: rzpOrder.order_id,
+      amount: amountPaise,
+      currency: PAYMENT_CURRENCY,
+      keyId: rzpOrder.key_id,
+      paymentOrderId: paymentOrder.id,
+      plan: {
+        id: plan.id,
+        name: plan.name,
+        interval,
+        interviewsIncluded,
+        amountPaise,
+        amountInr: interval === "yearly" ? plan.annualPriceInr : plan.monthlyPriceInr,
+      },
+    };
+  }
+
+  /**
+   * Verify signature and activate or extend a user's subscription.
+   */
+  public static async verifyAndActivateSubscription(params: {
+    userId: string;
+    razorpayOrderId: string;
+    razorpayPaymentId: string;
+    razorpaySignature: string;
+    planId: "starter" | "pro" | "premium";
+    interval: "monthly" | "yearly";
+  }) {
+    const { userId, razorpayOrderId, razorpayPaymentId, razorpaySignature, planId, interval } = params;
+    const plan = SUBSCRIPTION_PLANS[planId.toLowerCase()];
+    if (!plan) {
+      const err: any = new Error(`Invalid plan identifier: ${planId}`);
+      err.status = 400;
+      throw err;
+    }
+
+    // 1. Verify HMAC signature
+    const isValid = RazorpayService.verifyPaymentSignature({
+      order_id: razorpayOrderId,
+      payment_id: razorpayPaymentId,
+      signature: razorpaySignature,
+    });
+
+    if (!isValid) {
+      const err: any = new Error("Invalid payment signature.");
+      err.status = 400;
+      throw err;
+    }
+
+    const interviewsIncluded = interval === "yearly" ? plan.annualInterviews : plan.monthlyInterviews;
+    const now = new Date();
+    const periodDurationMs = interval === "yearly" ? 365 * 24 * 60 * 60 * 1000 : 30 * 24 * 60 * 60 * 1000;
+    const currentPeriodEnd = new Date(now.getTime() + periodDurationMs);
+
+    return await db.$transaction(async (tx) => {
+      // Mark payment order as PAID
+      await tx.paymentOrder.updateMany({
+        where: { razorpayOrderId },
+        data: {
+          status: "PAID",
+          razorpayPaymentId,
+          paidAt: now,
+        },
+      });
+
+      // Find or create Subscription record
+      let subscription = await tx.subscription.findFirst({
+        where: { userId },
+        orderBy: { createdAt: "desc" },
+      });
+
+      if (subscription) {
+        subscription = await tx.subscription.update({
+          where: { id: subscription.id },
+          data: {
+            plan: plan.name.toUpperCase(),
+            interval,
+            status: "ACTIVE",
+            interviewsIncluded,
+            interviewsUsed: 0, // Reset usage counter on new paid period
+            currentPeriodStart: now,
+            currentPeriodEnd,
+            cancelAtPeriodEnd: false,
+            razorpayPaymentId,
+            razorpayOrderId,
+          },
+        });
+      } else {
+        subscription = await tx.subscription.create({
+          data: {
+            userId,
+            plan: plan.name.toUpperCase(),
+            interval,
+            status: "ACTIVE",
+            interviewsIncluded,
+            interviewsUsed: 0,
+            currentPeriodStart: now,
+            currentPeriodEnd,
+            cancelAtPeriodEnd: false,
+            razorpayPaymentId,
+            razorpayOrderId,
+          },
+        });
+      }
+
+      // Record entitlement event in ledger
+      await tx.interviewEntitlementEvent.create({
+        data: {
+          userId,
+          eventType: "GRANTED",
+          source: "SUBSCRIPTION",
+          quantity: interviewsIncluded,
+          idempotencyKey: `sub_activate_${subscription.id}_${razorpayPaymentId}`,
+          details: JSON.stringify({
+            plan: plan.id,
+            interval,
+            razorpayPaymentId,
+            razorpayOrderId,
+            currentPeriodEnd,
+          }),
+        },
+      }).catch(() => {});
+
+      return subscription;
+    });
+  }
+
+  /**
+   * Cancel subscription at current billing period end
+   */
+  public static async cancelSubscription(userId: string) {
+    const sub = await db.subscription.findFirst({
+      where: { userId, status: "ACTIVE" },
+    });
+    if (!sub) {
+      throw new Error("No active subscription found to cancel.");
+    }
+    return await db.subscription.update({
+      where: { id: sub.id },
+      data: { cancelAtPeriodEnd: true },
+    });
+  }
+
+  /**
+   * Get active subscription for a user
+   */
+  public static async getSubscription(userId: string) {
+    return await db.subscription.findFirst({
+      where: { userId },
+      orderBy: { createdAt: "desc" },
+    });
+  }
 }
+

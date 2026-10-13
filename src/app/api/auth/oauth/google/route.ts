@@ -4,13 +4,47 @@ import { createSessionToken, setSessionCookie, normalizeEmail } from "@/lib/auth
 import { SessionSecurityService } from "@/lib/services/sessionSecurityService";
 import { RateLimitService } from "@/lib/services/rateLimitService";
 
+import crypto from "crypto";
+
 export const runtime = "nodejs";
 
 /**
- * Enterprise Google OAuth & Identity Linking Handler
- * 
- * Enforces that social OAuth accounts CANNOT bypass verified phone identity
- * or obtain unauthorized duplicate free entitlements.
+ * Initiates the Google OAuth 2.0 Authorization Flow
+ */
+export async function GET(req: NextRequest) {
+  const clientId = process.env.GOOGLE_CLIENT_ID;
+  const origin = req.nextUrl.origin || process.env.NEXT_PUBLIC_APP_URL || "https://veyrai.world";
+  const redirectUri = `${origin}/api/auth/callback/google`;
+
+  if (!clientId || clientId.trim() === "") {
+    return NextResponse.redirect(
+      new URL("/login?error=oauth_config_missing&provider=Google", origin)
+    );
+  }
+
+  const state = crypto.randomUUID();
+  const authUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+  authUrl.searchParams.set("client_id", clientId);
+  authUrl.searchParams.set("redirect_uri", redirectUri);
+  authUrl.searchParams.set("response_type", "code");
+  authUrl.searchParams.set("scope", "openid email profile");
+  authUrl.searchParams.set("state", state);
+  authUrl.searchParams.set("prompt", "select_account");
+
+  const response = NextResponse.redirect(authUrl.toString());
+  response.cookies.set("veyra_oauth_google_state", state, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+    maxAge: 60 * 10,
+  });
+
+  return response;
+}
+
+/**
+ * Enterprise Google OAuth & Identity Linking Handler (POST for client SDKs)
  */
 export async function POST(req: NextRequest) {
   try {

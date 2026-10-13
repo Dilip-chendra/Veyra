@@ -1,0 +1,159 @@
+import { NextRequest, NextResponse } from "next/server";
+import { db } from "@/lib/db";
+import { createSessionToken, setSessionCookie, normalizeEmail } from "@/lib/auth";
+import { SessionSecurityService } from "@/lib/services/sessionSecurityService";
+import { EntitlementService } from "@/lib/services/entitlementService";
+
+export const runtime = "nodejs";
+
+export async function GET(req: NextRequest) {
+  const origin = req.nextUrl.origin || process.env.NEXT_PUBLIC_APP_URL || "https://veyrai.world";
+  const searchParams = req.nextUrl.searchParams;
+  const code = searchParams.get("code");
+  const state = searchParams.get("state");
+  const error = searchParams.get("error");
+
+  if (error) {
+    return NextResponse.redirect(new URL(`/login?error=${encodeURIComponent(error)}`, origin));
+  }
+
+  const savedState = req.cookies.get("veyra_oauth_google_state")?.value;
+  if (!state || !savedState || state !== savedState) {
+    return NextResponse.redirect(new URL("/login?error=invalid_oauth_state", origin));
+  }
+
+  const clientId = process.env.GOOGLE_CLIENT_ID;
+  const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+  const redirectUri = `${origin}/api/auth/callback/google`;
+
+  if (!clientId || !clientSecret) {
+    return NextResponse.redirect(new URL("/login?error=oauth_credentials_missing", origin));
+  }
+
+  try {
+    // 1. Exchange code for access token
+    const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        code: code || "",
+        client_id: clientId,
+        client_secret: clientSecret,
+        redirect_uri: redirectUri,
+        grant_type: "authorization_code",
+      }),
+    });
+
+    const tokenData = await tokenRes.json();
+    if (!tokenRes.ok || !tokenData.access_token) {
+      console.error("[Google OAuth Callback] Token exchange failed:", tokenData);
+      return NextResponse.redirect(new URL("/login?error=token_exchange_failed", origin));
+    }
+
+    // 2. Fetch user profile from Google
+    const userRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
+      headers: { Authorization: `Bearer ${tokenData.access_token}` },
+    });
+
+    const profile = await userRes.json();
+    if (!userRes.ok || !profile.email) {
+      console.error("[Google OAuth Callback] Profile fetch failed:", profile);
+      return NextResponse.redirect(new URL("/login?error=profile_fetch_failed", origin));
+    }
+
+    const email = normalizeEmail(profile.email);
+    const googleId = String(profile.sub);
+    const name = profile.name || "Google User";
+
+    // 3. Find or link user
+    let user: any = await db.user.findUnique({
+      where: { email },
+      include: { oauthAccounts: true },
+    });
+
+    if (user) {
+      // Check if google account is linked
+      const hasGoogle = user.oauthAccounts.some((oa: any) => oa.provider === "google");
+      if (!hasGoogle) {
+        await db.oAuthAccount.create({
+          data: {
+            userId: user.id,
+            provider: "google",
+            providerAccountId: googleId,
+            email,
+          },
+        }).catch(() => {});
+      }
+    } else {
+      // Create new user with verified email
+      user = await db.$transaction(async (tx) => {
+        const newUser = await tx.user.create({
+          data: {
+            name,
+            email,
+            passwordHash: "oauth_google_managed",
+            role: "CANDIDATE",
+            emailVerified: new Date(),
+            trustState: "EMAIL_VERIFIED",
+          },
+        });
+
+        await tx.oAuthAccount.create({
+          data: {
+            userId: newUser.id,
+            provider: "google",
+            providerAccountId: googleId,
+            email,
+          },
+        });
+
+        await tx.candidateProfile.create({
+          data: {
+            userId: newUser.id,
+            targetRole: "Software Engineer",
+            experienceLevel: "Mid-Level",
+          },
+        });
+
+        await tx.identityRiskProfile.create({
+          data: {
+            userId: newUser.id,
+            riskScore: 0,
+            riskLevel: "LOW",
+            trustState: "EMAIL_VERIFIED",
+          },
+        });
+
+        return newUser;
+      });
+    }
+
+    // Ensure 1 free lifetime interview entitlement is seeded
+    await EntitlementService.ensureInitialEntitlements(user.id).catch(() => {});
+
+    // 4. Issue session token and cookie
+    const token = await createSessionToken({
+      userId: user.id,
+      email: user.email,
+      name: user.name,
+      role: user.role as any,
+    });
+
+    await SessionSecurityService.registerSession({
+      userId: user.id,
+      token,
+      ipAddress: req.headers.get("x-forwarded-for") || "",
+      userAgent: req.headers.get("user-agent") || "",
+    });
+
+    const response = NextResponse.redirect(new URL("/dashboard", origin));
+    const cookie = setSessionCookie(token);
+    response.cookies.set(cookie.name, cookie.value, cookie);
+    response.cookies.delete("veyra_oauth_google_state");
+
+    return response;
+  } catch (err: any) {
+    console.error("[Google OAuth Callback Fatal]:", err);
+    return NextResponse.redirect(new URL("/login?error=oauth_internal_error", origin));
+  }
+}

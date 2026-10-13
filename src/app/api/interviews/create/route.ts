@@ -280,14 +280,14 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Check and atomically reserve interview credit (FREE first, then PURCHASE)
+    // Check and atomically reserve interview credit (Subscription first, then FREE, then PURCHASE)
     try {
       reservedCredit = await EntitlementService.reserveCredit(session.userId);
     } catch (entitlementErr: any) {
       if (entitlementErr instanceof PaymentRequiredError || entitlementErr?.code === "PAYMENT_REQUIRED") {
         return NextResponse.json(
           {
-            error: "Your 3 free interviews are complete. Please unlock another interview.",
+            error: "Your free interview is complete. Please choose a subscription plan to continue practicing.",
             code: "PAYMENT_REQUIRED",
             requiresPayment: true,
             pricePaise: PRICE_PER_INTERVIEW_PAISE,
