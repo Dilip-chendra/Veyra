@@ -1,4 +1,4 @@
-import { db } from "../db.ts";
+import { db, ensureDatabaseSchema } from "../db.ts";
 import { RazorpayService } from "./razorpayService.ts";
 
 export const INITIAL_FREE_CREDITS = 1;
@@ -204,6 +204,7 @@ export class EntitlementService {
    * Get the entitlement balance summary for a user, including active subscription allowances.
    */
   public static async getEntitlements(userId: string): Promise<UserEntitlementsSummary> {
+    await ensureDatabaseSchema().catch(() => {});
     await this.ensureInitialEntitlements(userId);
 
     const entitlements = await db.interviewEntitlement.findMany({
@@ -214,14 +215,14 @@ export class EntitlementService {
       },
     });
 
-    // Check active subscription
+    // Check active subscription (safe fallback if table is newly migrating)
     const activeSub = await db.subscription.findFirst({
       where: {
         userId,
         status: "ACTIVE",
         currentPeriodEnd: { gt: new Date() },
       },
-    });
+    }).catch(() => null);
 
     let subscriptionRemaining = 0;
     let subscriptionConsumed = 0;
@@ -307,7 +308,7 @@ export class EntitlementService {
             status: "ACTIVE",
             currentPeriodEnd: { gt: new Date() },
           },
-        });
+        }).catch(() => null);
 
         if (activeSub && activeSub.interviewsUsed < activeSub.interviewsIncluded) {
           // Increment interviewsUsed on the active subscription
@@ -429,7 +430,7 @@ export class EntitlementService {
       // Revert the incremented interviewsUsed on the active subscription
       const activeSub = await client.subscription.findFirst({
         where: { userId: current.userId, status: "ACTIVE" },
-      });
+      }).catch(() => null);
       if (activeSub && activeSub.interviewsUsed > 0) {
         await client.subscription.update({
           where: { id: activeSub.id },
