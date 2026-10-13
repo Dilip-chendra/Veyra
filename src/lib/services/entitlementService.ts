@@ -187,7 +187,7 @@ export class EntitlementService {
         await IdentityClusterService.recordClusterFreeClaim(userId);
       } catch {}
 
-      await client.interviewEntitlementEvent.create({
+      await db.interviewEntitlementEvent.create({
         data: {
           userId,
           eventType: "GRANTED",
@@ -289,6 +289,25 @@ export class EntitlementService {
    * Throws PaymentRequiredError if no credits are available.
    */
   public static async reserveCredit(userId: string) {
+    await ensureDatabaseSchema().catch(() => {});
+
+    // Check if user has an active subscription with remaining allowance BEFORE starting the atomic transaction
+    let activeSubId: string | null = null;
+    try {
+      const activeSub = await db.subscription.findFirst({
+        where: {
+          userId,
+          status: "ACTIVE",
+          currentPeriodEnd: { gt: new Date() },
+        },
+      });
+      if (activeSub && activeSub.interviewsUsed < activeSub.interviewsIncluded) {
+        activeSubId = activeSub.id;
+      }
+    } catch {
+      // Table may not exist yet or query failed; safe fallback to FREE credits
+    }
+
     return await db.$transaction(async (tx) => {
       await this.ensureInitialEntitlements(userId, tx);
 
@@ -300,36 +319,35 @@ export class EntitlementService {
 
       const isRestricted = user?.trustState === "RESTRICTED" || user?.trustState === "SUSPENDED";
 
-      // 1. Prioritize active SUBSCRIPTION allowance
-      if (!isRestricted) {
-        const activeSub = await tx.subscription.findFirst({
-          where: {
-            userId,
-            status: "ACTIVE",
-            currentPeriodEnd: { gt: new Date() },
-          },
-        }).catch(() => null);
-
-        if (activeSub && activeSub.interviewsUsed < activeSub.interviewsIncluded) {
-          // Increment interviewsUsed on the active subscription
-          await tx.subscription.update({
-            where: { id: activeSub.id },
+      // 1. Prioritize active SUBSCRIPTION allowance if found outside transaction
+      if (!isRestricted && activeSubId) {
+        try {
+          const updatedSub = await tx.subscription.updateMany({
+            where: {
+              id: activeSubId,
+              status: "ACTIVE",
+              currentPeriodEnd: { gt: new Date() },
+            },
             data: {
               interviewsUsed: { increment: 1 },
             },
           });
 
-          // Create an explicit SUBSCRIPTION entitlement marked as RESERVED
-          const subEntitlement = await tx.interviewEntitlement.create({
-            data: {
-              userId,
-              source: "SUBSCRIPTION",
-              status: "RESERVED",
-              reservedAt: new Date(),
-            },
-          });
+          if (updatedSub.count > 0) {
+            // Create an explicit SUBSCRIPTION entitlement marked as RESERVED
+            const subEntitlement = await tx.interviewEntitlement.create({
+              data: {
+                userId,
+                source: "SUBSCRIPTION",
+                status: "RESERVED",
+                reservedAt: new Date(),
+              },
+            });
 
-          return subEntitlement;
+            return subEntitlement;
+          }
+        } catch (subErr: any) {
+          console.warn("[EntitlementService] Active subscription deduction warning:", subErr?.message);
         }
       }
 
@@ -427,15 +445,19 @@ export class EntitlementService {
     });
 
     if (current && current.source === "SUBSCRIPTION") {
-      // Revert the incremented interviewsUsed on the active subscription
-      const activeSub = await client.subscription.findFirst({
-        where: { userId: current.userId, status: "ACTIVE" },
-      }).catch(() => null);
-      if (activeSub && activeSub.interviewsUsed > 0) {
-        await client.subscription.update({
-          where: { id: activeSub.id },
-          data: { interviewsUsed: { decrement: 1 } },
-        }).catch(() => {});
+      // Revert the incremented interviewsUsed on the active subscription using db (outside tx)
+      try {
+        const activeSub = await db.subscription.findFirst({
+          where: { userId: current.userId, status: "ACTIVE" },
+        });
+        if (activeSub && activeSub.interviewsUsed > 0) {
+          await db.subscription.update({
+            where: { id: activeSub.id },
+            data: { interviewsUsed: { decrement: 1 } },
+          });
+        }
+      } catch (err: any) {
+        console.warn("[EntitlementService] Revert subscription allowance warning:", err?.message);
       }
     }
 
