@@ -130,7 +130,93 @@ const jsonLdData = [
       "@type": "SearchAction",
       "target": "https://veyrai.world/blog?q={search_term_string}",
       "query-input": "required name=search_term_string"
-    }
+    },
+    "hasPart": [
+      {
+        "@type": "WebPage",
+        "name": "AI Mock Interview",
+        "description": "Simulate full 45-minute technical and behavioral mock interviews with live voice AI.",
+        "url": "https://veyrai.world/ai-mock-interview"
+      },
+      {
+        "@type": "WebPage",
+        "name": "Features & Technology",
+        "description": "Sub-200ms voice turn-taking, Monaco code editor, and evidence-backed evaluation scorecards.",
+        "url": "https://veyrai.world/features"
+      },
+      {
+        "@type": "WebPage",
+        "name": "Pricing Plans",
+        "description": "3 free lifetime interview sessions and affordable passes at ₹95.",
+        "url": "https://veyrai.world/pricing"
+      },
+      {
+        "@type": "WebPage",
+        "name": "AI System Design Interview",
+        "description": "Interactive architecture canvas and real-time distributed systems trade-off defense.",
+        "url": "https://veyrai.world/system-design-interview"
+      },
+      {
+        "@type": "WebPage",
+        "name": "Voice AI Interviewer",
+        "description": "Ultra-low latency conversational speech with streaming turn-taking realism.",
+        "url": "https://veyrai.world/voice-ai-interviewer"
+      },
+      {
+        "@type": "WebPage",
+        "name": "Technical AI Interview",
+        "description": "Practice coding and algorithmic defense with live cloud code execution.",
+        "url": "https://veyrai.world/technical-ai-interview"
+      }
+    ]
+  },
+  {
+    "@context": "https://schema.org",
+    "@type": "ItemList",
+    "itemListElement": [
+      {
+        "@type": "SiteNavigationElement",
+        "position": 1,
+        "name": "AI Mock Interview",
+        "description": "Simulate full 45-minute technical and behavioral mock interviews with live voice AI.",
+        "url": "https://veyrai.world/ai-mock-interview"
+      },
+      {
+        "@type": "SiteNavigationElement",
+        "position": 2,
+        "name": "Features & Technology",
+        "description": "Sub-200ms voice turn-taking, Monaco code editor, and evidence-backed evaluation scorecards.",
+        "url": "https://veyrai.world/features"
+      },
+      {
+        "@type": "SiteNavigationElement",
+        "position": 3,
+        "name": "Pricing Plans",
+        "description": "3 free lifetime interview sessions and affordable passes at ₹95.",
+        "url": "https://veyrai.world/pricing"
+      },
+      {
+        "@type": "SiteNavigationElement",
+        "position": 4,
+        "name": "AI System Design Interview",
+        "description": "Interactive architecture canvas and real-time distributed systems trade-off defense.",
+        "url": "https://veyrai.world/system-design-interview"
+      },
+      {
+        "@type": "SiteNavigationElement",
+        "position": 5,
+        "name": "Voice AI Interviewer",
+        "description": "Ultra-low latency conversational speech with streaming turn-taking realism.",
+        "url": "https://veyrai.world/voice-ai-interviewer"
+      },
+      {
+        "@type": "SiteNavigationElement",
+        "position": 6,
+        "name": "Technical AI Interview",
+        "description": "Practice coding and algorithmic defense with live cloud code execution.",
+        "url": "https://veyrai.world/technical-ai-interview"
+      }
+    ]
   },
   {
     "@context": "https://schema.org",
