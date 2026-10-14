@@ -1,4 +1,4 @@
-import { db } from "@/lib/db";
+import { db } from "../db.ts";
 
 export class AdminService {
   public static async getSystemMetrics() {
@@ -53,6 +53,8 @@ export class AdminService {
       orderBy: { timestamp: "desc" },
     });
 
+    const deviceTrialMetrics = await this.getDeviceTrialMetrics();
+
     return {
       overview: {
         totalUsers,
@@ -62,9 +64,44 @@ export class AdminService {
         totalReports,
         completionRate: totalInterviews > 0 ? `${Math.round((completedInterviews / totalInterviews) * 100)}%` : "100%",
       },
+      deviceTrialMetrics,
       providerHealth,
       recentAuditEvents,
     };
+  }
+
+  public static async getDeviceTrialMetrics() {
+    try {
+      const totalDevicesTracked = await db.deviceInstance.count();
+      const devicesWithConsumedTrials = await db.deviceInstance.count({
+        where: { hasConsumedTrial: true },
+      });
+      const totalTrialRecords = await db.deviceTrialRecord.count();
+      const multiAccountDevices = await db.deviceInstance.count({
+        where: { accountCount: { gte: 2 } },
+      });
+      const blockedAbuseEvents = await db.abuseEvent.count({
+        where: {
+          actionTaken: "BLOCKED",
+        },
+      });
+
+      return {
+        totalDevicesTracked,
+        devicesWithConsumedTrials,
+        totalTrialRecords,
+        multiAccountDevices,
+        blockedAbuseEvents,
+      };
+    } catch {
+      return {
+        totalDevicesTracked: 0,
+        devicesWithConsumedTrials: 0,
+        totalTrialRecords: 0,
+        multiAccountDevices: 0,
+        blockedAbuseEvents: 0,
+      };
+    }
   }
 
   public static async logAuditEvent(

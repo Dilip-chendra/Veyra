@@ -1,5 +1,6 @@
 import { getSessionFromRequest } from "../../../../lib/auth.ts";
 import { EntitlementService } from "../../../../lib/services/entitlementService.ts";
+import { DeviceService } from "../../../../lib/services/deviceService.ts";
 
 export const runtime = "nodejs";
 
@@ -10,12 +11,17 @@ export async function GET(req: Request) {
       return Response.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const summary = await EntitlementService.getEntitlements(session.userId);
+    const deviceContext = DeviceService.extractDeviceContext(req);
+    const summary = await EntitlementService.getEntitlements(session.userId, deviceContext.installationId);
 
-    return Response.json({
+    const response = Response.json({
       success: true,
       ...summary,
     });
+
+    DeviceService.setDeviceCookies(response, deviceContext.signedToken, deviceContext.installationId);
+
+    return response;
   } catch (error: any) {
     console.error("[Billing Entitlements API Error]:", error);
     return Response.json(

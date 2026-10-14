@@ -88,6 +88,7 @@ export default function NewInterviewPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [entitlements, setEntitlements] = useState<any>(null);
   const [isPaywallOpen, setIsPaywallOpen] = useState(false);
+  const [isDeviceLimit, setIsDeviceLimit] = useState(false);
 
   const fetchEntitlements = async () => {
     try {
@@ -378,9 +379,18 @@ export default function NewInterviewPage() {
 
       const data = await res.json();
 
+      // Handle 403 Device Trial Limit Reached
+      if (res.status === 403 || data.code === "DEVICE_TRIAL_ALREADY_USED" || data.deviceTrialAlreadyUsed) {
+        setIsSubmitting(false);
+        setIsDeviceLimit(true);
+        setIsPaywallOpen(true);
+        return;
+      }
+
       // Handle 402 Payment Required
       if (res.status === 402 || data.code === "PAYMENT_REQUIRED") {
         setIsSubmitting(false);
+        setIsDeviceLimit(false);
         setIsPaywallOpen(true);
         return;
       }
@@ -986,6 +996,7 @@ export default function NewInterviewPage() {
         isOpen={isPaywallOpen}
         onClose={() => setIsPaywallOpen(false)}
         onSuccess={handlePaywallSuccess}
+        isDeviceLimit={isDeviceLimit || Boolean(entitlements?.deviceTrialAlreadyUsed)}
       />
     </div>
   );

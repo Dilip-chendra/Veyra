@@ -46,6 +46,33 @@ const DDL_STATEMENTS = [
   `CREATE UNIQUE INDEX IF NOT EXISTS "OAuthAccount_provider_providerAccountId_key" ON "OAuthAccount"("provider", "providerAccountId")`,
   `CREATE INDEX IF NOT EXISTS "OAuthAccount_userId_idx" ON "OAuthAccount"("userId")`,
   `CREATE INDEX IF NOT EXISTS "OAuthAccount_email_idx" ON "OAuthAccount"("email")`,
+  `ALTER TABLE "DeviceInstance" ADD COLUMN IF NOT EXISTS "hasConsumedTrial" BOOLEAN NOT NULL DEFAULT false`,
+  `ALTER TABLE "DeviceInstance" ADD COLUMN IF NOT EXISTS "trialConsumedAt" TIMESTAMP(3)`,
+  `ALTER TABLE "DeviceInstance" ADD COLUMN IF NOT EXISTS "trialConsumedUserId" TEXT`,
+  `ALTER TABLE "DeviceInstance" ADD COLUMN IF NOT EXISTS "trialConsumedCount" INTEGER NOT NULL DEFAULT 0`,
+  `CREATE INDEX IF NOT EXISTS "DeviceInstance_hasConsumedTrial_idx" ON "DeviceInstance"("hasConsumedTrial")`,
+  `CREATE TABLE IF NOT EXISTS "DeviceTrialRecord" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "deviceInstanceId" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "status" TEXT NOT NULL DEFAULT 'CONSUMED',
+    "grantType" TEXT NOT NULL DEFAULT 'FREE_TRIAL',
+    "ipHash" TEXT NOT NULL DEFAULT '',
+    "userAgentHash" TEXT NOT NULL DEFAULT '',
+    "browser" TEXT NOT NULL DEFAULT '',
+    "platform" TEXT NOT NULL DEFAULT '',
+    "grantedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "consumedAt" TIMESTAMP(3),
+    "interviewSessionId" TEXT,
+    "metadata" TEXT NOT NULL DEFAULT '{}',
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "DeviceTrialRecord_deviceInstanceId_fkey" FOREIGN KEY ("deviceInstanceId") REFERENCES "DeviceInstance"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT "DeviceTrialRecord_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE
+  )`,
+  `CREATE INDEX IF NOT EXISTS "DeviceTrialRecord_deviceInstanceId_idx" ON "DeviceTrialRecord"("deviceInstanceId")`,
+  `CREATE INDEX IF NOT EXISTS "DeviceTrialRecord_userId_idx" ON "DeviceTrialRecord"("userId")`,
+  `CREATE INDEX IF NOT EXISTS "DeviceTrialRecord_status_idx" ON "DeviceTrialRecord"("status")`,
 ];
 
 /**

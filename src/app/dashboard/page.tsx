@@ -421,18 +421,30 @@ export default function DashboardPage() {
                 </Link>
               </div>
             ) : (
-              // CASE 4: Quota exhausted -> Subscribe button
+              // CASE 4: Quota exhausted or Device trial used -> Subscribe button
               <div className="space-y-2">
                 <button
                   type="button"
                   onClick={() => setIsPaywallOpen(true)}
-                  className="w-full py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-lg shadow-indigo-600/25 transition-all cursor-pointer hover:scale-[1.02]"
+                  className={`w-full py-2.5 px-3 rounded-xl text-white text-xs font-bold flex items-center justify-center gap-2 shadow-lg transition-all cursor-pointer hover:scale-[1.02] ${
+                    entitlements.deviceTrialAlreadyUsed
+                      ? "bg-amber-600 hover:bg-amber-500 shadow-amber-600/25"
+                      : "bg-indigo-600 hover:bg-indigo-500 shadow-indigo-600/25"
+                  }`}
                 >
                   <Sparkles className="w-3.5 h-3.5" />
-                  <span>Subscribe to Continue Practice</span>
+                  <span>
+                    {entitlements.deviceTrialAlreadyUsed
+                      ? "Choose Plan (Device Limit Reached)"
+                      : "Subscribe to Continue Practice"}
+                  </span>
                 </button>
                 <div className="flex items-center justify-between text-[10px] text-slate-500 px-1">
-                  <span>Free calibration completed</span>
+                  <span>
+                    {entitlements.deviceTrialAlreadyUsed
+                      ? "Free trial already used on this device"
+                      : "Free calibration completed"}
+                  </span>
                   <Link href="/pricing" className="text-indigo-400 hover:underline">View All Plans</Link>
                 </div>
               </div>
@@ -500,6 +512,7 @@ export default function DashboardPage() {
       <InterviewPaywallModal
         isOpen={isPaywallOpen}
         onClose={() => setIsPaywallOpen(false)}
+        isDeviceLimit={Boolean(entitlements?.deviceTrialAlreadyUsed)}
         onSuccess={() => {
           setIsPaywallOpen(false);
           loadEntitlements();

@@ -11,14 +11,16 @@ interface InterviewPaywallModalProps {
   onSuccess: () => void;
   title?: string;
   subtitle?: string;
+  isDeviceLimit?: boolean;
 }
 
 export function InterviewPaywallModal({
   isOpen,
   onClose,
   onSuccess,
-  title = "Unlock Unlimited Interview Practice",
-  subtitle = "You've completed your 1 free calibration interview. Subscribe to Starter or Pro to continue practicing with realistic AI scrutiny.",
+  title,
+  subtitle,
+  isDeviceLimit = false,
 }: InterviewPaywallModalProps) {
   const [selectedPlan, setSelectedPlan] = useState<"starter" | "pro">("pro");
   const [interval, setInterval] = useState<"monthly" | "yearly">("monthly");
@@ -29,6 +31,18 @@ export function InterviewPaywallModal({
   const planPrice = selectedPlan === "pro" ? (isYearly ? 9990 : 999) : (isYearly ? 4990 : 499);
   const planPaise = selectedPlan === "pro" ? (isYearly ? 999000 : 99900) : (isYearly ? 499000 : 49900);
   const planAllowance = selectedPlan === "pro" ? (isYearly ? 300 : 25) : (isYearly ? 96 : 8);
+
+  const displayTitle =
+    title ||
+    (isDeviceLimit
+      ? "You've reached the free-trial limit on this device."
+      : "Unlock Unlimited Interview Practice");
+
+  const displaySubtitle =
+    subtitle ||
+    (isDeviceLimit
+      ? "A free trial has already been used on this device. Creating another account or signing in with a different email, Google account, Microsoft account, or phone number will not provide another free trial. Choose a plan to continue using Veyrai."
+      : "You've completed your 1 free calibration interview. Subscribe to Starter or Pro to continue practicing with realistic AI scrutiny.");
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200">
@@ -47,18 +61,30 @@ export function InterviewPaywallModal({
         </button>
 
         {/* Badge */}
-        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 mb-3">
+        <div
+          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold mb-3 border ${
+            isDeviceLimit
+              ? "bg-amber-500/10 text-amber-400 border-amber-500/30"
+              : "bg-indigo-500/10 text-indigo-400 border-indigo-500/20"
+          }`}
+        >
           <Sparkles className="w-3.5 h-3.5" />
-          <span>Subscription Access</span>
+          <span>{isDeviceLimit ? "Device Free-Trial Limit Reached" : "Subscription Access"}</span>
         </div>
 
         {/* Title & Subtitle */}
-        <h2 className="text-xl md:text-2xl font-bold tracking-tight text-white mb-1.5">
-          {title}
+        <h2 className="text-xl md:text-2xl font-bold tracking-tight text-white mb-2">
+          {displayTitle}
         </h2>
         <p className="text-xs text-zinc-400 mb-5 leading-relaxed">
-          {subtitle}
+          {displaySubtitle}
         </p>
+
+        {isDeviceLimit && (
+          <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-200 text-xs mb-5 leading-relaxed">
+            <span className="font-semibold">Notice:</span> A free trial has already been used on this device. Creating another account or signing in with a different email, Google account, Microsoft account, or phone number will not provide another free trial. <span className="text-white font-bold underline">Choose a plan to continue using Veyrai.</span>
+          </div>
+        )}
 
         {/* Interval Selector */}
         <div className="flex items-center justify-center mb-5">

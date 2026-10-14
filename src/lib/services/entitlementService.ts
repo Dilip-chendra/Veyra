@@ -100,6 +100,20 @@ export class PaymentRequiredError extends Error {
   }
 }
 
+export class DeviceTrialLimitError extends Error {
+  public statusCode = 403;
+  public code = "DEVICE_TRIAL_ALREADY_USED";
+  public deviceTrialAlreadyUsed = true;
+  public requiresPayment = true;
+
+  constructor(
+    message = "You've reached the free-trial limit on this device. A free trial has already been used on this device. Creating another account or signing in with a different email, Google account, Microsoft account, or phone number will not provide another free trial. Choose a plan to continue using Veyrai."
+  ) {
+    super(message);
+    this.name = "DeviceTrialLimitError";
+  }
+}
+
 export interface UserEntitlementsSummary {
   freeRemaining: number;
   paidRemaining: number;
@@ -109,6 +123,8 @@ export interface UserEntitlementsSummary {
   paidConsumed: number;
   subscriptionConsumed: number;
   requiresPayment: boolean;
+  deviceTrialAlreadyUsed?: boolean;
+  deviceTrialMessage?: string;
   activeSubscription?: {
     plan: string;
     interval: string;
@@ -129,13 +145,25 @@ export class EntitlementService {
    * Idempotently ensure that a user has their initial 1 free lifetime interview credit.
    * If the user already has any entitlement rows, do nothing.
    */
-  public static async ensureInitialEntitlements(userId: string, tx?: any): Promise<void> {
+  public static async ensureInitialEntitlements(userId: string, tx?: any, installationId?: string | null): Promise<void> {
     const client = tx || db;
     const existingCount = await client.interviewEntitlement.count({
       where: { userId },
     });
 
     if (existingCount === 0) {
+      // Check device trial status if installationId provided
+      if (installationId) {
+        try {
+          const { DeviceService } = await import("./deviceService.ts");
+          const isConsumed = await DeviceService.isDeviceTrialConsumed(installationId);
+          if (isConsumed) {
+            console.warn(`[EntitlementService] Device ${installationId} already consumed free trial. Free entitlement withheld for user ${userId}.`);
+            return;
+          }
+        } catch {}
+      }
+
       const user = await client.user.findUnique({
         where: { id: userId },
         select: { id: true, phone: true, phoneVerified: true, trustState: true },
@@ -203,9 +231,9 @@ export class EntitlementService {
   /**
    * Get the entitlement balance summary for a user, including active subscription allowances.
    */
-  public static async getEntitlements(userId: string): Promise<UserEntitlementsSummary> {
+  public static async getEntitlements(userId: string, installationId?: string | null): Promise<UserEntitlementsSummary> {
     await ensureDatabaseSchema().catch(() => {});
-    await this.ensureInitialEntitlements(userId);
+    await this.ensureInitialEntitlements(userId, null, installationId);
 
     const entitlements = await db.interviewEntitlement.findMany({
       where: { userId },
@@ -264,6 +292,26 @@ export class EntitlementService {
       }
     }
 
+    // Device-level check if installationId is provided
+    let deviceTrialAlreadyUsed = false;
+    let deviceTrialMessage: string | undefined = undefined;
+
+    if (installationId) {
+      try {
+        const { TrialEligibilityService } = await import("./trialEligibilityService.ts");
+        const eligibility = await TrialEligibilityService.evaluateTrialEligibility({
+          userId,
+          installationId,
+        });
+
+        if (eligibility.reason === "DEVICE_TRIAL_ALREADY_USED" || eligibility.deviceTrialAlreadyUsed) {
+          deviceTrialAlreadyUsed = true;
+          deviceTrialMessage = eligibility.message;
+          freeRemaining = 0;
+        }
+      } catch {}
+    }
+
     const totalRemaining = freeRemaining + paidRemaining + subscriptionRemaining;
     const requiresPayment = totalRemaining === 0;
 
@@ -276,6 +324,8 @@ export class EntitlementService {
       paidConsumed,
       subscriptionConsumed,
       requiresPayment,
+      deviceTrialAlreadyUsed,
+      deviceTrialMessage,
       activeSubscription: activeSubscriptionData,
       pricePaise: PRICE_PER_INTERVIEW_PAISE,
       priceInr: PRICE_PER_INTERVIEW_INR,
@@ -288,7 +338,7 @@ export class EntitlementService {
    * Priority: Active Subscription Allowance first, then FREE / PROMO / REFERRAL credit, then PURCHASE credit.
    * Throws PaymentRequiredError if no credits are available.
    */
-  public static async reserveCredit(userId: string) {
+  public static async reserveCredit(userId: string, installationId?: string | null) {
     await ensureDatabaseSchema().catch(() => {});
 
     // Check if user has an active subscription with remaining allowance BEFORE starting the atomic transaction
@@ -309,7 +359,7 @@ export class EntitlementService {
     }
 
     return await db.$transaction(async (tx) => {
-      await this.ensureInitialEntitlements(userId, tx);
+      await this.ensureInitialEntitlements(userId, tx, installationId);
 
       // Check if user is restricted
       const user = await tx.user.findUnique({
@@ -351,9 +401,20 @@ export class EntitlementService {
         }
       }
 
-      // 2. Prioritize FREE / PROMO credits (if not restricted)
+      // 2. Prioritize FREE / PROMO credits (if not restricted and device trial is clean)
       let candidate = null;
       if (!isRestricted) {
+        if (installationId) {
+          const { TrialEligibilityService } = await import("./trialEligibilityService.ts");
+          const eligibility = await TrialEligibilityService.evaluateTrialEligibility({
+            userId,
+            installationId,
+          });
+          if (eligibility.reason === "DEVICE_TRIAL_ALREADY_USED" || eligibility.deviceTrialAlreadyUsed) {
+            throw new DeviceTrialLimitError(eligibility.message);
+          }
+        }
+
         candidate = await tx.interviewEntitlement.findFirst({
           where: {
             userId,

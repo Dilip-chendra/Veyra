@@ -61,7 +61,8 @@ export async function POST(req: NextRequest) {
 
     const { DeviceService } = await import("@/lib/services/deviceService");
     const { IdentityClusterService } = await import("@/lib/services/identityClusterService");
-    const installationId = DeviceService.extractInstallationId(req);
+    const deviceContext = DeviceService.extractDeviceContext(req);
+    const installationId = deviceContext.installationId;
 
     await DeviceService.registerDevice(installationId, userAgent, clientIp);
     await DeviceService.associateAccount(installationId, user.id);
@@ -91,8 +92,8 @@ export async function POST(req: NextRequest) {
       },
     }).catch(() => {});
 
-    // Ensure 1 free lifetime interview entitlement exists
-    await EntitlementService.ensureInitialEntitlements(user.id).catch(() => {});
+    // Ensure 1 free lifetime interview entitlement exists (only if device is clean)
+    await EntitlementService.ensureInitialEntitlements(user.id, null, installationId).catch(() => {});
 
     const res = NextResponse.json({
       success: true,
@@ -112,15 +113,7 @@ export async function POST(req: NextRequest) {
     const cookie = setSessionCookie(token);
     res.cookies.set(cookie.name, cookie.value, cookie);
 
-    res.cookies.set({
-      name: DeviceService.COOKIE_NAME,
-      value: installationId,
-      maxAge: 365 * 24 * 60 * 60,
-      path: "/",
-      sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
-      httpOnly: false,
-    });
+    DeviceService.setDeviceCookies(res, deviceContext.signedToken, installationId);
 
     return res;
   } catch (err: any) {

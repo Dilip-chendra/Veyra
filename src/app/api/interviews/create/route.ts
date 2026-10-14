@@ -19,6 +19,9 @@ export async function POST(req: NextRequest) {
   }
 
   const { RateLimitService } = await import("@/lib/services/rateLimitService");
+  const { DeviceService } = await import("@/lib/services/deviceService");
+  const deviceContext = DeviceService.extractDeviceContext(req);
+
   try {
     await RateLimitService.assertRateLimit(
       `iv_create:${session.userId}`,
@@ -280,12 +283,63 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    // Check trial eligibility across active subscriptions, account status, and device history
+    const { TrialEligibilityService, DeviceTrialLimitError } = await import("@/lib/services/trialEligibilityService");
+    const eligibility = await TrialEligibilityService.evaluateTrialEligibility({
+      userId: session.userId,
+      installationId: deviceContext.installationId,
+      req,
+    });
+
+    if (!eligibility.allowed) {
+      if (eligibility.reason === "DEVICE_TRIAL_ALREADY_USED" || eligibility.deviceTrialAlreadyUsed) {
+        const errorResponse = NextResponse.json(
+          {
+            error: eligibility.message || "You've reached the free-trial limit on this device. A free trial has already been used on this device. Creating another account or signing in with a different email, Google account, Microsoft account, or phone number will not provide another free trial. Choose a plan to continue using Veyrai.",
+            code: "DEVICE_TRIAL_ALREADY_USED",
+            deviceTrialAlreadyUsed: true,
+            requiresPayment: true,
+          },
+          { status: 403 }
+        );
+        DeviceService.setDeviceCookies(errorResponse, deviceContext.signedToken, deviceContext.installationId);
+        return errorResponse;
+      }
+
+      const errorResponse = NextResponse.json(
+        {
+          error: eligibility.message || "Your free interview is complete. Please choose a subscription plan to continue practicing.",
+          code: "PAYMENT_REQUIRED",
+          requiresPayment: true,
+          pricePaise: PRICE_PER_INTERVIEW_PAISE,
+          priceInr: PRICE_PER_INTERVIEW_INR,
+          currency: PAYMENT_CURRENCY,
+        },
+        { status: 402 }
+      );
+      DeviceService.setDeviceCookies(errorResponse, deviceContext.signedToken, deviceContext.installationId);
+      return errorResponse;
+    }
+
     // Check and atomically reserve interview credit (Subscription first, then FREE, then PURCHASE)
     try {
-      reservedCredit = await EntitlementService.reserveCredit(session.userId);
+      reservedCredit = await EntitlementService.reserveCredit(session.userId, deviceContext.installationId);
     } catch (entitlementErr: any) {
+      if (entitlementErr instanceof DeviceTrialLimitError || entitlementErr?.code === "DEVICE_TRIAL_ALREADY_USED") {
+        const errRes = NextResponse.json(
+          {
+            error: entitlementErr.message,
+            code: "DEVICE_TRIAL_ALREADY_USED",
+            deviceTrialAlreadyUsed: true,
+            requiresPayment: true,
+          },
+          { status: 403 }
+        );
+        DeviceService.setDeviceCookies(errRes, deviceContext.signedToken, deviceContext.installationId);
+        return errRes;
+      }
       if (entitlementErr instanceof PaymentRequiredError || entitlementErr?.code === "PAYMENT_REQUIRED") {
-        return NextResponse.json(
+        const errRes = NextResponse.json(
           {
             error: "Your free interview is complete. Please choose a subscription plan to continue practicing.",
             code: "PAYMENT_REQUIRED",
@@ -296,6 +350,8 @@ export async function POST(req: NextRequest) {
           },
           { status: 402 }
         );
+        DeviceService.setDeviceCookies(errRes, deviceContext.signedToken, deviceContext.installationId);
+        return errRes;
       }
       throw entitlementErr;
     }
@@ -322,6 +378,16 @@ export async function POST(req: NextRequest) {
     // Finalize consumption of the reserved interview credit
     if (reservedCredit?.id) {
       await EntitlementService.consumeCredit(reservedCredit.id, interview.id);
+
+      // If this consumed credit was from a free trial / promo, record persistent device consumption!
+      if (reservedCredit.source === "FREE" || reservedCredit.source === "PROMO" || reservedCredit.source === "REFERRAL") {
+        await TrialEligibilityService.recordTrialConsumption({
+          userId: session.userId,
+          installationId: deviceContext.installationId,
+          interviewSessionId: interview.id,
+          req,
+        });
+      }
     }
 
     // 4. Create Interview Stages
@@ -472,11 +538,14 @@ export async function POST(req: NextRequest) {
       initialQuestion: tailoredInitialQuestion,
     };
 
-    return NextResponse.json({
+    const res = NextResponse.json({
       success: true,
       interviewId: interview.id,
       blueprint: clientBlueprint,
     });
+
+    DeviceService.setDeviceCookies(res, deviceContext.signedToken, deviceContext.installationId);
+    return res;
   } catch (err: any) {
     if (reservedCredit?.id) {
       try {

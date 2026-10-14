@@ -17,7 +17,8 @@ export async function POST(req: NextRequest) {
   try {
     const clientIp = RateLimitService.getClientIp(req);
     const userAgent = req.headers.get("user-agent") || "";
-    const installationId = DeviceService.extractInstallationId(req);
+    const deviceContext = DeviceService.extractDeviceContext(req);
+    const installationId = deviceContext.installationId;
 
     // 1. Rate Limiting: Max 5 signups per 15 minutes per IP
     await RateLimitService.assertRateLimit(
@@ -138,8 +139,8 @@ export async function POST(req: NextRequest) {
       return newUser;
     });
 
-    // Ensure 1 free lifetime interview entitlement is seeded immediately at registration
-    await EntitlementService.ensureInitialEntitlements(user.id).catch((err) => {
+    // Ensure 1 free lifetime interview entitlement is seeded immediately at registration (only if device is clean)
+    await EntitlementService.ensureInitialEntitlements(user.id, null, installationId).catch((err) => {
       console.warn("[Signup] Failed to seed initial entitlement:", err);
     });
 
@@ -215,16 +216,8 @@ export async function POST(req: NextRequest) {
     const cookie = setSessionCookie(token);
     res.cookies.set(cookie.name, cookie.value, cookie);
 
-    // Persist first-party device installation identifier cookie for 365 days
-    res.cookies.set({
-      name: DeviceService.COOKIE_NAME,
-      value: installationId,
-      maxAge: 365 * 24 * 60 * 60,
-      path: "/",
-      sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
-      httpOnly: false,
-    });
+    // Persist cryptographically signed device cookie (HttpOnly) and client companion cookie
+    DeviceService.setDeviceCookies(res, deviceContext.signedToken, installationId);
 
     return res;
   } catch (err: any) {

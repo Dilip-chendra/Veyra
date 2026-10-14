@@ -58,6 +58,7 @@ model User {
   clusterMembers        IdentityClusterMember[]
   securityAppeals       SecurityAppeal[]
   subscriptions         Subscription[]
+  deviceTrials          DeviceTrialRecord[]
 }
 
 model Organization {
@@ -804,24 +805,55 @@ model PhoneIntelligenceRecord {
 }
 
 model DeviceInstance {
-  id             String                  @id @default(cuid())
-  installationId String                  @unique // Client first-party cryptographic ID
-  firstSeenAt    DateTime                @default(now())
-  lastSeenAt     DateTime                @default(now())
-  clientPlatform String                  @default("WEB") // WEB, MOBILE_WEB, DESKTOP
-  browser        String                  @default("UNKNOWN")
-  userAgentHash  String                  @default("")
-  riskScore      Int                     @default(0)
-  accountCount   Int                     @default(1)
-  isBlocked      Boolean                 @default(false)
-  metadata       String                  @default("{}")
-  createdAt      DateTime                @default(now())
-  updatedAt      DateTime                @updatedAt
+  id                  String                  @id @default(cuid())
+  installationId      String                  @unique // Client first-party cryptographic ID
+  firstSeenAt         DateTime                @default(now())
+  lastSeenAt          DateTime                @default(now())
+  clientPlatform      String                  @default("WEB") // WEB, MOBILE_WEB, DESKTOP
+  browser             String                  @default("UNKNOWN")
+  userAgentHash       String                  @default("")
+  riskScore           Int                     @default(0)
+  accountCount        Int                     @default(1)
+  isBlocked           Boolean                 @default(false)
+  hasConsumedTrial    Boolean                 @default(false)
+  trialConsumedAt     DateTime?
+  trialConsumedUserId String?
+  trialConsumedCount  Int                     @default(0)
+  metadata            String                  @default("{}")
+  createdAt           DateTime                @default(now())
+  updatedAt           DateTime                @updatedAt
 
-  clusterMembers IdentityClusterMember[]
+  clusterMembers      IdentityClusterMember[]
+  deviceTrials        DeviceTrialRecord[]
 
   @@index([installationId])
   @@index([riskScore])
+  @@index([hasConsumedTrial])
+}
+
+model DeviceTrialRecord {
+  id                 String         @id @default(cuid())
+  deviceInstanceId   String
+  userId             String
+  status             String         @default("CONSUMED") // GRANTED, CONSUMED, BLOCKED, REVOKED
+  grantType          String         @default("FREE_TRIAL") // FREE_TRIAL, PROMO
+  ipHash             String         @default("")
+  userAgentHash      String         @default("")
+  browser            String         @default("")
+  platform           String         @default("")
+  grantedAt          DateTime       @default(now())
+  consumedAt         DateTime?
+  interviewSessionId String?
+  metadata           String         @default("{}")
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+
+  device             DeviceInstance @relation(fields: [deviceInstanceId], references: [id], onDelete: Cascade)
+  user               User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([deviceInstanceId])
+  @@index([userId])
+  @@index([status])
 }
 
 model IdentityCluster {

@@ -128,10 +128,24 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    // Ensure 1 free lifetime interview entitlement is seeded
-    await EntitlementService.ensureInitialEntitlements(user.id).catch(() => {});
+    // 4. Device Registration and Identity Clustering
+    const { DeviceService } = await import("@/lib/services/deviceService");
+    const { IdentityClusterService } = await import("@/lib/services/identityClusterService");
+    const deviceContext = DeviceService.extractDeviceContext(req);
+    const clientIp = req.headers.get("x-forwarded-for")?.split(",")[0].trim() || "";
+    const userAgent = req.headers.get("user-agent") || "";
 
-    // 4. Issue session token and cookie
+    await DeviceService.registerDevice(deviceContext.installationId, userAgent, clientIp);
+    await DeviceService.associateAccount(deviceContext.installationId, user.id);
+    await IdentityClusterService.resolveCluster({
+      userId: user.id,
+      installationId: deviceContext.installationId,
+    }).catch(() => {});
+
+    // Ensure 1 free lifetime interview entitlement is seeded (only if device has not consumed a trial)
+    await EntitlementService.ensureInitialEntitlements(user.id, null, deviceContext.installationId).catch(() => {});
+
+    // 5. Issue session token and cookie
     const token = await createSessionToken({
       userId: user.id,
       email: user.email,
@@ -142,14 +156,17 @@ export async function GET(req: NextRequest) {
     await SessionSecurityService.registerSession({
       userId: user.id,
       token,
-      ipAddress: req.headers.get("x-forwarded-for") || "",
-      userAgent: req.headers.get("user-agent") || "",
+      ipAddress: clientIp,
+      userAgent,
+      deviceFingerprint: deviceContext.installationId,
     });
 
     const response = NextResponse.redirect(new URL("/dashboard", origin));
     const cookie = setSessionCookie(token);
     response.cookies.set(cookie.name, cookie.value, cookie);
     response.cookies.delete("veyra_oauth_google_state");
+
+    DeviceService.setDeviceCookies(response, deviceContext.signedToken, deviceContext.installationId);
 
     return response;
   } catch (err: any) {
