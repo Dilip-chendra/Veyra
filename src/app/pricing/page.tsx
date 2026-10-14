@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { Sparkles, HelpCircle } from "lucide-react";
 import { Footer } from "@/components/layout/Footer";
 import { RazorpayPricingCards } from "@/components/checkout/RazorpayPricingCards";
+import { OneTimeInterviewCards } from "@/components/checkout/OneTimeInterviewCards";
 
 export const metadata: Metadata = {
   title: "Pricing Plans — Free Calibration & Subscriptions",
@@ -38,6 +39,10 @@ const PRICING_FAQS = [
     a: "Yes. All paid tiers include technical screening, live coding with multi-language execution, system design architecture with whiteboarding, behavioral STAR sessions, and resume defense probing.",
   },
   {
+    q: "Can I buy one-time interview credits instead of a subscription?",
+    a: "Yes! If you only need targeted practice for an upcoming interview loop, you can purchase our Single Interview (₹100 for 1 credit) or our Interview Pack (₹300 for 4 credits at ₹75/interview). One-time credits never expire and incur zero recurring charges.",
+  },
+  {
     q: "Which payment methods are supported?",
     a: "We support all major payment methods via Razorpay, including UPI, NetBanking, Credit Cards, Debit Cards, and international cards.",
   },
@@ -51,18 +56,23 @@ export default function PricingPage() {
         <div className="text-center space-y-3 max-w-3xl mx-auto">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-950 border border-indigo-800/80 text-xs font-semibold text-indigo-300">
             <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
-            <span>Transparent Subscription Pricing</span>
+            <span>Transparent Pricing & Plans</span>
           </div>
           <h1 className="text-3xl sm:text-5xl font-extrabold text-white tracking-tight">
             Invest in Continuous Interview Readiness
           </h1>
           <p className="text-xs sm:text-sm text-slate-400 max-w-2xl mx-auto leading-relaxed">
-            Begin with 1 free lifetime full-length adaptive interview featuring 100% platform access. Subscribe to a recurring plan for repeatable, rigorous practice across all technical rounds.
+            Begin with 1 free lifetime full-length adaptive interview featuring 100% platform access. Subscribe to a recurring plan or purchase one-time credit packs for rigorous practice across all technical rounds.
           </p>
         </div>
 
         {/* Pricing Cards with Monthly / Annual Toggle */}
         <RazorpayPricingCards />
+
+        {/* Dedicated One-Time Interview Packs Section */}
+        <div className="pt-8 border-t border-slate-800/80">
+          <OneTimeInterviewCards />
+        </div>
 
         {/* Pricing FAQ Section */}
         <div className="max-w-4xl mx-auto pt-8 border-t border-slate-800/80 space-y-8 w-full">

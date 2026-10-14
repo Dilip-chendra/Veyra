@@ -15,8 +15,10 @@ export async function POST(req: Request) {
     }
 
     const body = await req.json().catch(() => ({}));
+    const productId = body.productId || body.planId || body.notes?.productId || "single";
     const result = await EntitlementService.createOrderForInterview(
       session.userId,
+      productId,
       body.notes || {}
     );
 
@@ -29,6 +31,8 @@ export async function POST(req: Request) {
       key_id: result.keyId,
       keyId: result.keyId,
       paymentOrderId: result.paymentOrderId,
+      productId: result.productId,
+      credits: result.credits,
     });
   } catch (error: any) {
     console.error("[Payments Create Order API Error]:", error);

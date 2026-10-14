@@ -31,16 +31,20 @@ export async function POST(req: Request) {
 
     const entitlements = await EntitlementService.getEntitlements(session.userId);
 
+    const creditsGranted = result.creditsGranted || 1;
     return Response.json({
       success: true,
-      message: "Payment verified successfully. Exactly 1 interview credit has been added to your account.",
+      message: `Payment verified successfully. ${creditsGranted} interview credit${creditsGranted > 1 ? "s have" : " has"} been added to your account.`,
       granted: result.granted,
+      creditsGranted,
       entitlements,
       order: {
         id: result.order.id,
         amount: result.order.amount,
         currency: result.order.currency,
         status: result.order.status,
+        productId: result.order.productId,
+        credits: result.order.credits,
       },
     });
   } catch (error: any) {

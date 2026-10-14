@@ -19,6 +19,8 @@ export async function GET(req: NextRequest) {
         currency: true,
         status: true,
         purpose: true,
+        productId: true,
+        credits: true,
         paidAt: true,
         createdAt: true,
       },

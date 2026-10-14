@@ -2,9 +2,45 @@ import { db, ensureDatabaseSchema } from "../db.ts";
 import { RazorpayService } from "./razorpayService.ts";
 
 export const INITIAL_FREE_CREDITS = 1;
-export const PRICE_PER_INTERVIEW_PAISE = 9500; // Legacy fallback
-export const PRICE_PER_INTERVIEW_INR = 95;
+export const PRICE_PER_INTERVIEW_PAISE = 10000; // Single interview: ₹100 (10,000 paise)
+export const PRICE_PER_INTERVIEW_INR = 100;
 export const PAYMENT_CURRENCY = "INR";
+
+export interface OneTimeProductConfig {
+  id: "single" | "pack";
+  name: string;
+  priceInr: number;
+  pricePaise: number;
+  credits: number;
+  effectivePricePerInterviewInr: number;
+  savingsInr: number;
+  badge?: string;
+  description: string;
+}
+
+export const ONE_TIME_PRODUCTS: Record<string, OneTimeProductConfig> = {
+  single: {
+    id: "single",
+    name: "Single Interview",
+    priceInr: 100,
+    pricePaise: 10000,
+    credits: 1,
+    effectivePricePerInterviewInr: 100,
+    savingsInr: 0,
+    description: "1 full-length adaptive AI interview session with instant diagnostic scorecard.",
+  },
+  pack: {
+    id: "pack",
+    name: "Interview Pack",
+    priceInr: 300,
+    pricePaise: 30000,
+    credits: 4,
+    effectivePricePerInterviewInr: 75,
+    savingsInr: 100,
+    badge: "Save ₹100",
+    description: "4 full-length adaptive AI interview sessions (₹75/interview). No expiration.",
+  },
+};
 
 export interface PlanConfig {
   id: string; // "starter" | "pro" | "premium"
@@ -135,6 +171,7 @@ export interface UserEntitlementsSummary {
     currentPeriodEnd: string;
     cancelAtPeriodEnd: boolean;
   } | null;
+  oneTimeProducts?: Record<string, OneTimeProductConfig>;
   pricePaise: number;
   priceInr: number;
   currency: string;
@@ -327,6 +364,7 @@ export class EntitlementService {
       deviceTrialAlreadyUsed,
       deviceTrialMessage,
       activeSubscription: activeSubscriptionData,
+      oneTimeProducts: ONE_TIME_PRODUCTS,
       pricePaise: PRICE_PER_INTERVIEW_PAISE,
       priceInr: PRICE_PER_INTERVIEW_INR,
       currency: PAYMENT_CURRENCY,
@@ -401,9 +439,19 @@ export class EntitlementService {
         }
       }
 
-      // 2. Prioritize FREE / PROMO credits (if not restricted and device trial is clean)
-      let candidate = null;
-      if (!isRestricted) {
+      // 2. Prioritize PURCHASE credits (One-time purchased credits)
+      // High-trust invariant: Device-level free trial restrictions NEVER block paid credits!
+      let candidate = await tx.interviewEntitlement.findFirst({
+        where: {
+          userId,
+          status: "AVAILABLE",
+          source: "PURCHASE",
+        },
+        orderBy: { createdAt: "asc" },
+      });
+
+      // 3. Fall back to FREE / PROMO / REFERRAL credits (Subject to device trial eligibility)
+      if (!candidate && !isRestricted) {
         if (installationId) {
           const { TrialEligibilityService } = await import("./trialEligibilityService.ts");
           const eligibility = await TrialEligibilityService.evaluateTrialEligibility({
@@ -420,18 +468,6 @@ export class EntitlementService {
             userId,
             status: "AVAILABLE",
             source: { in: ["FREE", "PROMO", "REFERRAL"] },
-          },
-          orderBy: { createdAt: "asc" },
-        });
-      }
-
-      // 3. Fall back to legacy PURCHASE credits
-      if (!candidate) {
-        candidate = await tx.interviewEntitlement.findFirst({
-          where: {
-            userId,
-            status: "AVAILABLE",
-            source: "PURCHASE",
           },
           orderBy: { createdAt: "asc" },
         });
@@ -547,15 +583,45 @@ export class EntitlementService {
   }
 
   /**
-   * Create a Razorpay Order for purchasing 1 interview credit (₹95 = 9500 paise).
+   * Create a Razorpay Order for purchasing interview credit(s).
+   * Supports 'single' (₹100, 1 credit) and 'pack' (₹300, 4 credits).
    */
-  public static async createOrderForInterview(userId: string, notes?: Record<string, string>) {
+  public static async createOrderForInterview(
+    userId: string,
+    productIdOrNotes?: string | Record<string, string>,
+    additionalNotes?: Record<string, string>
+  ) {
+    let productId = "single";
+    let notes: Record<string, string> = {};
+
+    if (typeof productIdOrNotes === "string") {
+      productId = productIdOrNotes.toLowerCase();
+      notes = additionalNotes || {};
+    } else if (productIdOrNotes && typeof productIdOrNotes === "object") {
+      notes = productIdOrNotes;
+      if (notes.productId && typeof notes.productId === "string") {
+        productId = notes.productId.toLowerCase();
+      }
+    }
+
+    const product = ONE_TIME_PRODUCTS[productId];
+    if (!product) {
+      const err: any = new Error(
+        `Invalid product identifier: '${productId}'. Supported one-time products are 'single' (₹100, 1 interview) and 'pack' (₹300, 4 interviews).`
+      );
+      err.status = 400;
+      throw err;
+    }
+
     const rzpOrder = await RazorpayService.createOrder({
-      amount: PRICE_PER_INTERVIEW_PAISE,
+      amount: product.pricePaise,
       currency: PAYMENT_CURRENCY,
-      receipt: `rcpt_iv_${Date.now()}_${userId.slice(-6)}`,
+      receipt: `rcpt_iv_${product.id}_${Date.now()}_${userId.slice(-6)}`,
       notes: {
         userId,
+        productId: product.id,
+        productName: product.name,
+        credits: String(product.credits),
         purpose: "INTERVIEW_CREDIT",
         ...notes,
       },
@@ -565,24 +631,29 @@ export class EntitlementService {
       data: {
         userId,
         razorpayOrderId: rzpOrder.order_id,
-        amount: PRICE_PER_INTERVIEW_PAISE,
+        amount: product.pricePaise,
         currency: PAYMENT_CURRENCY,
         status: "CREATED",
         purpose: "INTERVIEW_CREDIT",
+        productId: product.id,
+        credits: product.credits,
       },
     });
 
     return {
       orderId: rzpOrder.order_id,
-      amount: PRICE_PER_INTERVIEW_PAISE,
+      amount: product.pricePaise,
       currency: PAYMENT_CURRENCY,
       keyId: rzpOrder.key_id,
       paymentOrderId: paymentOrder.id,
+      productId: product.id,
+      credits: product.credits,
     };
   }
 
   /**
-   * Verify signature and grant 1 PURCHASE interview credit idempotently.
+   * Verify signature and grant PURCHASE interview credit(s) idempotently.
+   * Grants 1 credit for 'single' (₹100) and 4 credits for 'pack' (₹300).
    */
   public static async verifyAndGrantCredit(params: {
     userId: string;
@@ -612,7 +683,7 @@ export class EntitlementService {
       });
 
       if (!order) {
-        // If order was created outside this table (e.g. direct Razorpay API test), create record
+        // Fallback for orders created outside or in isolated testing
         const createdOrder = await tx.paymentOrder.create({
           data: {
             userId,
@@ -622,6 +693,8 @@ export class EntitlementService {
             currency: PAYMENT_CURRENCY,
             status: "PAID",
             purpose: "INTERVIEW_CREDIT",
+            productId: "single",
+            credits: 1,
             paidAt: new Date(),
           },
         });
@@ -638,7 +711,8 @@ export class EntitlementService {
 
         return {
           order: createdOrder,
-          entitlement,
+          entitlements: [entitlement],
+          creditsGranted: 1,
           granted: true,
         };
       }
@@ -651,14 +725,15 @@ export class EntitlementService {
 
       // Check if already processed (Idempotent)
       if (order.status === "PAID") {
-        const existingEntitlement = await tx.interviewEntitlement.findFirst({
+        const existingEntitlements = await tx.interviewEntitlement.findMany({
           where: { paymentOrderId: order.id },
         });
 
-        if (existingEntitlement) {
+        if (existingEntitlements.length > 0) {
           return {
             order,
-            entitlement: existingEntitlement,
+            entitlements: existingEntitlements,
+            creditsGranted: existingEntitlements.length,
             granted: false, // Already granted previously
           };
         }
@@ -674,32 +749,41 @@ export class EntitlementService {
         },
       });
 
-      // Grant exactly 1 PURCHASE interview credit
-      const entitlement = await tx.interviewEntitlement.create({
-        data: {
-          userId,
-          source: "PURCHASE",
-          status: "AVAILABLE",
-          paymentOrderId: updatedOrder.id,
-          razorpayPaymentId,
-        },
-      });
+      const creditsToGrant = order.credits || (order.amount === 30000 ? 4 : 1);
+      const newEntitlements = [];
+
+      for (let i = 0; i < creditsToGrant; i++) {
+        const ent = await tx.interviewEntitlement.create({
+          data: {
+            userId,
+            source: "PURCHASE",
+            status: "AVAILABLE",
+            paymentOrderId: updatedOrder.id,
+            razorpayPaymentId,
+          },
+        });
+        newEntitlements.push(ent);
+      }
 
       await tx.interviewEntitlementEvent.create({
         data: {
           userId,
-          entitlementId: entitlement.id,
           eventType: "GRANTED",
           source: "PURCHASE",
-          quantity: 1,
+          quantity: creditsToGrant,
           idempotencyKey: `purchase_${updatedOrder.id}`,
-          details: JSON.stringify({ razorpayPaymentId }),
+          details: JSON.stringify({
+            razorpayPaymentId,
+            productId: updatedOrder.productId,
+            credits: creditsToGrant,
+          }),
         },
       }).catch(() => {});
 
       return {
         order: updatedOrder,
-        entitlement,
+        entitlements: newEntitlements,
+        creditsGranted: creditsToGrant,
         granted: true,
       };
     });
@@ -754,12 +838,15 @@ export class EntitlementService {
               },
             });
 
-            // Grant 1 credit if not already granted
-            const existingEntitlement = await tx.interviewEntitlement.findFirst({
+            // Grant credits if not already granted
+            const existingCount = await tx.interviewEntitlement.count({
               where: { paymentOrderId: order.id },
             });
 
-            if (!existingEntitlement) {
+            const targetCredits = order.credits || (order.amount === 30000 ? 4 : 1);
+            const remainingToGrant = Math.max(0, targetCredits - existingCount);
+
+            for (let i = 0; i < remainingToGrant; i++) {
               await tx.interviewEntitlement.create({
                 data: {
                   userId: order.userId,
@@ -770,6 +857,70 @@ export class EntitlementService {
                 },
               });
             }
+
+            if (remainingToGrant > 0) {
+              await tx.interviewEntitlementEvent.create({
+                data: {
+                  userId: order.userId,
+                  eventType: "GRANTED",
+                  source: "PURCHASE",
+                  quantity: remainingToGrant,
+                  idempotencyKey: `webhook_purchase_${order.id}_${eventId}`,
+                  details: JSON.stringify({
+                    paymentId,
+                    productId: order.productId,
+                    credits: remainingToGrant,
+                  }),
+                },
+              }).catch(() => {});
+            }
+          }
+        });
+      }
+    }
+
+    // Handle payment failures
+    if (eventType === "payment.failed") {
+      const paymentEntity = payload.payload?.payment?.entity;
+      const orderId = paymentEntity?.order_id;
+      if (orderId) {
+        await db.paymentOrder.updateMany({
+          where: { razorpayOrderId: orderId, status: "CREATED" },
+          data: { status: "FAILED" },
+        }).catch(() => {});
+      }
+    }
+
+    // Handle refunds
+    if (eventType === "refund.processed") {
+      const paymentEntity = payload.payload?.payment?.entity;
+      const paymentId = paymentEntity?.id;
+      if (paymentId) {
+        await db.$transaction(async (tx) => {
+          const order = await tx.paymentOrder.findFirst({
+            where: { razorpayPaymentId: paymentId },
+          });
+          if (order) {
+            await tx.paymentOrder.update({
+              where: { id: order.id },
+              data: { status: "REFUNDED" },
+            });
+
+            const revoked = await tx.interviewEntitlement.updateMany({
+              where: { paymentOrderId: order.id, status: "AVAILABLE" },
+              data: { status: "RELEASED", releasedAt: new Date() },
+            });
+
+            await tx.interviewEntitlementEvent.create({
+              data: {
+                userId: order.userId,
+                eventType: "REVOKED",
+                source: "PURCHASE",
+                quantity: revoked.count,
+                idempotencyKey: `refund_${order.id}_${eventId}`,
+                details: JSON.stringify({ paymentId, refundedCount: revoked.count }),
+              },
+            }).catch(() => {});
           }
         });
       }

@@ -7,6 +7,7 @@ export interface RazorpayCheckoutButtonProps {
   amount: number; // in paise (e.g. 100 = 1 INR)
   currency?: string;
   planId?: string; // "starter" | "pro" | "premium"
+  productId?: "single" | "pack" | string; // "single" (₹100) or "pack" (₹300)
   interval?: "monthly" | "yearly";
   planName?: string;
   buttonText?: string;
@@ -50,6 +51,7 @@ export const RazorpayCheckoutButton: React.FC<RazorpayCheckoutButtonProps> = ({
   amount,
   currency = "INR",
   planId,
+  productId,
   interval = "monthly",
   planName = "Pro Plan",
   buttonText,
@@ -82,9 +84,11 @@ export const RazorpayCheckoutButton: React.FC<RazorpayCheckoutButtonProps> = ({
       }
 
       let orderData: any = null;
+      const isSubscription = Boolean(planId) && ["starter", "pro", "premium"].includes(planId!.toLowerCase());
+      const effectiveProductId = productId || (isSubscription ? undefined : (planId || "single"));
 
       // 2. Call backend endpoint to create order
-      if (planId) {
+      if (isSubscription) {
         const subRes = await fetch("/api/billing/subscriptions/create", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -102,18 +106,22 @@ export const RazorpayCheckoutButton: React.FC<RazorpayCheckoutButtonProps> = ({
 
         orderData = await subRes.json();
       } else {
-        const orderRes = await fetch("/api/create-order", {
+        const orderRes = await fetch("/api/payments/create-order", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            amount: Math.max(100, Math.round(amount)),
-            currency,
-            receipt: `rcpt_${Date.now()}`,
+            productId: effectiveProductId,
             notes: {
               plan: planName,
             },
           }),
         });
+
+        if (orderRes.status === 401) {
+          window.location.href = `/login?redirect=${encodeURIComponent(window.location.pathname)}`;
+          return;
+        }
+
         orderData = await orderRes.json();
       }
 
@@ -137,7 +145,9 @@ export const RazorpayCheckoutButton: React.FC<RazorpayCheckoutButtonProps> = ({
         amount: orderData.amount,
         currency: orderData.currency || "INR",
         name: "Veyrai",
-        description: `${planName} (${interval === "yearly" ? "Annual" : "Monthly"})`,
+        description: isSubscription
+          ? `${planName} (${interval === "yearly" ? "Annual" : "Monthly"})`
+          : `${planName || "Interview Credit Pack"}`,
         image: "/logo.png",
         order_id: orderData.order_id,
         handler: async (response: {
@@ -149,7 +159,7 @@ export const RazorpayCheckoutButton: React.FC<RazorpayCheckoutButtonProps> = ({
           try {
             // 4. Verify signature via backend endpoint
             let verifyRes: Response;
-            if (planId) {
+            if (isSubscription) {
               verifyRes = await fetch("/api/billing/subscriptions/verify", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
@@ -162,7 +172,7 @@ export const RazorpayCheckoutButton: React.FC<RazorpayCheckoutButtonProps> = ({
                 }),
               });
             } else {
-              verifyRes = await fetch("/api/verify-payment", {
+              verifyRes = await fetch("/api/payments/verify", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
@@ -175,8 +185,11 @@ export const RazorpayCheckoutButton: React.FC<RazorpayCheckoutButtonProps> = ({
 
             const verifyData = await verifyRes.json();
 
-            if (verifyRes.ok && (verifyData.success || verifyData.subscription)) {
-              const successText = `Subscription active! Payment ID: ${response.razorpay_payment_id}`;
+            if (verifyRes.ok && (verifyData.success || verifyData.subscription || verifyData.granted)) {
+              const creditsGranted = verifyData.creditsGranted || (effectiveProductId === "pack" ? 4 : 1);
+              const successText = isSubscription
+                ? `Subscription active! Payment ID: ${response.razorpay_payment_id}`
+                : `Payment verified! ${creditsGranted} interview credit${creditsGranted > 1 ? "s" : ""} added to your account.`;
               setStatusMessage({ type: "success", text: successText });
               onSuccess?.({
                 order_id: response.razorpay_order_id,

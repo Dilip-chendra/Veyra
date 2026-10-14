@@ -455,10 +455,12 @@ model PaymentOrder {
   userId            String
   user              User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
   razorpayOrderId   String                 @unique
-  amount            Int                    // in paise (e.g. 9500 = ₹95)
+  amount            Int                    // in paise (e.g. 10000 = ₹100, 30000 = ₹300)
   currency          String                 @default("INR")
   status            String                 @default("CREATED") // CREATED, PENDING, PAID, FAILED, REFUNDED
   purpose           String                 @default("INTERVIEW_CREDIT")
+  productId         String                 @default("single") // "single" (1 credit) or "pack" (4 credits)
+  credits           Int                    @default(1)        // number of credits granted upon payment
   razorpayPaymentId String?
   paidAt            DateTime?
   createdAt         DateTime               @default(now())

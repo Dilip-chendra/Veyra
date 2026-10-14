@@ -73,6 +73,8 @@ const DDL_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS "DeviceTrialRecord_deviceInstanceId_idx" ON "DeviceTrialRecord"("deviceInstanceId")`,
   `CREATE INDEX IF NOT EXISTS "DeviceTrialRecord_userId_idx" ON "DeviceTrialRecord"("userId")`,
   `CREATE INDEX IF NOT EXISTS "DeviceTrialRecord_status_idx" ON "DeviceTrialRecord"("status")`,
+  `ALTER TABLE "PaymentOrder" ADD COLUMN IF NOT EXISTS "productId" TEXT NOT NULL DEFAULT 'single'`,
+  `ALTER TABLE "PaymentOrder" ADD COLUMN IF NOT EXISTS "credits" INTEGER NOT NULL DEFAULT 1`,
 ];
 
 /**

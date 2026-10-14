@@ -19,6 +19,7 @@ import {
   Sparkles,
   ShieldCheck,
   Play,
+  Crown,
 } from "lucide-react";
 import { GithubIcon } from "@/components/ui/GithubIcon";
 import { InterviewPaywallModal } from "@/components/billing/InterviewPaywallModal";
@@ -27,6 +28,7 @@ export default function DashboardPage() {
   const [profileData, setProfileData] = useState<any>(null);
   const [interviews, setInterviews] = useState<any[]>([]);
   const [entitlements, setEntitlements] = useState<any>(null);
+  const [paymentOrders, setPaymentOrders] = useState<any[]>([]);
   const [isPaywallOpen, setIsPaywallOpen] = useState(false);
   const [loading, setLoading] = useState(true);
 
@@ -35,6 +37,13 @@ export default function DashboardPage() {
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (data) setEntitlements(data);
+      })
+      .catch(() => {});
+
+    fetch("/api/payments/history")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.orders) setPaymentOrders(data.orders);
       })
       .catch(() => {});
   };
@@ -86,19 +95,29 @@ export default function DashboardPage() {
             className={`flex items-center gap-2 px-5 py-2.5 text-white font-bold rounded-xl text-xs shadow-lg transition-all ${
               !entitlements
                 ? "bg-indigo-600/80 hover:bg-indigo-600"
+                : entitlements.activeSubscription && entitlements.activeSubscription.interviewsRemaining > 0
+                ? "bg-indigo-600 hover:bg-indigo-500 shadow-indigo-600/20"
+                : entitlements.paidRemaining > 0
+                ? "bg-indigo-600 hover:bg-indigo-500 shadow-indigo-600/20"
                 : entitlements.freeRemaining > 0
                 ? "bg-emerald-600 hover:bg-emerald-500 shadow-emerald-600/20"
                 : "bg-indigo-600 hover:bg-indigo-500 shadow-indigo-600/20"
             }`}
           >
-            {entitlements?.freeRemaining > 0 ? <Play className="w-4 h-4 fill-white" /> : <Plus className="w-4 h-4" />}
+            {entitlements?.freeRemaining > 0 && !entitlements?.paidRemaining && !entitlements?.activeSubscription ? (
+              <Play className="w-4 h-4 fill-white" />
+            ) : (
+              <Plus className="w-4 h-4" />
+            )}
             <span>
               {!entitlements
                 ? "Start Interview"
-                : entitlements.freeRemaining > 0
-                ? `Start Free Interview (${entitlements.freeRemaining} Available)`
                 : entitlements.activeSubscription && entitlements.activeSubscription.interviewsRemaining > 0
                 ? `Start Interview (${entitlements.activeSubscription.interviewsRemaining} Left)`
+                : entitlements.paidRemaining > 0
+                ? `Start Interview (${entitlements.paidRemaining} Credit${entitlements.paidRemaining > 1 ? "s" : ""} Available)`
+                : entitlements.freeRemaining > 0
+                ? `Start Free Interview (${entitlements.freeRemaining} Available)`
                 : "Start Interview"}
             </span>
           </Link>
@@ -302,15 +321,23 @@ export default function DashboardPage() {
             <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800/80 space-y-3">
               <div className="flex items-baseline justify-between">
                 <span className="text-xs text-slate-300 font-semibold flex items-center gap-1.5">
-                  {entitlements?.freeRemaining > 0 ? (
+                  {entitlements?.activeSubscription ? (
                     <>
-                      <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
-                      <span>Available Free Sessions</span>
+                      <Crown className="w-3.5 h-3.5 text-amber-400" />
+                      <span>Subscription Allowance</span>
                     </>
                   ) : entitlements?.paidRemaining > 0 ? (
-                    <span>Available Paid Sessions</span>
+                    <>
+                      <Zap className="w-3.5 h-3.5 text-indigo-400" />
+                      <span>Purchased Credits</span>
+                    </>
+                  ) : entitlements?.freeRemaining > 0 ? (
+                    <>
+                      <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>Available Free Session</span>
+                    </>
                   ) : (
-                    <span>Available Free Sessions</span>
+                    <span>Available Sessions</span>
                   )}
                 </span>
                 <span className="text-2xl font-mono font-bold text-white">
@@ -323,13 +350,18 @@ export default function DashboardPage() {
                         / {entitlements.activeSubscription.interviewsIncluded} {entitlements.activeSubscription.plan}
                       </span>
                     </span>
+                  ) : entitlements.paidRemaining > 0 ? (
+                    <span className="text-indigo-400">
+                      {entitlements.paidRemaining}{" "}
+                      <span className="text-xs font-sans text-slate-400 font-normal">
+                        credit{entitlements.paidRemaining > 1 ? "s" : ""}
+                      </span>
+                    </span>
                   ) : entitlements.freeRemaining > 0 ? (
                     <span className="text-emerald-400">
                       {entitlements.freeRemaining}{" "}
                       <span className="text-xs font-sans text-slate-400 font-normal">/ 1 free</span>
                     </span>
-                  ) : entitlements.paidRemaining > 0 ? (
-                    <span className="text-indigo-400">{entitlements.paidRemaining}</span>
                   ) : (
                     <span className="text-slate-500">
                       0 <span className="text-xs font-sans text-slate-500 font-normal">available</span>
@@ -353,9 +385,23 @@ export default function DashboardPage() {
                         {entitlements.activeSubscription.interviewsRemaining} of {entitlements.activeSubscription.interviewsIncluded} left
                       </span>
                     </div>
+                    {entitlements.paidRemaining > 0 && (
+                      <div className="flex justify-between items-center pt-1 border-t border-slate-800/50">
+                        <span>Purchased One-Time Credits:</span>
+                        <span className="font-mono font-semibold text-indigo-300">
+                          {entitlements.paidRemaining} available
+                        </span>
+                      </div>
+                    )}
                   </>
                 ) : (
                   <>
+                    <div className="flex justify-between items-center">
+                      <span>Purchased Credits:</span>
+                      <span className={`font-mono font-semibold ${entitlements?.paidRemaining > 0 ? "text-indigo-300" : "text-slate-400"}`}>
+                        {entitlements ? `${entitlements.paidRemaining} available` : "..."}
+                      </span>
+                    </div>
                     <div className="flex justify-between items-center">
                       <span>Free Calibration:</span>
                       <span className={`font-mono font-semibold ${entitlements?.freeRemaining > 0 ? "text-emerald-300" : "text-slate-400"}`}>
@@ -363,9 +409,13 @@ export default function DashboardPage() {
                       </span>
                     </div>
                     <div className="flex justify-between items-center">
-                      <span>Subscription Status:</span>
-                      <span className={`${entitlements?.freeRemaining > 0 ? "text-emerald-400" : "text-amber-400"} font-semibold`}>
-                        {entitlements?.freeRemaining > 0 ? "1 Free Session Active" : "Free Trial Tier"}
+                      <span>Tier Status:</span>
+                      <span className={`${entitlements?.paidRemaining > 0 ? "text-indigo-400" : entitlements?.freeRemaining > 0 ? "text-emerald-400" : "text-amber-400"} font-semibold`}>
+                        {entitlements?.paidRemaining > 0
+                          ? "Paid Credits Active"
+                          : entitlements?.freeRemaining > 0
+                          ? "1 Free Session Active"
+                          : "Free Trial Tier"}
                       </span>
                     </div>
                   </>
@@ -373,7 +423,7 @@ export default function DashboardPage() {
               </div>
             </div>
 
-            {/* ACTION BUTTON: High-Trust Flow */}
+            {/* ACTION BUTTON: High-Trust Priority Flow */}
             {!entitlements ? (
               <div className="space-y-2">
                 <div className="w-full py-2.5 px-3 rounded-xl bg-slate-800 text-slate-400 text-xs font-bold flex items-center justify-center gap-2 animate-pulse">
@@ -394,8 +444,22 @@ export default function DashboardPage() {
                   {entitlements.activeSubscription.plan} Plan Active • Full Diagnostic Evaluation
                 </p>
               </div>
+            ) : entitlements.paidRemaining > 0 ? (
+              // CASE 2: Purchased credits available
+              <div className="space-y-2">
+                <Link
+                  href="/interviews/new"
+                  className="w-full py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-lg shadow-indigo-600/25 transition-all hover:scale-[1.02]"
+                >
+                  <Play className="w-3.5 h-3.5 fill-white" />
+                  <span>Start Interview ({entitlements.paidRemaining} Credit{entitlements.paidRemaining > 1 ? "s" : ""} Available)</span>
+                </Link>
+                <p className="text-[10px] text-center text-slate-400">
+                  Purchased One-Time Credits • Full Sandbox & Evaluation
+                </p>
+              </div>
             ) : entitlements.freeRemaining > 0 ? (
-              // CASE 2: Free calibration active
+              // CASE 3: Free calibration active
               <div className="space-y-2">
                 <Link
                   href="/interviews/new"
@@ -409,19 +473,8 @@ export default function DashboardPage() {
                   <span>100% Free Lifetime Calibration • No Card Needed</span>
                 </p>
               </div>
-            ) : entitlements.paidRemaining > 0 ? (
-              // CASE 3: Legacy paid credits available
-              <div className="space-y-2">
-                <Link
-                  href="/interviews/new"
-                  className="w-full py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-lg shadow-indigo-600/25 transition-all hover:scale-[1.02]"
-                >
-                  <Play className="w-3.5 h-3.5 fill-white" />
-                  <span>Start Interview ({entitlements.paidRemaining} Credit Available)</span>
-                </Link>
-              </div>
             ) : (
-              // CASE 4: Quota exhausted or Device trial used -> Subscribe button
+              // CASE 4: Quota exhausted or Device trial used -> Get Credits / Subscribe button
               <div className="space-y-2">
                 <button
                   type="button"
@@ -435,18 +488,100 @@ export default function DashboardPage() {
                   <Sparkles className="w-3.5 h-3.5" />
                   <span>
                     {entitlements.deviceTrialAlreadyUsed
-                      ? "Choose Plan (Device Limit Reached)"
-                      : "Subscribe to Continue Practice"}
+                      ? "Get Credits or Subscribe (Device Limit)"
+                      : "Get Credits or Subscribe to Continue"}
                   </span>
                 </button>
                 <div className="flex items-center justify-between text-[10px] text-slate-500 px-1">
                   <span>
                     {entitlements.deviceTrialAlreadyUsed
-                      ? "Free trial already used on this device"
+                      ? "Free trial consumed on this device"
                       : "Free calibration completed"}
                   </span>
                   <Link href="/pricing" className="text-indigo-400 hover:underline">View All Plans</Link>
                 </div>
+              </div>
+            )}
+          </div>
+
+          {/* Recent Orders / Purchase History Card */}
+          <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
+                <History className="w-4 h-4 text-indigo-400" />
+                <span>Purchase History</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsPaywallOpen(true)}
+                className="text-[11px] text-indigo-400 hover:underline cursor-pointer"
+              >
+                Buy Credits
+              </button>
+            </div>
+
+            {paymentOrders.length === 0 ? (
+              <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-850 text-center space-y-2">
+                <p className="text-xs text-slate-400">
+                  No purchases yet. Start with your 1 free interview or purchase one-time credit packs.
+                </p>
+                <div className="flex items-center justify-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setIsPaywallOpen(true)}
+                    className="px-3 py-1.5 rounded-lg bg-indigo-600/20 text-indigo-300 hover:bg-indigo-600/30 text-xs font-semibold transition cursor-pointer"
+                  >
+                    View One-Time Packs (From ₹100)
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                {paymentOrders.slice(0, 5).map((order) => {
+                  const isPaid = order.status === "PAID";
+                  const productName =
+                    order.productId === "pack" || order.amount === 30000
+                      ? "Interview Pack (4 credits)"
+                      : order.productId === "single" || order.amount === 10000
+                      ? "Single Interview (1 credit)"
+                      : order.purpose.startsWith("SUBSCRIPTION")
+                      ? order.purpose.replace("SUBSCRIPTION_", "")
+                      : "Interview Credit";
+
+                  return (
+                    <div
+                      key={order.id}
+                      className="p-3 rounded-xl bg-slate-950 border border-slate-850 flex items-center justify-between text-xs"
+                    >
+                      <div className="space-y-0.5">
+                        <div className="font-semibold text-white">{productName}</div>
+                        <div className="text-[10px] text-slate-500 font-mono">
+                          {new Date(order.createdAt).toLocaleDateString("en-IN", {
+                            day: "numeric",
+                            month: "short",
+                            year: "numeric",
+                          })}
+                        </div>
+                      </div>
+                      <div className="text-right space-y-0.5">
+                        <div className="font-mono font-bold text-slate-200">
+                          ₹{(order.amount / 100).toLocaleString()}
+                        </div>
+                        <span
+                          className={`inline-block px-1.5 py-0.2 rounded text-[9px] font-bold uppercase ${
+                            isPaid
+                              ? "bg-emerald-500/20 text-emerald-400"
+                              : order.status === "REFUNDED"
+                              ? "bg-amber-500/20 text-amber-400"
+                              : "bg-slate-800 text-slate-400"
+                          }`}
+                        >
+                          {order.status}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
