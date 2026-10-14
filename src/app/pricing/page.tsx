@@ -1,6 +1,6 @@
 import React from "react";
 import type { Metadata } from "next";
-import { Sparkles, HelpCircle } from "lucide-react";
+import { Sparkles, HelpCircle, Zap } from "lucide-react";
 import { Footer } from "@/components/layout/Footer";
 import { RazorpayPricingCards } from "@/components/checkout/RazorpayPricingCards";
 import { OneTimeInterviewCards } from "@/components/checkout/OneTimeInterviewCards";
@@ -66,12 +66,45 @@ export default function PricingPage() {
           </p>
         </div>
 
-        {/* Pricing Cards with Monthly / Annual Toggle */}
-        <RazorpayPricingCards />
+        {/* Quick Plan Navigation Pills */}
+        <div className="flex items-center justify-center">
+          <div className="inline-flex items-center p-1.5 rounded-2xl bg-slate-900 border border-slate-800 shadow-inner">
+            <a
+              href="#one-time-packs"
+              className="px-4 sm:px-5 py-2 rounded-xl text-xs font-bold transition-all bg-indigo-600 text-white shadow-md shadow-indigo-600/30 flex items-center gap-2"
+            >
+              <Zap className="w-3.5 h-3.5 text-amber-300" />
+              <span>One-Time Packs (₹100 & ₹300)</span>
+            </a>
+            <a
+              href="#subscription-plans"
+              className="px-4 sm:px-5 py-2 rounded-xl text-xs font-bold transition-all text-slate-400 hover:text-slate-200 flex items-center gap-2"
+            >
+              <span>Subscription Plans</span>
+            </a>
+          </div>
+        </div>
 
-        {/* Dedicated One-Time Interview Packs Section */}
-        <div className="pt-8 border-t border-slate-800/80">
+        {/* TOP: Dedicated One-Time Interview Packs Section (Featured at top beside/with all plans) */}
+        <div id="one-time-packs" className="scroll-mt-28">
           <OneTimeInterviewCards />
+        </div>
+
+        {/* Subscription Plans Section */}
+        <div id="subscription-plans" className="pt-12 border-t border-slate-800/80 scroll-mt-28 space-y-8">
+          <div className="text-center space-y-2 max-w-2xl mx-auto">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-900 border border-slate-800 text-xs font-semibold text-slate-300">
+              <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
+              <span>Continuous Preparation • Monthly & Annual Cadence</span>
+            </div>
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+              Recurring Subscription Plans
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
+              Targeting extensive multi-round hiring loops? Choose an ongoing subscription with monthly refreshable interview credits.
+            </p>
+          </div>
+          <RazorpayPricingCards />
         </div>
 
         {/* Pricing FAQ Section */}

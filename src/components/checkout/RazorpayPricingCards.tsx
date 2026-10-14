@@ -141,6 +141,25 @@ export const RazorpayPricingCards: React.FC = () => {
 
   return (
     <div className="space-y-10 w-full">
+      {/* One-time credits reminder banner */}
+      <div className="max-w-2xl mx-auto p-3.5 rounded-2xl bg-indigo-950/40 border border-indigo-800/40 flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left">
+        <div className="flex items-center gap-2.5">
+          <div className="p-2 rounded-xl bg-amber-500/20 text-amber-400 shrink-0">
+            <Zap className="w-4 h-4" />
+          </div>
+          <div>
+            <p className="text-xs font-bold text-white">Prefer one-time interview credits with zero recurring fees?</p>
+            <p className="text-[11px] text-slate-400">Single Interview (₹100) and Interview Pack (₹300) never expire.</p>
+          </div>
+        </div>
+        <a
+          href="#one-time-packs"
+          className="shrink-0 px-3.5 py-1.5 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white transition-all shadow cursor-pointer"
+        >
+          View One-Time Packs
+        </a>
+      </div>
+
       {/* Interval Toggle */}
       <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
         <div className="inline-flex items-center p-1.5 rounded-2xl bg-slate-900 border border-slate-800 shadow-inner">

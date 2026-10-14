@@ -22,7 +22,7 @@ export function InterviewPaywallModal({
   subtitle,
   isDeviceLimit = false,
 }: InterviewPaywallModalProps) {
-  const [billingType, setBillingType] = useState<"subscription" | "onetime">("subscription");
+  const [billingType, setBillingType] = useState<"subscription" | "onetime">("onetime");
   const [selectedPlan, setSelectedPlan] = useState<"starter" | "pro">("pro");
   const [selectedOneTime, setSelectedOneTime] = useState<"single" | "pack">("pack");
   const [interval, setInterval] = useState<"monthly" | "yearly">("monthly");
@@ -88,33 +88,34 @@ export function InterviewPaywallModal({
           </div>
         )}
 
-        {/* Primary Mode Toggle: Subscription vs One-Time */}
+        {/* Primary Mode Toggle: One-Time vs Subscription */}
         <div className="flex items-center justify-center mb-4">
           <div className="inline-flex p-1 rounded-2xl bg-zinc-900 border border-zinc-800 text-xs font-semibold">
             <button
               type="button"
+              onClick={() => setBillingType("onetime")}
+              className={`px-4 py-1.5 rounded-xl transition flex items-center gap-1.5 cursor-pointer ${
+                billingType === "onetime"
+                  ? "bg-indigo-600 text-white shadow"
+                  : "text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              <Zap className="w-3.5 h-3.5 text-amber-300" />
+              <span>One-Time Credits</span>
+              <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 font-bold">
+                From ₹100
+              </span>
+            </button>
+            <button
+              type="button"
               onClick={() => setBillingType("subscription")}
-              className={`px-4 py-1.5 rounded-xl transition ${
+              className={`px-4 py-1.5 rounded-xl transition cursor-pointer ${
                 billingType === "subscription"
                   ? "bg-indigo-600 text-white shadow"
                   : "text-zinc-400 hover:text-zinc-200"
               }`}
             >
               Subscription Plans
-            </button>
-            <button
-              type="button"
-              onClick={() => setBillingType("onetime")}
-              className={`px-4 py-1.5 rounded-xl transition flex items-center gap-1.5 ${
-                billingType === "onetime"
-                  ? "bg-indigo-600 text-white shadow"
-                  : "text-zinc-400 hover:text-zinc-200"
-              }`}
-            >
-              <span>One-Time Credits</span>
-              <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 font-bold">
-                From ₹100
-              </span>
             </button>
           </div>
         </div>
