@@ -7,10 +7,12 @@ import { ResumeService } from "@/lib/services/resumeService";
 import {
   EntitlementService,
   PaymentRequiredError,
+  DeviceTrialLimitError,
   PRICE_PER_INTERVIEW_PAISE,
   PRICE_PER_INTERVIEW_INR,
   PAYMENT_CURRENCY,
 } from "@/lib/services/entitlementService";
+import { TrialEligibilityService } from "@/lib/services/trialEligibilityService";
 
 export async function POST(req: NextRequest) {
   const session = await getSessionFromRequest(req);
@@ -283,22 +285,22 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Check trial eligibility across active subscriptions, account status, and device history
-    const { TrialEligibilityService, DeviceTrialLimitError } = await import("@/lib/services/trialEligibilityService");
-    const eligibility = await TrialEligibilityService.evaluateTrialEligibility({
-      userId: session.userId,
-      installationId: deviceContext.installationId,
-      req,
-    });
+    // Check trial access status across active subscriptions, purchased credits, account status, and device history
+    const accessStatus = await EntitlementService.getInterviewAccessStatus(session.userId, deviceContext.installationId);
 
-    if (!eligibility.allowed) {
-      if (eligibility.reason === "DEVICE_TRIAL_ALREADY_USED" || eligibility.deviceTrialAlreadyUsed) {
+    if (!accessStatus.canStartInterview) {
+      if (accessStatus.statusCode === "DEVICE_TRIAL_ALREADY_USED") {
         const errorResponse = NextResponse.json(
           {
-            error: eligibility.message || "You've reached the free-trial limit on this device. A free trial has already been used on this device. Creating another account or signing in with a different email, Google account, Microsoft account, or phone number will not provide another free trial. Choose a plan to continue using Veyrai.",
+            error:
+              accessStatus.supportingText ||
+              accessStatus.subtext ||
+              "You've reached the free-trial limit on this device. A free trial has already been used on this device. Creating another account or signing in with a different email, Google account, Microsoft account, or phone number will not provide another free trial. Choose a plan to continue using Veyrai.",
             code: "DEVICE_TRIAL_ALREADY_USED",
+            statusCode: "DEVICE_TRIAL_ALREADY_USED",
             deviceTrialAlreadyUsed: true,
             requiresPayment: true,
+            accessStatus,
           },
           { status: 403 }
         );
@@ -306,30 +308,59 @@ export async function POST(req: NextRequest) {
         return errorResponse;
       }
 
+      if (accessStatus.statusCode === "FREE_TRIAL_EXHAUSTED") {
+        const errorResponse = NextResponse.json(
+          {
+            error:
+              accessStatus.subtext ||
+              "You've already used your free interview. You can purchase additional interview credits or choose a subscription to continue.",
+            code: "FREE_TRIAL_EXHAUSTED",
+            statusCode: "FREE_TRIAL_EXHAUSTED",
+            requiresPayment: true,
+            pricePaise: PRICE_PER_INTERVIEW_PAISE,
+            priceInr: PRICE_PER_INTERVIEW_INR,
+            currency: PAYMENT_CURRENCY,
+            accessStatus,
+          },
+          { status: 402 }
+        );
+        DeviceService.setDeviceCookies(errorResponse, deviceContext.signedToken, deviceContext.installationId);
+        return errorResponse;
+      }
+
       const errorResponse = NextResponse.json(
         {
-          error: eligibility.message || "Your free interview is complete. Please choose a subscription plan to continue practicing.",
-          code: "PAYMENT_REQUIRED",
+          error:
+            accessStatus.subtext ||
+            "Your free interview is complete. Please choose a subscription plan to continue practicing.",
+          code: accessStatus.statusCode || "PAYMENT_REQUIRED",
+          statusCode: accessStatus.statusCode || "PAYMENT_REQUIRED",
           requiresPayment: true,
           pricePaise: PRICE_PER_INTERVIEW_PAISE,
           priceInr: PRICE_PER_INTERVIEW_INR,
           currency: PAYMENT_CURRENCY,
+          accessStatus,
         },
-        { status: 402 }
+        { status: accessStatus.statusCode === "ACCESS_DENIED" ? 403 : 402 }
       );
       DeviceService.setDeviceCookies(errorResponse, deviceContext.signedToken, deviceContext.installationId);
       return errorResponse;
     }
 
-    // Check and atomically reserve interview credit (Subscription first, then FREE, then PURCHASE)
+    // Check and atomically reserve interview credit (Subscription first, then PURCHASE, then FREE)
     try {
       reservedCredit = await EntitlementService.reserveCredit(session.userId, deviceContext.installationId);
     } catch (entitlementErr: any) {
-      if (entitlementErr instanceof DeviceTrialLimitError || entitlementErr?.code === "DEVICE_TRIAL_ALREADY_USED") {
+      if (
+        entitlementErr instanceof DeviceTrialLimitError ||
+        entitlementErr?.code === "DEVICE_TRIAL_ALREADY_USED" ||
+        entitlementErr?.name === "DeviceTrialLimitError"
+      ) {
         const errRes = NextResponse.json(
           {
             error: entitlementErr.message,
             code: "DEVICE_TRIAL_ALREADY_USED",
+            statusCode: "DEVICE_TRIAL_ALREADY_USED",
             deviceTrialAlreadyUsed: true,
             requiresPayment: true,
           },
@@ -338,11 +369,18 @@ export async function POST(req: NextRequest) {
         DeviceService.setDeviceCookies(errRes, deviceContext.signedToken, deviceContext.installationId);
         return errRes;
       }
-      if (entitlementErr instanceof PaymentRequiredError || entitlementErr?.code === "PAYMENT_REQUIRED") {
+      if (
+        entitlementErr instanceof PaymentRequiredError ||
+        entitlementErr?.code === "PAYMENT_REQUIRED" ||
+        entitlementErr?.name === "PaymentRequiredError"
+      ) {
         const errRes = NextResponse.json(
           {
-            error: "Your free interview is complete. Please choose a subscription plan to continue practicing.",
-            code: "PAYMENT_REQUIRED",
+            error:
+              entitlementErr.message ||
+              "You've already used your free interview. You can purchase additional interview credits or choose a subscription to continue.",
+            code: "FREE_TRIAL_EXHAUSTED",
+            statusCode: "FREE_TRIAL_EXHAUSTED",
             requiresPayment: true,
             pricePaise: PRICE_PER_INTERVIEW_PAISE,
             priceInr: PRICE_PER_INTERVIEW_INR,

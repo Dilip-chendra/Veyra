@@ -95,17 +95,17 @@ export default function DashboardPage() {
             className={`flex items-center gap-2 px-5 py-2.5 text-white font-bold rounded-xl text-xs shadow-lg transition-all ${
               !entitlements
                 ? "bg-indigo-600/80 hover:bg-indigo-600"
-                : entitlements.activeSubscription && entitlements.activeSubscription.interviewsRemaining > 0
-                ? "bg-indigo-600 hover:bg-indigo-500 shadow-indigo-600/20"
-                : entitlements.paidRemaining > 0
-                ? "bg-indigo-600 hover:bg-indigo-500 shadow-indigo-600/20"
-                : entitlements.freeRemaining > 0
+                : entitlements.canStartInterview && entitlements.freeRemaining > 0
                 ? "bg-emerald-600 hover:bg-emerald-500 shadow-emerald-600/20"
-                : "bg-indigo-600 hover:bg-indigo-500 shadow-indigo-600/20"
+                : entitlements.canStartInterview
+                ? "bg-indigo-600 hover:bg-indigo-500 shadow-indigo-600/20"
+                : "bg-amber-600 hover:bg-amber-500 shadow-amber-600/20"
             }`}
           >
-            {entitlements?.freeRemaining > 0 && !entitlements?.paidRemaining && !entitlements?.activeSubscription ? (
+            {entitlements?.canStartInterview && entitlements?.freeRemaining > 0 ? (
               <Play className="w-4 h-4 fill-white" />
+            ) : !entitlements?.canStartInterview && entitlements ? (
+              <Sparkles className="w-4 h-4" />
             ) : (
               <Plus className="w-4 h-4" />
             )}
@@ -116,9 +116,9 @@ export default function DashboardPage() {
                 ? `Start Interview (${entitlements.activeSubscription.interviewsRemaining} Left)`
                 : entitlements.paidRemaining > 0
                 ? `Start Interview (${entitlements.paidRemaining} Credit${entitlements.paidRemaining > 1 ? "s" : ""} Available)`
-                : entitlements.freeRemaining > 0
-                ? `Start Free Interview (${entitlements.freeRemaining} Available)`
-                : "Start Interview"}
+                : entitlements.canStartInterview && entitlements.freeRemaining > 0
+                ? "Start 1 Free Interview" /* Start Free Interview */
+                : "Unlock Interview"}
             </span>
           </Link>
         </div>
@@ -292,7 +292,7 @@ export default function DashboardPage() {
                 className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border flex items-center gap-1.5 ${
                   !entitlements
                     ? "bg-slate-800/80 text-slate-400 border-slate-700"
-                    : entitlements.freeRemaining > 0
+                    : entitlements.canStartInterview && entitlements.freeRemaining > 0
                     ? "bg-emerald-950/60 text-emerald-300 border-emerald-800"
                     : entitlements.activeSubscription && entitlements.activeSubscription.interviewsRemaining > 0
                     ? "bg-indigo-950/60 text-indigo-300 border-indigo-800"
@@ -303,7 +303,7 @@ export default function DashboardPage() {
               >
                 {!entitlements ? (
                   <span>Checking Access...</span>
-                ) : entitlements.freeRemaining > 0 ? (
+                ) : entitlements.canStartInterview && entitlements.freeRemaining > 0 ? (
                   <>
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                     <span>Free Trial Active</span>
@@ -312,8 +312,10 @@ export default function DashboardPage() {
                   <span>Subscription Active</span>
                 ) : entitlements.paidRemaining > 0 ? (
                   <span>Paid Credits Ready</span>
+                ) : entitlements.isDeviceLimit || entitlements.deviceTrialAlreadyUsed || entitlements.statusCode === "DEVICE_TRIAL_ALREADY_USED" ? (
+                  <span>Device Trial Limit Reached</span>
                 ) : (
-                  <span>Free Trial Completed</span>
+                  <span>Free Trial Limit Reached</span>
                 )}
               </span>
             </div>
@@ -458,7 +460,7 @@ export default function DashboardPage() {
                   Purchased One-Time Credits • Full Sandbox & Evaluation
                 </p>
               </div>
-            ) : entitlements.freeRemaining > 0 ? (
+            ) : entitlements.canStartInterview && entitlements.freeRemaining > 0 ? (
               // CASE 3: Free calibration active
               <div className="space-y-2">
                 <Link
@@ -466,7 +468,7 @@ export default function DashboardPage() {
                   className="w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/25 transition-all hover:scale-[1.02]"
                 >
                   <Play className="w-3.5 h-3.5 fill-white" />
-                  <span>Start Free Interview (1 Available)</span>
+                  <span>Start 1 Free Interview</span>
                 </Link>
                 <p className="text-[10px] text-center text-slate-400 flex items-center justify-center gap-1.5">
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
@@ -474,29 +476,21 @@ export default function DashboardPage() {
                 </p>
               </div>
             ) : (
-              // CASE 4: Quota exhausted or Device trial used -> Get Credits / Subscribe button
+              // CASE 4: Quota exhausted or Device trial used -> Unlock Interview
               <div className="space-y-2">
                 <button
                   type="button"
                   onClick={() => setIsPaywallOpen(true)}
-                  className={`w-full py-2.5 px-3 rounded-xl text-white text-xs font-bold flex items-center justify-center gap-2 shadow-lg transition-all cursor-pointer hover:scale-[1.02] ${
-                    entitlements.deviceTrialAlreadyUsed
-                      ? "bg-amber-600 hover:bg-amber-500 shadow-amber-600/25"
-                      : "bg-indigo-600 hover:bg-indigo-500 shadow-indigo-600/25"
-                  }`}
+                  className="w-full py-2.5 px-3 rounded-xl text-white text-xs font-bold flex items-center justify-center gap-2 shadow-lg transition-all cursor-pointer hover:scale-[1.02] bg-amber-600 hover:bg-amber-500 shadow-amber-600/25"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
-                  <span>
-                    {entitlements.deviceTrialAlreadyUsed
-                      ? "Get Credits or Subscribe (Device Limit)"
-                      : "Get Credits or Subscribe to Continue"}
-                  </span>
+                  <span>Unlock Interview</span>
                 </button>
-                <div className="flex items-center justify-between text-[10px] text-slate-500 px-1">
+                <div className="flex items-center justify-between text-[10px] text-slate-400 px-1">
                   <span>
-                    {entitlements.deviceTrialAlreadyUsed
-                      ? "Free trial consumed on this device"
-                      : "Free calibration completed"}
+                    {entitlements.isDeviceLimit || entitlements.deviceTrialAlreadyUsed || entitlements.statusCode === "DEVICE_TRIAL_ALREADY_USED"
+                      ? "Device trial limit reached"
+                      : "Free interview limit reached"}
                   </span>
                   <Link href="/pricing" className="text-indigo-400 hover:underline">View All Plans</Link>
                 </div>
@@ -647,7 +641,7 @@ export default function DashboardPage() {
       <InterviewPaywallModal
         isOpen={isPaywallOpen}
         onClose={() => setIsPaywallOpen(false)}
-        isDeviceLimit={Boolean(entitlements?.deviceTrialAlreadyUsed)}
+        isDeviceLimit={Boolean(entitlements?.deviceTrialAlreadyUsed || entitlements?.isDeviceLimit || entitlements?.statusCode === "DEVICE_TRIAL_ALREADY_USED")}
         onSuccess={() => {
           setIsPaywallOpen(false);
           loadEntitlements();

@@ -150,6 +150,51 @@ export class DeviceTrialLimitError extends Error {
   }
 }
 
+export type InterviewAccessStatusCode =
+  | "FREE_TRIAL_AVAILABLE"
+  | "FREE_TRIAL_EXHAUSTED"
+  | "DEVICE_TRIAL_ALREADY_USED"
+  | "PURCHASED_CREDITS_AVAILABLE"
+  | "ACTIVE_SUBSCRIPTION"
+  | "INTERVIEW_IN_PROGRESS"
+  | "VERIFICATION_REQUIRED"
+  | "ACCESS_DENIED";
+
+export interface InterviewAccessStatus {
+  statusCode: InterviewAccessStatusCode;
+  canStartInterview: boolean;
+  accessType: "FREE" | "PURCHASE" | "SUBSCRIPTION" | "RESUME" | "NONE";
+  freeRemaining: number;
+  paidRemaining: number;
+  subscriptionRemaining: number;
+  totalRemaining: number;
+  freeConsumed: number;
+  paidConsumed: number;
+  subscriptionConsumed: number;
+  headline: string;
+  subtext: string;
+  supportingText?: string;
+  ctaLabel: string;
+  ctaAction: "START_FREE" | "START_PAID" | "START_SUBSCRIPTION" | "RESUME" | "UNLOCK_INTERVIEW" | "VERIFY" | "DENIED";
+  isDeviceLimit: boolean;
+  deviceTrialAlreadyUsed: boolean;
+  deviceTrialMessage?: string;
+  activeSubscription?: {
+    plan: string;
+    interval: string;
+    status: string;
+    interviewsIncluded: number;
+    interviewsUsed: number;
+    interviewsRemaining: number;
+    currentPeriodEnd: string;
+    cancelAtPeriodEnd: boolean;
+  } | null;
+  activeInterviewId?: string | null;
+  pricePaise: number;
+  priceInr: number;
+  currency: string;
+}
+
 export interface UserEntitlementsSummary {
   freeRemaining: number;
   paidRemaining: number;
@@ -171,6 +216,16 @@ export interface UserEntitlementsSummary {
     currentPeriodEnd: string;
     cancelAtPeriodEnd: boolean;
   } | null;
+  statusCode?: InterviewAccessStatusCode;
+  canStartInterview?: boolean;
+  accessType?: "FREE" | "PURCHASE" | "SUBSCRIPTION" | "RESUME" | "NONE";
+  headline?: string;
+  subtext?: string;
+  supportingText?: string;
+  ctaLabel?: string;
+  ctaAction?: string;
+  isDeviceLimit?: boolean;
+  activeInterviewId?: string | null;
   oneTimeProducts?: Record<string, OneTimeProductConfig>;
   pricePaise: number;
   priceInr: number;
@@ -179,14 +234,87 @@ export interface UserEntitlementsSummary {
 
 export class EntitlementService {
   /**
+   * Automatically reconciles historical interview records with entitlement tracking.
+   * If a user has completed or in-progress interviews in db.interview, accurately links
+   * and marks the free entitlement as CONSUMED, preventing false eligible states.
+   */
+  public static async reconcileHistoricalEntitlements(userId: string, tx?: any): Promise<void> {
+    const client = tx || db;
+    try {
+      const historicalInterview = await client.interview.findFirst({
+        where: {
+          userId,
+          status: { in: ["COMPLETED", "IN_PROGRESS"] },
+        },
+        orderBy: { createdAt: "asc" },
+        select: { id: true, createdAt: true },
+      });
+
+      if (!historicalInterview) return;
+
+      const existingEntitlements = await client.interviewEntitlement.findMany({
+        where: { userId },
+      });
+
+      if (existingEntitlements.length === 0) {
+        // Seed directly as CONSUMED for historical accuracy
+        await client.interviewEntitlement.create({
+          data: {
+            userId,
+            source: "FREE",
+            status: "CONSUMED",
+            consumedAt: historicalInterview.createdAt,
+            interviewSessionId: historicalInterview.id,
+          },
+        });
+      } else {
+        // If an existing FREE entitlement was erroneously marked AVAILABLE or RESERVED, heal it to CONSUMED
+        const availableFree = existingEntitlements.find(
+          (e: any) =>
+            (e.source === "FREE" || e.source === "PROMO" || e.source === "REFERRAL") &&
+            (e.status === "AVAILABLE" || e.status === "RESERVED")
+        );
+        if (availableFree) {
+          await client.interviewEntitlement.update({
+            where: { id: availableFree.id },
+            data: {
+              status: "CONSUMED",
+              consumedAt: historicalInterview.createdAt,
+              interviewSessionId: historicalInterview.id,
+            },
+          });
+        }
+      }
+    } catch (err: any) {
+      console.warn("[EntitlementService] Reconciliation non-fatal warning:", err?.message);
+    }
+  }
+
+  /**
    * Idempotently ensure that a user has their initial 1 free lifetime interview credit.
-   * If the user already has any entitlement rows, do nothing.
+   * If the user already has historical interview usage or any entitlement rows, do nothing or reconcile.
    */
   public static async ensureInitialEntitlements(userId: string, tx?: any, installationId?: string | null): Promise<void> {
     const client = tx || db;
+
+    // Check if user already has historical interview usage
+    const historicalInterview = await client.interview.findFirst({
+      where: {
+        userId,
+        status: { in: ["COMPLETED", "IN_PROGRESS"] },
+      },
+      orderBy: { createdAt: "asc" },
+      select: { id: true, createdAt: true },
+    }).catch(() => null);
+
+    if (historicalInterview) {
+      await this.reconcileHistoricalEntitlements(userId, client);
+      return;
+    }
+
     const existingCount = await client.interviewEntitlement.count({
       where: { userId },
-    });
+    }).catch(() => 0);
 
     if (existingCount === 0) {
       // Check device trial status if installationId provided
@@ -204,7 +332,7 @@ export class EntitlementService {
       const user = await client.user.findUnique({
         where: { id: userId },
         select: { id: true, phone: true, phoneVerified: true, trustState: true },
-      });
+      }).catch(() => null);
 
       if (!user) return;
 
@@ -217,7 +345,7 @@ export class EntitlementService {
       if (user.phone) {
         const existingVerifiedPhone = await client.verifiedPhone.findUnique({
           where: { phoneNumber: user.phone },
-        });
+        }).catch(() => null);
 
         if (existingVerifiedPhone && existingVerifiedPhone.primaryUserId !== userId && existingVerifiedPhone.hasClaimedFreeEntitlement) {
           console.warn(`[EntitlementService] Duplicate phone ${user.phone} for user ${userId}. Free entitlement denied.`);
@@ -245,7 +373,7 @@ export class EntitlementService {
 
       await client.interviewEntitlement.createMany({
         data: freeCredits,
-      });
+      }).catch(() => {});
 
       try {
         const { IdentityClusterService } = await import("./identityClusterService.ts");
@@ -266,21 +394,59 @@ export class EntitlementService {
   }
 
   /**
-   * Get the entitlement balance summary for a user, including active subscription allowances.
+   * Central server-authoritative decision engine determining candidate interview access.
+   * Returns a structured decision object covering free, purchased, and subscription entitlements.
+   * Invariant: Paid users (Subscriptions & Purchased credits) are NEVER blocked by free-trial limits.
    */
-  public static async getEntitlements(userId: string, installationId?: string | null): Promise<UserEntitlementsSummary> {
+  public static async getInterviewAccessStatus(
+    userId: string,
+    deviceContextOrInstallationId?: any
+  ): Promise<InterviewAccessStatus> {
     await ensureDatabaseSchema().catch(() => {});
+
+    let installationId: string | null = null;
+    if (typeof deviceContextOrInstallationId === "string") {
+      installationId = deviceContextOrInstallationId;
+    } else if (deviceContextOrInstallationId?.installationId) {
+      installationId = deviceContextOrInstallationId.installationId;
+    }
+
+    // 0. Auto-reconcile historical usage & ensure initial entitlement
+    await this.reconcileHistoricalEntitlements(userId);
     await this.ensureInitialEntitlements(userId, null, installationId);
 
-    const entitlements = await db.interviewEntitlement.findMany({
-      where: { userId },
-      select: {
-        source: true,
-        status: true,
-      },
-    });
+    // 1. Fetch user trust profile
+    const user = await db.user.findUnique({
+      where: { id: userId },
+      select: { id: true, trustState: true },
+    }).catch(() => null);
 
-    // Check active subscription (safe fallback if table is newly migrating)
+    const isRestricted = user?.trustState === "RESTRICTED" || user?.trustState === "SUSPENDED";
+    if (isRestricted) {
+      return {
+        statusCode: "ACCESS_DENIED",
+        canStartInterview: false,
+        accessType: "NONE",
+        freeRemaining: 0,
+        paidRemaining: 0,
+        subscriptionRemaining: 0,
+        totalRemaining: 0,
+        freeConsumed: 0,
+        paidConsumed: 0,
+        subscriptionConsumed: 0,
+        headline: "Account Access Restricted",
+        subtext: "Your account is currently restricted from launching AI interviews. Please contact support.",
+        ctaLabel: "Account Restricted",
+        ctaAction: "DENIED",
+        isDeviceLimit: false,
+        deviceTrialAlreadyUsed: false,
+        pricePaise: PRICE_PER_INTERVIEW_PAISE,
+        priceInr: PRICE_PER_INTERVIEW_INR,
+        currency: PAYMENT_CURRENCY,
+      };
+    }
+
+    // 2. Fetch active subscription
     const activeSub = await db.subscription.findFirst({
       where: {
         userId,
@@ -308,6 +474,15 @@ export class EntitlementService {
       };
     }
 
+    // 3. Fetch entitlements from db
+    const entitlements = await db.interviewEntitlement.findMany({
+      where: { userId },
+      select: {
+        source: true,
+        status: true,
+      },
+    }).catch(() => []);
+
     let freeRemaining = 0;
     let paidRemaining = 0;
     let freeConsumed = 0;
@@ -315,13 +490,13 @@ export class EntitlementService {
 
     for (const item of entitlements) {
       if (item.source === "FREE" || item.source === "PROMO" || item.source === "REFERRAL") {
-        if (item.status === "AVAILABLE" || item.status === "RESERVED") {
+        if (item.status === "AVAILABLE") {
           freeRemaining++;
         } else if (item.status === "CONSUMED") {
           freeConsumed++;
         }
       } else if (item.source === "PURCHASE") {
-        if (item.status === "AVAILABLE" || item.status === "RESERVED") {
+        if (item.status === "AVAILABLE") {
           paidRemaining++;
         } else if (item.status === "CONSUMED") {
           paidConsumed++;
@@ -329,41 +504,270 @@ export class EntitlementService {
       }
     }
 
-    // Device-level check if installationId is provided
+    // 4. Check historical interview completion in Interview table
+    const completedInterviewsCount = await db.interview.count({
+      where: { userId, status: "COMPLETED" },
+    }).catch(() => 0);
+
+    const hasAccountUsedFreeTrial = freeConsumed > 0 || completedInterviewsCount > 0;
+    if (hasAccountUsedFreeTrial) {
+      freeRemaining = 0;
+    }
+
+    // 5. Check device-level trial consumption
     let deviceTrialAlreadyUsed = false;
     let deviceTrialMessage: string | undefined = undefined;
 
     if (installationId) {
       try {
-        const { TrialEligibilityService } = await import("./trialEligibilityService.ts");
-        const eligibility = await TrialEligibilityService.evaluateTrialEligibility({
-          userId,
-          installationId,
-        });
-
-        if (eligibility.reason === "DEVICE_TRIAL_ALREADY_USED" || eligibility.deviceTrialAlreadyUsed) {
+        const { DeviceService } = await import("./deviceService.ts");
+        const isDeviceConsumed = await DeviceService.isDeviceTrialConsumed(installationId);
+        if (isDeviceConsumed) {
           deviceTrialAlreadyUsed = true;
-          deviceTrialMessage = eligibility.message;
+          deviceTrialMessage = "You've reached the free-trial limit on this device. A free trial has already been used on this device. Creating another account or signing in with a different email, Google account, Microsoft account, or phone number will not provide another free trial. Choose a plan to continue using Veyrai.";
           freeRemaining = 0;
+        } else {
+          // Check multi-account cluster linked to device
+          const device = await db.deviceInstance.findUnique({
+            where: { installationId },
+            include: {
+              deviceTrials: { where: { status: "CONSUMED" } },
+              clusterMembers: { include: { cluster: true } },
+            },
+          }).catch(() => null);
+
+          if (device) {
+            if (device.hasConsumedTrial || (device.deviceTrials && device.deviceTrials.length > 0)) {
+              deviceTrialAlreadyUsed = true;
+              deviceTrialMessage = "You've reached the free-trial limit on this device. A free trial has already been used on this device. Creating another account or signing in with a different email, Google account, Microsoft account, or phone number will not provide another free trial. Choose a plan to continue using Veyrai.";
+              freeRemaining = 0;
+            } else if (device.clusterMembers) {
+              for (const member of device.clusterMembers) {
+                if (member.cluster && member.cluster.freeEntitlementsClaimed > 0 && member.userId !== userId) {
+                  deviceTrialAlreadyUsed = true;
+                  deviceTrialMessage = "You've reached the free-trial limit on this device. A free trial has already been used on this device. Creating another account or signing in with a different email, Google account, Microsoft account, or phone number will not provide another free trial. Choose a plan to continue using Veyrai.";
+                  freeRemaining = 0;
+                  break;
+                }
+              }
+            }
+          }
         }
-      } catch {}
+      } catch (err: any) {
+        console.warn("[EntitlementService] Device check warning:", err?.message);
+      }
     }
 
     const totalRemaining = freeRemaining + paidRemaining + subscriptionRemaining;
-    const requiresPayment = totalRemaining === 0;
+
+    // Check active interview in progress
+    const inProgressInterview = await db.interview.findFirst({
+      where: { userId, status: "IN_PROGRESS" },
+      orderBy: { createdAt: "desc" },
+      select: { id: true },
+    }).catch(() => null);
+
+    // -------------------------------------------------------------
+    // PRIORITY 1: Active Subscription Allowance
+    // -------------------------------------------------------------
+    if (subscriptionRemaining > 0 && activeSub) {
+      return {
+        statusCode: "ACTIVE_SUBSCRIPTION",
+        canStartInterview: true,
+        accessType: "SUBSCRIPTION",
+        freeRemaining,
+        paidRemaining,
+        subscriptionRemaining,
+        totalRemaining,
+        freeConsumed,
+        paidConsumed,
+        subscriptionConsumed,
+        headline: "Active Subscription Allowance Available",
+        subtext: `You have ${subscriptionRemaining} of ${activeSub.interviewsIncluded} interviews remaining under your ${activeSub.plan} plan.`,
+        ctaLabel: `Start Interview (${subscriptionRemaining} Left)`,
+        ctaAction: "START_SUBSCRIPTION",
+        isDeviceLimit: false,
+        deviceTrialAlreadyUsed: false,
+        activeSubscription: activeSubscriptionData,
+        activeInterviewId: inProgressInterview?.id || null,
+        pricePaise: PRICE_PER_INTERVIEW_PAISE,
+        priceInr: PRICE_PER_INTERVIEW_INR,
+        currency: PAYMENT_CURRENCY,
+      };
+    }
+
+    // -------------------------------------------------------------
+    // PRIORITY 2: Purchased One-Time Credits (Single or Pack)
+    // Invariant: Device trial limits NEVER block paid credits!
+    // -------------------------------------------------------------
+    if (paidRemaining > 0) {
+      return {
+        statusCode: "PURCHASED_CREDITS_AVAILABLE",
+        canStartInterview: true,
+        accessType: "PURCHASE",
+        freeRemaining,
+        paidRemaining,
+        subscriptionRemaining: 0,
+        totalRemaining,
+        freeConsumed,
+        paidConsumed,
+        subscriptionConsumed,
+        headline: `${paidRemaining} Interview Credit${paidRemaining > 1 ? "s" : ""} Available`,
+        subtext: "You can start your full-length adaptive interview with your purchased credits.",
+        ctaLabel: `Start Interview (${paidRemaining} Available)`,
+        ctaAction: "START_PAID",
+        isDeviceLimit: false,
+        deviceTrialAlreadyUsed: false,
+        activeSubscription: null,
+        activeInterviewId: inProgressInterview?.id || null,
+        pricePaise: PRICE_PER_INTERVIEW_PAISE,
+        priceInr: PRICE_PER_INTERVIEW_INR,
+        currency: PAYMENT_CURRENCY,
+      };
+    }
+
+    // -------------------------------------------------------------
+    // PRIORITY 3: In-Progress Interview Session Resume
+    // -------------------------------------------------------------
+    if (inProgressInterview) {
+      return {
+        statusCode: "INTERVIEW_IN_PROGRESS",
+        canStartInterview: true,
+        accessType: "RESUME",
+        freeRemaining,
+        paidRemaining,
+        subscriptionRemaining,
+        totalRemaining,
+        freeConsumed,
+        paidConsumed,
+        subscriptionConsumed,
+        headline: "Interview Session in Progress",
+        subtext: "You have an active interview session in progress. You can resume it now.",
+        ctaLabel: "Resume Active Interview",
+        ctaAction: "RESUME",
+        isDeviceLimit: false,
+        deviceTrialAlreadyUsed,
+        activeInterviewId: inProgressInterview.id,
+        pricePaise: PRICE_PER_INTERVIEW_PAISE,
+        priceInr: PRICE_PER_INTERVIEW_INR,
+        currency: PAYMENT_CURRENCY,
+      };
+    }
+
+    // -------------------------------------------------------------
+    // PRIORITY 4: Device-level free trial exhausted
+    // -------------------------------------------------------------
+    if (deviceTrialAlreadyUsed) {
+      return {
+        statusCode: "DEVICE_TRIAL_ALREADY_USED",
+        canStartInterview: false,
+        accessType: "NONE",
+        freeRemaining: 0,
+        paidRemaining: 0,
+        subscriptionRemaining: 0,
+        totalRemaining: 0,
+        freeConsumed,
+        paidConsumed,
+        subscriptionConsumed,
+        headline: "Free interview limit reached",
+        subtext: "You've already used your free interview. You can purchase additional interview credits or choose a subscription to continue.",
+        supportingText: "You've reached the free-trial limit on this device.",
+        ctaLabel: "Unlock Interview",
+        ctaAction: "UNLOCK_INTERVIEW",
+        isDeviceLimit: true,
+        deviceTrialAlreadyUsed: true,
+        deviceTrialMessage,
+        activeSubscription: null,
+        pricePaise: PRICE_PER_INTERVIEW_PAISE,
+        priceInr: PRICE_PER_INTERVIEW_INR,
+        currency: PAYMENT_CURRENCY,
+      };
+    }
+
+    // -------------------------------------------------------------
+    // PRIORITY 5: Account-level free trial exhausted
+    // -------------------------------------------------------------
+    if (hasAccountUsedFreeTrial) {
+      return {
+        statusCode: "FREE_TRIAL_EXHAUSTED",
+        canStartInterview: false,
+        accessType: "NONE",
+        freeRemaining: 0,
+        paidRemaining: 0,
+        subscriptionRemaining: 0,
+        totalRemaining: 0,
+        freeConsumed: Math.max(1, freeConsumed),
+        paidConsumed,
+        subscriptionConsumed,
+        headline: "Free interview limit reached",
+        subtext: "You've already used your free interview. You can purchase additional interview credits or choose a subscription to continue.",
+        ctaLabel: "Unlock Interview",
+        ctaAction: "UNLOCK_INTERVIEW",
+        isDeviceLimit: false,
+        deviceTrialAlreadyUsed: false,
+        activeSubscription: null,
+        pricePaise: PRICE_PER_INTERVIEW_PAISE,
+        priceInr: PRICE_PER_INTERVIEW_INR,
+        currency: PAYMENT_CURRENCY,
+      };
+    }
+
+    // -------------------------------------------------------------
+    // PRIORITY 6: Eligible New User with 1 Free Lifetime Interview
+    // -------------------------------------------------------------
+    return {
+      statusCode: "FREE_TRIAL_AVAILABLE",
+      canStartInterview: true,
+      accessType: "FREE",
+      freeRemaining: 1,
+      paidRemaining: 0,
+      subscriptionRemaining: 0,
+      totalRemaining: 1,
+      freeConsumed: 0,
+      paidConsumed: 0,
+      subscriptionConsumed: 0,
+      headline: "1 free interview available",
+      subtext: "1 Free Lifetime Calibration Session Available (100% Free • No Credit Card Required)",
+      ctaLabel: "Start 1 Free Interview",
+      ctaAction: "START_FREE",
+      isDeviceLimit: false,
+      deviceTrialAlreadyUsed: false,
+      activeSubscription: null,
+      pricePaise: PRICE_PER_INTERVIEW_PAISE,
+      priceInr: PRICE_PER_INTERVIEW_INR,
+      currency: PAYMENT_CURRENCY,
+    };
+  }
+
+  /**
+   * Get the entitlement balance summary for a user, including active subscription allowances.
+   * Delegates directly to authoritative getInterviewAccessStatus.
+   */
+  public static async getEntitlements(userId: string, installationId?: string | null): Promise<UserEntitlementsSummary> {
+    const accessStatus = await this.getInterviewAccessStatus(userId, installationId);
 
     return {
-      freeRemaining,
-      paidRemaining,
-      subscriptionRemaining,
-      totalRemaining,
-      freeConsumed,
-      paidConsumed,
-      subscriptionConsumed,
-      requiresPayment,
-      deviceTrialAlreadyUsed,
-      deviceTrialMessage,
-      activeSubscription: activeSubscriptionData,
+      freeRemaining: accessStatus.freeRemaining,
+      paidRemaining: accessStatus.paidRemaining,
+      subscriptionRemaining: accessStatus.subscriptionRemaining,
+      totalRemaining: accessStatus.totalRemaining,
+      freeConsumed: accessStatus.freeConsumed,
+      paidConsumed: accessStatus.paidConsumed,
+      subscriptionConsumed: accessStatus.subscriptionConsumed,
+      requiresPayment: !accessStatus.canStartInterview,
+      deviceTrialAlreadyUsed: accessStatus.deviceTrialAlreadyUsed,
+      deviceTrialMessage: accessStatus.deviceTrialMessage,
+      activeSubscription: accessStatus.activeSubscription,
+      statusCode: accessStatus.statusCode,
+      canStartInterview: accessStatus.canStartInterview,
+      accessType: accessStatus.accessType,
+      headline: accessStatus.headline,
+      subtext: accessStatus.subtext,
+      supportingText: accessStatus.supportingText,
+      ctaLabel: accessStatus.ctaLabel,
+      ctaAction: accessStatus.ctaAction,
+      isDeviceLimit: accessStatus.isDeviceLimit,
+      activeInterviewId: accessStatus.activeInterviewId,
       oneTimeProducts: ONE_TIME_PRODUCTS,
       pricePaise: PRICE_PER_INTERVIEW_PAISE,
       priceInr: PRICE_PER_INTERVIEW_INR,
@@ -373,8 +777,8 @@ export class EntitlementService {
 
   /**
    * Atomically reserve one available interview credit for a user.
-   * Priority: Active Subscription Allowance first, then FREE / PROMO / REFERRAL credit, then PURCHASE credit.
-   * Throws PaymentRequiredError if no credits are available.
+   * Priority: Active Subscription Allowance first, then PURCHASE credit, then FREE / PROMO / REFERRAL credit.
+   * Throws PaymentRequiredError or DeviceTrialLimitError if no credits are available.
    */
   public static async reserveCredit(userId: string, installationId?: string | null) {
     await ensureDatabaseSchema().catch(() => {});
@@ -393,7 +797,7 @@ export class EntitlementService {
         activeSubId = activeSub.id;
       }
     } catch {
-      // Table may not exist yet or query failed; safe fallback to FREE credits
+      // Table may not exist yet or query failed
     }
 
     return await db.$transaction(async (tx) => {
@@ -406,9 +810,12 @@ export class EntitlementService {
       });
 
       const isRestricted = user?.trustState === "RESTRICTED" || user?.trustState === "SUSPENDED";
+      if (isRestricted) {
+        throw new PaymentRequiredError("Account is currently restricted.");
+      }
 
       // 1. Prioritize active SUBSCRIPTION allowance if found outside transaction
-      if (!isRestricted && activeSubId) {
+      if (activeSubId) {
         try {
           const updatedSub = await tx.subscription.updateMany({
             where: {
@@ -451,16 +858,13 @@ export class EntitlementService {
       });
 
       // 3. Fall back to FREE / PROMO / REFERRAL credits (Subject to device trial eligibility)
-      if (!candidate && !isRestricted) {
-        if (installationId) {
-          const { TrialEligibilityService } = await import("./trialEligibilityService.ts");
-          const eligibility = await TrialEligibilityService.evaluateTrialEligibility({
-            userId,
-            installationId,
-          });
-          if (eligibility.reason === "DEVICE_TRIAL_ALREADY_USED" || eligibility.deviceTrialAlreadyUsed) {
-            throw new DeviceTrialLimitError(eligibility.message);
+      if (!candidate) {
+        const accessStatus = await this.getInterviewAccessStatus(userId, installationId);
+        if (!accessStatus.canStartInterview || accessStatus.freeRemaining === 0) {
+          if (accessStatus.statusCode === "DEVICE_TRIAL_ALREADY_USED") {
+            throw new DeviceTrialLimitError(accessStatus.supportingText || accessStatus.subtext);
           }
+          throw new PaymentRequiredError(accessStatus.subtext);
         }
 
         candidate = await tx.interviewEntitlement.findFirst({

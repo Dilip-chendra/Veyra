@@ -62,7 +62,7 @@ export class TrialEligibilityService {
           status: "ACTIVE",
           currentPeriodEnd: { gt: new Date() },
         },
-      });
+      }).catch(() => null);
 
       if (activeSub && activeSub.interviewsUsed < activeSub.interviewsIncluded) {
         return {
@@ -77,7 +77,7 @@ export class TrialEligibilityService {
         };
       }
     } catch {
-      // Table may be migrating or query non-fatal
+      // Non-fatal
     }
 
     try {
@@ -87,7 +87,7 @@ export class TrialEligibilityService {
           source: "PURCHASE",
           status: { in: ["AVAILABLE", "RESERVED"] },
         },
-      });
+      }).catch(() => null);
 
       if (paidCredit) {
         return {
@@ -112,7 +112,7 @@ export class TrialEligibilityService {
           source: { in: ["FREE", "PROMO", "REFERRAL"] },
           status: "CONSUMED",
         },
-      });
+      }).catch(() => null);
 
       if (consumedEntitlement) {
         return {
@@ -131,7 +131,7 @@ export class TrialEligibilityService {
           userId,
           status: { in: ["COMPLETED", "IN_PROGRESS"] },
         },
-      });
+      }).catch(() => null);
 
       if (existingInterview) {
         return {
@@ -177,7 +177,7 @@ export class TrialEligibilityService {
               where: { status: "CONSUMED" },
             },
           },
-        });
+        }).catch(() => null);
 
         if (device) {
           const hasConsumedOnDevice =
@@ -185,7 +185,6 @@ export class TrialEligibilityService {
             (device.deviceTrials && device.deviceTrials.length > 0);
 
           if (hasConsumedOnDevice) {
-            // Verify if trial was consumed on this device
             return {
               allowed: false,
               reason: "DEVICE_TRIAL_ALREADY_USED",
@@ -200,7 +199,7 @@ export class TrialEligibilityService {
           const clusterMembers = await db.identityClusterMember.findMany({
             where: { deviceInstanceId: device.id },
             include: { cluster: true },
-          });
+          }).catch(() => []);
 
           for (const member of clusterMembers) {
             if (

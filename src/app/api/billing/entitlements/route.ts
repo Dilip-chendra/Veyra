@@ -1,3 +1,4 @@
+import { NextResponse } from "next/server";
 import { getSessionFromRequest } from "../../../../lib/auth.ts";
 import { EntitlementService } from "../../../../lib/services/entitlementService.ts";
 import { DeviceService } from "../../../../lib/services/deviceService.ts";
@@ -8,14 +9,16 @@ export async function GET(req: Request) {
   try {
     const session = await getSessionFromRequest(req);
     if (!session) {
-      return Response.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
     const deviceContext = DeviceService.extractDeviceContext(req);
+    const accessStatus = await EntitlementService.getInterviewAccessStatus(session.userId, deviceContext.installationId);
     const summary = await EntitlementService.getEntitlements(session.userId, deviceContext.installationId);
 
-    const response = Response.json({
+    const response = NextResponse.json({
       success: true,
+      accessStatus,
       ...summary,
     });
 
@@ -24,9 +27,10 @@ export async function GET(req: Request) {
     return response;
   } catch (error: any) {
     console.error("[Billing Entitlements API Error]:", error);
-    return Response.json(
+    return NextResponse.json(
       { error: error?.message || "Failed to retrieve entitlement status" },
       { status: 500 }
     );
   }
 }
+

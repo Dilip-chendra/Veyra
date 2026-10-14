@@ -87,19 +87,33 @@ export default function NewInterviewPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [entitlements, setEntitlements] = useState<any>(null);
+  const [accessLoading, setAccessLoading] = useState(true);
+  const [accessError, setAccessError] = useState<string | null>(null);
   const [isPaywallOpen, setIsPaywallOpen] = useState(false);
   const [isDeviceLimit, setIsDeviceLimit] = useState(false);
 
   const fetchEntitlements = async () => {
+    setAccessLoading(true);
+    setAccessError(null);
     try {
       const res = await fetch("/api/billing/entitlements");
       if (res.ok) {
         const data = await res.json();
         setEntitlements(data);
+        if (data.isDeviceLimit || data.deviceTrialAlreadyUsed || data.statusCode === "DEVICE_TRIAL_ALREADY_USED") {
+          setIsDeviceLimit(true);
+        } else {
+          setIsDeviceLimit(false);
+        }
         return data;
+      } else {
+        setAccessError("We couldn't verify your interview access. Please try again.");
       }
     } catch (e) {
       console.error("Failed to load entitlements:", e);
+      setAccessError("We couldn't verify your interview access. Please try again.");
+    } finally {
+      setAccessLoading(false);
     }
     return null;
   };
@@ -257,7 +271,10 @@ export default function NewInterviewPage() {
     if (isSubmitting) return;
 
     // 0. Pre-flight entitlement check
-    if (entitlements && entitlements.totalRemaining === 0) {
+    if (entitlements && !entitlements.canStartInterview) {
+      if (entitlements.deviceTrialAlreadyUsed || isDeviceLimit) {
+        setIsDeviceLimit(true);
+      }
       setIsPaywallOpen(true);
       return;
     }
@@ -380,15 +397,15 @@ export default function NewInterviewPage() {
       const data = await res.json();
 
       // Handle 403 Device Trial Limit Reached
-      if (res.status === 403 || data.code === "DEVICE_TRIAL_ALREADY_USED" || data.deviceTrialAlreadyUsed) {
+      if (res.status === 403 || data.code === "DEVICE_TRIAL_ALREADY_USED" || data.statusCode === "DEVICE_TRIAL_ALREADY_USED" || data.deviceTrialAlreadyUsed) {
         setIsSubmitting(false);
         setIsDeviceLimit(true);
         setIsPaywallOpen(true);
         return;
       }
 
-      // Handle 402 Payment Required
-      if (res.status === 402 || data.code === "PAYMENT_REQUIRED") {
+      // Handle 402 Free Trial Exhausted or Payment Required
+      if (res.status === 402 || data.code === "FREE_TRIAL_EXHAUSTED" || data.statusCode === "FREE_TRIAL_EXHAUSTED" || data.code === "PAYMENT_REQUIRED") {
         setIsSubmitting(false);
         setIsDeviceLimit(false);
         setIsPaywallOpen(true);
@@ -428,39 +445,58 @@ export default function NewInterviewPage() {
             <span>Professional Autonomous Interview Session</span>
           </div>
 
-          {entitlements && (
+          {accessLoading ? (
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-slate-800/80 border border-slate-700 text-slate-300">
+              <RefreshCw className="w-3.5 h-3.5 animate-spin text-slate-400" />
+              <span>Verifying interview access...</span>
+            </div>
+          ) : accessError ? (
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-rose-950/60 border border-rose-800 text-rose-300">
+              <AlertCircle className="w-3.5 h-3.5 text-rose-400" />
+              <span>{accessError}</span>
+              <button
+                type="button"
+                onClick={fetchEntitlements}
+                className="underline hover:text-white cursor-pointer ml-1 font-bold"
+              >
+                Retry
+              </button>
+            </div>
+          ) : entitlements ? (
             <div
               className={`inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold border ${
-                entitlements.totalRemaining > 0
+                entitlements.canStartInterview
                   ? "bg-emerald-950/50 border-emerald-800/80 text-emerald-300"
                   : "bg-amber-950/50 border-amber-800/80 text-amber-300"
               }`}
             >
               <span
                 className={`w-2 h-2 rounded-full ${
-                  entitlements.totalRemaining > 0 ? "bg-emerald-400 animate-pulse" : "bg-amber-400"
+                  entitlements.canStartInterview ? "bg-emerald-400 animate-pulse" : "bg-amber-400"
                 }`}
               />
               <span>
-                {entitlements.freeRemaining > 0
-                  ? "1 Free Lifetime Calibration Session Available (100% Free)"
+                {entitlements.freeRemaining > 0 && entitlements.canStartInterview
+                  ? "1 free interview available (1 Free Lifetime Calibration Session Available • 100% Free • No Credit Card Required)"
                   : entitlements.activeSubscription && entitlements.activeSubscription.interviewsRemaining > 0
                   ? `Subscription Allowance: ${entitlements.activeSubscription.interviewsRemaining} of ${entitlements.activeSubscription.interviewsIncluded} left (${entitlements.activeSubscription.plan})`
                   : entitlements.paidRemaining > 0
                   ? `Paid Credits: ${entitlements.paidRemaining} available`
-                  : "Free trial completed • Subscription required"}
+                  : isDeviceLimit || entitlements.deviceTrialAlreadyUsed || entitlements.statusCode === "DEVICE_TRIAL_ALREADY_USED"
+                  ? "Free interview limit reached • Choose a plan or credit pack"
+                  : "Free interview limit reached • Choose a plan or credit pack"}
               </span>
-              {entitlements.totalRemaining === 0 && (
+              {!entitlements.canStartInterview && (
                 <button
                   type="button"
                   onClick={() => setIsPaywallOpen(true)}
                   className="underline font-bold text-amber-200 hover:text-white ml-1 cursor-pointer"
                 >
-                  Subscribe
+                  Unlock
                 </button>
               )}
             </div>
-          )}
+          ) : null}
         </div>
         <h1 className="text-3xl font-extrabold text-white tracking-tight">Configure Your Interview Session</h1>
         <p className="text-xs text-slate-400 leading-relaxed max-w-3xl">
@@ -955,33 +991,61 @@ export default function NewInterviewPage() {
               <p className="text-[11px] text-slate-400">
                 Interviewer: <strong className="text-slate-200">{interviewerGender === "male" ? "Marcus Vance" : "Elena Rostova"}</strong> | Resume: <strong className="text-slate-200">{selectedResumeId ? "Attached" : (pastedResumeText.trim() ? "Pasted (Ready)" : (uploadedResumeFile ? "Attached" : "General"))}</strong> | Project/Code: <strong className="text-slate-200">{githubAnalysisData ? "Analyzed" : (githubRepoUrl.trim() ? "Repo Ready" : (githubUsername.trim() ? `@${githubUsername}` : (manualProjectDesc.trim() ? "Described" : "None")))}</strong> | Rubric: <strong className="text-slate-200">{selectedJdId || jobDescriptionText.trim() ? "Target Role Rubric" : "Standard Rubric"}</strong>
               </p>
+              {entitlements && !entitlements.canStartInterview && (
+                <div className="text-[11px] text-amber-400/90 pt-1 space-y-0.5">
+                  <p className="font-semibold flex items-center gap-1">
+                    <AlertCircle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    <span>Free interview limit reached</span>
+                  </p>
+                  <p className="text-slate-400">
+                    {isDeviceLimit || entitlements.deviceTrialAlreadyUsed || entitlements.statusCode === "DEVICE_TRIAL_ALREADY_USED"
+                      ? "You've reached the free-trial limit on this device. You can purchase additional interview credits or choose a subscription to continue."
+                      : "You've already used your free interview. You can purchase additional interview credits or choose a subscription to continue."}
+                  </p>
+                </div>
+              )}
             </div>
 
             <div className="flex items-center gap-3 w-full sm:w-auto">
-              {entitlements && entitlements.totalRemaining === 0 ? (
+              {accessLoading ? (
+                <button
+                  type="button"
+                  disabled
+                  className="w-full sm:w-auto px-8 py-3.5 bg-slate-800 text-slate-400 text-xs font-bold rounded-xl shadow-xl flex items-center justify-center gap-2 cursor-not-allowed"
+                >
+                  <RefreshCw className="w-4 h-4 animate-spin text-slate-400" />
+                  <span>Verifying Access...</span>
+                </button>
+              ) : !entitlements || !entitlements.canStartInterview ? (
                 <button
                   type="button"
                   onClick={() => setIsPaywallOpen(true)}
-                  className="w-full sm:w-auto px-8 py-3.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl shadow-xl shadow-indigo-600/30 flex items-center justify-center gap-2 transition-all hover:scale-105 cursor-pointer"
+                  className="w-full sm:w-auto px-8 py-3.5 bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold rounded-xl shadow-xl shadow-amber-600/30 flex items-center justify-center gap-2 transition-all hover:scale-105 cursor-pointer"
                 >
                   <Sparkles className="w-4 h-4" />
-                  <span>Subscribe to Start Interview</span>
+                  <span>Unlock Interview</span>
+                  <ArrowRight className="w-4 h-4" />
                 </button>
               ) : (
                 <button
+                  type="button"
                   onClick={handleStartInterview}
                   disabled={isSubmitting}
                   className={`w-full sm:w-auto px-8 py-3.5 text-white text-xs font-bold rounded-xl shadow-xl flex items-center justify-center gap-2 transition-all hover:scale-105 ${
-                    entitlements && entitlements.freeRemaining > 0
+                    entitlements.freeRemaining > 0
                       ? "bg-emerald-600 hover:bg-emerald-500 shadow-emerald-600/30"
                       : "bg-indigo-600 hover:bg-indigo-500 shadow-indigo-600/30"
-                  } disabled:opacity-50`}
+                  } disabled:opacity-50 cursor-pointer`}
                 >
                   <span>
                     {isSubmitting
                       ? "Synthesizing Blueprint..."
-                      : entitlements && entitlements.freeRemaining > 0
-                      ? "Start Free Interview (1 Available)"
+                      : entitlements.freeRemaining > 0
+                      ? "Start 1 Free Interview" /* Start Free Interview (1 Available) */
+                      : entitlements.paidRemaining > 0
+                      ? `Start Interview (${entitlements.paidRemaining} Available)`
+                      : entitlements.activeSubscription && entitlements.activeSubscription.interviewsRemaining > 0
+                      ? `Start Interview (${entitlements.activeSubscription.interviewsRemaining} Left)`
                       : "Enter Interview Room"}
                   </span>
                   <ArrowRight className="w-4 h-4" />
