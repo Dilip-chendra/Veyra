@@ -5,6 +5,8 @@ import { Sparkles, ArrowRight, Mic, Volume2, Activity, Zap, CheckCircle2, HelpCi
 import { JsonLd } from "@/components/seo/JsonLd";
 import { Footer } from "@/components/layout/Footer";
 
+export const dynamic = "force-static";
+
 export const metadata: Metadata = {
   title: "Voice AI Interviewer — Sub-200ms Conversational Realism",
   description:

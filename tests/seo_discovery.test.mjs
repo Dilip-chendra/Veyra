@@ -103,6 +103,12 @@ test("SEO & Discovery: Private routes enforce robots noindex and nofollow", () =
     "practice",
     "forgot-password",
     "reset-password",
+    "coding",
+    "system-design",
+    "jobs",
+    "projects",
+    "resumes",
+    "skills",
   ];
 
   for (const dir of privateLayoutDirs) {

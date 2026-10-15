@@ -5,6 +5,8 @@ import { Sparkles, ArrowRight, CheckCircle2, Shield, BookOpen, HelpCircle, Check
 import { JsonLd } from "@/components/seo/JsonLd";
 import { Footer } from "@/components/layout/Footer";
 
+export const dynamic = "force-static";
+
 export const metadata: Metadata = {
   title: "AI Interview Preparation — How to Ace AI-Led Screenings",
   description:

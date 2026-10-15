@@ -5,6 +5,8 @@ import { Sparkles, ArrowRight, Code, Shield, Layers, HelpCircle, GitBranch, Serv
 import { JsonLd } from "@/components/seo/JsonLd";
 import { Footer } from "@/components/layout/Footer";
 
+export const dynamic = "force-static";
+
 export const metadata: Metadata = {
   title: "AI Interview for Developers — Senior Engineering Rigor",
   description:

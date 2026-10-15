@@ -4,6 +4,8 @@ import Link from "next/link";
 import { Sparkles, Shield, Cpu, Brain, CheckCircle2, ArrowRight } from "lucide-react";
 import { Footer } from "@/components/layout/Footer";
 
+export const dynamic = "force-static";
+
 export const metadata: Metadata = {
   title: "About Us — Mission, Architecture & Story",
   description:

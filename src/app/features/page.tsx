@@ -16,6 +16,8 @@ import {
 } from "lucide-react";
 import { Footer } from "@/components/layout/Footer";
 
+export const dynamic = "force-static";
+
 export const metadata: Metadata = {
   title: "Platform Features — Voice AI & Code Sandbox",
   description:

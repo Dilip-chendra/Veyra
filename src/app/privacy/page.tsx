@@ -3,6 +3,8 @@ import type { Metadata } from "next";
 import { Shield, Lock, Eye, Trash2 } from "lucide-react";
 import { Footer } from "@/components/layout/Footer";
 
+export const dynamic = "force-static";
+
 export const metadata: Metadata = {
   title: "Privacy Policy — Candidate Data Protection & Zero Public Training",
   description:

@@ -6,6 +6,8 @@ import { BLOG_POSTS } from "@/lib/data/blogPosts";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { Footer } from "@/components/layout/Footer";
 
+export const dynamic = "force-static";
+
 export const metadata: Metadata = {
   title: "Veyrai Insights & Blog — Engineering & AI Interview Intelligence",
   description:

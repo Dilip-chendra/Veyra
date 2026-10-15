@@ -5,6 +5,8 @@ import { Sparkles, ArrowRight, Brain, Cpu, Database, Network, HelpCircle, Bot } 
 import { JsonLd } from "@/components/seo/JsonLd";
 import { Footer } from "@/components/layout/Footer";
 
+export const dynamic = "force-static";
+
 export const metadata: Metadata = {
   title: "AI Interview for AI/ML Engineers — LLMs, RAG & System Defense",
   description:

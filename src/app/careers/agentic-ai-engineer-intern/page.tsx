@@ -25,6 +25,8 @@ import {
   SELECTION_STAGES,
 } from "@/lib/config/careerConfig";
 
+export const dynamic = "force-static";
+
 export const metadata: Metadata = {
   title: "Agentic AI Engineer Intern at Veyrai | No Experience Required",
   description:

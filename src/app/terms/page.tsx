@@ -3,6 +3,8 @@ import type { Metadata } from "next";
 import { FileText, CheckCircle2 } from "lucide-react";
 import { Footer } from "@/components/layout/Footer";
 
+export const dynamic = "force-static";
+
 export const metadata: Metadata = {
   title: "Terms of Service — Platform Usage & Candidate Terms",
   description:

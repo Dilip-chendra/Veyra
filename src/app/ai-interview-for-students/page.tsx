@@ -5,6 +5,8 @@ import { Sparkles, ArrowRight, GraduationCap, CheckCircle2, Shield, HelpCircle, 
 import { JsonLd } from "@/components/seo/JsonLd";
 import { Footer } from "@/components/layout/Footer";
 
+export const dynamic = "force-static";
+
 export const metadata: Metadata = {
   title: "AI Interview for Students & Freshers — Campus Placement Prep",
   description:

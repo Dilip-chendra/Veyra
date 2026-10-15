@@ -5,6 +5,8 @@ import { Sparkles, ArrowRight, Code, Terminal, Layers, Cpu, CheckCircle2, HelpCi
 import { JsonLd } from "@/components/seo/JsonLd";
 import { Footer } from "@/components/layout/Footer";
 
+export const dynamic = "force-static";
+
 export const metadata: Metadata = {
   title: "Technical AI Interview — Code & Architecture Defense",
   description:

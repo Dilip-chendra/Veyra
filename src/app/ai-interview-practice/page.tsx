@@ -5,6 +5,8 @@ import { Sparkles, ArrowRight, CheckCircle2, Mic, Target, RefreshCw, BarChart3, 
 import { JsonLd } from "@/components/seo/JsonLd";
 import { Footer } from "@/components/layout/Footer";
 
+export const dynamic = "force-static";
+
 export const metadata: Metadata = {
   title: "AI Interview Practice — Spoken Technical Preparation",
   description:

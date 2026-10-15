@@ -5,6 +5,8 @@ import { Sparkles, ArrowRight, Check, X, Shield, Mic, Brain, Code, Target, HelpC
 import { JsonLd } from "@/components/seo/JsonLd";
 import { Footer } from "@/components/layout/Footer";
 
+export const dynamic = "force-static";
+
 export const metadata: Metadata = {
   title: "Veyrai Human Interviewer — Next-Gen Autonomous Voice Interviewing",
   description:

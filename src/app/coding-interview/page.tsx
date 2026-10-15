@@ -4,6 +4,8 @@ import Link from "next/link";
 import { Sparkles, ArrowRight, Code, Terminal, CheckCircle2, Zap, Shield, Play } from "lucide-react";
 import { Footer } from "@/components/layout/Footer";
 
+export const dynamic = "force-static";
+
 export const metadata: Metadata = {
   title: "AI Coding Interview Practice — Live Code Execution",
   description:

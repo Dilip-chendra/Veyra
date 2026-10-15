@@ -20,6 +20,8 @@ import {
 import { JsonLd } from "@/components/seo/JsonLd";
 import { Footer } from "@/components/layout/Footer";
 
+export const dynamic = "force-static";
+
 export const metadata: Metadata = {
   title: "AI Interview: Complete Guide to AI Interviewers & Practice (2026)",
   description:

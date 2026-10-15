@@ -16,6 +16,8 @@ import {
 } from "lucide-react";
 import { CAREER_CONFIG, SELECTION_STAGES } from "@/lib/config/careerConfig";
 
+export const dynamic = "force-static";
+
 export const metadata: Metadata = {
   title: "Careers — Build the Future of AI Interviewing",
   description:

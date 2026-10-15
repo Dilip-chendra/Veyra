@@ -5,6 +5,8 @@ import { Sparkles, ArrowRight, CheckCircle2, Shield, Play, HelpCircle, FileText,
 import { JsonLd } from "@/components/seo/JsonLd";
 import { Footer } from "@/components/layout/Footer";
 
+export const dynamic = "force-static";
+
 export const metadata: Metadata = {
   title: "AI Mock Interview Online — Realistic Spoken Simulations",
   description:

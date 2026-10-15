@@ -4,6 +4,8 @@ import Link from "next/link";
 import { Sparkles, ArrowRight, UserCheck, Mic, Brain, Code2, Award, CheckCircle2 } from "lucide-react";
 import { Footer } from "@/components/layout/Footer";
 
+export const dynamic = "force-static";
+
 export const metadata: Metadata = {
   title: "How It Works — Autonomous Spoken Interviewing",
   description:

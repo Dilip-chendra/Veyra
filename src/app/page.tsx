@@ -1,7 +1,41 @@
 import React from "react";
+import type { Metadata } from "next";
 import { getSession } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { GlobalSpatialBackground } from "@/components/landing/GlobalSpatialBackground";
+
+export const metadata: Metadata = {
+  title: "Veyrai — AI Mock Interview & Technical Interview Practice Platform",
+  description:
+    "Master technical, coding, and behavioral interviews with Veyrai — the autonomous voice AI interviewer. Practice with sub-200ms spoken conversation, adaptive follow-ups, and live code execution.",
+  alternates: {
+    canonical: "https://veyrai.world",
+  },
+  openGraph: {
+    title: "Veyrai — AI Mock Interview & Technical Interview Practice Platform",
+    description:
+      "Master technical, coding, and behavioral interviews with Veyrai — the autonomous voice AI interviewer. Practice with sub-200ms spoken conversation, adaptive follow-ups, and live code execution.",
+    url: "https://veyrai.world",
+    siteName: "Veyrai",
+    type: "website",
+    images: [
+      {
+        url: "https://veyrai.world/og-image.png",
+        width: 1200,
+        height: 630,
+        alt: "Veyrai — AI Mock Interview Platform",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Veyrai — AI Mock Interview & Technical Interview Practice Platform",
+    description:
+      "Practice realistic interviews with an intelligent voice-based AI interviewer. Adaptive follow-up questions, live code verification, and AI-powered evaluation.",
+    images: ["https://veyrai.world/og-image.png"],
+    creator: "@veyra_ai",
+  },
+};
 import { HeroExperience } from "@/components/landing/HeroExperience";
 import { CinematicVideoSection } from "@/components/landing/CinematicVideoSection";
 import { KineticHeadline } from "@/components/landing/KineticHeadline";

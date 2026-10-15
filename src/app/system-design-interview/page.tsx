@@ -4,6 +4,8 @@ import Link from "next/link";
 import { Sparkles, ArrowRight, Layers, Database, Cpu, Network, Shield, ArrowUpRight } from "lucide-react";
 import { Footer } from "@/components/layout/Footer";
 
+export const dynamic = "force-static";
+
 export const metadata: Metadata = {
   title: "AI System Design Interview — Architecture Whiteboard",
   description:

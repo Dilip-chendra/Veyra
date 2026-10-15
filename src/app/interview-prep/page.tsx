@@ -4,6 +4,8 @@ import Link from "next/link";
 import { Sparkles, ArrowRight, BookOpen, CheckCircle2, TrendingUp, Target, Brain, Award } from "lucide-react";
 import { Footer } from "@/components/layout/Footer";
 
+export const dynamic = "force-static";
+
 export const metadata: Metadata = {
   title: "Technical Interview Preparation — The Practice Playbook",
   description:

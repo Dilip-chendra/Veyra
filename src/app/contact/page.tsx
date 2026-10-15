@@ -4,6 +4,8 @@ import Link from "next/link";
 import { Sparkles, Mail, MessageSquare, Building2, Shield, ArrowRight } from "lucide-react";
 import { Footer } from "@/components/layout/Footer";
 
+export const dynamic = "force-static";
+
 export const metadata: Metadata = {
   title: "Contact & Support — Candidate & Team Assistance",
   description:
