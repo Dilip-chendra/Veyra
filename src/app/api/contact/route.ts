@@ -3,6 +3,7 @@ import fs from "fs";
 import path from "path";
 import crypto from "crypto";
 import { db } from "../../../lib/db.ts";
+import { CONTACT_CONFIG } from "../../../lib/config/contactConfig.ts";
 
 export const runtime = "nodejs";
 
@@ -116,27 +117,46 @@ export async function POST(req: Request) {
       console.warn("[ContactAPI] Non-fatal DB audit log warning:", dbErr.message);
     }
 
-    // 5. Transactional Email Notification via Resend (if configured)
+    // 5. Transactional Email Notification via Resend (dispatches to both approved addresses)
     if (process.env.RESEND_API_KEY) {
       try {
         const fromAddress = process.env.EMAIL_FROM?.trim() || "Veyrai <onboarding@resend.dev>";
-        const notificationRecipient = process.env.SUPPORT_NOTIFICATION_EMAIL || "contact@veyrai.world";
+        const recipients = Array.from(
+          new Set([
+            process.env.SUPPORT_NOTIFICATION_EMAIL?.trim() || CONTACT_CONFIG.primaryEmail,
+            CONTACT_CONFIG.secondaryEmail,
+          ])
+        ).filter(Boolean);
 
-        await fetch("https://api.resend.com/emails", {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            from: fromAddress,
-            to: [notificationRecipient],
-            subject: `[Veyrai Support Ticket ${ticketId}] ${subject}`,
-            text: `Support Request Received:\n\nTicket ID: ${ticketId}\nFrom: ${name} <${email}>\nCategory: ${category}\nSubject: ${subject}\n\nMessage:\n${message}\n\nTimestamp: ${timestamp}`,
-          }),
-        }).catch((e) => console.warn("[ContactAPI] Resend dispatch warning:", e.message));
+        for (const recipient of recipients) {
+          try {
+            const res = await fetch("https://api.resend.com/emails", {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({
+                from: fromAddress,
+                to: [recipient],
+                subject: `[Veyrai Support Ticket ${ticketId}] ${subject}`,
+                text: `Support Request Received:\n\nTicket ID: ${ticketId}\nFrom: ${name} <${email}>\nCategory: ${category}\nSubject: ${subject}\n\nMessage:\n${message}\n\nTimestamp: ${timestamp}`,
+              }),
+            });
+
+            if (res.ok) {
+              const data = await res.json().catch(() => ({ id: "sent" }));
+              console.log(`[ContactAPI] Email notification dispatched to ${recipient} (id: ${data.id})`);
+            } else {
+              const errText = await res.text();
+              console.warn(`[ContactAPI] Resend dispatch to ${recipient} returned HTTP ${res.status}: ${errText}`);
+            }
+          } catch (dispErr: any) {
+            console.warn(`[ContactAPI] Email dispatch exception for ${recipient}:`, dispErr.message);
+          }
+        }
       } catch (emailErr: any) {
-        console.warn("[ContactAPI] Email notification warning:", emailErr.message);
+        console.warn("[ContactAPI] Email notification outer warning:", emailErr.message);
       }
     }
 

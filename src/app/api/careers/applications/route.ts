@@ -5,6 +5,7 @@ import { getSessionFromRequest } from "../../../../lib/auth.ts";
 import { db } from "../../../../lib/db.ts";
 import { GoogleSheetsService, generateApplicationId } from "../../../../lib/services/googleSheetsService.ts";
 import { CAREER_CONFIG } from "../../../../lib/config/careerConfig.ts";
+import { CONTACT_CONFIG } from "../../../../lib/config/contactConfig.ts";
 import type { CareerApplicationSubmission } from "../../../../types/careers.ts";
 
 export const runtime = "nodejs";
@@ -246,6 +247,39 @@ export async function POST(req: Request) {
     submittedApplications.set(email, meta);
     if (idempotencyKey) {
       idempotencyKeyMap.set(idempotencyKey, meta);
+    }
+
+    // 8. Transactional notification to approved leadership emails (if Resend configured)
+    if (process.env.RESEND_API_KEY) {
+      try {
+        const fromAddress = process.env.EMAIL_FROM?.trim() || "Veyrai <onboarding@resend.dev>";
+        const recipients = [
+          process.env.CAREER_NOTIFICATION_EMAIL?.trim() || CONTACT_CONFIG.primaryEmail,
+          CONTACT_CONFIG.secondaryEmail,
+        ];
+
+        for (const recipient of recipients) {
+          try {
+            await fetch("https://api.resend.com/emails", {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({
+                from: fromAddress,
+                to: [recipient],
+                subject: `[Veyrai Intern Application] ${submission.personalInfo.fullName} (${applicationId})`,
+                text: `New Agentic AI Engineer Intern Application Received:\n\nReference ID: ${applicationId}\nCandidate: ${submission.personalInfo.fullName} <${email}>\nPhone: ${submission.personalInfo.phone}\nLocation: ${submission.personalInfo.city}, ${submission.personalInfo.country}\nEducation: ${submission.education.highestEducation} in ${submission.education.branch} (${submission.education.college}, ${submission.education.graduationYear})\nVerification: ${interviewVerification} (${interviewCount} interviews completed)\nTimestamp: ${new Date().toISOString()}`,
+              }),
+            }).catch((dispErr) => console.warn(`[CareerApplicationAPI] Dispatch to ${recipient} notice:`, dispErr.message));
+          } catch (dispErr: any) {
+            console.warn(`[CareerApplicationAPI] Non-fatal notification error for ${recipient}:`, dispErr.message);
+          }
+        }
+      } catch (err: any) {
+        console.warn("[CareerApplicationAPI] Email dispatch outer notice:", err.message);
+      }
     }
 
     return Response.json({

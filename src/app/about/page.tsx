@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Sparkles, Shield, Cpu, Brain, CheckCircle2, ArrowRight } from "lucide-react";
 import { Footer } from "@/components/layout/Footer";
+import { CONTACT_CONFIG } from "@/lib/config/contactConfig";
 
 export const dynamic = "force-static";
 
@@ -82,7 +83,7 @@ export default function AboutPage() {
           <h2 className="text-lg font-bold text-white">Company Information</h2>
           <p className="text-slate-300">
             Veyrai Technologies Inc. is headquartered on the web at <a href="https://veyrai.world" className="text-indigo-400 underline underline-offset-4">Veyrai.world</a>. 
-            For inquiries, partnerships, or support, visit our <Link href="/contact" className="text-indigo-400 underline underline-offset-4">Contact page</Link> or email <span className="font-mono text-white">contact@veyrai.world</span>.
+            For inquiries, partnerships, or support, visit our <Link href="/contact" className="text-indigo-400 underline underline-offset-4">Contact page</Link> or email our leadership directly at <a href={`mailto:${CONTACT_CONFIG.primaryEmail}`} className="font-mono text-indigo-400 hover:underline">{CONTACT_CONFIG.primaryEmail}</a> (secondary: <a href={`mailto:${CONTACT_CONFIG.secondaryEmail}`} className="font-mono text-indigo-400 hover:underline">{CONTACT_CONFIG.secondaryEmail}</a>).
           </p>
           <div className="pt-2">
             <Link

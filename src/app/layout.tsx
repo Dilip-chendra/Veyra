@@ -117,7 +117,7 @@ const jsonLdData = [
     "logo": "https://veyrai.world/logo.png",
     "description":
       "Veyrai is an intelligent voice-based AI interviewer for realistic interview practice, adaptive follow-up questions, and AI-powered interview evaluation.",
-    "email": "contact@veyrai.world"
+    "email": "founder@veyrai.world"
   },
   {
     "@context": "https://schema.org",
