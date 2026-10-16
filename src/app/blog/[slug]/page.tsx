@@ -23,7 +23,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   if (!post) return {};
 
   return {
-    title: post.metaTitle,
+    title: post.metaTitle.replace(/\s*\|\s*Veyrai$/i, ""),
     description: post.description,
     keywords: post.keywords,
     alternates: {

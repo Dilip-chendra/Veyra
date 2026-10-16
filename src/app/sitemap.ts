@@ -32,6 +32,10 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { path: "/privacy", changeFrequency: "yearly" as const, priority: 0.3 },
     { path: "/terms", changeFrequency: "yearly" as const, priority: 0.3 },
     { path: "/blog", changeFrequency: "daily" as const, priority: 0.9 },
+    { path: "/resume-based-interview-practice", changeFrequency: "weekly" as const, priority: 0.9 },
+    { path: "/behavioral-ai-interview", changeFrequency: "weekly" as const, priority: 0.9 },
+    { path: "/ai-interview-feedback", changeFrequency: "weekly" as const, priority: 0.8 },
+    { path: "/interview-readiness-checklist", changeFrequency: "weekly" as const, priority: 0.9 },
   ];
 
   const blogRoutes = BLOG_POSTS.map((post) => ({

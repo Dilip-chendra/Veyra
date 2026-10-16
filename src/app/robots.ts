@@ -33,6 +33,10 @@ export default function robots(): MetadataRoute.Robots {
           "/terms",
           "/blog",
           "/blog/",
+          "/resume-based-interview-practice",
+          "/behavioral-ai-interview",
+          "/ai-interview-feedback",
+          "/interview-readiness-checklist",
         ],
         disallow: [
           "/api/",

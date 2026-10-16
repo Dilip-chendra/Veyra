@@ -29,11 +29,12 @@ export const Footer: React.FC = () => {
             <div className="text-[11px] font-bold uppercase tracking-widest text-slate-300">AI Interviews</div>
             <ul className="space-y-2">
               <li><Link href="/ai-interview" className="text-indigo-300 hover:text-white font-medium transition-colors">AI Interview Hub</Link></li>
-              <li><Link href="/ai-interviewer" className="hover:text-white transition-colors">AI Interviewer</Link></li>
               <li><Link href="/ai-mock-interview" className="hover:text-white transition-colors">AI Mock Interview</Link></li>
               <li><Link href="/ai-interview-practice" className="hover:text-white transition-colors">Interview Practice</Link></li>
+              <li><Link href="/behavioral-ai-interview" className="hover:text-white transition-colors">Behavioral AI Interview</Link></li>
               <li><Link href="/technical-ai-interview" className="hover:text-white transition-colors">Technical AI Interview</Link></li>
-              <li><Link href="/voice-ai-interviewer" className="hover:text-white transition-colors">Voice AI Engine</Link></li>
+              <li><Link href="/resume-based-interview-practice" className="hover:text-white transition-colors">Resume-Based Practice</Link></li>
+              <li><Link href="/ai-interview-feedback" className="hover:text-white transition-colors">Scorecards &amp; Feedback</Link></li>
             </ul>
           </div>
 
@@ -41,12 +42,12 @@ export const Footer: React.FC = () => {
           <div className="space-y-3">
             <div className="text-[11px] font-bold uppercase tracking-widest text-slate-300">Target Tracks</div>
             <ul className="space-y-2">
+              <li><Link href="/interview-readiness-checklist" className="text-indigo-300 hover:text-white font-medium transition-colors">Readiness Checklist Tool</Link></li>
               <li><Link href="/ai-interview-for-students" className="hover:text-white transition-colors">For Students &amp; Freshers</Link></li>
               <li><Link href="/ai-interview-for-developers" className="hover:text-white transition-colors">For Software Developers</Link></li>
               <li><Link href="/ai-interview-for-ai-ml-engineers" className="hover:text-white transition-colors">For AI &amp; ML Engineers</Link></li>
               <li><Link href="/coding-interview" className="hover:text-white transition-colors">Coding Interviews</Link></li>
               <li><Link href="/system-design-interview" className="hover:text-white transition-colors">System Design Interviews</Link></li>
-              <li><Link href="/ai-interview-preparation" className="hover:text-white transition-colors">Preparation Checklist</Link></li>
             </ul>
           </div>
 
