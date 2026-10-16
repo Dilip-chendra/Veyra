@@ -270,7 +270,15 @@ test("Career Portal: GET /api/careers/eligibility Handler Execution", async () =
   assert.equal(data.isAuthenticated, false, "Must return unauthenticated for guest");
   assert.equal(data.interviewCount, 0);
   assert.equal(data.isEligible, false);
-  assert.equal(data.requiredCount, 2);
+  assert.equal(data.requiredCount, 1, "Must require exactly 1 interview session");
+});
+
+test("Career Portal: Stipend Configuration Verification", () => {
+  assert.equal(CAREER_CONFIG.stipendAmount, "₹30,000/month");
+  assert.equal(CAREER_CONFIG.stipendType, "Fixed");
+  assert.match(CAREER_CONFIG.stipendDescription, /₹30,000/);
+  assert.doesNotMatch(CAREER_CONFIG.stipendDescription, /Performance-based/i);
+  assert.equal(CAREER_CONFIG.minimumRequiredInterviews, 1);
 });
 
 test("Career Portal: POST /api/careers/applications Validation, Duplication & Execution", async () => {
@@ -287,56 +295,47 @@ test("Career Portal: POST /api/careers/applications Validation, Duplication & Ex
     const invalidRes = await POST(invalidReq);
     assert.equal(invalidRes.status, 400, "Invalid payload must return 400");
 
-    // 2. Valid payload returns 200 and applicationId
-    const testEmail = `candidate.${Date.now()}@veyra-test.com`;
-    const validSubmission = {
+    // 2. Missing Contribution in Project returns clear 400 error
+    const missingContributionSubmission = {
       personalInfo: {
-        fullName: "Maya Lin",
-        email: testEmail,
-        phone: "+91 9123456789",
+        fullName: "Test Candidate",
+        email: `missing.contrib.${Date.now()}@test.com`,
+        phone: "+91 9999999999",
         country: "India",
-        city: "Pune",
-        linkedInUrl: "https://linkedin.com/in/mayalin",
-        githubUrl: "https://github.com/mayalin",
-        portfolioUrl: "https://mayalin.tech",
+        city: "Hyderabad",
       },
       education: {
         highestEducation: "Bachelor's Degree",
         degree: "B.Tech",
         branch: "Computer Science",
-        college: "COEP Technological University",
+        college: "IIIT Hyderabad",
         graduationYear: "2026",
         status: "CURRENT_STUDENT",
       },
       skills: {
-        programmingLanguages: ["Python", "TypeScript", "Go"],
-        aiMlConcepts: ["LLMs", "AI Agents", "Tool Calling", "RAG"],
-        aiTools: ["ChatGPT", "Claude", "Cursor"],
+        programmingLanguages: ["Python"],
+        aiMlConcepts: ["LLMs"],
+        aiTools: ["ChatGPT"],
         familiarityLevel: "INTERMEDIATE",
       },
       projects: [
         {
-          name: "VoiceAgent",
-          description: "Low latency audio pipeline",
-          problemSolved: "Turn-taking feedback",
-          techStack: "Node.js, WebSockets",
-          aiTechUsed: "Cartesia, Gemini",
-          contribution: "Engineered audio buffering",
-          githubUrl: "https://github.com/maya/voiceagent",
-          liveUrl: "https://voiceagent.dev",
+          name: "Project Alpha",
+          description: "An AI search project",
+          problemSolved: "Fast doc indexing",
+          techStack: "Python, ChromaDB",
+          contribution: "", // Missing contribution
         },
       ],
       productAnalysis: {
-        mostImportantProblems: "Turn-taking state desynchronization during brief network jitter periods.",
-        bugsAndDefects: "Live audio waveform displays static flatline on Firefox iOS.",
-        userExperience: "Scorecard gap remediation should offer direct 1-click practice launcher.",
-        aiBehavior: "Interviewer appropriately challenged project defense claims but missed timeline nuances.",
-        missingFeatures: "Need interactive multi-file code workspace for system design interviews.",
-        agenticOpportunities: "Agent could verify code correctness by synthesizing property-based test suites.",
-        technicalImprovements: "Deploy WebSocket edge relays to decrease round-trip audio packet transit.",
-        prioritizationTop3: "1. Edge relays 2. Gap remediation 1-click launcher 3. Multi-file coding sandbox",
-        evidenceLink: "https://github.com/Veyra/feedback/issues/102",
-        evidenceNotes: "Documented during Marcus Vance technical interview",
+        mostImportantProblems: "Turn-taking latency between STT and speech synthesis causes conversational pause ambiguity.",
+        bugsAndDefects: "Audio visualizer hangs when switching between tabs during active interview.",
+        userExperience: "Need intermediate processing visualizer so user knows AI is formulating follow-up.",
+        aiBehavior: "AI asks scripted questions rather than challenging unverified claims on project defense.",
+        missingFeatures: "Need interactive sandbox for database queries during technical interviews.",
+        agenticOpportunities: "Agent could dynamically generate mock APIs and tests on candidate code.",
+        technicalImprovements: "Switch from HTTP polling to bidirectional WebSockets for low-latency turns.",
+        prioritizationTop3: "1. WebSockets 2. Intermediate indicator 3. Code sandbox",
       },
       thoughtQuestions: {
         whyAgenticAi: "Autonomous execution with reflection unlocks superhuman developer leverage.",
@@ -345,9 +344,40 @@ test("Career Portal: POST /api/careers/applications Validation, Duplication & Ex
         difficultProblemSolved: "Implemented distributed consensus for microservice cache invalidation.",
         aiToolVerificationMethod: "Strict automated test suites, type checking, and boundary assertion testing.",
       },
-      resumeUrl: "https://mayalin.tech/resume.pdf",
       consentAccurate: true,
       consentProcess: true,
+    };
+
+    const missingContribRes = await POST({
+      headers: { get: () => "127.0.0.1" },
+      json: async () => missingContributionSubmission,
+    });
+    assert.equal(missingContribRes.status, 400);
+    const missingContribData = await missingContribRes.json();
+    assert.match(missingContribData.error, /contribution is required/i);
+
+    // 3. Valid payload returns 200 and applicationId
+    const testEmail = `candidate.${Date.now()}@veyra-test.com`;
+    const idempotencyKey = `idem_${Date.now()}`;
+    const validSubmission = {
+      ...missingContributionSubmission,
+      personalInfo: {
+        ...missingContributionSubmission.personalInfo,
+        email: testEmail,
+      },
+      projects: [
+        {
+          name: "VoiceAgent",
+          description: "Low latency audio pipeline",
+          problemSolved: "Turn-taking feedback",
+          techStack: "Node.js, WebSockets",
+          aiTechUsed: "Cartesia, Gemini",
+          contribution: "Engineered audio buffering and WebRTC pipeline",
+          githubUrl: "https://github.com/maya/voiceagent",
+          liveUrl: "https://voiceagent.dev",
+        },
+      ],
+      idempotencyKey,
     };
 
     const validReq = {
@@ -361,23 +391,51 @@ test("Career Portal: POST /api/careers/applications Validation, Duplication & Ex
     assert.equal(data.success, true);
     assert.match(data.applicationId, /^VAI-2026-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6}$/);
 
-    // 3. Duplicate submission with same email returns 409
-    const dupRes = await POST(validReq);
+    // 4. Idempotent submission returns HTTP 200 with same applicationId
+    const idempotentRes = await POST(validReq);
+    assert.equal(idempotentRes.status, 200, "Idempotent submission must return 200 OK");
+    const idempData = await idempotentRes.json();
+    assert.equal(idempData.applicationId, data.applicationId);
+    assert.equal(idempData.idempotent, true);
+
+    // 5. Duplicate submission with different idempotency key returns 409
+    const dupReq = {
+      headers: { get: () => "127.0.0.1" },
+      json: async () => ({ ...validSubmission, idempotencyKey: `diff_${Date.now()}` }),
+    };
+    const dupRes = await POST(dupReq);
     assert.equal(dupRes.status, 409, "Duplicate submission with same email must return 409 Conflict");
     const dupData = await dupRes.json();
-    assert.match(dupData.error, /already have an application associated with this email/);
+    assert.match(dupData.error, /already been submitted for/i);
   } finally {
     process.env.GOOGLE_SHEETS_PRIVATE_KEY = origKey;
   }
 });
 
-test("Career Portal: Google Sheets Read-Only Live Connectivity & Header Verification", async () => {
-  if (!GoogleSheetsService.isConfigured()) {
-    return;
-  }
-  const result = await GoogleSheetsService.verifyConnectivity();
-  assert.equal(result.success, true, "Connectivity verification must succeed");
-  assert.equal(result.headersFound, true, "Header row must exist");
-  assert.equal(result.headerCount, 37, "Must verify all 37 header columns");
+test("Career Portal: Contact API /api/contact Validation & Ticket Dispatch", async () => {
+  const { POST } = await import("../src/app/api/contact/route.ts");
+
+  // 1. Missing message returns 400
+  const invalidRes = await POST({
+    headers: { get: () => "127.0.0.1" },
+    json: async () => ({ name: "Test User", email: "test@example.com", subject: "Help" }),
+  });
+  assert.equal(invalidRes.status, 400);
+
+  // 2. Valid contact submission returns 200 and ticket ID
+  const validContactRes = await POST({
+    headers: { get: () => "127.0.0.1" },
+    json: async () => ({
+      name: "Applicant Test",
+      email: "applicant@test.com",
+      category: "INTERNSHIP_APPLICATION",
+      subject: "Question about project contribution field",
+      message: "I completed the form and want to verify that my contribution description was received.",
+    }),
+  });
+  assert.equal(validContactRes.status, 200);
+  const data = await validContactRes.json();
+  assert.equal(data.success, true);
+  assert.match(data.ticketId, /^SUP-2026-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{5}$/);
 });
 

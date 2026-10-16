@@ -78,7 +78,7 @@ function ApplicationSuccessContent() {
               </span>
             ) : (
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/20 font-mono">
-                <span>Verification Status: Pending Completion of 2 Interviews</span>
+                <span>Verification Status: Pending Completion of 1 Interview</span>
               </span>
             )}
           </div>
@@ -103,7 +103,7 @@ function ApplicationSuccessContent() {
                 2
               </span>
               <div>
-                <strong className="text-white">Interview Verification:</strong> We confirm your completed Veyrai interview sessions to evaluate your firsthand experience.
+                <strong className="text-white">Interview Verification:</strong> We confirm your completed Veyrai interview session to evaluate your firsthand experience.
               </div>
             </div>
 

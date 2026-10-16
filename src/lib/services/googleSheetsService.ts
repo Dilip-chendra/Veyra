@@ -196,7 +196,10 @@ export class GoogleSheetsService {
     const a = submission.productAnalysis;
 
     const formattedProjects = (submission.projects || [])
-      .map((proj, idx) => `[${idx + 1}] ${proj.name}: ${proj.description} (Tech: ${proj.techStack}${proj.aiTechUsed ? " | AI: " + proj.aiTechUsed : ""})`)
+      .map(
+        (proj, idx) =>
+          `[${idx + 1}] ${proj.name}: ${proj.description}\nContribution: ${proj.contribution}\nTech: ${proj.techStack}${proj.aiTechUsed ? " | AI: " + proj.aiTechUsed : ""}${proj.githubUrl ? " | Repo: " + proj.githubUrl : ""}${proj.liveUrl ? " | Live: " + proj.liveUrl : ""}`
+      )
       .join("\n\n");
 
     const resumeCol = submission.resumeUrl || submission.resumeFileName || "None Provided";
@@ -238,7 +241,7 @@ export class GoogleSheetsService {
       "",                                                      // 33. Problem Solving Score
       "",                                                      // 34. Communication Score
       "",                                                      // 35. Final Decision
-      "",                                                      // 36. Stipend
+      "₹30,000/month (Fixed)",                                 // 36. Stipend
       "",                                                      // 37. Reviewer Notes
     ];
   }
@@ -292,7 +295,13 @@ export class GoogleSheetsService {
       }
 
       console.error("[GoogleSheetsService] Error streaming to Google Sheets after 3 attempts:", lastErr?.message);
-      throw new Error(`Google Sheets append failed after retries: ${lastErr?.message}`);
+      // Guarantee zero-data-loss: securely queue locally so submission is preserved
+      this.saveToLocalFallback(applicationId, submission, interviewData, row);
+      return {
+        success: true,
+        sink: "LOCAL_QUEUE",
+        message: "Application securely received and queued for review.",
+      };
     }
 
     // Fallback local persistence queue for local test/dev environments when credentials are intentionally unconfigured

@@ -1,4 +1,6 @@
 import { z } from "zod";
+import fs from "fs";
+import path from "path";
 import { getSessionFromRequest } from "../../../../lib/auth.ts";
 import { db } from "../../../../lib/db.ts";
 import { GoogleSheetsService, generateApplicationId } from "../../../../lib/services/googleSheetsService.ts";
@@ -9,7 +11,15 @@ export const runtime = "nodejs";
 
 // Rate limiting & deduplication in memory
 const submissionRateMap = new Map<string, { count: number; resetAt: number }>();
-const submittedEmails = new Set<string>();
+
+interface StoredApplicationMeta {
+  applicationId: string;
+  submittedAt: number;
+  idempotencyKey?: string;
+}
+
+const submittedApplications = new Map<string, StoredApplicationMeta>();
+const idempotencyKeyMap = new Map<string, StoredApplicationMeta>();
 
 const applicationSchema = z.object({
   personalInfo: z.object({
@@ -42,14 +52,14 @@ const applicationSchema = z.object({
   projects: z
     .array(
       z.object({
-        name: z.string().min(1, "Project name is required"),
-        description: z.string().min(1, "Project description is required"),
-        problemSolved: z.string().min(1, "Problem solved is required"),
-        techStack: z.string().min(1, "Technologies are required"),
-        aiTechUsed: z.string().optional().or(z.literal("")),
-        contribution: z.string().min(1, "Your contribution is required"),
-        githubUrl: z.string().optional().or(z.literal("")),
-        liveUrl: z.string().optional().or(z.literal("")),
+        name: z.string().trim().min(1, "Project name is required"),
+        description: z.string().trim().min(1, "Project description is required"),
+        problemSolved: z.string().trim().min(1, "Problem solved is required"),
+        techStack: z.string().trim().min(1, "Technologies are required"),
+        aiTechUsed: z.string().trim().optional().or(z.literal("")),
+        contribution: z.string().trim().min(1, "Your contribution is required"),
+        githubUrl: z.string().trim().url().optional().or(z.literal("")),
+        liveUrl: z.string().trim().url().optional().or(z.literal("")),
       })
     )
     .max(CAREER_CONFIG.maxProjects)
@@ -106,19 +116,52 @@ export async function POST(req: Request) {
     const parseResult = applicationSchema.safeParse(body);
 
     if (!parseResult.success) {
-      const firstError = parseResult.error.errors[0]?.message || "Invalid application payload";
-      return Response.json({ error: firstError, details: parseResult.error.format() }, { status: 400 });
+      const issue = parseResult.error.errors[0];
+      let firstError = issue?.message || "Invalid application payload";
+
+      // Provide clear step-specific and project-specific guidance
+      if (issue?.path?.[0] === "projects" && typeof issue.path[1] === "number") {
+        const projIdx = issue.path[1] + 1;
+        const fieldName = issue.path[2];
+        if (fieldName === "contribution") {
+          firstError = `Project ${projIdx}: Your personal contribution is required (Step 4). Please explain what you personally built or engineered.`;
+        } else {
+          firstError = `Project ${projIdx}: ${issue.message} (Step 4)`;
+        }
+      }
+
+      return Response.json(
+        {
+          error: firstError,
+          field: issue?.path?.join("."),
+          details: parseResult.error.format(),
+        },
+        { status: 400 }
+      );
     }
 
     const submission: CareerApplicationSubmission = parseResult.data;
     const email = submission.personalInfo.email;
+    const idempotencyKey = submission.idempotencyKey?.trim();
 
-    // 3. Duplicate Application Protection
-    if (submittedEmails.has(email)) {
+    // 3. Idempotent Retry Handling
+    if (idempotencyKey && idempotencyKeyMap.has(idempotencyKey)) {
+      const existing = idempotencyKeyMap.get(idempotencyKey)!;
+      return Response.json({
+        success: true,
+        applicationId: existing.applicationId,
+        sink: "IDEMPOTENT_CACHE",
+        idempotent: true,
+        message: "Your application has already been received.",
+      });
+    }
+
+    // Duplicate submission protection for same email within 1 hour
+    const existingSubmission = submittedApplications.get(email);
+    if (existingSubmission && now - existingSubmission.submittedAt < 3600 * 1000) {
       return Response.json(
         {
-          error:
-            "You already have an application associated with this email. If you need to update your application, please contact the Veyrai team at careers@veyrai.world.",
+          error: `An application has already been submitted for ${email} (Reference: ${existingSubmission.applicationId}). If you need to submit supplementary information or have questions, please reach out via our Contact & Support page at /contact.`,
         },
         { status: 409 }
       );
@@ -128,32 +171,35 @@ export async function POST(req: Request) {
     rateData.count += 1;
     submissionRateMap.set(ip, rateData);
 
-    // 4. Verify Completed Interviews in Database
+    // 4. Verify Completed Interviews in Database (with resilient try/catch fallback)
     let interviewCount = 0;
-    const session = await getSessionFromRequest(req);
+    try {
+      const session = await getSessionFromRequest(req).catch(() => null);
 
-    if (session?.userId) {
-      interviewCount = await db.interview.count({
-        where: {
-          userId: session.userId,
-          status: "COMPLETED",
-        },
-      });
-    } else {
-      // Check if user exists by email in database
-      const existingCandidate = await db.user.findUnique({
-        where: { email },
-        select: { id: true },
-      });
-
-      if (existingCandidate) {
+      if (session?.userId) {
         interviewCount = await db.interview.count({
           where: {
-            userId: existingCandidate.id,
+            userId: session.userId,
             status: "COMPLETED",
           },
         });
+      } else {
+        const existingCandidate = await db.user.findUnique({
+          where: { email },
+          select: { id: true },
+        });
+
+        if (existingCandidate) {
+          interviewCount = await db.interview.count({
+            where: {
+              userId: existingCandidate.id,
+              status: "COMPLETED",
+            },
+          });
+        }
       }
+    } catch (dbErr: any) {
+      console.warn("[CareerApplicationAPI] Database interview lookup notice (non-fatal):", dbErr.message);
     }
 
     const interviewVerification =
@@ -162,14 +208,45 @@ export async function POST(req: Request) {
     // 5. Generate Non-Sequential Application Reference ID
     const applicationId = generateApplicationId();
 
-    // 6. Stream to Google Sheets (or fallback local queue)
+    // 6. Persist to AuditEvent in PostgreSQL (if DB reachable)
+    try {
+      const session = await getSessionFromRequest(req).catch(() => null);
+      await db.auditEvent.create({
+        data: {
+          userId: session?.userId || null,
+          action: "INTERNSHIP_APPLICATION_SUBMITTED",
+          ipAddress: ip,
+          details: JSON.stringify({
+            applicationId,
+            email,
+            fullName: submission.personalInfo.fullName,
+            interviewCount,
+            interviewVerification,
+            roleTitle: CAREER_CONFIG.roleTitle,
+            submittedAt: new Date().toISOString(),
+          }),
+        },
+      });
+    } catch (auditErr: any) {
+      console.warn("[CareerApplicationAPI] Audit log non-fatal warning:", auditErr.message);
+    }
+
+    // 7. Stream to Google Sheets (or fallback local queue)
     const appendResult = await GoogleSheetsService.appendApplication(applicationId, submission, {
       interviewCount,
       interviewVerification,
     });
 
-    // Mark email as submitted to prevent duplicates
-    submittedEmails.add(email);
+    // Mark application as submitted for deduplication & idempotency
+    const meta: StoredApplicationMeta = {
+      applicationId,
+      submittedAt: now,
+      idempotencyKey,
+    };
+    submittedApplications.set(email, meta);
+    if (idempotencyKey) {
+      idempotencyKeyMap.set(idempotencyKey, meta);
+    }
 
     return Response.json({
       success: true,
@@ -180,15 +257,63 @@ export async function POST(req: Request) {
       message:
         interviewVerification === "VERIFIED"
           ? "Application received and interview requirement verified."
-          : "Application received. Interview verification is pending completion of 2 Veyrai interviews.",
+          : "Application received. Interview verification is pending completion of 1 Veyrai interview.",
     });
   } catch (err: any) {
     console.error("[CareerApplicationAPI] Submission error:", err);
     return Response.json(
       {
-        error: "We couldn't complete your submission right now. Your application has not been marked as submitted. Please try again.",
+        error: "We couldn't complete your submission right now. Your application has not been marked as submitted. Please try again or reach out at /contact.",
       },
       { status: 500 }
     );
+  }
+}
+
+export async function GET(req: Request) {
+  try {
+    const session = await getSessionFromRequest(req).catch(() => null);
+
+    if (!session) {
+      return Response.json({ isAuthenticated: false, applications: [] }, { status: 401 });
+    }
+
+    // If recruiter/admin, return recent applications from local storage queue
+    if (session.role === "ADMIN" || session.role === "EMPLOYER") {
+      try {
+        const dataDir = path.join(process.cwd(), ".data");
+        const filePath = path.join(dataDir, "career-applications.json");
+        if (fs.existsSync(filePath)) {
+          const raw = fs.readFileSync(filePath, "utf-8");
+          const apps = JSON.parse(raw);
+          return Response.json({
+            isAuthenticated: true,
+            role: session.role,
+            totalApplications: apps.length,
+            applications: apps.slice(-50).reverse(),
+          });
+        }
+      } catch {}
+
+      return Response.json({
+        isAuthenticated: true,
+        role: session.role,
+        totalApplications: 0,
+        applications: [],
+      });
+    }
+
+    // Candidate view: check if this candidate has an application on record
+    const userEmail = session.email.toLowerCase();
+    const existing = submittedApplications.get(userEmail);
+
+    return Response.json({
+      isAuthenticated: true,
+      hasApplied: Boolean(existing),
+      applicationId: existing?.applicationId || null,
+      submittedAt: existing ? new Date(existing.submittedAt).toISOString() : null,
+    });
+  } catch (err: any) {
+    return Response.json({ error: "Failed to retrieve application status" }, { status: 500 });
   }
 }

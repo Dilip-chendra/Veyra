@@ -57,9 +57,10 @@ export const CAREER_CONFIG = {
   experienceRequirement: "0–1 years (No professional experience required)",
   employmentType: "Internship",
   location: "Remote / Hybrid — Based on team requirements",
-  stipendDescription:
-    "Performance-based stipend — determined after the evaluation and interview process based on demonstrated technical understanding, problem-solving ability, AI knowledge, communication, and interview performance.",
-  minimumRequiredInterviews: 2,
+  stipendAmount: "₹30,000/month",
+  stipendType: "Fixed",
+  stipendDescription: "Fixed stipend of ₹30,000 per month.",
+  minimumRequiredInterviews: 1,
   maxProjects: 5,
   maxResumeSizeBytes: 5 * 1024 * 1024, // 5MB
   allowedResumeMimeTypes: [
@@ -118,7 +119,7 @@ export const SELECTION_STAGES = [
   },
   {
     stage: 6,
-    name: "Stipend Determination & Offer",
-    summary: "Selected candidates receive an internship offer with a performance-based stipend tailored to capability.",
+    name: "Internship Offer & Onboarding",
+    summary: "Selected candidates receive an internship offer with a fixed stipend of ₹30,000 per month.",
   },
 ];

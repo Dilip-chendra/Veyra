@@ -160,7 +160,7 @@ export default function CareersPage() {
               </div>
               <div>
                 <div className="text-xs text-slate-500 uppercase tracking-wider font-mono">Stipend</div>
-                <div className="text-sm font-semibold text-slate-200 mt-1">Performance-Based</div>
+                <div className="text-sm font-semibold text-slate-200 mt-1">₹30,000/month (Fixed)</div>
               </div>
               <div>
                 <div className="text-xs text-slate-500 uppercase tracking-wider font-mono">Format</div>
@@ -318,7 +318,7 @@ export default function CareersPage() {
               Ready to investigate?
             </h2>
             <p className="text-slate-300 text-sm sm:text-base max-w-2xl mx-auto leading-relaxed">
-              Complete two Veyrai interviews. Explore the system. Find what others miss. Show us how you think.
+              Complete a Veyrai interview. Explore the system. Find what others miss. Show us how you think.
             </p>
             <div className="flex flex-wrap items-center justify-center gap-4 pt-2">
               <Link

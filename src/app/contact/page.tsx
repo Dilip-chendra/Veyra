@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Sparkles, Mail, MessageSquare, Building2, Shield, ArrowRight } from "lucide-react";
 import { Footer } from "@/components/layout/Footer";
+import { ContactForm } from "@/components/contact/ContactForm";
 
 export const dynamic = "force-static";
 
@@ -94,6 +95,9 @@ export default function ContactPage() {
             );
           })}
         </div>
+
+        {/* Priority Direct Contact Form */}
+        <ContactForm />
 
         {/* Organization Information */}
         <div className="p-8 sm:p-10 rounded-3xl bg-white/[0.02] border border-white/10 space-y-4">

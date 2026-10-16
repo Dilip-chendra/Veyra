@@ -93,7 +93,7 @@ export default function InternshipDetailPage() {
             </div>
             <div>
               <div className="text-[11px] font-mono uppercase tracking-wider text-slate-500">Stipend</div>
-              <div className="text-xs sm:text-sm font-semibold text-slate-200 mt-1">Performance-Based</div>
+              <div className="text-xs sm:text-sm font-semibold text-slate-200 mt-1">₹30,000/month (Fixed)</div>
             </div>
           </div>
 
@@ -296,8 +296,8 @@ export default function InternshipDetailPage() {
               },
               {
                 step: "03",
-                title: "Complete ≥ 2 Interviews",
-                text: "Experience at least two full interviews (e.g. Technical, Live Coding, System Design, or Behavioral).",
+                title: "Complete 1 AI Interview",
+                text: "Experience at least one full interview session (e.g. Technical, Live Coding, System Design, or Behavioral).",
               },
               {
                 step: "04",
@@ -407,7 +407,7 @@ export default function InternshipDetailPage() {
           <span className="text-xs font-mono uppercase tracking-widest text-indigo-400 font-bold">
             Compensation Model
           </span>
-          <h2 className="text-xl sm:text-2xl font-bold text-white">Performance-Based Stipend</h2>
+          <h2 className="text-xl sm:text-2xl font-bold text-white">Fixed Stipend: ₹30,000 / month</h2>
           <p className="text-slate-300 text-xs sm:text-sm leading-relaxed">
             {CAREER_CONFIG.stipendDescription}
           </p>
@@ -418,7 +418,7 @@ export default function InternshipDetailPage() {
           <div className="space-y-1 text-center sm:text-left">
             <h3 className="text-xl font-bold text-white">Ready to submit your investigation?</h3>
             <p className="text-xs text-slate-300">
-              Complete your Veyrai interviews and share your insights.
+              Complete your Veyrai interview and share your insights.
             </p>
           </div>
 

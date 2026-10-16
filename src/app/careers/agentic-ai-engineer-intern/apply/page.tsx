@@ -63,14 +63,14 @@ export default function CareerApplyPage() {
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string>("");
 
-  // Eligibility state
+  // Eligibility state (1 completed interview required)
   const [eligibility, setEligibility] = useState<CareerEligibilityResult>({
     isAuthenticated: false,
     user: null,
     interviewCount: 0,
     completedInterviews: [],
     isEligible: false,
-    requiredCount: 2,
+    requiredCount: 1,
   });
 
   // Step 1: Personal Info
@@ -147,6 +147,146 @@ export default function CareerApplyPage() {
   const [resumeFileName, setResumeFileName] = useState("");
   const [consentAccurate, setConsentAccurate] = useState(false);
   const [consentProcess, setConsentProcess] = useState(false);
+  const [draftRestored, setDraftRestored] = useState(false);
+
+  // Auto-restore draft from localStorage on mount
+  useEffect(() => {
+    try {
+      const rawDraft = localStorage.getItem("veyrai_career_apply_draft_v1");
+      if (rawDraft) {
+        const draft = JSON.parse(rawDraft);
+        if (draft.fullName) setFullName(draft.fullName);
+        if (draft.email) setEmail(draft.email);
+        if (draft.phone) setPhone(draft.phone);
+        if (draft.country) setCountry(draft.country);
+        if (draft.city) setCity(draft.city);
+        if (draft.linkedInUrl) setLinkedInUrl(draft.linkedInUrl);
+        if (draft.githubUrl) setGithubUrl(draft.githubUrl);
+        if (draft.portfolioUrl) setPortfolioUrl(draft.portfolioUrl);
+        if (draft.otherProfileUrl) setOtherProfileUrl(draft.otherProfileUrl);
+        if (draft.highestEducation) setHighestEducation(draft.highestEducation);
+        if (draft.degree) setDegree(draft.degree);
+        if (draft.branch) setBranch(draft.branch);
+        if (draft.college) setCollege(draft.college);
+        if (draft.graduationYear) setGraduationYear(draft.graduationYear);
+        if (draft.currentYear) setCurrentYear(draft.currentYear);
+        if (draft.educationStatus) setEducationStatus(draft.educationStatus);
+        if (draft.cgpa) setCgpa(draft.cgpa);
+        if (draft.programmingLanguages?.length) setProgrammingLanguages(draft.programmingLanguages);
+        if (draft.aiMlConcepts?.length) setAiMlConcepts(draft.aiMlConcepts);
+        if (draft.aiTools?.length) setAiTools(draft.aiTools);
+        if (draft.familiarityLevel) setFamiliarityLevel(draft.familiarityLevel);
+        if (draft.projects?.length) setProjects(draft.projects);
+        if (draft.mostImportantProblems) setMostImportantProblems(draft.mostImportantProblems);
+        if (draft.bugsAndDefects) setBugsAndDefects(draft.bugsAndDefects);
+        if (draft.userExperience) setUserExperience(draft.userExperience);
+        if (draft.aiBehavior) setAiBehavior(draft.aiBehavior);
+        if (draft.missingFeatures) setMissingFeatures(draft.missingFeatures);
+        if (draft.agenticOpportunities) setAgenticOpportunities(draft.agenticOpportunities);
+        if (draft.technicalImprovements) setTechnicalImprovements(draft.technicalImprovements);
+        if (draft.prioritizationTop3) setPrioritizationTop3(draft.prioritizationTop3);
+        if (draft.evidenceLink) setEvidenceLink(draft.evidenceLink);
+        if (draft.evidenceNotes) setEvidenceNotes(draft.evidenceNotes);
+        if (draft.whyAgenticAi) setWhyAgenticAi(draft.whyAgenticAi);
+        if (draft.admiredAiProduct) setAdmiredAiProduct(draft.admiredAiProduct);
+        if (draft.singleImmediateImprovement) setSingleImmediateImprovement(draft.singleImmediateImprovement);
+        if (draft.difficultProblemSolved) setDifficultProblemSolved(draft.difficultProblemSolved);
+        if (draft.aiToolVerificationMethod) setAiToolVerificationMethod(draft.aiToolVerificationMethod);
+        if (draft.resumeUrl) setResumeUrl(draft.resumeUrl);
+        setDraftRestored(true);
+      }
+    } catch (e) {
+      // Non-fatal localStorage error
+    }
+  }, []);
+
+  // Auto-save draft changes to localStorage
+  useEffect(() => {
+    try {
+      const draft = {
+        fullName,
+        email,
+        phone,
+        country,
+        city,
+        linkedInUrl,
+        githubUrl,
+        portfolioUrl,
+        otherProfileUrl,
+        highestEducation,
+        degree,
+        branch,
+        college,
+        graduationYear,
+        currentYear,
+        educationStatus,
+        cgpa,
+        programmingLanguages,
+        aiMlConcepts,
+        aiTools,
+        familiarityLevel,
+        projects,
+        mostImportantProblems,
+        bugsAndDefects,
+        userExperience,
+        aiBehavior,
+        missingFeatures,
+        agenticOpportunities,
+        technicalImprovements,
+        prioritizationTop3,
+        evidenceLink,
+        evidenceNotes,
+        whyAgenticAi,
+        admiredAiProduct,
+        singleImmediateImprovement,
+        difficultProblemSolved,
+        aiToolVerificationMethod,
+        resumeUrl,
+      };
+      localStorage.setItem("veyrai_career_apply_draft_v1", JSON.stringify(draft));
+    } catch (e) {
+      // Non-fatal
+    }
+  }, [
+    fullName,
+    email,
+    phone,
+    country,
+    city,
+    linkedInUrl,
+    githubUrl,
+    portfolioUrl,
+    otherProfileUrl,
+    highestEducation,
+    degree,
+    branch,
+    college,
+    graduationYear,
+    currentYear,
+    educationStatus,
+    cgpa,
+    programmingLanguages,
+    aiMlConcepts,
+    aiTools,
+    familiarityLevel,
+    projects,
+    mostImportantProblems,
+    bugsAndDefects,
+    userExperience,
+    aiBehavior,
+    missingFeatures,
+    agenticOpportunities,
+    technicalImprovements,
+    prioritizationTop3,
+    evidenceLink,
+    evidenceNotes,
+    whyAgenticAi,
+    admiredAiProduct,
+    singleImmediateImprovement,
+    difficultProblemSolved,
+    aiToolVerificationMethod,
+    resumeUrl,
+  ]);
 
   // Fetch candidate eligibility and auto-fill profile on mount
   useEffect(() => {
@@ -238,6 +378,42 @@ export default function CareerApplyPage() {
         setErrorMessage("Please specify your branch or specialization.");
         return false;
       }
+    } else if (step === 4) {
+      for (let i = 0; i < projects.length; i++) {
+        const p = projects[i];
+        const hasAnyContent =
+          p.name.trim() ||
+          p.description.trim() ||
+          p.problemSolved.trim() ||
+          p.techStack.trim() ||
+          p.aiTechUsed.trim() ||
+          p.contribution.trim() ||
+          p.githubUrl.trim() ||
+          p.liveUrl.trim();
+
+        if (hasAnyContent) {
+          if (!p.name.trim()) {
+            setErrorMessage(`Project 0${i + 1}: Please enter the project name.`);
+            return false;
+          }
+          if (!p.problemSolved.trim()) {
+            setErrorMessage(`Project 0${i + 1}: Please specify the problem solved.`);
+            return false;
+          }
+          if (!p.description.trim()) {
+            setErrorMessage(`Project 0${i + 1}: Please enter the project description.`);
+            return false;
+          }
+          if (!p.techStack.trim()) {
+            setErrorMessage(`Project 0${i + 1}: Please specify the technologies used.`);
+            return false;
+          }
+          if (!p.contribution.trim()) {
+            setErrorMessage(`Project 0${i + 1}: Your personal contribution is required. Please explain what you personally built or engineered.`);
+            return false;
+          }
+        }
+      }
     } else if (step === 5) {
       if (!mostImportantProblems.trim() || mostImportantProblems.trim().length < 15) {
         setErrorMessage("Please describe the most important problems you found in detail (Section A).");
@@ -313,6 +489,20 @@ export default function CareerApplyPage() {
 
     const activeProjects = projects.filter((p) => p.name.trim() !== "");
 
+    // Verify each active project has personal contribution filled
+    for (let i = 0; i < activeProjects.length; i++) {
+      const p = activeProjects[i];
+      if (!p.contribution || !p.contribution.trim()) {
+        setStep(4);
+        setErrorMessage(
+          `Project 0${i + 1}: Your personal contribution is required (Step 4). Please explain what you personally built or engineered.`
+        );
+        setIsSubmitting(false);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+      }
+    }
+
     const payload = {
       personalInfo: {
         fullName: fullName.trim(),
@@ -380,13 +570,23 @@ export default function CareerApplyPage() {
         throw new Error(data.error || "Submission failed. Please review your responses.");
       }
 
+      // Clear draft on confirmed successful persistence
+      try {
+        localStorage.removeItem("veyrai_career_apply_draft_v1");
+      } catch (e) {}
+
       // Success redirect to confirmation page
       router.push(
         `/careers/application-submitted?id=${data.applicationId}&verified=${data.interviewVerification}&count=${data.interviewCount}`
       );
     } catch (err: any) {
-      setErrorMessage(err.message || "An unexpected error occurred. Please try again.");
+      const msg = err.message || "An unexpected error occurred. Please try again.";
+      setErrorMessage(msg);
+      if (msg.includes("Step 4") || msg.includes("contribution") || msg.includes("Project")) {
+        setStep(4);
+      }
       setIsSubmitting(false);
+      window.scrollTo({ top: 0, behavior: "smooth" });
     }
   };
 
@@ -445,11 +645,55 @@ export default function CareerApplyPage() {
 
         {/* Form Container */}
         <div className="p-6 sm:p-10 rounded-2xl bg-slate-900/40 border border-white/5 space-y-8">
+          {/* Draft Restored Banner */}
+          {draftRestored && !errorMessage && (
+            <div className="p-3 rounded-xl bg-indigo-950/40 border border-indigo-500/20 flex items-center justify-between text-indigo-300 text-xs">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-indigo-400" />
+                <span>Restored your saved application draft from this device.</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    localStorage.removeItem("veyrai_career_apply_draft_v1");
+                    setDraftRestored(false);
+                  } catch (e) {}
+                }}
+                className="text-[11px] text-slate-400 hover:text-slate-200 underline"
+              >
+                Clear draft
+              </button>
+            </div>
+          )}
+
           {/* Error Banner */}
           {errorMessage && (
-            <div className="p-4 rounded-xl bg-rose-950/40 border border-rose-500/30 flex items-start gap-3 text-rose-200 text-xs sm:text-sm">
-              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-              <span>{errorMessage}</span>
+            <div className="p-4 rounded-xl bg-rose-950/40 border border-rose-500/30 space-y-2 text-rose-200 text-xs sm:text-sm">
+              <div className="flex items-start gap-3">
+                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                <span className="leading-relaxed">{errorMessage}</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-4 pl-7 text-xs">
+                {(errorMessage.includes("Step 4") || errorMessage.includes("contribution") || errorMessage.includes("Project")) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStep(4);
+                      window.scrollTo({ top: 0, behavior: "smooth" });
+                    }}
+                    className="text-indigo-400 hover:text-indigo-300 font-semibold underline underline-offset-4"
+                  >
+                    Go to Step 04: Projects to edit &rarr;
+                  </button>
+                )}
+                <Link
+                  href="/contact"
+                  className="text-slate-400 hover:text-white transition-colors"
+                >
+                  Need help? Contact support
+                </Link>
+              </div>
             </div>
           )}
 
@@ -860,6 +1104,24 @@ export default function CareerApplyPage() {
                         />
                       </div>
 
+                      <div className="space-y-1.5 sm:col-span-2">
+                        <div className="flex items-center justify-between">
+                          <label className="text-xs font-medium text-slate-300">
+                            Your Personal Contribution &amp; Ownership <span className="text-indigo-400">*</span>
+                          </label>
+                          <span className="text-[11px] font-mono text-slate-500">
+                            What did you personally engineer?
+                          </span>
+                        </div>
+                        <textarea
+                          rows={3}
+                          value={proj.contribution}
+                          onChange={(e) => handleProjectChange(idx, "contribution", e.target.value)}
+                          placeholder="Describe what you specifically built or contributed (e.g. engineered the real-time audio pipeline, designed the RAG chunking layer, built the evaluation test harness)..."
+                          className="w-full px-3.5 py-2 rounded-lg bg-slate-900 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none placeholder:text-slate-600"
+                        />
+                      </div>
+
                       <div className="space-y-1.5">
                         <label className="text-xs font-medium text-slate-300">GitHub URL</label>
                         <input
@@ -898,7 +1160,7 @@ export default function CareerApplyPage() {
                 </div>
                 <h2 className="text-2xl sm:text-3xl font-bold text-white">Your Veyrai Product Investigation</h2>
                 <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                  You have used Veyrai and completed at least two interviews. Tell us what you discovered. We evaluate your depth of observation, root-cause analysis, and practical solutions.
+                  You have used Veyrai and completed your AI interview session. Tell us what you discovered. We evaluate your depth of observation, root-cause analysis, and practical solutions.
                 </p>
               </div>
 
@@ -1108,11 +1370,11 @@ export default function CareerApplyPage() {
 
                   {eligibility.isEligible ? (
                     <span className="px-2.5 py-1 rounded-full text-xs font-mono font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                      Requirement Verified (2+ Completed)
+                      Requirement Verified (1+ Completed)
                     </span>
                   ) : (
                     <span className="px-2.5 py-1 rounded-full text-xs font-mono font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20">
-                      Verification Pending ({eligibility.interviewCount}/2 Completed)
+                      Verification Pending ({eligibility.interviewCount}/1 Completed)
                     </span>
                   )}
                 </div>
@@ -1120,12 +1382,12 @@ export default function CareerApplyPage() {
                 <p className="text-xs text-slate-300 leading-relaxed">
                   {eligibility.isAuthenticated ? (
                     eligibility.isEligible ? (
-                      `Your account has completed ${eligibility.interviewCount} full Veyrai interview sessions. Your candidate observation is verified against actual production records.`
+                      `Your account has completed ${eligibility.interviewCount} full Veyrai interview session(s). Your candidate observation is verified against actual production records.`
                     ) : (
-                      `You currently have ${eligibility.interviewCount} completed interviews. You may submit your application now, and complete your remaining interview session to fulfill the full selection requirement.`
+                      `You currently have 0 completed interviews. You may submit your application now, and complete your interview session to fulfill the full selection requirement.`
                     )
                   ) : (
-                    "You are currently applying as a guest. Your completed interview sessions will be verified against your registered email address by our review team."
+                    "You are currently applying as a guest. Your completed interview session will be verified against your registered email address by our review team."
                   )}
                 </p>
 
@@ -1279,7 +1541,7 @@ export default function CareerApplyPage() {
                     className="mt-0.5 rounded border-white/20 bg-slate-900 text-indigo-600 focus:ring-indigo-500"
                   />
                   <span>
-                    I understand that completing the Veyrai interviews and submitting my product observations are part of the internship selection process.
+                    I understand that completing the Veyrai interview and submitting my product observations are part of the internship selection process.
                   </span>
                 </label>
 
