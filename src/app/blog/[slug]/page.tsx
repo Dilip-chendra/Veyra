@@ -217,7 +217,7 @@ export default async function BlogPostPage({ params }: PageProps) {
               href="/signup"
               className="inline-flex items-center gap-2 px-6 py-3 rounded-xl font-bold text-sm bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-600/30 transition-all"
             >
-              <span>Start Free Calibration (3 Credits)</span>
+              <span>Start 1 Free Interview</span>
               <ArrowRight className="w-4 h-4" />
             </Link>
             <Link

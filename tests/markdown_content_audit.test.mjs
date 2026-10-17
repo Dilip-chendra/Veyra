@@ -101,3 +101,16 @@ test("Content Audit 5: AI Mock Interview page has accurate pricing", () => {
     "ai-mock-interview must reflect current 1 Free Interview and ₹75–₹100 pricing"
   );
 });
+
+test("Content Audit 6: Blog in-article CTA matches exact free interview entitlement", () => {
+  const blogSlugPage = fs.readFileSync(path.join(ROOT, "src/app/blog/[slug]/page.tsx"), "utf8");
+
+  assert.ok(
+    !blogSlugPage.includes("3 Credits"),
+    "Blog slug page must not display obsolete '3 Credits' text"
+  );
+  assert.ok(
+    blogSlugPage.includes("Start 1 Free Interview"),
+    "Blog slug page CTA must display 'Start 1 Free Interview'"
+  );
+});
