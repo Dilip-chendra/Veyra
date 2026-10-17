@@ -203,7 +203,15 @@ export class GoogleSheetsService {
       .join("\n\n");
 
     const resumeCol = submission.resumeUrl || submission.resumeFileName || "None Provided";
-    const evidenceCol = [a.evidenceLink, a.evidenceNotes].filter(Boolean).join(" — ") || "None Provided";
+    const socialCol = submission.socialProof?.postUrl || submission.socialProof?.proofPhotoFileName
+      ? `[Social Proof: ${submission.socialProof.platform || "Social"}] Post: ${submission.socialProof.postUrl || "Link"} | Proof: ${submission.socialProof.proofPhotoFileName || "Attached"}`
+      : "";
+    const evidenceCol = [socialCol, a.evidenceLink, a.evidenceNotes].filter(Boolean).join(" — ") || "None Provided";
+
+    const verificationCol =
+      submission.socialProof?.postUrl || submission.socialProof?.proofPhotoFileName
+        ? `${interviewData.interviewVerification} (Social Media Proof)`
+        : interviewData.interviewVerification;
 
     return [
       applicationId,                                            // 1. Application ID
@@ -224,7 +232,7 @@ export class GoogleSheetsService {
       (s.aiTools || []).join(", "),                            // 16. AI Tools
       formattedProjects,                                       // 17. Projects
       String(interviewData.interviewCount),                    // 18. Interview Count
-      interviewData.interviewVerification,                     // 19. Interview Verification
+      verificationCol,                                         // 19. Interview Verification
       a.mostImportantProblems,                                 // 20. Product Problems
       a.bugsAndDefects,                                        // 21. Bugs
       a.userExperience,                                        // 22. UX Findings

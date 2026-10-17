@@ -13,6 +13,8 @@ import {
   LayoutDashboard,
   Compass,
   AlertTriangle,
+  Share2,
+  Mail,
 } from "lucide-react";
 
 function ApplicationSuccessContent() {
@@ -20,6 +22,7 @@ function ApplicationSuccessContent() {
   const applicationId = searchParams.get("id") || "VAI-2026-SUBMITTED";
   const verified = searchParams.get("verified") || "PENDING";
   const count = searchParams.get("count") || "0";
+  const method = searchParams.get("method") || "";
   const [copied, setCopied] = useState(false);
 
   const handleCopy = () => {
@@ -73,20 +76,44 @@ function ApplicationSuccessContent() {
 
           <div className="pt-2 flex items-center justify-center gap-2 text-xs">
             {verified === "VERIFIED" ? (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-mono">
-                <ShieldCheck className="w-3.5 h-3.5" />
-                <span>Interview Requirement Verified ({count} Completed)</span>
-              </span>
+              method === "SOCIAL_MEDIA_PROOF" ? (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-mono">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>Verified via Social Media Advocacy (Interview Exempted)</span>
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-mono">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>Interview Requirement Verified ({count} Completed)</span>
+                </span>
+              )
             ) : (
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/20 font-mono">
                 <AlertTriangle className="w-3.5 h-3.5" />
-                <span>Verification Status: Pending Completion of 1 Free Interview</span>
+                <span>Verification Status: Pending Completion of Interview or Social Proof</span>
               </span>
             )}
           </div>
         </div>
 
-        {/* Action Required Alert Box if interview not completed yet */}
+        {/* Verified via Social Media Proof Confirmation Banner */}
+        {verified === "VERIFIED" && method === "SOCIAL_MEDIA_PROOF" && (
+          <div className="p-6 rounded-2xl bg-emerald-950/20 border border-emerald-500/30 backdrop-blur-sm space-y-3">
+            <div className="flex items-start gap-3.5">
+              <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
+                <Share2 className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-base font-bold text-white">Application Verified via Social Media Proof</h3>
+                <p className="text-xs sm:text-sm text-emerald-200/90 leading-relaxed">
+                  Your social media post link and proof screenshot have been attached to your application file. You are <strong>exempt from taking the AI interview</strong> and your profile is now in direct engineering review for the <strong>₹30,000/month fixed stipend</strong> role.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Action Required Alert Box if neither interview nor social proof completed */}
         {verified !== "VERIFIED" && (
           <div className="p-6 sm:p-7 rounded-2xl bg-amber-950/30 border border-amber-500/30 backdrop-blur-sm space-y-4">
             <div className="flex items-start gap-3.5">
@@ -94,22 +121,48 @@ function ApplicationSuccessContent() {
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div className="space-y-1">
-                <h3 className="text-base font-bold text-white">Action Required: Complete Your Free AI Interview</h3>
+                <h3 className="text-base font-bold text-white">Action Required: Complete Your Verification</h3>
                 <p className="text-xs sm:text-sm text-amber-200/90 leading-relaxed">
-                  Your application form has been logged, but our system detected <strong className="text-white">0 completed interviews</strong> on record for your email.
-                  To complete your candidacy and qualify for shortlisting for the <strong className="text-white">₹30,000/month stipend</strong> role, please start your 1 free 10-minute evaluation session now.
+                  Your application form has been logged, but our system detected <strong className="text-white">0 completed interviews</strong> and no attached social media proof for your email.
+                  To complete your candidacy and qualify for shortlisting for the <strong className="text-white">₹30,000/month stipend</strong> role, please complete either of the two pathways below:
                 </p>
               </div>
             </div>
 
-            <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-              <Link
-                href="/interviews/new?role=Agentic+AI+Engineer+Intern"
-                className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-gradient-to-r from-amber-500 to-indigo-600 hover:from-amber-400 hover:to-indigo-500 text-white font-bold text-xs sm:text-sm transition-all shadow-lg shadow-amber-500/20"
-              >
-                <Video className="w-4 h-4" />
-                <span>Start Your 10-Min Free AI Interview Now &rarr;</span>
-              </Link>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+              <div className="p-4 rounded-xl bg-slate-900/80 border border-white/10 space-y-3">
+                <div className="flex items-center gap-2 text-white font-semibold text-xs font-mono uppercase">
+                  <Video className="w-4 h-4 text-indigo-400" />
+                  <span>Pathway 1: AI Interview</span>
+                </div>
+                <p className="text-xs text-slate-300">
+                  Take 1 free 10-minute AI interview on Veyrai using your application email.
+                </p>
+                <Link
+                  href="/interviews/new?role=Agentic+AI+Engineer+Intern"
+                  className="inline-flex items-center justify-center gap-1.5 w-full py-2.5 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs transition-all shadow-md shadow-indigo-600/20"
+                >
+                  <Video className="w-3.5 h-3.5" />
+                  <span>Start 10-Min Free Interview &rarr;</span>
+                </Link>
+              </div>
+
+              <div className="p-4 rounded-xl bg-slate-900/80 border border-white/10 space-y-3">
+                <div className="flex items-center gap-2 text-white font-semibold text-xs font-mono uppercase">
+                  <Share2 className="w-4 h-4 text-emerald-400" />
+                  <span>Pathway 2: Social Media Post</span>
+                </div>
+                <p className="text-xs text-slate-300">
+                  Post about Veyrai (https://veyrai.world) on LinkedIn or X and email the post link &amp; proof screenshot to us:
+                </p>
+                <a
+                  href={`mailto:founder@veyrai.world,dilip.madagari@gmail.com?subject=Internship%20Social%20Media%20Proof%20-%20${applicationId}&body=Hello%20Veyrai%20Team%2C%0A%0AHere%20is%20my%20social%20media%20proof%20for%20Application%20Reference%20ID%3A%20${applicationId}%0A%0APost%20URL%3A%20%0A%0APlease%20find%20attached%20my%20proof%20screenshot.%0A%0AThank%20you!`}
+                  className="inline-flex items-center justify-center gap-1.5 w-full py-2.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs transition-all shadow-md shadow-emerald-600/20"
+                >
+                  <Mail className="w-3.5 h-3.5" />
+                  <span>Email Social Proof Link &rarr;</span>
+                </a>
+              </div>
             </div>
           </div>
         )}

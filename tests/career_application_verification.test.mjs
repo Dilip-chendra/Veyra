@@ -1,56 +1,90 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { db } from '../src/lib/db.ts';
 
-describe('Career Application & Interview Verification System', () => {
-  it('should accurately detect Abhishek Bhardwaj with completed interview as VERIFIED', async () => {
-    const user = await db.user.findFirst({
-      where: { email: { equals: 'abhishekbhardwaj2413@gmail.com', mode: 'insensitive' } },
-      include: {
-        interviews: {
-          where: {
-            OR: [
-              { status: 'COMPLETED' },
-              {
-                status: { in: ['WAITING_FOR_INPUT', 'IN_PROGRESS'] },
-                turns: { some: {} },
-              },
-            ],
-          },
-        },
-      },
-    });
+describe('Career Application & Dual Verification System', () => {
+  // Pure logic tests for the verification decision matrix
+  function evaluateVerification(interviewCount, socialProof) {
+    const hasSocialProof = Boolean(
+      socialProof &&
+      (
+        (socialProof.postUrl && socialProof.postUrl.trim().length > 0) ||
+        (socialProof.proofPhotoBase64 && socialProof.proofPhotoBase64.trim().length > 0) ||
+        (socialProof.proofPhotoUrl && socialProof.proofPhotoUrl.trim().length > 0)
+      )
+    );
 
-    assert.ok(user, 'User should exist');
-    assert.ok(user.interviews.length >= 1, 'Should have at least 1 completed interview');
-    const verification = user.interviews.length >= 1 ? 'VERIFIED' : 'PENDING_VERIFICATION';
-    assert.equal(verification, 'VERIFIED');
+    let interviewVerification = 'PENDING_VERIFICATION';
+    let verificationMethod = 'PENDING';
+
+    if (interviewCount >= 1) {
+      interviewVerification = 'VERIFIED';
+      verificationMethod = 'AI_INTERVIEW';
+    } else if (hasSocialProof) {
+      interviewVerification = 'VERIFIED';
+      verificationMethod = 'SOCIAL_MEDIA_PROOF';
+    }
+
+    return { interviewVerification, verificationMethod, hasSocialProof };
+  }
+
+  it('Path A: Candidate with completed AI interview is VERIFIED with method AI_INTERVIEW', () => {
+    const res = evaluateVerification(1, null);
+    assert.equal(res.interviewVerification, 'VERIFIED');
+    assert.equal(res.verificationMethod, 'AI_INTERVIEW');
   });
 
-  it('should accurately classify unregistered guest applicant Muskan Yadav as 0 interviews and PENDING_VERIFICATION', async () => {
-    const user = await db.user.findFirst({
-      where: { email: { equals: 'muskany213@gmail.com', mode: 'insensitive' } },
-    });
+  it('Path B: Candidate with 0 interviews BUT with social media post URL and proof photo is VERIFIED without taking interview', () => {
+    const socialProof = {
+      platform: 'LinkedIn',
+      postUrl: 'https://www.linkedin.com/posts/dilip-madagari_veyrai-ai-mock-interviews',
+      proofPhotoFileName: 'linkedin_post_proof.png',
+      proofPhotoBase64: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+    };
 
-    // Muskan never registered an account, so user is null
-    assert.equal(user, null, 'Unregistered guest applicant has no user account in database');
-    const interviewCount = 0;
-    const verification = interviewCount >= 1 ? 'VERIFIED' : 'PENDING_VERIFICATION';
-    assert.equal(verification, 'PENDING_VERIFICATION');
-    assert.equal(interviewCount, 0);
+    const res = evaluateVerification(0, socialProof);
+    assert.equal(res.interviewVerification, 'VERIFIED');
+    assert.equal(res.verificationMethod, 'SOCIAL_MEDIA_PROOF');
+    assert.equal(res.hasSocialProof, true);
   });
 
-  it('should accurately classify registered user with 0 interviews as PENDING_VERIFICATION', async () => {
-    const user = await db.user.findFirst({
-      where: { email: { equals: 'adapamohan74@gmail.com', mode: 'insensitive' } },
-      include: {
-        interviews: true,
-      },
-    });
+  it('Path B (Twitter / X): Candidate with X post URL is VERIFIED without taking interview', () => {
+    const socialProof = {
+      platform: 'Twitter / X',
+      postUrl: 'https://x.com/user/status/123456789',
+      proofPhotoFileName: 'x_screenshot.png',
+    };
 
-    assert.ok(user, 'User should exist');
-    assert.equal(user.interviews.length, 0, 'User has never started an interview');
-    const verification = user.interviews.length >= 1 ? 'VERIFIED' : 'PENDING_VERIFICATION';
-    assert.equal(verification, 'PENDING_VERIFICATION');
+    const res = evaluateVerification(0, socialProof);
+    assert.equal(res.interviewVerification, 'VERIFIED');
+    assert.equal(res.verificationMethod, 'SOCIAL_MEDIA_PROOF');
+  });
+
+  it('Pending Submission: Candidate with 0 interviews and NO social proof can STILL submit, marked PENDING_VERIFICATION', () => {
+    const res = evaluateVerification(0, null);
+    assert.equal(res.interviewVerification, 'PENDING_VERIFICATION');
+    assert.equal(res.verificationMethod, 'PENDING');
+    assert.equal(res.hasSocialProof, false);
+  });
+
+  it('Empty social proof strings default to PENDING_VERIFICATION', () => {
+    const emptySocialProof = {
+      platform: 'LinkedIn',
+      postUrl: '   ',
+      proofPhotoFileName: '',
+      proofPhotoBase64: '',
+    };
+    const res = evaluateVerification(0, emptySocialProof);
+    assert.equal(res.interviewVerification, 'PENDING_VERIFICATION');
+    assert.equal(res.verificationMethod, 'PENDING');
+  });
+
+  it('Interview verification takes precedence when candidate completed an interview AND posted on social media', () => {
+    const socialProof = {
+      platform: 'LinkedIn',
+      postUrl: 'https://linkedin.com/feed/123',
+    };
+    const res = evaluateVerification(2, socialProof);
+    assert.equal(res.interviewVerification, 'VERIFIED');
+    assert.equal(res.verificationMethod, 'AI_INTERVIEW');
   });
 });

@@ -61,6 +61,14 @@ export interface ThoughtQuestions {
   aiToolVerificationMethod: string;
 }
 
+export interface SocialProofSubmission {
+  platform?: string; // "LinkedIn" | "Twitter / X" | "Instagram" | "YouTube" | "Reddit" | "Other"
+  postUrl?: string; // URL of public social media post
+  proofPhotoUrl?: string; // Image link or host URL
+  proofPhotoFileName?: string; // Uploaded screenshot file name
+  proofPhotoBase64?: string; // Base64 data URI of the proof screenshot
+}
+
 export interface CareerApplicationSubmission {
   personalInfo: PersonalInfo;
   education: EducationInfo;
@@ -68,6 +76,7 @@ export interface CareerApplicationSubmission {
   projects: ProjectEntry[];
   productAnalysis: ProductAnalysis;
   thoughtQuestions: ThoughtQuestions;
+  socialProof?: SocialProofSubmission;
   resumeUrl?: string;
   resumeFileName?: string;
   resumeBase64?: string;

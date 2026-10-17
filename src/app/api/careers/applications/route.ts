@@ -84,6 +84,15 @@ const applicationSchema = z.object({
     difficultProblemSolved: z.string().trim().min(5, "Please share a difficult problem you solved"),
     aiToolVerificationMethod: z.string().trim().min(5, "Please explain how you verify AI outputs"),
   }),
+  socialProof: z
+    .object({
+      platform: z.string().trim().optional().or(z.literal("")),
+      postUrl: z.string().trim().optional().or(z.literal("")),
+      proofPhotoUrl: z.string().trim().optional().or(z.literal("")),
+      proofPhotoFileName: z.string().trim().optional().or(z.literal("")),
+      proofPhotoBase64: z.string().trim().optional().or(z.literal("")),
+    })
+    .optional(),
   resumeUrl: z.string().trim().optional().or(z.literal("")),
   resumeFileName: z.string().trim().optional().or(z.literal("")),
   resumeBase64: z.string().trim().optional().or(z.literal("")),
@@ -251,8 +260,27 @@ export async function POST(req: Request) {
       accountMatchDetails = `Database query lookup notice: ${dbErr.message}`;
     }
 
-    const interviewVerification =
-      interviewCount >= CAREER_CONFIG.minimumRequiredInterviews ? "VERIFIED" : "PENDING_VERIFICATION";
+    // 4. Verify Completed Interviews OR Social Media Proof
+    const hasSocialProof = Boolean(
+      submission.socialProof &&
+      (
+        (submission.socialProof.postUrl && submission.socialProof.postUrl.trim().length > 0) ||
+        (submission.socialProof.proofPhotoBase64 && submission.socialProof.proofPhotoBase64.trim().length > 0) ||
+        (submission.socialProof.proofPhotoUrl && submission.socialProof.proofPhotoUrl.trim().length > 0)
+      )
+    );
+
+    let interviewVerification: "VERIFIED" | "PENDING_VERIFICATION" = "PENDING_VERIFICATION";
+    let verificationMethod: "AI_INTERVIEW" | "SOCIAL_MEDIA_PROOF" | "PENDING" = "PENDING";
+
+    if (interviewCount >= CAREER_CONFIG.minimumRequiredInterviews) {
+      interviewVerification = "VERIFIED";
+      verificationMethod = "AI_INTERVIEW";
+    } else if (hasSocialProof) {
+      // User directive: Candidate can submit social media post and proof screenshot to get accepted without taking interview
+      interviewVerification = "VERIFIED";
+      verificationMethod = "SOCIAL_MEDIA_PROOF";
+    }
 
     // 5. Generate Non-Sequential Application Reference ID
     const applicationId = generateApplicationId();
@@ -271,6 +299,17 @@ export async function POST(req: Request) {
             fullName: submission.personalInfo.fullName,
             interviewCount,
             interviewVerification,
+            verificationMethod,
+            socialProof: submission.socialProof
+              ? {
+                  platform: submission.socialProof.platform,
+                  postUrl: submission.socialProof.postUrl,
+                  hasProofPhoto: Boolean(
+                    submission.socialProof.proofPhotoBase64 || submission.socialProof.proofPhotoUrl
+                  ),
+                  proofPhotoFileName: submission.socialProof.proofPhotoFileName,
+                }
+              : null,
             accountMatchDetails,
             roleTitle: CAREER_CONFIG.roleTitle,
             submittedAt: new Date().toISOString(),
@@ -307,10 +346,14 @@ export async function POST(req: Request) {
           CONTACT_CONFIG.secondaryEmail,
         ];
 
-        const verificationExplanation =
-          interviewVerification === "VERIFIED"
-            ? `✓ VERIFIED: Candidate has completed ${interviewCount} interview session(s) on Veyrai. Profile is ready for engineering review.`
-            : `⚠️ PENDING VERIFICATION: Candidate has completed 0 interviews on Veyrai. An automated reminder with direct interview link has been dispatched to ${email}.`;
+        let verificationExplanation = "";
+        if (verificationMethod === "AI_INTERVIEW") {
+          verificationExplanation = `✓ VERIFIED via AI Interview: Candidate completed ${interviewCount} interview session(s) on Veyrai. Profile is ready for engineering review.`;
+        } else if (verificationMethod === "SOCIAL_MEDIA_PROOF") {
+          verificationExplanation = `✓ VERIFIED via Social Media Proof: Candidate submitted public post proof on ${submission.socialProof?.platform || "Social Media"} (Post URL: ${submission.socialProof?.postUrl || "Provided"}, Screenshot: ${submission.socialProof?.proofPhotoFileName || "Attached"}). Accepted without requiring AI interview.`;
+        } else {
+          verificationExplanation = `⚠️ PENDING VERIFICATION: Candidate has completed 0 interviews and attached no social media proof. An automated reminder with direct links has been dispatched to ${email}.`;
+        }
 
         const adminEmailBody = `New Agentic AI Engineer Intern Application Received:
 
@@ -319,8 +362,8 @@ Candidate: ${submission.personalInfo.fullName} <${email}>
 Phone: ${submission.personalInfo.phone}
 Location: ${submission.personalInfo.city}, ${submission.personalInfo.country}
 Education: ${submission.education.highestEducation} in ${submission.education.branch} (${submission.education.college}, ${submission.education.graduationYear})
-Verification Status: ${interviewVerification} (${interviewCount} interviews completed)
-Account Details: ${accountMatchDetails}
+Verification Status: ${interviewVerification} (Method: ${verificationMethod}, ${interviewCount} interviews)
+${submission.socialProof?.postUrl ? `Social Post URL: ${submission.socialProof.postUrl}\nSocial Platform: ${submission.socialProof.platform || "Social Media"}\n` : ""}Account Details: ${accountMatchDetails}
 Stipend: ₹30,000 / month (Fixed)
 Timestamp: ${new Date().toISOString()}
 
@@ -354,42 +397,51 @@ ${verificationExplanation}
           const candidateSubject =
             interviewVerification === "VERIFIED"
               ? `[Veyrai] Application Received & Verified: Agentic AI Engineer Intern (${applicationId})`
-              : `[Veyrai] Application Received (${applicationId}) — Next Step: Take Your Free AI Interview`;
+              : `[Veyrai] Application Received (${applicationId}) — Next Step: Verify Your Application`;
 
-          const candidateBody =
-            interviewVerification === "VERIFIED"
-              ? `Hi ${submission.personalInfo.fullName},
+          let candidateBody = "";
+          if (interviewVerification === "VERIFIED") {
+            const pathwayNote =
+              verificationMethod === "SOCIAL_MEDIA_PROOF"
+                ? `Exempted from AI interview requirement via verified Social Media Post on ${submission.socialProof?.platform || "Social Media"}`
+                : `${interviewCount} completed AI interview session on record`;
+
+            candidateBody = `Hi ${submission.personalInfo.fullName},
 
 Thank you for applying for the Agentic AI Engineer Intern position (₹30,000/month stipend) at Veyrai!
 
 Application Reference ID: ${applicationId}
-Status: VERIFIED (${interviewCount} completed interview session on record)
+Status: VERIFIED (${pathwayNote})
 
-We have verified your completed AI interview session and your complete application submission. Our engineering review team is now assessing your product investigation, defect findings, and system proposals.
+We have verified your candidate submission. Our engineering review team is now assessing your product investigation, defect findings, and system proposals.
 
 If your profile is shortlisted, our leadership team will reach out to you directly for the next round.
 
 Best regards,
 Veyrai Engineering Team
-https://veyrai.world`
-              : `Hi ${submission.personalInfo.fullName},
+https://veyrai.world`;
+          } else {
+            candidateBody = `Hi ${submission.personalInfo.fullName},
 
 Thank you for submitting your application for the Agentic AI Engineer Intern position (₹30,000/month stipend) at Veyrai!
 
 Application Reference ID: ${applicationId}
-Status: PENDING VERIFICATION (0 completed interviews on record)
+Status: PENDING VERIFICATION
 
 ACTION REQUIRED TO COMPLETE YOUR CANDIDACY:
-To complete your evaluation and qualify for shortlisting, you must take at least 1 free AI interview session on Veyrai so our review team can evaluate your firsthand product experience.
+To complete your evaluation and qualify for shortlisting for the ₹30,000/month stipend role, choose ONE of these two easy verification options:
 
-👉 Click here to start your free 10-minute AI interview now:
-${appUrl}/interviews/new?role=Agentic+AI+Engineer+Intern
+Option 1 (Fastest): Complete 1 free 10-minute AI interview session on Veyrai:
+👉 ${appUrl}/interviews/new?role=Agentic+AI+Engineer+Intern
 
-Once you complete your session, our system will automatically verify your application.
+Option 2: Post about Veyrai on social media (LinkedIn, Twitter/X, Instagram, etc.) and email us your post link and screenshot proof to founder@veyrai.world or dilip.madagari@gmail.com with your Reference ID ${applicationId}.
+
+Once received, our team will accept your application without requiring an interview!
 
 Best regards,
 Veyrai Engineering Team
 https://veyrai.world`;
+          }
 
           await fetch("https://api.resend.com/emails", {
             method: "POST",
@@ -418,10 +470,13 @@ https://veyrai.world`;
       sink: appendResult.sink,
       interviewCount,
       interviewVerification,
+      verificationMethod,
       message:
         interviewVerification === "VERIFIED"
-          ? "Application received and interview requirement verified."
-          : "Application received. Interview verification is pending completion of 1 Veyrai interview.",
+          ? verificationMethod === "SOCIAL_MEDIA_PROOF"
+            ? "Application received and verified via social media advocacy proof."
+            : "Application received and interview requirement verified."
+          : "Application received. Verification is pending completion of 1 Veyrai interview or social media proof submission.",
     });
   } catch (err: any) {
     console.error("[CareerApplicationAPI] Submission error:", err);

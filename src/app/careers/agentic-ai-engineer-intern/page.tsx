@@ -296,8 +296,8 @@ export default function InternshipDetailPage() {
               },
               {
                 step: "03",
-                title: "Complete 1 AI Interview",
-                text: "Experience at least one full interview session (e.g. Technical, Live Coding, System Design, or Behavioral).",
+                title: "Complete 1 Interview or Social Post",
+                text: "Experience at least one free AI interview session, OR post about Veyrai on LinkedIn/X with proof photo to get accepted without an interview.",
               },
               {
                 step: "04",

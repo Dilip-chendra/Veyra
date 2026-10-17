@@ -82,18 +82,19 @@ const DDL_STATEMENTS = [
  * Executes raw idempotent DDL once per application process.
  */
 export async function ensureDatabaseSchema(): Promise<void> {
-  if (globalForPrisma.hasEnsuredSchema) return;
+  if (globalForPrisma.hasEnsuredSchema || process.env.SKIP_DB_ENSURE_SCHEMA === "true") return;
+  globalForPrisma.hasEnsuredSchema = true;
 
   try {
     for (const statement of DDL_STATEMENTS) {
       await db.$executeRawUnsafe(statement);
     }
-    globalForPrisma.hasEnsuredSchema = true;
   } catch (err: any) {
     console.warn("[DB Self-Healing Schema Warning]:", err?.message);
-    globalForPrisma.hasEnsuredSchema = false;
   }
 }
 
-// Fire asynchronously on first import
-ensureDatabaseSchema().catch(() => {});
+// Fire asynchronously on first import unless explicitly skipped
+if (process.env.SKIP_DB_ENSURE_SCHEMA !== "true") {
+  ensureDatabaseSchema().catch(() => {});
+}
