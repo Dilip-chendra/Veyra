@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -25,6 +25,9 @@ import {
   Workflow,
   AlertCircle,
   Video,
+  RefreshCw,
+  ExternalLink,
+  AlertTriangle,
 } from "lucide-react";
 import { CareerEligibilityResult } from "@/types/careers";
 
@@ -288,9 +291,13 @@ export default function CareerApplyPage() {
     resumeUrl,
   ]);
 
-  // Fetch candidate eligibility and auto-fill profile on mount
-  useEffect(() => {
-    fetch("/api/careers/eligibility")
+  const [isCheckingEligibility, setIsCheckingEligibility] = useState<boolean>(false);
+
+  const refreshEligibility = useCallback((emailToCheck?: string) => {
+    setIsCheckingEligibility(true);
+    const targetEmail = (emailToCheck || email || "").trim();
+    const query = targetEmail ? `?email=${encodeURIComponent(targetEmail)}` : "";
+    fetch(`/api/careers/eligibility${query}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data: CareerEligibilityResult | null) => {
         if (data) {
@@ -299,8 +306,16 @@ export default function CareerApplyPage() {
           if (data.user?.email && !email) setEmail(data.user.email);
         }
       })
-      .catch(() => {});
-  }, []);
+      .catch(() => {})
+      .finally(() => {
+        setIsCheckingEligibility(false);
+      });
+  }, [email, fullName]);
+
+  // Fetch candidate eligibility and auto-fill profile on mount
+  useEffect(() => {
+    refreshEligibility();
+  }, [refreshEligibility]);
 
   const handleToggleArray = (arr: string[], item: string, setter: (val: string[]) => void) => {
     if (arr.includes(item)) {
@@ -470,6 +485,9 @@ export default function CareerApplyPage() {
 
   const handleNext = () => {
     if (validateCurrentStep()) {
+      if (step === 1 || step === 5) {
+        refreshEligibility(email);
+      }
       setStep((prev) => Math.min(prev + 1, 6));
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
@@ -725,6 +743,11 @@ export default function CareerApplyPage() {
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
+                    onBlur={() => {
+                      if (email && email.includes("@")) {
+                        refreshEligibility(email);
+                      }
+                    }}
                     placeholder="alex@example.com"
                     className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/80 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none"
                   />
@@ -1361,55 +1384,125 @@ export default function CareerApplyPage() {
               </div>
 
               {/* Interview Verification Activity Card */}
-              <div className="p-6 rounded-2xl bg-slate-950/80 border border-white/10 space-y-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Video className="w-4 h-4 text-indigo-400" />
-                    <h3 className="text-sm font-semibold text-white">Veyrai Interview Activity Check</h3>
+              <div
+                className={`p-6 rounded-2xl border space-y-4 transition-all ${
+                  eligibility.isEligible
+                    ? "bg-emerald-950/20 border-emerald-500/30"
+                    : "bg-amber-950/20 border-amber-500/30"
+                }`}
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <div
+                      className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+                        eligibility.isEligible
+                          ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
+                          : "bg-amber-500/10 text-amber-400 border border-amber-500/20"
+                      }`}
+                    >
+                      <Video className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-bold text-white">Veyrai Interview Requirement Check</h3>
+                      <p className="text-[11px] text-slate-400">
+                        {eligibility.isEligible
+                          ? "Candidate activity confirmed in production records"
+                          : "Minimum 1 completed AI interview required for prioritized shortlisting"}
+                      </p>
+                    </div>
                   </div>
 
-                  {eligibility.isEligible ? (
-                    <span className="px-2.5 py-1 rounded-full text-xs font-mono font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                      Requirement Verified (1+ Completed)
-                    </span>
-                  ) : (
-                    <span className="px-2.5 py-1 rounded-full text-xs font-mono font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20">
-                      Verification Pending ({eligibility.interviewCount}/1 Completed)
-                    </span>
-                  )}
+                  <div className="flex items-center gap-2">
+                    {eligibility.isEligible ? (
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>Verified ({eligibility.interviewCount} Completed)</span>
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                        <AlertTriangle className="w-3.5 h-3.5" />
+                        <span>Verification Pending (0/1 Completed)</span>
+                      </span>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => refreshEligibility(email)}
+                      disabled={isCheckingEligibility}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border border-white/10 text-xs font-medium transition-all disabled:opacity-50"
+                      title="Re-check interview records"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${isCheckingEligibility ? "animate-spin text-indigo-400" : ""}`} />
+                      <span className="hidden sm:inline">Refresh</span>
+                    </button>
+                  </div>
                 </div>
 
-                <p className="text-xs text-slate-300 leading-relaxed">
-                  {eligibility.isAuthenticated ? (
-                    eligibility.isEligible ? (
-                      `Your account has completed ${eligibility.interviewCount} full Veyrai interview session(s). Your candidate observation is verified against actual production records.`
-                    ) : (
-                      `You currently have 0 completed interviews. You may submit your application now, and complete your interview session to fulfill the full selection requirement.`
-                    )
-                  ) : (
-                    "You are currently applying as a guest. Your completed interview session will be verified against your registered email address by our review team."
-                  )}
-                </p>
+                {eligibility.isEligible ? (
+                  <div className="space-y-3">
+                    <p className="text-xs text-emerald-200/90 leading-relaxed">
+                      ✓ Your account has completed <strong>{eligibility.interviewCount}</strong> full Veyrai interview session(s). Your application will be submitted with <strong>VERIFIED</strong> status and routed directly to leadership review.
+                    </p>
 
-                {eligibility.completedInterviews.length > 0 && (
-                  <div className="pt-2 border-t border-white/5 space-y-2">
-                    <span className="text-[11px] font-mono uppercase text-slate-500 font-bold">
-                      Completed Sessions on Record:
-                    </span>
-                    <div className="space-y-1.5">
-                      {eligibility.completedInterviews.map((int) => (
-                        <div
-                          key={int.id}
-                          className="flex items-center justify-between text-xs p-2 rounded bg-slate-900 border border-white/5"
-                        >
-                          <span className="text-slate-200 font-medium">
-                            {int.title} ({int.interviewType})
-                          </span>
-                          <span className="text-slate-400 font-mono text-[11px]">
-                            {int.completedAt ? new Date(int.completedAt).toLocaleDateString() : "Completed"}
-                          </span>
+                    {eligibility.completedInterviews.length > 0 && (
+                      <div className="pt-2 border-t border-emerald-500/20 space-y-2">
+                        <span className="text-[11px] font-mono uppercase text-emerald-400/80 font-bold">
+                          Verified Sessions on Record:
+                        </span>
+                        <div className="space-y-1.5">
+                          {eligibility.completedInterviews.map((int) => (
+                            <div
+                              key={int.id}
+                              className="flex items-center justify-between text-xs p-2.5 rounded-xl bg-slate-900/80 border border-emerald-500/10"
+                            >
+                              <span className="text-slate-200 font-medium">
+                                {int.title} ({int.interviewType})
+                              </span>
+                              <span className="text-emerald-400 font-mono text-[11px]">
+                                {int.completedAt ? new Date(int.completedAt).toLocaleDateString() : "Verified"}
+                              </span>
+                            </div>
+                          ))}
                         </div>
-                      ))}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    <p className="text-xs text-amber-200/90 leading-relaxed">
+                      To qualify for the <strong>Agentic AI Engineer Intern (₹30,000/month stipend)</strong> role, you must experience our platform firsthand by taking at least 1 free AI interview session. Our review team evaluates your product analysis against your recorded interview activity.
+                    </p>
+
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-1">
+                      <a
+                        href="/interviews/new?role=Agentic+AI+Engineer+Intern"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-indigo-500 hover:from-indigo-500 hover:to-indigo-400 text-white font-semibold text-xs transition-all shadow-md hover:shadow-indigo-500/20"
+                      >
+                        <Video className="w-4 h-4" />
+                        <span>Start Free AI Interview (10–15 Mins)</span>
+                        <ExternalLink className="w-3.5 h-3.5 opacity-80" />
+                      </a>
+
+                      <button
+                        type="button"
+                        onClick={() => refreshEligibility(email)}
+                        disabled={isCheckingEligibility}
+                        className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border border-white/10 text-xs font-semibold transition-all disabled:opacity-50"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${isCheckingEligibility ? "animate-spin text-indigo-400" : ""}`} />
+                        <span>I Just Finished — Verify Status</span>
+                      </button>
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-slate-900/60 border border-white/5 text-[11px] text-slate-400 leading-relaxed space-y-1">
+                      <p>
+                        💡 <strong>Your application draft is automatically saved on this device.</strong> Clicking the interview link opens in a new tab so you won&apos;t lose any typed answers. After completing your interview, return to this tab and click &quot;Verify Status&quot;.
+                      </p>
+                      <p className="text-slate-500">
+                        Note: You may submit now, but your application will be marked as &quot;Verification Pending&quot; until your interview is completed.
+                      </p>
                     </div>
                   </div>
                 )}
@@ -1586,24 +1679,44 @@ export default function CareerApplyPage() {
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             ) : (
-              <button
-                type="button"
-                onClick={handleSubmit}
-                disabled={isSubmitting}
-                className="inline-flex items-center gap-2 px-7 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs sm:text-sm font-semibold text-white transition-all shadow-lg shadow-indigo-600/30 disabled:opacity-50"
-              >
-                {isSubmitting ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Submitting Application...</span>
-                  </>
-                ) : (
-                  <>
-                    <Send className="w-4 h-4" />
-                    <span>Submit Internship Application</span>
-                  </>
+              <div className="flex flex-col items-end gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleSubmit}
+                  disabled={isSubmitting}
+                  className={`inline-flex items-center gap-2 px-7 py-3 rounded-xl text-xs sm:text-sm font-semibold text-white transition-all shadow-lg disabled:opacity-50 ${
+                    eligibility.isEligible
+                      ? "bg-gradient-to-r from-emerald-600 to-indigo-600 hover:from-emerald-500 hover:to-indigo-500 shadow-emerald-600/30"
+                      : "bg-indigo-600 hover:bg-indigo-500 shadow-indigo-600/30"
+                  }`}
+                >
+                  {isSubmitting ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Submitting Application...</span>
+                    </>
+                  ) : (
+                    <>
+                      {eligibility.isEligible ? (
+                        <>
+                          <CheckCircle2 className="w-4 h-4 text-emerald-300" />
+                          <span>Submit Verified Application</span>
+                        </>
+                      ) : (
+                        <>
+                          <Send className="w-4 h-4" />
+                          <span>Submit Application (Verification Pending)</span>
+                        </>
+                      )}
+                    </>
+                  )}
+                </button>
+                {!eligibility.isEligible && (
+                  <span className="text-[11px] text-amber-400/80 font-mono">
+                    ⚠️ Application will submit as &apos;Verification Pending&apos; until 1 interview is taken
+                  </span>
                 )}
-              </button>
+              </div>
             )}
           </div>
         </div>

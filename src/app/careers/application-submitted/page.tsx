@@ -12,6 +12,7 @@ import {
   Video,
   LayoutDashboard,
   Compass,
+  AlertTriangle,
 } from "lucide-react";
 
 function ApplicationSuccessContent() {
@@ -74,15 +75,44 @@ function ApplicationSuccessContent() {
             {verified === "VERIFIED" ? (
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-mono">
                 <ShieldCheck className="w-3.5 h-3.5" />
-                <span>Interview Requirement Verified</span>
+                <span>Interview Requirement Verified ({count} Completed)</span>
               </span>
             ) : (
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/20 font-mono">
-                <span>Verification Status: Pending Completion of 1 Interview</span>
+                <AlertTriangle className="w-3.5 h-3.5" />
+                <span>Verification Status: Pending Completion of 1 Free Interview</span>
               </span>
             )}
           </div>
         </div>
+
+        {/* Action Required Alert Box if interview not completed yet */}
+        {verified !== "VERIFIED" && (
+          <div className="p-6 sm:p-7 rounded-2xl bg-amber-950/30 border border-amber-500/30 backdrop-blur-sm space-y-4">
+            <div className="flex items-start gap-3.5">
+              <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-base font-bold text-white">Action Required: Complete Your Free AI Interview</h3>
+                <p className="text-xs sm:text-sm text-amber-200/90 leading-relaxed">
+                  Your application form has been logged, but our system detected <strong className="text-white">0 completed interviews</strong> on record for your email.
+                  To complete your candidacy and qualify for shortlisting for the <strong className="text-white">₹30,000/month stipend</strong> role, please start your 1 free 10-minute evaluation session now.
+                </p>
+              </div>
+            </div>
+
+            <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+              <Link
+                href="/interviews/new?role=Agentic+AI+Engineer+Intern"
+                className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-gradient-to-r from-amber-500 to-indigo-600 hover:from-amber-400 hover:to-indigo-500 text-white font-bold text-xs sm:text-sm transition-all shadow-lg shadow-amber-500/20"
+              >
+                <Video className="w-4 h-4" />
+                <span>Start Your 10-Min Free AI Interview Now &rarr;</span>
+              </Link>
+            </div>
+          </div>
+        )}
 
         {/* What Happens Next */}
         <div className="p-6 sm:p-8 rounded-2xl bg-slate-950/60 border border-white/5 space-y-5">

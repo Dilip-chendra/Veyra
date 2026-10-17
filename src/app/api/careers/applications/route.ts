@@ -174,33 +174,81 @@ export async function POST(req: Request) {
 
     // 4. Verify Completed Interviews in Database (with resilient try/catch fallback)
     let interviewCount = 0;
+    let accountMatchDetails = "";
     try {
       const session = await getSessionFromRequest(req).catch(() => null);
+      const candidateUserIds = new Set<string>();
 
       if (session?.userId) {
-        interviewCount = await db.interview.count({
+        candidateUserIds.add(session.userId);
+      }
+
+      const normalizedEmail = email.trim().toLowerCase();
+      const existingCandidate = await db.user.findFirst({
+        where: {
+          email: { equals: normalizedEmail, mode: "insensitive" },
+        },
+        select: { id: true, email: true },
+      });
+
+      if (existingCandidate) {
+        candidateUserIds.add(existingCandidate.id);
+      }
+
+      if (candidateUserIds.size > 0) {
+        const userIdsArray = Array.from(candidateUserIds);
+
+        // Find completed or actively conducted interviews with recorded turns/answers
+        const candidateInterviews = await db.interview.findMany({
           where: {
-            userId: session.userId,
-            status: "COMPLETED",
+            userId: { in: userIdsArray },
+            OR: [
+              { status: "COMPLETED" },
+              {
+                status: { in: ["WAITING_FOR_INPUT", "IN_PROGRESS"] },
+                turns: { some: {} },
+              },
+              {
+                status: { in: ["WAITING_FOR_INPUT", "IN_PROGRESS"] },
+                answers: { some: {} },
+              },
+            ],
+          },
+          select: {
+            id: true,
+            status: true,
+            completedAt: true,
+            _count: { select: { turns: true, answers: true } },
           },
         });
-      } else {
-        const existingCandidate = await db.user.findUnique({
-          where: { email },
-          select: { id: true },
-        });
 
-        if (existingCandidate) {
-          interviewCount = await db.interview.count({
-            where: {
-              userId: existingCandidate.id,
-              status: "COMPLETED",
-            },
-          });
+        // Auto-finalize any sessions that had conversational turns but were left unfinalized
+        for (const iv of candidateInterviews) {
+          if (iv.status !== "COMPLETED" && (iv._count.turns > 0 || iv._count.answers > 0)) {
+            try {
+              await db.interview.update({
+                where: { id: iv.id },
+                data: {
+                  status: "COMPLETED",
+                  completedAt: iv.completedAt || new Date(),
+                },
+              });
+            } catch (e: any) {
+              console.warn("[CareerApplicationAPI] Non-fatal interview auto-finalize notice:", e.message);
+            }
+          }
         }
+
+        interviewCount = candidateInterviews.length;
+        accountMatchDetails = existingCandidate
+          ? `Registered user account confirmed (${existingCandidate.id})`
+          : `Authenticated session confirmed (${session?.userId})`;
+      } else {
+        accountMatchDetails = `Unregistered guest application — no Veyrai user account found for ${normalizedEmail}`;
       }
     } catch (dbErr: any) {
       console.warn("[CareerApplicationAPI] Database interview lookup notice (non-fatal):", dbErr.message);
+      accountMatchDetails = `Database query lookup notice: ${dbErr.message}`;
     }
 
     const interviewVerification =
@@ -223,6 +271,7 @@ export async function POST(req: Request) {
             fullName: submission.personalInfo.fullName,
             interviewCount,
             interviewVerification,
+            accountMatchDetails,
             roleTitle: CAREER_CONFIG.roleTitle,
             submittedAt: new Date().toISOString(),
           }),
@@ -249,7 +298,7 @@ export async function POST(req: Request) {
       idempotencyKeyMap.set(idempotencyKey, meta);
     }
 
-    // 8. Transactional notification to approved leadership emails (if Resend configured)
+    // 8. Transactional notification to approved leadership emails & applicant (if Resend configured)
     if (process.env.RESEND_API_KEY) {
       try {
         const fromAddress = process.env.EMAIL_FROM?.trim() || "Veyrai <onboarding@resend.dev>";
@@ -258,6 +307,27 @@ export async function POST(req: Request) {
           CONTACT_CONFIG.secondaryEmail,
         ];
 
+        const verificationExplanation =
+          interviewVerification === "VERIFIED"
+            ? `✓ VERIFIED: Candidate has completed ${interviewCount} interview session(s) on Veyrai. Profile is ready for engineering review.`
+            : `⚠️ PENDING VERIFICATION: Candidate has completed 0 interviews on Veyrai. An automated reminder with direct interview link has been dispatched to ${email}.`;
+
+        const adminEmailBody = `New Agentic AI Engineer Intern Application Received:
+
+Reference ID: ${applicationId}
+Candidate: ${submission.personalInfo.fullName} <${email}>
+Phone: ${submission.personalInfo.phone}
+Location: ${submission.personalInfo.city}, ${submission.personalInfo.country}
+Education: ${submission.education.highestEducation} in ${submission.education.branch} (${submission.education.college}, ${submission.education.graduationYear})
+Verification Status: ${interviewVerification} (${interviewCount} interviews completed)
+Account Details: ${accountMatchDetails}
+Stipend: ₹30,000 / month (Fixed)
+Timestamp: ${new Date().toISOString()}
+
+${verificationExplanation}
+`;
+
+        // Send to leadership
         for (const recipient of recipients) {
           try {
             await fetch("https://api.resend.com/emails", {
@@ -269,13 +339,73 @@ export async function POST(req: Request) {
               body: JSON.stringify({
                 from: fromAddress,
                 to: [recipient],
-                subject: `[Veyrai Intern Application] ${submission.personalInfo.fullName} (${applicationId})`,
-                text: `New Agentic AI Engineer Intern Application Received:\n\nReference ID: ${applicationId}\nCandidate: ${submission.personalInfo.fullName} <${email}>\nPhone: ${submission.personalInfo.phone}\nLocation: ${submission.personalInfo.city}, ${submission.personalInfo.country}\nEducation: ${submission.education.highestEducation} in ${submission.education.branch} (${submission.education.college}, ${submission.education.graduationYear})\nVerification: ${interviewVerification} (${interviewCount} interviews completed)\nTimestamp: ${new Date().toISOString()}`,
+                subject: `[Veyrai Intern Application] ${submission.personalInfo.fullName} (${applicationId}) - ${interviewVerification}`,
+                text: adminEmailBody,
               }),
             }).catch((dispErr) => console.warn(`[CareerApplicationAPI] Dispatch to ${recipient} notice:`, dispErr.message));
           } catch (dispErr: any) {
             console.warn(`[CareerApplicationAPI] Non-fatal notification error for ${recipient}:`, dispErr.message);
           }
+        }
+
+        // Send confirmation and next-steps guidance directly to applicant
+        try {
+          const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://veyrai.world";
+          const candidateSubject =
+            interviewVerification === "VERIFIED"
+              ? `[Veyrai] Application Received & Verified: Agentic AI Engineer Intern (${applicationId})`
+              : `[Veyrai] Application Received (${applicationId}) — Next Step: Take Your Free AI Interview`;
+
+          const candidateBody =
+            interviewVerification === "VERIFIED"
+              ? `Hi ${submission.personalInfo.fullName},
+
+Thank you for applying for the Agentic AI Engineer Intern position (₹30,000/month stipend) at Veyrai!
+
+Application Reference ID: ${applicationId}
+Status: VERIFIED (${interviewCount} completed interview session on record)
+
+We have verified your completed AI interview session and your complete application submission. Our engineering review team is now assessing your product investigation, defect findings, and system proposals.
+
+If your profile is shortlisted, our leadership team will reach out to you directly for the next round.
+
+Best regards,
+Veyrai Engineering Team
+https://veyrai.world`
+              : `Hi ${submission.personalInfo.fullName},
+
+Thank you for submitting your application for the Agentic AI Engineer Intern position (₹30,000/month stipend) at Veyrai!
+
+Application Reference ID: ${applicationId}
+Status: PENDING VERIFICATION (0 completed interviews on record)
+
+ACTION REQUIRED TO COMPLETE YOUR CANDIDACY:
+To complete your evaluation and qualify for shortlisting, you must take at least 1 free AI interview session on Veyrai so our review team can evaluate your firsthand product experience.
+
+👉 Click here to start your free 10-minute AI interview now:
+${appUrl}/interviews/new?role=Agentic+AI+Engineer+Intern
+
+Once you complete your session, our system will automatically verify your application.
+
+Best regards,
+Veyrai Engineering Team
+https://veyrai.world`;
+
+          await fetch("https://api.resend.com/emails", {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              from: fromAddress,
+              to: [email],
+              subject: candidateSubject,
+              text: candidateBody,
+            }),
+          }).catch((cErr) => console.warn("[CareerApplicationAPI] Candidate email dispatch notice:", cErr.message));
+        } catch (cOuterErr: any) {
+          console.warn("[CareerApplicationAPI] Candidate email notification notice:", cOuterErr.message);
         }
       } catch (err: any) {
         console.warn("[CareerApplicationAPI] Email dispatch outer notice:", err.message);
