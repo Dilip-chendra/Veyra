@@ -6,6 +6,7 @@ import { Clock, ArrowLeft, ArrowRight, User, Calendar, BookOpen, Sparkles, Check
 import { BLOG_POSTS, type BlogPost } from "@/lib/data/blogPosts";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { Footer } from "@/components/layout/Footer";
+import { MarkdownRenderer } from "@/components/ui/MarkdownRenderer";
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -192,101 +193,11 @@ export default async function BlogPostPage({ params }: PageProps) {
         )}
 
         {/* Article Body Content */}
-        <article className="prose prose-invert prose-slate max-w-none space-y-6 text-slate-300 leading-relaxed text-base font-normal">
-          {post.content.split("\n\n").map((block, idx) => {
-            const trimmed = block.trim();
-            if (!trimmed) return null;
-
-            if (trimmed.startsWith("### ")) {
-              const headingText = trimmed.replace("### ", "");
-              const idMatch = post.tableOfContents.find(t => headingText.includes(t.title.split(": ")[1] || t.title));
-              const id = idMatch?.id;
-              return (
-                <h3 key={idx} id={id} className="text-2xl font-bold text-white pt-6 pb-2 tracking-tight">
-                  {headingText}
-                </h3>
-              );
-            }
-
-            if (trimmed.startsWith("#### ")) {
-              return (
-                <h4 key={idx} className="text-lg font-semibold text-indigo-200 pt-4 pb-1">
-                  {trimmed.replace("#### ", "")}
-                </h4>
-              );
-            }
-
-            if (trimmed.startsWith("- ")) {
-              const items = trimmed.split("\n").filter(l => l.startsWith("- "));
-              return (
-                <ul key={idx} className="space-y-2 pl-4 list-disc marker:text-indigo-400">
-                  {items.map((item, i) => (
-                    <li key={i} className="text-slate-300">
-                      {item.replace("- ", "")}
-                    </li>
-                  ))}
-                </ul>
-              );
-            }
-
-            if (trimmed.startsWith("1. ")) {
-              const items = trimmed.split("\n").filter(l => /^\d+\.\s/.test(l));
-              return (
-                <ol key={idx} className="space-y-2 pl-4 list-decimal marker:text-indigo-400">
-                  {items.map((item, i) => (
-                    <li key={i} className="text-slate-300">
-                      {item.replace(/^\d+\.\s/, "")}
-                    </li>
-                  ))}
-                </ol>
-              );
-            }
-
-            if (trimmed.startsWith("> ")) {
-              return (
-                <blockquote key={idx} className="pl-4 border-l-2 border-indigo-500 italic text-slate-200 bg-white/[0.02] py-2 rounded-r-lg">
-                  {trimmed.replace(/^>\s*/gm, "")}
-                </blockquote>
-              );
-            }
-
-            if (trimmed.startsWith("| ")) {
-              // Table block
-              const lines = trimmed.split("\n").filter(Boolean);
-              if (lines.length >= 3) {
-                const headerCells = lines[0].split("|").slice(1, -1).map(c => c.trim());
-                const rows = lines.slice(2).map(r => r.split("|").slice(1, -1).map(c => c.trim()));
-                return (
-                  <div key={idx} className="overflow-x-auto my-6 rounded-xl border border-white/10">
-                    <table className="w-full text-left text-xs sm:text-sm">
-                      <thead className="bg-white/5 border-b border-white/10 text-slate-300 font-mono">
-                        <tr>
-                          {headerCells.map((h, i) => (
-                            <th key={i} className="p-3 font-semibold">{h}</th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-white/5">
-                        {rows.map((row, rIdx) => (
-                          <tr key={rIdx} className="hover:bg-white/[0.02]">
-                            {row.map((cell, cIdx) => (
-                              <td key={cIdx} className="p-3 text-slate-300">{cell}</td>
-                            ))}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                );
-              }
-            }
-
-            return (
-              <p key={idx} className="text-slate-300 leading-relaxed">
-                {trimmed}
-              </p>
-            );
-          })}
+        <article className="max-w-none">
+          <MarkdownRenderer
+            content={post.content}
+            tableOfContents={post.tableOfContents}
+          />
         </article>
 
         {/* Contextual In-Article Call to Action Banner */}

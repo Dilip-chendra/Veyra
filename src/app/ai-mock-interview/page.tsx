@@ -173,7 +173,7 @@ export default function AiMockInterviewPage() {
                 <tr>
                   <td className="p-4 font-semibold text-white">Cost per Session</td>
                   <td className="p-4 text-slate-400">$150 – $300 USD</td>
-                  <td className="p-4 text-indigo-200 font-medium">Free trial (3 sessions) / ₹95 (~$1.15)</td>
+                  <td className="p-4 text-indigo-200 font-medium">1 Free Interview / From ₹75–₹100 per session</td>
                 </tr>
                 <tr>
                   <td className="p-4 font-semibold text-white">Availability</td>

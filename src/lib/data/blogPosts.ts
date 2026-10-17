@@ -301,7 +301,7 @@ Conversely, autonomous AI interviewers provide instantaneous availability, unifo
 
 | Feature | Human Paid Mock (Pramp / Interviewing.io) | Veyrai Autonomous Voice Interviewer |
 | :--- | :--- | :--- |
-| **Cost Per Session** | $150 – $350 USD | Free trial (3 sessions) / ₹95 (~$1.15 USD) per session |
+| **Cost Per Session** | $150 – $350 USD | 1 Free Interview / From ₹75–₹100 (~$0.90–$1.20 USD) per session |
 | **Availability** | Requires 24h – 72h advance booking | Instant, 24/7 on-demand execution |
 | **Turn Latency** | Natural human speech | Sub-200ms real-time Cartesia voice streaming |
 | **Feedback Delivery** | Written notes delivered 12–24h later | Instant diagnostic dossier with transcript timestamps |
@@ -988,7 +988,7 @@ Achieving sub-200ms voice turn-taking is therefore not merely a technical benchm
 
 ### 2. The Sub-200ms Voice Streaming Pipeline
 
-How does Veyrai achieve instantaneous voice response times? By dismantling the traditional sequential batch pipeline (Record $\\rightarrow$ Transcribe $\\rightarrow$ LLM Generate $\\rightarrow$ Synthesize $\\rightarrow$ Play) in favor of **bidirectional streaming pipelines**:
+How does Veyrai achieve instantaneous voice response times? By dismantling the traditional sequential batch pipeline (Record → Transcribe → LLM Generate → Synthesize → Play) in favor of **bidirectional streaming pipelines**:
 
 1. **Streaming Audio Input**: Raw PCM audio is streamed over WebSockets in 40ms packets.
 2. **First-Token Streaming LLM**: Rather than waiting for the complete response to generate, the LLM streams tokens immediately.

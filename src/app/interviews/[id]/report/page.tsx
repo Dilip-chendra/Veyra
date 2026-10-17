@@ -16,8 +16,10 @@ import {
   MessageSquare,
   Sparkles,
   BookOpen,
+  X,
 } from "lucide-react";
 import jsPDF from "jspdf";
+import { MarkdownRenderer, renderInlineContent } from "@/components/ui/MarkdownRenderer";
 
 export default function InterviewReportPage() {
   const params = useParams();
@@ -26,6 +28,7 @@ export default function InterviewReportPage() {
   const [report, setReport] = useState<any>(null);
   const [interview, setInterview] = useState<any>(null);
   const [trainingPlan, setTrainingPlan] = useState<any>(null);
+  const [selectedExercise, setSelectedExercise] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -176,9 +179,9 @@ export default function InterviewReportPage() {
       {/* Overall Assessment Summary */}
       <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-3 shadow-xl">
         <h2 className="text-sm font-bold uppercase tracking-wider text-indigo-400">Summary Findings</h2>
-        <p className="text-xs sm:text-sm text-slate-200 leading-relaxed font-normal">
-          {report.overallSummary}
-        </p>
+        <div className="text-xs sm:text-sm text-slate-200 leading-relaxed font-normal">
+          {renderInlineContent(report.overallSummary || "")}
+        </div>
         <div className="text-[11px] text-slate-500 italic pt-2 border-t border-slate-800">
           <strong>Methodology:</strong> {report.methodology}
         </div>
@@ -229,14 +232,14 @@ export default function InterviewReportPage() {
           <Brain className="w-4 h-4 text-indigo-400" />
           <span>Why Did I Struggle? Pattern Analysis</span>
         </h3>
-        <p className="text-xs text-slate-300 leading-relaxed">
-          {prob.tradeoffReasoning} {comm.clarity}
-        </p>
+        <div className="text-xs text-slate-300 leading-relaxed">
+          {renderInlineContent(`${prob.tradeoffReasoning || ""} ${comm.clarity || ""}`)}
+        </div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
           {recommendations.map((rec: string, idx: number) => (
             <div key={idx} className="p-3 rounded-xl bg-slate-900 border border-indigo-900/40 text-xs text-slate-300 space-y-1">
               <span className="font-bold text-indigo-400 font-mono">0{idx + 1}.</span>
-              <p className="text-[11px] text-slate-300 leading-relaxed">{rec}</p>
+              <div className="text-[11px] text-slate-300 leading-relaxed">{renderInlineContent(rec)}</div>
             </div>
           ))}
         </div>
@@ -284,13 +287,80 @@ export default function InterviewReportPage() {
           </div>
           <p className="text-xs text-slate-400">{trainingPlan.summary}</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-2">
-            {(trainingPlan.exercises || []).map((ex: any, idx: number) => (
-              <div key={idx} className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-2 text-xs">
-                <div className="text-[10px] font-mono font-bold text-purple-400 uppercase">{ex.exerciseType.replace("_", " ")}</div>
-                <div className="font-bold text-slate-200">{ex.title}</div>
-                <p className="text-[11px] text-slate-400 line-clamp-3">{ex.content}</p>
+            {(trainingPlan.exercises || []).map((ex: any, idx: number) => {
+              const cleanSnippet = (ex.content || "")
+                .replace(/^###\s+[^\n]+\n+/gm, "")
+                .replace(/###\s+/g, "")
+                .replace(/\*\*/g, "")
+                .replace(/`+/g, "")
+                .replace(/\n+/g, " ")
+                .trim();
+
+              return (
+                <div
+                  key={idx}
+                  className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-2 text-xs flex flex-col justify-between hover:border-purple-500/40 transition-colors"
+                >
+                  <div className="space-y-1.5">
+                    <div className="text-[10px] font-mono font-bold text-purple-400 uppercase">
+                      {ex.exerciseType.replace("_", " ")}
+                    </div>
+                    <div className="font-bold text-slate-200">{ex.title}</div>
+                    <p className="text-[11px] text-slate-400 line-clamp-3 leading-relaxed">
+                      {cleanSnippet}
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => setSelectedExercise(ex)}
+                    className="pt-2 text-[11px] text-indigo-400 hover:text-indigo-300 font-semibold flex items-center gap-1 transition-colors text-left"
+                  >
+                    <span>View Module Details</span>
+                    <ArrowRight className="w-3 h-3" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Exercise Modal Detail Viewer */}
+      {selectedExercise && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fadeIn">
+          <div className="bg-[#08090f] border border-white/10 rounded-3xl max-w-2xl w-full max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
+            {/* Modal Header */}
+            <div className="p-6 border-b border-white/10 flex items-start justify-between gap-4 bg-white/[0.02]">
+              <div className="space-y-1.5">
+                <span className="px-2.5 py-0.5 rounded-full bg-purple-500/10 border border-purple-500/20 text-purple-300 text-[10px] font-mono uppercase font-bold">
+                  {selectedExercise.exerciseType.replace("_", " ")}
+                </span>
+                <h3 className="text-lg font-bold text-white tracking-tight">
+                  {selectedExercise.title}
+                </h3>
               </div>
-            ))}
+              <button
+                onClick={() => setSelectedExercise(null)}
+                className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+                title="Close"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Modal Body with MarkdownRenderer */}
+            <div className="p-6 overflow-y-auto space-y-4">
+              <MarkdownRenderer content={selectedExercise.content} />
+            </div>
+
+            {/* Modal Footer */}
+            <div className="p-4 border-t border-white/10 flex items-center justify-end bg-white/[0.02]">
+              <button
+                onClick={() => setSelectedExercise(null)}
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold transition-colors"
+              >
+                Done Reading
+              </button>
+            </div>
           </div>
         </div>
       )}
