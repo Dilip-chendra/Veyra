@@ -71,9 +71,10 @@ export default function CareerApplyPage() {
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string>("");
 
-  // Eligibility state (1 completed interview required)
+  // Eligibility state (Profile creation and social proof required)
   const [eligibility, setEligibility] = useState<CareerEligibilityResult>({
     isAuthenticated: false,
+    hasProfile: false,
     user: null,
     interviewCount: 0,
     completedInterviews: [],
@@ -525,6 +526,18 @@ Check it out if you're preparing for tech interviews: https://veyrai.world
         return false;
       }
     } else if (step === 6) {
+      if (!eligibility.hasProfile) {
+        setErrorMessage(
+          "Mandatory requirement: Candidate profile required. Please create an account on Veyrai with your application email before submitting."
+        );
+        return false;
+      }
+      if (!socialPostUrl.trim() || socialPostUrl.trim().length < 5) {
+        setErrorMessage(
+          "Mandatory requirement: Social media post link required. Please share a public post about Veyrai (LinkedIn, Twitter / X, Instagram, etc.) and provide the post URL."
+        );
+        return false;
+      }
       if (!whyAgenticAi.trim() || !admiredAiProduct.trim() || !singleImmediateImprovement.trim()) {
         setErrorMessage("Please answer all thought questions before submitting.");
         return false;
@@ -564,6 +577,20 @@ Check it out if you're preparing for tech interviews: https://veyrai.world
   const handleSubmit = async () => {
     if (!validateCurrentStep()) return;
 
+    if (!eligibility.hasProfile) {
+      setErrorMessage(
+        "Mandatory requirement: Candidate profile required. Please create an account on Veyrai with your application email before submitting."
+      );
+      return;
+    }
+
+    if (!socialPostUrl.trim() || socialPostUrl.trim().length < 5) {
+      setErrorMessage(
+        "Mandatory requirement: Social media post link required. Please share a post about Veyrai and provide the public URL."
+      );
+      return;
+    }
+
     setIsSubmitting(true);
     setErrorMessage("");
 
@@ -583,19 +610,12 @@ Check it out if you're preparing for tech interviews: https://veyrai.world
       }
     }
 
-    const hasSocialProofInput = Boolean(
-      (socialPostUrl && socialPostUrl.trim().length > 0) ||
-      (socialProofBase64 && socialProofBase64.trim().length > 0)
-    );
-
-    const socialProofPayload = hasSocialProofInput
-      ? {
-          platform: socialPlatform,
-          postUrl: socialPostUrl.trim() || undefined,
-          proofPhotoFileName: socialProofFileName || undefined,
-          proofPhotoBase64: socialProofBase64 || undefined,
-        }
-      : undefined;
+    const socialProofPayload = {
+      platform: socialPlatform,
+      postUrl: socialPostUrl.trim(),
+      proofPhotoFileName: socialProofFileName || undefined,
+      proofPhotoBase64: socialProofBase64 || undefined,
+    };
 
     const payload = {
       personalInfo: {
@@ -815,7 +835,20 @@ Check it out if you're preparing for tech interviews: https://veyrai.world
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-slate-300">Email Address *</label>
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-medium text-slate-300">Email Address *</label>
+                    {email && email.includes("@") && (
+                      <span className="text-[10px] font-mono">
+                        {isCheckingEligibility ? (
+                          <span className="text-slate-400">Verifying account...</span>
+                        ) : eligibility.hasProfile ? (
+                          <span className="text-emerald-400 font-semibold">✓ Veyrai Profile Found</span>
+                        ) : (
+                          <span className="text-amber-400 font-semibold">⚠️ Profile Not Found</span>
+                        )}
+                      </span>
+                    )}
+                  </div>
                   <input
                     type="email"
                     value={email}
@@ -828,6 +861,31 @@ Check it out if you're preparing for tech interviews: https://veyrai.world
                     placeholder="alex@example.com"
                     className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/80 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none"
                   />
+                  {email && email.includes("@") && !isCheckingEligibility && !eligibility.hasProfile && (
+                    <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-200/90 space-y-1.5">
+                      <p>
+                        ⚠️ <strong>Profile creation is mandatory:</strong> No Veyrai account was found for <span className="text-white font-mono">{email}</span>. You must create an account on Veyrai before submitting your internship application.
+                      </p>
+                      <div className="flex items-center gap-3 pt-0.5">
+                        <a
+                          href={`/signup?email=${encodeURIComponent(email)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-400 hover:text-indigo-300 underline underline-offset-2"
+                        >
+                          <span>Sign Up / Create Profile on Veyrai (1 min)</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => refreshEligibility(email)}
+                          className="text-xs text-slate-400 hover:text-white underline"
+                        >
+                          I Signed Up — Recheck
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <div className="space-y-1.5">
@@ -1460,322 +1518,297 @@ Check it out if you're preparing for tech interviews: https://veyrai.world
                 </p>
               </div>
 
-              {/* Verification Pathway Card (Interview OR Social Media Advocacy) */}
-              {(() => {
-                const hasSocialProofAttached = Boolean(
-                  socialPostUrl.trim().length > 0 || socialProofBase64.length > 0
-                );
-                const isCardVerified = eligibility.isEligible || hasSocialProofAttached;
-
-                return (
-                  <div
-                    className={`p-6 rounded-2xl border space-y-5 transition-all ${
-                      isCardVerified
-                        ? "bg-emerald-950/20 border-emerald-500/30"
-                        : "bg-amber-950/20 border-amber-500/30"
-                    }`}
-                  >
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="flex items-center gap-2.5">
-                        <div
-                          className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
-                            isCardVerified
-                              ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
-                              : "bg-amber-500/10 text-amber-400 border border-amber-500/20"
-                          }`}
-                        >
-                          {eligibility.isEligible ? (
-                            <Video className="w-4 h-4" />
-                          ) : hasSocialProofAttached ? (
-                            <Share2 className="w-4 h-4" />
-                          ) : (
-                            <AlertTriangle className="w-4 h-4" />
-                          )}
-                        </div>
-                        <div>
-                          <h3 className="text-sm font-bold text-white">Application Verification Check</h3>
-                          <p className="text-[11px] text-slate-400">
-                            {eligibility.isEligible
-                              ? "Interview requirement verified in production records"
-                              : hasSocialProofAttached
-                              ? "Social media advocacy proof attached — verified without taking interview"
-                              : "Choose either pathway below to get your application VERIFIED"}
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-2">
-                        {eligibility.isEligible ? (
-                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>Interview Verified ({eligibility.interviewCount})</span>
-                          </span>
-                        ) : hasSocialProofAttached ? (
-                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>Social Proof Attached</span>
-                          </span>
+              {/* Verification & Requirements Checklist */}
+              <div className="space-y-4">
+                {/* Gate 1: Mandatory Veyrai Profile */}
+                <div
+                  className={`p-5 rounded-2xl border transition-all ${
+                    eligibility.hasProfile
+                      ? "bg-emerald-950/20 border-emerald-500/30"
+                      : "bg-amber-950/25 border-amber-500/30"
+                  }`}
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div
+                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                          eligibility.hasProfile
+                            ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
+                            : "bg-amber-500/10 text-amber-400 border border-amber-500/20"
+                        }`}
+                      >
+                        {eligibility.hasProfile ? (
+                          <CheckCircle2 className="w-5 h-5" />
                         ) : (
-                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20">
-                            <AlertTriangle className="w-3.5 h-3.5" />
-                            <span>Verification Pending</span>
-                          </span>
+                          <AlertTriangle className="w-5 h-5" />
                         )}
-
-                        <button
-                          type="button"
-                          onClick={() => refreshEligibility(email)}
-                          disabled={isCheckingEligibility}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border border-white/10 text-xs font-medium transition-all disabled:opacity-50"
-                          title="Re-check interview records"
-                        >
-                          <RefreshCw className={`w-3.5 h-3.5 ${isCheckingEligibility ? "animate-spin text-indigo-400" : ""}`} />
-                          <span className="hidden sm:inline">Refresh</span>
-                        </button>
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded font-bold bg-white/5 border border-white/10 text-slate-300">
+                            Gate 01 • Mandatory
+                          </span>
+                          <h3 className="text-sm font-bold text-white">Veyrai Candidate Profile</h3>
+                        </div>
+                        <p className="text-xs text-slate-400 mt-0.5">
+                          {eligibility.hasProfile
+                            ? `Registered account confirmed for ${email}. Profile verified.`
+                            : `No registered account found for ${email}. You must sign up to submit.`}
+                        </p>
                       </div>
                     </div>
 
-                    {eligibility.isEligible ? (
-                      <div className="space-y-3">
-                        <p className="text-xs text-emerald-200/90 leading-relaxed">
-                          ✓ Your account has completed <strong>{eligibility.interviewCount}</strong> full Veyrai interview session(s). Your application will be submitted with <strong>VERIFIED</strong> status and routed directly to leadership review.
-                        </p>
+                    <div className="flex items-center gap-2">
+                      {eligibility.hasProfile ? (
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>Profile Verified</span>
+                        </span>
+                      ) : (
+                        <div className="flex items-center gap-2">
+                          <a
+                            href={`/signup?email=${encodeURIComponent(email)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition-all shadow-md"
+                          >
+                            <span>Create Profile Now</span>
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => refreshEligibility(email)}
+                            disabled={isCheckingEligibility}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 border border-white/10 text-xs font-medium transition-all"
+                            title="Re-check registration"
+                          >
+                            <RefreshCw className={`w-3.5 h-3.5 ${isCheckingEligibility ? "animate-spin text-amber-400" : ""}`} />
+                            <span className="hidden sm:inline">Refresh</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
 
-                        {eligibility.completedInterviews.length > 0 && (
-                          <div className="pt-2 border-t border-emerald-500/20 space-y-2">
-                            <span className="text-[11px] font-mono uppercase text-emerald-400/80 font-bold">
-                              Verified Sessions on Record:
+                {/* Gate 2: Mandatory Social Media Advocacy Post & Proof */}
+                <div
+                  className={`p-5 rounded-2xl border transition-all ${
+                    socialPostUrl.trim().length >= 5
+                      ? "bg-emerald-950/20 border-emerald-500/30"
+                      : "bg-slate-900/60 border-white/10"
+                  }`}
+                >
+                  <div className="space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <div
+                          className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                            socialPostUrl.trim().length >= 5
+                              ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
+                              : "bg-indigo-500/10 text-indigo-400 border border-indigo-500/20"
+                          }`}
+                        >
+                          <Share2 className="w-5 h-5" />
+                        </div>
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded font-bold bg-white/5 border border-white/10 text-slate-300">
+                              Gate 02 • Mandatory
                             </span>
-                            <div className="space-y-1.5">
-                              {eligibility.completedInterviews.map((int) => (
-                                <div
-                                  key={int.id}
-                                  className="flex items-center justify-between text-xs p-2.5 rounded-xl bg-slate-900/80 border border-emerald-500/10"
-                                >
-                                  <span className="text-slate-200 font-medium">
-                                    {int.title} ({int.interviewType})
-                                  </span>
-                                  <span className="text-emerald-400 font-mono text-[11px]">
-                                    {int.completedAt ? new Date(int.completedAt).toLocaleDateString() : "Verified"}
-                                  </span>
-                                </div>
-                              ))}
-                            </div>
+                            <h3 className="text-sm font-bold text-white">Social Media Post &amp; Proof Screenshot</h3>
                           </div>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="space-y-4">
-                        <div className="p-3 rounded-xl bg-slate-900/60 border border-white/10 text-xs text-slate-300 leading-relaxed">
-                          To qualify for the <strong>Agentic AI Engineer Intern (₹30,000/month fixed stipend)</strong> role, you can complete verification via either of the <strong>two pathways</strong> below. If you submit social media proof, you are accepted <strong>without taking an AI interview</strong>!
-                        </div>
-
-                        {/* Pathway Tabs */}
-                        <div className="grid grid-cols-2 gap-2 p-1 bg-slate-950/80 rounded-xl border border-white/10">
-                          <button
-                            type="button"
-                            onClick={() => setVerificationPathway("INTERVIEW")}
-                            className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-xs font-semibold transition-all ${
-                              verificationPathway === "INTERVIEW"
-                                ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/30"
-                                : "text-slate-400 hover:text-slate-200 hover:bg-slate-900"
-                            }`}
-                          >
-                            <Video className="w-3.5 h-3.5" />
-                            <span>Path A: AI Interview</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => setVerificationPathway("SOCIAL_PROOF")}
-                            className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-xs font-semibold transition-all ${
-                              verificationPathway === "SOCIAL_PROOF"
-                                ? "bg-gradient-to-r from-emerald-600 to-indigo-600 text-white shadow-md shadow-emerald-600/30"
-                                : "text-slate-400 hover:text-slate-200 hover:bg-slate-900"
-                            }`}
-                          >
-                            <Share2 className="w-3.5 h-3.5" />
-                            <span>Path B: Social Media Proof (Skip Interview)</span>
-                          </button>
-                        </div>
-
-                        {/* Path A Content */}
-                        {verificationPathway === "INTERVIEW" && (
-                          <div className="space-y-3.5 p-4 rounded-xl bg-slate-900/40 border border-white/5">
-                            <div className="space-y-1">
-                              <h4 className="text-xs font-bold text-white uppercase tracking-wider font-mono">
-                                Option A: Complete 1 Free AI Interview (10–15 mins)
-                              </h4>
-                              <p className="text-xs text-slate-300 leading-relaxed">
-                                Take one free mock interview on Veyrai using your application email. Our engineering team evaluates your product analysis alongside your recorded interview activity.
-                              </p>
-                            </div>
-
-                            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-1">
-                              <a
-                                href="/interviews/new?role=Agentic+AI+Engineer+Intern"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-indigo-500 hover:from-indigo-500 hover:to-indigo-400 text-white font-semibold text-xs transition-all shadow-md hover:shadow-indigo-500/20"
-                              >
-                                <Video className="w-4 h-4" />
-                                <span>Start Free AI Interview (10–15 Mins)</span>
-                                <ExternalLink className="w-3.5 h-3.5 opacity-80" />
-                              </a>
-
-                              <button
-                                type="button"
-                                onClick={() => refreshEligibility(email)}
-                                disabled={isCheckingEligibility}
-                                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border border-white/10 text-xs font-semibold transition-all disabled:opacity-50"
-                              >
-                                <RefreshCw className={`w-3.5 h-3.5 ${isCheckingEligibility ? "animate-spin text-indigo-400" : ""}`} />
-                                <span>I Just Finished — Verify Status</span>
-                              </button>
-                            </div>
-
-                            <p className="text-[11px] text-slate-500">
-                              💡 Your draft is auto-saved. The interview link opens in a new tab. After completing, return here and click &quot;Verify Status&quot;.
-                            </p>
-                          </div>
-                        )}
-
-                        {/* Path B Content */}
-                        {verificationPathway === "SOCIAL_PROOF" && (
-                          <div className="space-y-4 p-4 rounded-xl bg-slate-900/40 border border-emerald-500/20">
-                            <div className="space-y-1">
-                              <div className="flex items-center gap-2">
-                                <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                                  No Interview Required
-                                </span>
-                                <h4 className="text-xs font-bold text-white uppercase tracking-wider font-mono">
-                                  Option B: Post About Veyrai &amp; Upload Proof
-                                </h4>
-                              </div>
-                              <p className="text-xs text-slate-300 leading-relaxed">
-                                Share a post about Veyrai (https://veyrai.world) on LinkedIn, Twitter / X, Instagram, or YouTube, and submit the public post link + screenshot proof photo below. We will accept your application with <strong>VERIFIED</strong> status without requiring you to take an AI interview!
-                              </p>
-                            </div>
-
-                            {/* Copy Post Template Helper */}
-                            <div className="p-3 rounded-xl bg-slate-950/70 border border-white/10 space-y-2">
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-[11px] font-mono uppercase text-indigo-300 font-semibold">
-                                  1-Click Post Template Idea:
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={copyPostTemplate}
-                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-600/30 hover:bg-indigo-600 text-indigo-200 hover:text-white text-[11px] font-medium transition-all border border-indigo-500/30"
-                                >
-                                  {isCopiedPostTemplate ? (
-                                    <>
-                                      <Check className="w-3.5 h-3.5 text-emerald-400" />
-                                      <span className="text-emerald-300">Copied to Clipboard!</span>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <Copy className="w-3.5 h-3.5" />
-                                      <span>Copy Post Template</span>
-                                    </>
-                                  )}
-                                </button>
-                              </div>
-                              <p className="text-[11px] text-slate-400 font-mono italic bg-slate-900/60 p-2.5 rounded-lg border border-white/5">
-                                &quot;I just tested Veyrai (https://veyrai.world), an interactive voice AI interview platform with real-time verbal technical questions and adaptive feedback! Check it out if you&apos;re preparing for tech interviews: https://veyrai.world #Veyrai #AI #TechInterviews&quot;
-                              </p>
-                            </div>
-
-                            {/* Inputs: Platform, Link, and Photo Screenshot */}
-                            <div className="space-y-3 pt-1">
-                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                                <div>
-                                  <label className="block text-[11px] font-mono text-slate-400 uppercase mb-1">
-                                    Platform *
-                                  </label>
-                                  <select
-                                    value={socialPlatform}
-                                    onChange={(e) => setSocialPlatform(e.target.value)}
-                                    className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none"
-                                  >
-                                    <option value="LinkedIn">LinkedIn</option>
-                                    <option value="Twitter / X">Twitter / X</option>
-                                    <option value="Instagram">Instagram</option>
-                                    <option value="YouTube">YouTube</option>
-                                    <option value="Reddit">Reddit</option>
-                                    <option value="Other">Other</option>
-                                  </select>
-                                </div>
-
-                                <div className="sm:col-span-2">
-                                  <label className="block text-[11px] font-mono text-slate-400 uppercase mb-1">
-                                    Public Post URL *
-                                  </label>
-                                  <input
-                                    type="url"
-                                    value={socialPostUrl}
-                                    onChange={(e) => setSocialPostUrl(e.target.value)}
-                                    placeholder="https://www.linkedin.com/posts/... or https://x.com/..."
-                                    className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none"
-                                  />
-                                </div>
-                              </div>
-
-                              <div>
-                                <label className="block text-[11px] font-mono text-slate-400 uppercase mb-1">
-                                  Upload Proof Photo / Screenshot * (PNG, JPG, WebP max 5MB)
-                                </label>
-                                <input
-                                  type="file"
-                                  accept="image/png,image/jpeg,image/webp,image/jpg"
-                                  onChange={handlePhotoProofUpload}
-                                  className="w-full text-xs text-slate-400 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-slate-800 file:text-white hover:file:bg-slate-700 cursor-pointer"
-                                />
-
-                                {socialProofBase64 && (
-                                  <div className="mt-2.5 p-2 rounded-xl bg-slate-950/80 border border-emerald-500/30 flex items-center justify-between gap-3">
-                                    <div className="flex items-center gap-2.5 overflow-hidden">
-                                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                                      <img
-                                        src={socialProofBase64}
-                                        alt="Proof Preview"
-                                        className="w-10 h-10 object-cover rounded-lg border border-white/10 shrink-0"
-                                      />
-                                      <div className="truncate">
-                                        <span className="text-xs text-emerald-400 font-semibold block truncate">
-                                          ✓ Screenshot Attached
-                                        </span>
-                                        <span className="text-[11px] text-slate-400 font-mono truncate block">
-                                          {socialProofFileName || "proof_screenshot.png"}
-                                        </span>
-                                      </div>
-                                    </div>
-
-                                    <button
-                                      type="button"
-                                      onClick={handleRemoveProofPhoto}
-                                      className="p-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 text-xs shrink-0 transition-colors"
-                                      title="Remove proof photo"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                    </button>
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                        )}
-
-                        <div className="p-3 rounded-xl bg-slate-900/60 border border-white/5 text-[11px] text-slate-400 leading-relaxed space-y-1">
-                          <p>
-                            💡 <strong>Can&apos;t complete either right now?</strong> You can still click &quot;Submit Application&quot; below. Your application will be saved as <strong>Verification Pending</strong>, and you can finish either the interview or social media proof later.
+                          <p className="text-xs text-slate-400 mt-0.5">
+                            Post about Veyrai (https://veyrai.world) on LinkedIn, X, Instagram, or YouTube and submit your post URL.
                           </p>
                         </div>
                       </div>
-                    )}
+
+                      {socialPostUrl.trim().length >= 5 ? (
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 shrink-0">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>Post Link Attached</span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20 shrink-0">
+                          <AlertTriangle className="w-3.5 h-3.5" />
+                          <span>Post Link Required</span>
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Copy Post Template Helper */}
+                    <div className="p-3.5 rounded-xl bg-slate-950/70 border border-white/10 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-mono uppercase text-indigo-300 font-semibold">
+                          1-Click Post Template Idea:
+                        </span>
+                        <button
+                          type="button"
+                          onClick={copyPostTemplate}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-600/30 hover:bg-indigo-600 text-indigo-200 hover:text-white text-[11px] font-medium transition-all border border-indigo-500/30"
+                        >
+                          {isCopiedPostTemplate ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 text-emerald-400" />
+                              <span className="text-emerald-300">Copied to Clipboard!</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5" />
+                              <span>Copy Post Template</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-slate-300 font-mono italic bg-slate-900/60 p-2.5 rounded-lg border border-white/5">
+                        &quot;I just explored Veyrai (https://veyrai.world), an interactive voice AI interview platform with real-time verbal technical questions and adaptive feedback! Check it out if you&apos;re preparing for tech interviews: https://veyrai.world #Veyrai #AI #TechInterviews&quot;
+                      </p>
+                    </div>
+
+                    {/* Inputs: Platform, Link, and Photo Screenshot */}
+                    <div className="space-y-3 pt-1">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-mono text-slate-400 uppercase mb-1">
+                            Platform *
+                          </label>
+                          <select
+                            value={socialPlatform}
+                            onChange={(e) => setSocialPlatform(e.target.value)}
+                            className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none"
+                          >
+                            <option value="LinkedIn">LinkedIn</option>
+                            <option value="Twitter / X">Twitter / X</option>
+                            <option value="Instagram">Instagram</option>
+                            <option value="YouTube">YouTube</option>
+                            <option value="Reddit">Reddit</option>
+                            <option value="Other">Other</option>
+                          </select>
+                        </div>
+
+                        <div className="sm:col-span-2">
+                          <label className="block text-[11px] font-mono text-slate-400 uppercase mb-1">
+                            Public Post URL *
+                          </label>
+                          <input
+                            type="url"
+                            value={socialPostUrl}
+                            onChange={(e) => setSocialPostUrl(e.target.value)}
+                            placeholder="https://www.linkedin.com/posts/... or https://x.com/..."
+                            className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-mono text-slate-400 uppercase mb-1">
+                          Upload Proof Photo / Screenshot (Optional PNG, JPG, WebP max 5MB)
+                        </label>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,image/jpg"
+                          onChange={handlePhotoProofUpload}
+                          className="w-full text-xs text-slate-400 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-slate-800 file:text-white hover:file:bg-slate-700 cursor-pointer"
+                        />
+
+                        {socialProofBase64 && (
+                          <div className="mt-2.5 p-2 rounded-xl bg-slate-950/80 border border-emerald-500/30 flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-2.5 overflow-hidden">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={socialProofBase64}
+                                alt="Proof Preview"
+                                className="w-10 h-10 object-cover rounded-lg border border-white/10 shrink-0"
+                              />
+                              <div className="truncate">
+                                <span className="text-xs text-emerald-400 font-semibold block truncate">
+                                  ✓ Screenshot Attached
+                                </span>
+                                <span className="text-[11px] text-slate-400 font-mono truncate block">
+                                  {socialProofFileName || "proof_screenshot.png"}
+                                </span>
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={handleRemoveProofPhoto}
+                              className="p-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 text-xs shrink-0 transition-colors"
+                              title="Remove proof photo"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
                   </div>
-                );
-              })()}
+                </div>
+
+                {/* Section 3: Optional Free AI Interview Practice */}
+                <div className="p-5 rounded-2xl bg-slate-900/40 border border-white/5 space-y-3.5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div className="w-9 h-9 rounded-xl bg-slate-800 text-slate-300 border border-white/10 flex items-center justify-center shrink-0">
+                        <Video className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded font-bold bg-white/5 border border-white/10 text-indigo-300">
+                            Section 03 • Optional Bonus
+                          </span>
+                          <h3 className="text-sm font-bold text-white">AI Mock Interview Practice</h3>
+                        </div>
+                        <p className="text-xs text-slate-400 mt-0.5">
+                          Taking an interview is 100% optional! You do NOT need to take an interview to apply or be accepted.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      {eligibility.interviewCount > 0 ? (
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-semibold bg-indigo-500/10 text-indigo-300 border border-indigo-500/20">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>{eligibility.interviewCount} Session(s) Completed</span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono text-slate-400 bg-slate-800 border border-white/10">
+                          <span>Optional (0 completed)</span>
+                        </span>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => refreshEligibility(email)}
+                        disabled={isCheckingEligibility}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 border border-white/10 text-xs font-medium transition-all"
+                        title="Re-check interview count"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${isCheckingEligibility ? "animate-spin text-indigo-400" : ""}`} />
+                        <span className="hidden sm:inline">Refresh</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <p className="text-xs text-slate-300 leading-relaxed">
+                    If you wish to test your verbal technical abilities or get firsthand experience with our AI interviewer, you can start a free 10-minute session. Any completed session will automatically be credited to your application profile.
+                  </p>
+
+                  <div className="pt-1">
+                    <a
+                      href="/interviews/new?role=Agentic+AI+Engineer+Intern"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-medium text-xs transition-all border border-white/10"
+                    >
+                      <Video className="w-3.5 h-3.5 text-indigo-400" />
+                      <span>Start Optional Free AI Interview (10–15 Mins)</span>
+                      <ExternalLink className="w-3 h-3 text-slate-400" />
+                    </a>
+                  </div>
+                </div>
+              </div>
 
               {/* Thought Questions */}
               <div className="space-y-4">
@@ -1950,21 +1983,20 @@ Check it out if you're preparing for tech interviews: https://veyrai.world
             ) : (
               <div className="flex flex-col items-end gap-1.5">
                 {(() => {
-                  const hasSocialProofAttached = Boolean(
-                    socialPostUrl.trim().length > 0 || socialProofBase64.length > 0
-                  );
-                  const isVerifiedSubmission = eligibility.isEligible || hasSocialProofAttached;
+                  const hasProfile = eligibility.hasProfile;
+                  const hasSocialPost = socialPostUrl.trim().length >= 5;
+                  const canSubmit = hasProfile && hasSocialPost;
 
                   return (
                     <>
                       <button
                         type="button"
                         onClick={handleSubmit}
-                        disabled={isSubmitting}
-                        className={`inline-flex items-center gap-2 px-7 py-3 rounded-xl text-xs sm:text-sm font-semibold text-white transition-all shadow-lg disabled:opacity-50 ${
-                          isVerifiedSubmission
+                        disabled={isSubmitting || !canSubmit}
+                        className={`inline-flex items-center gap-2 px-7 py-3 rounded-xl text-xs sm:text-sm font-semibold text-white transition-all shadow-lg disabled:opacity-50 disabled:cursor-not-allowed ${
+                          canSubmit
                             ? "bg-gradient-to-r from-emerald-600 to-indigo-600 hover:from-emerald-500 hover:to-indigo-500 shadow-emerald-600/30"
-                            : "bg-indigo-600 hover:bg-indigo-500 shadow-indigo-600/30"
+                            : "bg-slate-800 text-slate-400 border border-white/10"
                         }`}
                       >
                         {isSubmitting ? (
@@ -1972,39 +2004,39 @@ Check it out if you're preparing for tech interviews: https://veyrai.world
                             <Loader2 className="w-4 h-4 animate-spin" />
                             <span>Submitting Application...</span>
                           </>
+                        ) : !hasProfile ? (
+                          <>
+                            <AlertTriangle className="w-4 h-4 text-amber-400" />
+                            <span>Candidate Profile Required to Submit</span>
+                          </>
+                        ) : !hasSocialPost ? (
+                          <>
+                            <AlertTriangle className="w-4 h-4 text-amber-400" />
+                            <span>Social Media Post Required to Submit</span>
+                          </>
                         ) : (
                           <>
-                            {eligibility.isEligible ? (
-                              <>
-                                <CheckCircle2 className="w-4 h-4 text-emerald-300" />
-                                <span>Submit Verified Application (Interview Verified)</span>
-                              </>
-                            ) : hasSocialProofAttached ? (
-                              <>
-                                <CheckCircle2 className="w-4 h-4 text-emerald-300" />
-                                <span>Submit Verified Application (Social Proof Attached)</span>
-                              </>
-                            ) : (
-                              <>
-                                <Send className="w-4 h-4" />
-                                <span>Submit Application (Verification Pending)</span>
-                              </>
-                            )}
+                            <CheckCircle2 className="w-4 h-4 text-emerald-300" />
+                            <span>Submit Application (Profile + Social Proof Verified)</span>
                           </>
                         )}
                       </button>
 
-                      {eligibility.isEligible ? (
-                        <span className="text-[11px] text-emerald-400/90 font-mono">
-                          ✓ 1 completed interview verified on record
+                      {!hasProfile ? (
+                        <span className="text-[11px] text-amber-400 font-mono">
+                          ⚠️ Profile required: Please create a Veyrai account at /signup with your application email to enable submission
                         </span>
-                      ) : hasSocialProofAttached ? (
+                      ) : !hasSocialPost ? (
+                        <span className="text-[11px] text-amber-400 font-mono">
+                          ⚠️ Social media post required: Please share a post about Veyrai and paste the URL above to enable submission
+                        </span>
+                      ) : eligibility.interviewCount > 0 ? (
                         <span className="text-[11px] text-emerald-400/90 font-mono">
-                          ✓ Social media advocacy proof attached — accepted without taking interview
+                          ✓ Profile, social media post, and {eligibility.interviewCount} completed interview(s) verified!
                         </span>
                       ) : (
-                        <span className="text-[11px] text-amber-400/80 font-mono">
-                          ⚠️ Application will submit as &apos;Verification Pending&apos; until 1 interview or social post is submitted
+                        <span className="text-[11px] text-emerald-400/90 font-mono">
+                          ✓ Profile and social media post verified! (AI interview is optional)
                         </span>
                       )}
                     </>

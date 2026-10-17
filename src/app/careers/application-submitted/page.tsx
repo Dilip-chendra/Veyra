@@ -76,37 +76,37 @@ function ApplicationSuccessContent() {
 
           <div className="pt-2 flex items-center justify-center gap-2 text-xs">
             {verified === "VERIFIED" ? (
-              method === "SOCIAL_MEDIA_PROOF" ? (
+              method === "AI_INTERVIEW_AND_SOCIAL_PROOF" || (method !== "SOCIAL_MEDIA_PROOF" && parseInt(count) > 0) ? (
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-mono">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Verified via Social Media Advocacy (Interview Exempted)</span>
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>Verified via Social Proof &amp; AI Interview ({count} Completed)</span>
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-mono">
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  <span>Interview Requirement Verified ({count} Completed)</span>
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>Verified via Profile &amp; Social Media Advocacy (Interview Exempted)</span>
                 </span>
               )
             ) : (
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/20 font-mono">
                 <AlertTriangle className="w-3.5 h-3.5" />
-                <span>Verification Status: Pending Completion of Interview or Social Proof</span>
+                <span>Verification Status: Pending Completion of Profile or Social Proof</span>
               </span>
             )}
           </div>
         </div>
 
-        {/* Verified via Social Media Proof Confirmation Banner */}
-        {verified === "VERIFIED" && method === "SOCIAL_MEDIA_PROOF" && (
+        {/* Verified Confirmation Banner */}
+        {verified === "VERIFIED" && (
           <div className="p-6 rounded-2xl bg-emerald-950/20 border border-emerald-500/30 backdrop-blur-sm space-y-3">
             <div className="flex items-start gap-3.5">
               <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
                 <Share2 className="w-5 h-5" />
               </div>
               <div className="space-y-1">
-                <h3 className="text-base font-bold text-white">Application Verified via Social Media Proof</h3>
+                <h3 className="text-base font-bold text-white">Application Verified &amp; Routed to Review</h3>
                 <p className="text-xs sm:text-sm text-emerald-200/90 leading-relaxed">
-                  Your social media post link and proof screenshot have been attached to your application file. You are <strong>exempt from taking the AI interview</strong> and your profile is now in direct engineering review for the <strong>₹30,000/month fixed stipend</strong> role.
+                  Your candidate profile and social media post proof have been verified. An AI interview is optional and not required for admission to our engineering review queue. If you want free mock interview practice, you can still take an interview anytime! Your candidacy is now in active engineering review for the <strong>₹30,000/month fixed stipend</strong> role.
                 </p>
               </div>
             </div>
@@ -133,7 +133,7 @@ function ApplicationSuccessContent() {
               <div className="p-4 rounded-xl bg-slate-900/80 border border-white/10 space-y-3">
                 <div className="flex items-center gap-2 text-white font-semibold text-xs font-mono uppercase">
                   <Video className="w-4 h-4 text-indigo-400" />
-                  <span>Pathway 1: AI Interview</span>
+                  <span>Pathway 1: AI Interview (Optional)</span>
                 </div>
                 <p className="text-xs text-slate-300">
                   Take 1 free 10-minute AI interview on Veyrai using your application email.
@@ -186,7 +186,7 @@ function ApplicationSuccessContent() {
                 2
               </span>
               <div>
-                <strong className="text-white">Interview Verification:</strong> We confirm your completed Veyrai interview session to evaluate your firsthand experience.
+                <strong className="text-white">Profile &amp; Proof Verification:</strong> We confirm your candidate profile registration, social media advocacy post, and any optional completed interview sessions.
               </div>
             </div>
 

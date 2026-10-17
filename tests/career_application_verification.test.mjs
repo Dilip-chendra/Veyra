@@ -1,39 +1,105 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-describe('Career Application & Dual Verification System', () => {
-  // Pure logic tests for the verification decision matrix
-  function evaluateVerification(interviewCount, socialProof) {
-    const hasSocialProof = Boolean(
-      socialProof &&
-      (
-        (socialProof.postUrl && socialProof.postUrl.trim().length > 0) ||
-        (socialProof.proofPhotoBase64 && socialProof.proofPhotoBase64.trim().length > 0) ||
-        (socialProof.proofPhotoUrl && socialProof.proofPhotoUrl.trim().length > 0)
-      )
-    );
-
-    let interviewVerification = 'PENDING_VERIFICATION';
-    let verificationMethod = 'PENDING';
-
-    if (interviewCount >= 1) {
-      interviewVerification = 'VERIFIED';
-      verificationMethod = 'AI_INTERVIEW';
-    } else if (hasSocialProof) {
-      interviewVerification = 'VERIFIED';
-      verificationMethod = 'SOCIAL_MEDIA_PROOF';
+describe('Career Application Mandatory Gate & Verification System', () => {
+  /**
+   * Pure evaluation logic matching backend API route and frontend validation:
+   * 1. Profile Creation is MANDATORY (candidate must be registered on Veyrai).
+   * 2. Social Media Post is MANDATORY (public post link min 5 chars required).
+   * 3. AI Interview is OPTIONAL (interviewCount >= 1 adds AI verification method).
+   */
+  function evaluateApplicationGates({ hasProfile, socialProof, interviewCount = 0 }) {
+    if (!hasProfile) {
+      return {
+        allowed: false,
+        code: 'PROFILE_REQUIRED',
+        error: 'Profile creation required. You must create an account and candidate profile on Veyrai before applying.',
+      };
     }
 
-    return { interviewVerification, verificationMethod, hasSocialProof };
+    const hasSocialProof = Boolean(
+      socialProof &&
+      typeof socialProof.postUrl === 'string' &&
+      socialProof.postUrl.trim().length >= 5
+    );
+
+    if (!hasSocialProof) {
+      return {
+        allowed: false,
+        code: 'SOCIAL_POST_REQUIRED',
+        error: 'Social media post required. You must post about Veyrai on LinkedIn, Twitter / X, Instagram, or YouTube and provide your public post link.',
+      };
+    }
+
+    const interviewVerification = 'VERIFIED';
+    const verificationMethod =
+      interviewCount >= 1 ? 'AI_INTERVIEW_AND_SOCIAL_PROOF' : 'SOCIAL_MEDIA_PROOF';
+
+    return {
+      allowed: true,
+      interviewVerification,
+      verificationMethod,
+      interviewCount,
+      hasSocialProof: true,
+      hasProfile: true,
+    };
   }
 
-  it('Path A: Candidate with completed AI interview is VERIFIED with method AI_INTERVIEW', () => {
-    const res = evaluateVerification(1, null);
-    assert.equal(res.interviewVerification, 'VERIFIED');
-    assert.equal(res.verificationMethod, 'AI_INTERVIEW');
+  it('Gate 1 Failure: Guest applicant without a registered profile is REJECTED with PROFILE_REQUIRED', () => {
+    const res = evaluateApplicationGates({
+      hasProfile: false,
+      socialProof: {
+        platform: 'LinkedIn',
+        postUrl: 'https://linkedin.com/posts/sample-post',
+      },
+      interviewCount: 0,
+    });
+
+    assert.equal(res.allowed, false);
+    assert.equal(res.code, 'PROFILE_REQUIRED');
   });
 
-  it('Path B: Candidate with 0 interviews BUT with social media post URL and proof photo is VERIFIED without taking interview', () => {
+  it('Gate 2 Failure: Registered profile applicant with NO social media post is REJECTED with SOCIAL_POST_REQUIRED', () => {
+    const res = evaluateApplicationGates({
+      hasProfile: true,
+      socialProof: null,
+      interviewCount: 0,
+    });
+
+    assert.equal(res.allowed, false);
+    assert.equal(res.code, 'SOCIAL_POST_REQUIRED');
+  });
+
+  it('Gate 2 Failure: Registered profile applicant with empty/whitespace post URL is REJECTED with SOCIAL_POST_REQUIRED', () => {
+    const res = evaluateApplicationGates({
+      hasProfile: true,
+      socialProof: {
+        platform: 'LinkedIn',
+        postUrl: '   ',
+        proofPhotoFileName: '',
+      },
+      interviewCount: 0,
+    });
+
+    assert.equal(res.allowed, false);
+    assert.equal(res.code, 'SOCIAL_POST_REQUIRED');
+  });
+
+  it('Gate 2 Failure: Post URL shorter than 5 characters is REJECTED with SOCIAL_POST_REQUIRED', () => {
+    const res = evaluateApplicationGates({
+      hasProfile: true,
+      socialProof: {
+        platform: 'LinkedIn',
+        postUrl: 'http',
+      },
+      interviewCount: 0,
+    });
+
+    assert.equal(res.allowed, false);
+    assert.equal(res.code, 'SOCIAL_POST_REQUIRED');
+  });
+
+  it('Success Pathway 1 (0 Interviews): Registered profile + LinkedIn post is ACCEPTED with status VERIFIED and method SOCIAL_MEDIA_PROOF', () => {
     const socialProof = {
       platform: 'LinkedIn',
       postUrl: 'https://www.linkedin.com/posts/dilip-madagari_veyrai-ai-mock-interviews',
@@ -41,50 +107,69 @@ describe('Career Application & Dual Verification System', () => {
       proofPhotoBase64: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
     };
 
-    const res = evaluateVerification(0, socialProof);
+    const res = evaluateApplicationGates({
+      hasProfile: true,
+      socialProof,
+      interviewCount: 0,
+    });
+
+    assert.equal(res.allowed, true);
     assert.equal(res.interviewVerification, 'VERIFIED');
     assert.equal(res.verificationMethod, 'SOCIAL_MEDIA_PROOF');
-    assert.equal(res.hasSocialProof, true);
+    assert.equal(res.interviewCount, 0);
   });
 
-  it('Path B (Twitter / X): Candidate with X post URL is VERIFIED without taking interview', () => {
+  it('Success Pathway 2 (0 Interviews): Registered profile + Twitter / X post is ACCEPTED with status VERIFIED without interview', () => {
     const socialProof = {
       platform: 'Twitter / X',
-      postUrl: 'https://x.com/user/status/123456789',
+      postUrl: 'https://x.com/user/status/1234567890',
       proofPhotoFileName: 'x_screenshot.png',
     };
 
-    const res = evaluateVerification(0, socialProof);
+    const res = evaluateApplicationGates({
+      hasProfile: true,
+      socialProof,
+      interviewCount: 0,
+    });
+
+    assert.equal(res.allowed, true);
     assert.equal(res.interviewVerification, 'VERIFIED');
     assert.equal(res.verificationMethod, 'SOCIAL_MEDIA_PROOF');
   });
 
-  it('Pending Submission: Candidate with 0 interviews and NO social proof can STILL submit, marked PENDING_VERIFICATION', () => {
-    const res = evaluateVerification(0, null);
-    assert.equal(res.interviewVerification, 'PENDING_VERIFICATION');
-    assert.equal(res.verificationMethod, 'PENDING');
-    assert.equal(res.hasSocialProof, false);
-  });
-
-  it('Empty social proof strings default to PENDING_VERIFICATION', () => {
-    const emptySocialProof = {
-      platform: 'LinkedIn',
-      postUrl: '   ',
-      proofPhotoFileName: '',
-      proofPhotoBase64: '',
-    };
-    const res = evaluateVerification(0, emptySocialProof);
-    assert.equal(res.interviewVerification, 'PENDING_VERIFICATION');
-    assert.equal(res.verificationMethod, 'PENDING');
-  });
-
-  it('Interview verification takes precedence when candidate completed an interview AND posted on social media', () => {
+  it('Success Pathway 3 (Bonus Interview): Registered profile + Social post + 1 completed interview is ACCEPTED as AI_INTERVIEW_AND_SOCIAL_PROOF', () => {
     const socialProof = {
       platform: 'LinkedIn',
-      postUrl: 'https://linkedin.com/feed/123',
+      postUrl: 'https://www.linkedin.com/posts/sample-post-12345',
     };
-    const res = evaluateVerification(2, socialProof);
+
+    const res = evaluateApplicationGates({
+      hasProfile: true,
+      socialProof,
+      interviewCount: 1,
+    });
+
+    assert.equal(res.allowed, true);
     assert.equal(res.interviewVerification, 'VERIFIED');
-    assert.equal(res.verificationMethod, 'AI_INTERVIEW');
+    assert.equal(res.verificationMethod, 'AI_INTERVIEW_AND_SOCIAL_PROOF');
+    assert.equal(res.interviewCount, 1);
+  });
+
+  it('Success Pathway 4 (Multiple Interviews): Registered profile + Social post + 3 completed interviews is ACCEPTED as AI_INTERVIEW_AND_SOCIAL_PROOF', () => {
+    const socialProof = {
+      platform: 'YouTube',
+      postUrl: 'https://youtube.com/watch?v=sample123',
+    };
+
+    const res = evaluateApplicationGates({
+      hasProfile: true,
+      socialProof,
+      interviewCount: 3,
+    });
+
+    assert.equal(res.allowed, true);
+    assert.equal(res.interviewVerification, 'VERIFIED');
+    assert.equal(res.verificationMethod, 'AI_INTERVIEW_AND_SOCIAL_PROOF');
+    assert.equal(res.interviewCount, 3);
   });
 });

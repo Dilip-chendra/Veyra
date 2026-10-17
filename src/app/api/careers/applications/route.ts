@@ -84,15 +84,13 @@ const applicationSchema = z.object({
     difficultProblemSolved: z.string().trim().min(5, "Please share a difficult problem you solved"),
     aiToolVerificationMethod: z.string().trim().min(5, "Please explain how you verify AI outputs"),
   }),
-  socialProof: z
-    .object({
-      platform: z.string().trim().optional().or(z.literal("")),
-      postUrl: z.string().trim().optional().or(z.literal("")),
-      proofPhotoUrl: z.string().trim().optional().or(z.literal("")),
-      proofPhotoFileName: z.string().trim().optional().or(z.literal("")),
-      proofPhotoBase64: z.string().trim().optional().or(z.literal("")),
-    })
-    .optional(),
+  socialProof: z.object({
+    platform: z.string().trim().min(1, "Social media platform is required (e.g. LinkedIn, Twitter / X, Instagram)"),
+    postUrl: z.string().trim().min(5, "Please provide the public link to your social media post about Veyrai"),
+    proofPhotoUrl: z.string().trim().optional().or(z.literal("")),
+    proofPhotoFileName: z.string().trim().optional().or(z.literal("")),
+    proofPhotoBase64: z.string().trim().optional().or(z.literal("")),
+  }),
   resumeUrl: z.string().trim().optional().or(z.literal("")),
   resumeFileName: z.string().trim().optional().or(z.literal("")),
   resumeBase64: z.string().trim().optional().or(z.literal("")),
@@ -253,34 +251,44 @@ export async function POST(req: Request) {
           ? `Registered user account confirmed (${existingCandidate.id})`
           : `Authenticated session confirmed (${session?.userId})`;
       } else {
-        accountMatchDetails = `Unregistered guest application — no Veyrai user account found for ${normalizedEmail}`;
+        // Enforce Profile Creation: Reject if no registered Veyrai user profile found
+        return Response.json(
+          {
+            error: "Profile creation required. You must create an account and candidate profile on Veyrai before applying. Please sign up at /signup with your application email first.",
+            code: "PROFILE_REQUIRED",
+          },
+          { status: 400 }
+        );
       }
     } catch (dbErr: any) {
       console.warn("[CareerApplicationAPI] Database interview lookup notice (non-fatal):", dbErr.message);
       accountMatchDetails = `Database query lookup notice: ${dbErr.message}`;
     }
 
-    // 4. Verify Completed Interviews OR Social Media Proof
+    // 4. Verify Social Media Post (MANDATORY: Candidate must provide post link / proof)
     const hasSocialProof = Boolean(
       submission.socialProof &&
-      (
-        (submission.socialProof.postUrl && submission.socialProof.postUrl.trim().length > 0) ||
-        (submission.socialProof.proofPhotoBase64 && submission.socialProof.proofPhotoBase64.trim().length > 0) ||
-        (submission.socialProof.proofPhotoUrl && submission.socialProof.proofPhotoUrl.trim().length > 0)
-      )
+      submission.socialProof.postUrl &&
+      submission.socialProof.postUrl.trim().length >= 5
     );
 
-    let interviewVerification: "VERIFIED" | "PENDING_VERIFICATION" = "PENDING_VERIFICATION";
-    let verificationMethod: "AI_INTERVIEW" | "SOCIAL_MEDIA_PROOF" | "PENDING" = "PENDING";
-
-    if (interviewCount >= CAREER_CONFIG.minimumRequiredInterviews) {
-      interviewVerification = "VERIFIED";
-      verificationMethod = "AI_INTERVIEW";
-    } else if (hasSocialProof) {
-      // User directive: Candidate can submit social media post and proof screenshot to get accepted without taking interview
-      interviewVerification = "VERIFIED";
-      verificationMethod = "SOCIAL_MEDIA_PROOF";
+    if (!hasSocialProof) {
+      return Response.json(
+        {
+          error: "Social media post required. You must post about Veyrai on LinkedIn, Twitter / X, Instagram, or YouTube and provide your public post link or proof photo to submit your application.",
+          code: "SOCIAL_POST_REQUIRED",
+        },
+        { status: 400 }
+      );
     }
+
+    // Both mandatory gates (Profile + Social Proof) are verified!
+    // An AI interview is optional: if completed, it gives additional evaluation weight.
+    const interviewVerification: "VERIFIED" = "VERIFIED";
+    const verificationMethod: "AI_INTERVIEW_AND_SOCIAL_PROOF" | "SOCIAL_MEDIA_PROOF" =
+      interviewCount >= CAREER_CONFIG.minimumRequiredInterviews
+        ? "AI_INTERVIEW_AND_SOCIAL_PROOF"
+        : "SOCIAL_MEDIA_PROOF";
 
     // 5. Generate Non-Sequential Application Reference ID
     const applicationId = generateApplicationId();
@@ -347,12 +355,10 @@ export async function POST(req: Request) {
         ];
 
         let verificationExplanation = "";
-        if (verificationMethod === "AI_INTERVIEW") {
-          verificationExplanation = `✓ VERIFIED via AI Interview: Candidate completed ${interviewCount} interview session(s) on Veyrai. Profile is ready for engineering review.`;
-        } else if (verificationMethod === "SOCIAL_MEDIA_PROOF") {
-          verificationExplanation = `✓ VERIFIED via Social Media Proof: Candidate submitted public post proof on ${submission.socialProof?.platform || "Social Media"} (Post URL: ${submission.socialProof?.postUrl || "Provided"}, Screenshot: ${submission.socialProof?.proofPhotoFileName || "Attached"}). Accepted without requiring AI interview.`;
+        if (verificationMethod === "AI_INTERVIEW_AND_SOCIAL_PROOF") {
+          verificationExplanation = `✓ VERIFIED (Profile + AI Interview + Social Media): Candidate created their Veyrai profile, completed ${interviewCount} interview session(s), and shared a public post on ${submission.socialProof?.platform || "Social Media"} (Post URL: ${submission.socialProof?.postUrl || "Provided"}, Screenshot: ${submission.socialProof?.proofPhotoFileName || "Attached"}). Full candidacy verified!`;
         } else {
-          verificationExplanation = `⚠️ PENDING VERIFICATION: Candidate has completed 0 interviews and attached no social media proof. An automated reminder with direct links has been dispatched to ${email}.`;
+          verificationExplanation = `✓ VERIFIED (Profile + Social Media Advocacy): Candidate created their Veyrai profile and submitted public post proof on ${submission.socialProof?.platform || "Social Media"} (Post URL: ${submission.socialProof?.postUrl || "Provided"}, Screenshot: ${submission.socialProof?.proofPhotoFileName || "Attached"}). Accepted without requiring AI interview.`;
         }
 
         const adminEmailBody = `New Agentic AI Engineer Intern Application Received:
@@ -472,11 +478,9 @@ https://veyrai.world`;
       interviewVerification,
       verificationMethod,
       message:
-        interviewVerification === "VERIFIED"
-          ? verificationMethod === "SOCIAL_MEDIA_PROOF"
-            ? "Application received and verified via social media advocacy proof."
-            : "Application received and interview requirement verified."
-          : "Application received. Verification is pending completion of 1 Veyrai interview or social media proof submission.",
+        verificationMethod === "AI_INTERVIEW_AND_SOCIAL_PROOF"
+          ? "Application received and verified with candidate profile, social media proof, and completed AI interview."
+          : "Application received and verified with candidate profile and social media advocacy proof.",
     });
   } catch (err: any) {
     console.error("[CareerApplicationAPI] Submission error:", err);

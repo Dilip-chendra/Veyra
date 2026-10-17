@@ -87,6 +87,7 @@ export interface CareerApplicationSubmission {
 
 export interface CareerEligibilityResult {
   isAuthenticated: boolean;
+  hasProfile: boolean;
   user: {
     name?: string;
     email?: string;

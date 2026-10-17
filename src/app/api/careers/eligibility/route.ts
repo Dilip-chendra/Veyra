@@ -38,6 +38,7 @@ export async function GET(req: Request) {
     if (candidateUserIds.size === 0) {
       return Response.json({
         isAuthenticated: Boolean(session),
+        hasProfile: false,
         user: session?.userId ? { name: session.name, email: session.email } : null,
         interviewCount: 0,
         completedInterviews: [],
@@ -100,6 +101,7 @@ export async function GET(req: Request) {
 
     return Response.json({
       isAuthenticated: Boolean(session),
+      hasProfile: true,
       user: {
         name: candidateName,
         email: candidateEmail,
@@ -121,6 +123,7 @@ export async function GET(req: Request) {
     return Response.json(
       {
         isAuthenticated: false,
+        hasProfile: false,
         user: null,
         interviewCount: 0,
         completedInterviews: [],
