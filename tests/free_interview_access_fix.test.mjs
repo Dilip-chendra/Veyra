@@ -30,6 +30,15 @@ test("Free Interview Access & Accurate Trial State Test Suite", async (t) => {
     const installationId = `inst_test_reserve_${crypto.randomBytes(8).toString("hex")}`;
 
     try {
+      await db.user.create({
+        data: {
+          id: userId,
+          email: `${userId}@test.com`,
+          name: "Test Reserve User",
+          passwordHash: "dummyhash123",
+        },
+      }).catch(() => {});
+
       const reserved = await EntitlementService.reserveCredit(userId, installationId);
       assert.ok(reserved);
       assert.equal(reserved.source, "FREE");
@@ -54,6 +63,8 @@ test("Free Interview Access & Accurate Trial State Test Suite", async (t) => {
       } else {
         throw err;
       }
+    } finally {
+      await db.user.delete({ where: { id: userId } }).catch(() => {});
     }
   });
 
@@ -81,39 +92,50 @@ test("Free Interview Access & Accurate Trial State Test Suite", async (t) => {
     const userA = `usr_dev_a_${crypto.randomBytes(6).toString("hex")}`;
     const userB = `usr_dev_b_${crypto.randomBytes(6).toString("hex")}`;
 
-    // User A consumes trial on this device (DeviceService records in memory)
-    await DeviceService.markDeviceTrialConsumed({
-      installationId: sharedDevice,
-      userId: userA,
-      interviewSessionId: `iv_${crypto.randomBytes(4).toString("hex")}`,
-      ipAddress: "203.0.113.10",
-      userAgent: "Mozilla/5.0 Test Browser",
-    });
+    try {
+      await db.user.createMany({
+        data: [
+          { id: userA, email: `${userA}@test.com`, name: "User A", passwordHash: "h" },
+          { id: userB, email: `${userB}@test.com`, name: "User B", passwordHash: "h" },
+        ],
+      }).catch(() => {});
 
-    // User B tries to get trial on same device
-    const statusB = await EntitlementService.getInterviewAccessStatus(userB, sharedDevice);
+      // User A consumes trial on this device (DeviceService records in memory)
+      await DeviceService.markDeviceTrialConsumed({
+        installationId: sharedDevice,
+        userId: userA,
+        interviewSessionId: `iv_${crypto.randomBytes(4).toString("hex")}`,
+        ipAddress: "203.0.113.10",
+        userAgent: "Mozilla/5.0 Test Browser",
+      });
 
-    assert.equal(statusB.statusCode, "DEVICE_TRIAL_ALREADY_USED");
-    assert.equal(statusB.canStartInterview, false);
-    assert.equal(statusB.isDeviceLimit, true);
-    assert.equal(statusB.deviceTrialAlreadyUsed, true);
-    assert.equal(statusB.ctaLabel, "Unlock Interview");
-    assert.match(statusB.supportingText, /free-trial limit on this device/i);
+      // User B tries to get trial on same device
+      const statusB = await EntitlementService.getInterviewAccessStatus(userB, sharedDevice);
 
-    // Attempting reserveCredit for User B on this device throws DeviceTrialLimitError
-    await assert.rejects(
-      async () => {
-        await EntitlementService.reserveCredit(userB, sharedDevice);
-      },
-      (err) => {
-        return (
-          err.name === "DeviceTrialLimitError" ||
-          err.name === "PrismaClientInitializationError" ||
-          err.message?.includes("limit on this device") ||
-          err.message?.includes("used")
-        );
-      }
-    );
+      assert.equal(statusB.statusCode, "DEVICE_TRIAL_ALREADY_USED");
+      assert.equal(statusB.canStartInterview, false);
+      assert.equal(statusB.isDeviceLimit, true);
+      assert.equal(statusB.deviceTrialAlreadyUsed, true);
+      assert.equal(statusB.ctaLabel, "Unlock Interview");
+      assert.match(statusB.supportingText, /free-trial limit on this device/i);
+
+      // Attempting reserveCredit for User B on this device throws DeviceTrialLimitError
+      await assert.rejects(
+        async () => {
+          await EntitlementService.reserveCredit(userB, sharedDevice);
+        },
+        (err) => {
+          return (
+            err.name === "DeviceTrialLimitError" ||
+            err.name === "PrismaClientInitializationError" ||
+            err.message?.includes("limit on this device") ||
+            err.message?.includes("used")
+          );
+        }
+      );
+    } finally {
+      await db.user.deleteMany({ where: { id: { in: [userA, userB] } } }).catch(() => {});
+    }
   });
 
   await t.test("5. Paid One-Time Credits: never blocked by trial exhaustion or device limits", async () => {

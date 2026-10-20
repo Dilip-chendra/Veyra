@@ -1,12 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { PrismaClient } from "@prisma/client";
+import { db } from "../src/lib/db.ts";
 import { CandidateIntelligenceService } from "../src/lib/services/candidateIntelligenceService.ts";
 import { GapAnalysisService } from "../src/lib/services/gapAnalysisService.ts";
 import { JobDescriptionService } from "../src/lib/services/jobDescriptionService.ts";
 import { ConversationalResponseGenerator } from "../src/lib/services/conversationalResponseGenerator.ts";
-
-const db = new PrismaClient();
 
 test("veyrai — Candidate Intelligence, Gap Analysis & Gym Test Suite", async (t) => {
   const timestamp = Date.now();

@@ -85,7 +85,10 @@ const ALL_COMPONENTS: ComponentPreset[] = [
   { type: "security", label: "Prometheus / Grafana Monitor", category: "Security & Observability" },
 ];
 
-const DEFAULT_NODES: WhiteboardNode[] = [
+const DEFAULT_NODES: WhiteboardNode[] = [];
+const DEFAULT_EDGES: WhiteboardEdge[] = [];
+
+const EXAMPLE_NODES: WhiteboardNode[] = [
   { id: "1", type: "client", label: "Client Apps (iOS / Web)", x: 40, y: 150 },
   { id: "2", type: "load_balancer", label: "ALB (Round Robin)", x: 230, y: 150 },
   { id: "3", type: "gateway", label: "API Gateway (Auth/RateLimit)", x: 420, y: 150 },
@@ -95,7 +98,7 @@ const DEFAULT_NODES: WhiteboardNode[] = [
   { id: "7", type: "queue", label: "Kafka Event Bus", x: 620, y: 260 },
 ];
 
-const DEFAULT_EDGES: WhiteboardEdge[] = [
+const EXAMPLE_EDGES: WhiteboardEdge[] = [
   { id: "e1", source: "1", target: "2", protocol: "https", label: "HTTPS / TLS 1.3" },
   { id: "e2", source: "2", target: "3", protocol: "https", label: "Internal VPC" },
   { id: "e3", source: "3", target: "4", protocol: "grpc", label: "gRPC" },
@@ -154,9 +157,16 @@ export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
     }
   };
 
+  const handleLoadExample = () => {
+    setNodes(EXAMPLE_NODES);
+    setEdges(EXAMPLE_EDGES);
+    setSelectedNodeId(null);
+    setConnectSourceId(null);
+  };
+
   const handleResetDiagram = () => {
-    setNodes(DEFAULT_NODES);
-    setEdges(DEFAULT_EDGES);
+    setNodes([]);
+    setEdges([]);
     setSelectedNodeId(null);
     setConnectSourceId(null);
     setActiveSimulation(null);
@@ -424,11 +434,21 @@ export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
           </button>
 
           <button
+            onClick={handleLoadExample}
+            className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded text-[11px] font-medium flex items-center gap-1 border border-slate-700 transition-colors cursor-pointer"
+            title="Load sample architecture template"
+          >
+            <Sparkles className="w-3 h-3 text-indigo-400" />
+            <span>Example</span>
+          </button>
+
+          <button
             onClick={handleResetDiagram}
-            className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-slate-200 rounded text-[11px] flex items-center gap-1"
-            title="Reset to default template"
+            className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-slate-200 rounded text-[11px] flex items-center gap-1 transition-colors cursor-pointer"
+            title="Clear canvas"
           >
             <RotateCcw className="w-3 h-3" />
+            <span>Clear</span>
           </button>
 
           <button
@@ -612,6 +632,36 @@ export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
         onClick={() => { setSelectedNodeId(null); setConnectSourceId(null); setIsCatalogOpen(false); }}
         className="relative flex-1 min-h-[460px] bg-slate-950 p-6 overflow-auto bg-[radial-gradient(#1e293b_1px,transparent_1px)] [background-size:16px_16px] select-none"
       >
+        {/* Clean Canvas Empty State */}
+        {nodes.length === 0 && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center text-slate-500 space-y-3 z-0 pointer-events-none">
+            <div className="w-12 h-12 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center text-indigo-400">
+              <Layers className="w-6 h-6 stroke-[1.5]" />
+            </div>
+            <div className="text-center space-y-1">
+              <p className="text-xs font-bold text-slate-300">Clean Whiteboard Canvas</p>
+              <p className="text-[11px] text-slate-500 max-w-sm px-4">
+                Add services, databases, queues, and caches from the toolbar to design your distributed system, or load the example template.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 pt-1 pointer-events-auto">
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); setIsCatalogOpen(true); }}
+                className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition-all shadow-md shadow-indigo-600/20 cursor-pointer"
+              >
+                + Add Component
+              </button>
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); handleLoadExample(); }}
+                className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 text-xs font-semibold transition-colors cursor-pointer"
+              >
+                Load Example Template
+              </button>
+            </div>
+          </div>
+        )}
         {/* Render Connected Edges (SVG overlay) */}
         <svg className="absolute inset-0 w-full h-full pointer-events-none z-0">
           {edges.map((edge) => {

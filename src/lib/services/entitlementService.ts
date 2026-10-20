@@ -245,6 +245,7 @@ export class EntitlementService {
         where: {
           userId,
           status: { in: ["COMPLETED", "IN_PROGRESS"] },
+          turns: { some: {} },
         },
         orderBy: { createdAt: "asc" },
         select: { id: true, createdAt: true },
@@ -302,6 +303,7 @@ export class EntitlementService {
       where: {
         userId,
         status: { in: ["COMPLETED", "IN_PROGRESS"] },
+        turns: { some: {} },
       },
       orderBy: { createdAt: "asc" },
       select: { id: true, createdAt: true },
@@ -484,6 +486,7 @@ export class EntitlementService {
     }).catch(() => []);
 
     let freeRemaining = 0;
+    let freeReserved = 0;
     let paidRemaining = 0;
     let freeConsumed = 0;
     let paidConsumed = 0;
@@ -494,6 +497,8 @@ export class EntitlementService {
           freeRemaining++;
         } else if (item.status === "CONSUMED") {
           freeConsumed++;
+        } else if (item.status === "RESERVED") {
+          freeReserved++;
         }
       } else if (item.source === "PURCHASE") {
         if (item.status === "AVAILABLE") {
@@ -509,7 +514,7 @@ export class EntitlementService {
       where: { userId, status: "COMPLETED" },
     }).catch(() => 0);
 
-    const hasAccountUsedFreeTrial = freeConsumed > 0 || completedInterviewsCount > 0;
+    const hasAccountUsedFreeTrial = freeConsumed > 0 || completedInterviewsCount > 0 || freeReserved > 0;
     if (hasAccountUsedFreeTrial) {
       freeRemaining = 0;
     }
@@ -560,11 +565,15 @@ export class EntitlementService {
 
     const totalRemaining = freeRemaining + paidRemaining + subscriptionRemaining;
 
-    // Check active interview in progress
-    const inProgressInterview = await db.interview.findFirst({
-      where: { userId, status: "IN_PROGRESS" },
+    // Check active interview in progress or unstarted scheduled session (within last 24h)
+    const activeInterview = await db.interview.findFirst({
+      where: {
+        userId,
+        status: { in: ["IN_PROGRESS", "SCHEDULED", "READY", "WAITING_FOR_INPUT", "PROCESSING_INPUT"] },
+        createdAt: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) },
+      },
       orderBy: { createdAt: "desc" },
-      select: { id: true },
+      select: { id: true, status: true },
     }).catch(() => null);
 
     // -------------------------------------------------------------
@@ -589,7 +598,7 @@ export class EntitlementService {
         isDeviceLimit: false,
         deviceTrialAlreadyUsed: false,
         activeSubscription: activeSubscriptionData,
-        activeInterviewId: inProgressInterview?.id || null,
+        activeInterviewId: activeInterview?.id || null,
         pricePaise: PRICE_PER_INTERVIEW_PAISE,
         priceInr: PRICE_PER_INTERVIEW_INR,
         currency: PAYMENT_CURRENCY,
@@ -619,7 +628,7 @@ export class EntitlementService {
         isDeviceLimit: false,
         deviceTrialAlreadyUsed: false,
         activeSubscription: null,
-        activeInterviewId: inProgressInterview?.id || null,
+        activeInterviewId: activeInterview?.id || null,
         pricePaise: PRICE_PER_INTERVIEW_PAISE,
         priceInr: PRICE_PER_INTERVIEW_INR,
         currency: PAYMENT_CURRENCY,
@@ -627,27 +636,30 @@ export class EntitlementService {
     }
 
     // -------------------------------------------------------------
-    // PRIORITY 3: In-Progress Interview Session Resume
+    // PRIORITY 3: In-Progress or Scheduled Interview Session Resume
     // -------------------------------------------------------------
-    if (inProgressInterview) {
+    if (activeInterview) {
+      const isScheduled = activeInterview.status === "SCHEDULED";
       return {
         statusCode: "INTERVIEW_IN_PROGRESS",
         canStartInterview: true,
         accessType: "RESUME",
-        freeRemaining,
+        freeRemaining: Math.max(1, freeRemaining),
         paidRemaining,
         subscriptionRemaining,
-        totalRemaining,
+        totalRemaining: Math.max(1, totalRemaining),
         freeConsumed,
         paidConsumed,
         subscriptionConsumed,
-        headline: "Interview Session in Progress",
-        subtext: "You have an active interview session in progress. You can resume it now.",
-        ctaLabel: "Resume Active Interview",
+        headline: isScheduled ? "Interview Session Ready" : "Interview Session in Progress",
+        subtext: isScheduled
+          ? "You have a scheduled interview session ready to launch. You can enter now without using additional credits."
+          : "You have an active interview session in progress. You can resume it now.",
+        ctaLabel: isScheduled ? "Enter Interview Room" : "Resume Active Interview",
         ctaAction: "RESUME",
         isDeviceLimit: false,
-        deviceTrialAlreadyUsed,
-        activeInterviewId: inProgressInterview.id,
+        deviceTrialAlreadyUsed: false,
+        activeInterviewId: activeInterview.id,
         pricePaise: PRICE_PER_INTERVIEW_PAISE,
         priceInr: PRICE_PER_INTERVIEW_INR,
         currency: PAYMENT_CURRENCY,
@@ -897,8 +909,12 @@ export class EntitlementService {
         throw new PaymentRequiredError("Credit already reserved by concurrent request.");
       }
 
-      return candidate;
-    });
+      return {
+        ...candidate,
+        status: "RESERVED",
+        reservedAt: new Date(),
+      };
+    }, { timeout: 20000, maxWait: 10000 });
   }
 
   /**

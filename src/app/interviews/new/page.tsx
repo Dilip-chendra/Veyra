@@ -873,7 +873,7 @@ export default function NewInterviewPage() {
                   <span className="text-xs font-bold text-white">Elena Rostova</span>
                   <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-900/60 text-indigo-300 border border-indigo-700">Female</span>
                 </div>
-                <p className="text-[11px] text-slate-400">Principal Technical Architect</p>
+                <p className="text-[11px] text-slate-400">VP of Engineering & Principal Technical Architect</p>
                 <p className="text-[10px] text-slate-500 leading-snug">Rigorous, balanced, architecture & edge-case inquiry.</p>
               </div>
             </button>

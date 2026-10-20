@@ -31,69 +31,58 @@ interface CodeEditorPaneProps {
 const STARTER_CODE: Record<string, string> = {
   python: `def two_sum(nums, target):
     """
-    Find indices of the two numbers that add up to target.
+    Given an array of integers nums and an integer target,
+    return indices of the two numbers such that they add up to target.
+    
     Time Complexity target: O(N)
+    Space Complexity target: O(N)
     """
-    seen = {}
-    for i, num in enumerate(nums):
-        complement = target - num
-        if complement in seen:
-            return [seen[complement], i]
-        seen[num] = i
-    return []
+    # TODO: Implement your solution here
+    pass
 
 # Test execution
-print(two_sum([2, 7, 11, 15], 9))
-print(two_sum([3, 2, 4], 6))
+print("Test 1:", two_sum([2, 7, 11, 15], 9))  # Expected: [0, 1]
+print("Test 2:", two_sum([3, 2, 4], 6))        # Expected: [1, 2]
 `,
-  javascript: `function twoSum(nums, target) {
-  const map = new Map();
-  for (let i = 0; i < nums.length; i++) {
-    const complement = target - nums[i];
-    if (map.has(complement)) {
-      return [map.get(complement), i];
-    }
-    map.set(nums[i], i);
-  }
+  javascript: `/**
+ * Given an array of integers nums and an integer target,
+ * return indices of the two numbers such that they add up to target.
+ *
+ * @param {number[]} nums
+ * @param {number} target
+ * @return {number[]}
+ */
+function twoSum(nums, target) {
+  // TODO: Implement your solution here
   return [];
 }
 
-console.log(twoSum([2, 7, 11, 15], 9));
-console.log(twoSum([3, 2, 4], 6));
+console.log("Test 1:", twoSum([2, 7, 11, 15], 9));  // Expected: [0, 1]
+console.log("Test 2:", twoSum([3, 2, 4], 6));        // Expected: [1, 2]
 `,
-  typescript: `function twoSum(nums: number[], target: number): number[] {
-  const map = new Map<number, number>();
-  for (let i = 0; i < nums.length; i++) {
-    const complement = target - nums[i];
-    if (map.has(complement)) {
-      return [map.get(complement)!, i];
-    }
-    map.set(nums[i], i);
-  }
+  typescript: `/**
+ * Given an array of integers nums and an integer target,
+ * return indices of the two numbers such that they add up to target.
+ */
+function twoSum(nums: number[], target: number): number[] {
+  // TODO: Implement your solution here
   return [];
 }
 
-console.log(twoSum([2, 7, 11, 15], 9));
-console.log(twoSum([3, 2, 4], 6));
+console.log("Test 1:", twoSum([2, 7, 11, 15], 9));  // Expected: [0, 1]
+console.log("Test 2:", twoSum([3, 2, 4], 6));        // Expected: [1, 2]
 `,
   go: `package main
 
 import "fmt"
 
 func twoSum(nums []int, target int) []int {
-    m := make(map[int]int)
-    for i, n := range nums {
-        diff := target - n
-        if idx, ok := m[diff]; ok {
-            return []int{idx, i}
-        }
-        m[n] = i
-    }
+    // TODO: Implement your solution here
     return nil
 }
 
 func main() {
-    fmt.Println(twoSum([]int{2, 7, 11, 15}, 9))
+    fmt.Println("Test 1:", twoSum([]int{2, 7, 11, 15}, 9))  // Expected: [0 1]
 }
 `,
 };

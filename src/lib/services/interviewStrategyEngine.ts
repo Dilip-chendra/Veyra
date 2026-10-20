@@ -11,6 +11,7 @@ export type StrategyAction =
   | "CHALLENGE_REASONING"
   | "PROBE_DEPTH"
   | "MOVE_TO_NEXT_TOPIC"
+  | "SCAFFOLD_OR_PIVOT"
   | "PAUSE"
   | "END_INTERVIEW";
 
@@ -98,6 +99,15 @@ export class InterviewStrategyEngine {
           targetFocus: currentQuestion,
           shouldAdvanceStage: false,
           behaviorMode: "CLARIFYING",
+        };
+
+      case "knowledge_gap":
+        return {
+          action: "SCAFFOLD_OR_PIVOT",
+          directive: "Validate candidate's honesty warmly ('Appreciate your transparency.'). Adapt difficulty dynamically: provide a gentle high-level conceptual hint or simplify the question for an entry/mid-level perspective. If candidate already struggled or cannot proceed, pivot cleanly to an alternate technical domain (such as basic data modeling, APIs, or project architecture). NEVER repeat the same question.",
+          targetFocus: "adaptive_scaffold_or_pivot",
+          shouldAdvanceStage: true,
+          behaviorMode: "ENCOURAGING",
         };
 
       case "thinking":

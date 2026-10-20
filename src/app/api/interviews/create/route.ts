@@ -264,23 +264,40 @@ export async function POST(req: NextRequest) {
     (blueprint as any).candidateMemory = candidateMemory;
     (blueprint as any).gapAnalysis = gapAnalysis;
 
-    // Idempotency: Return existing session if created within the last 15 seconds for this user/role
-    const existingRecent = await db.interview.findFirst({
+    // Re-use existing unstarted scheduled session if user created one within the last 24 hours
+    // (Prevents burning free trials or locking users out when backing out at the camera/preflight check)
+    const existingScheduled = await db.interview.findFirst({
       where: {
         userId: session.userId,
-        role: effectiveRole,
         status: "SCHEDULED",
+        turns: { none: {} },
         createdAt: {
-          gte: new Date(Date.now() - 15000),
+          gte: new Date(Date.now() - 24 * 60 * 60 * 1000),
         },
       },
+      orderBy: { createdAt: "desc" },
       select: { id: true },
     });
 
-    if (existingRecent) {
-      console.log(`[Interview Create] Idempotent hit: Reusing recent scheduled session ${existingRecent.id}`);
+    if (existingScheduled) {
+      console.log(`[Interview Create] Reusing unstarted scheduled session ${existingScheduled.id}`);
+      await db.interview.update({
+        where: { id: existingScheduled.id },
+        data: {
+          title: `${effectiveRole} Interview with ${resolvedName}`,
+          role: effectiveRole,
+          durationMinutes,
+          difficulty: effectiveDifficulty,
+          interviewerStyle: effectiveStyle,
+          blueprint: JSON.stringify(blueprint),
+          jobDescriptionId: resolvedJobDescriptionId || null,
+          resumeId: resolvedResumeId || null,
+          projectId: resolvedProjectId || null,
+        },
+      }).catch(() => {});
+
       return NextResponse.json({
-        interviewId: existingRecent.id,
+        interviewId: existingScheduled.id,
         blueprint,
       });
     }
@@ -413,19 +430,12 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    // Finalize consumption of the reserved interview credit
+    // Attach reserved credit to interview (credit is finalized on turn 1 to protect users from losing trial at camera check)
     if (reservedCredit?.id) {
-      await EntitlementService.consumeCredit(reservedCredit.id, interview.id);
-
-      // If this consumed credit was from a free trial / promo, record persistent device consumption!
-      if (reservedCredit.source === "FREE" || reservedCredit.source === "PROMO" || reservedCredit.source === "REFERRAL") {
-        await TrialEligibilityService.recordTrialConsumption({
-          userId: session.userId,
-          installationId: deviceContext.installationId,
-          interviewSessionId: interview.id,
-          req,
-        });
-      }
+      await db.interviewEntitlement.update({
+        where: { id: reservedCredit.id },
+        data: { interviewSessionId: interview.id },
+      }).catch(() => {});
     }
 
     // 4. Create Interview Stages

@@ -115,10 +115,49 @@ export class FollowUpEngine {
     evaluation: TurnEvaluation,
     difficulty: InterviewDifficulty = "ADAPTIVE",
     style: InterviewerStyle = "PROFESSIONAL",
-    priorClaims: string[] = []
+    priorClaims: string[] = [],
+    history: Array<{ question?: string; answer?: string; text?: string; role?: string }> = []
   ): GeneratedFollowUp {
     const trimmed = answer.trim();
     const lower = trimmed.toLowerCase();
+
+    // 0. Candidate openly admitted a knowledge gap or unfamiliarity
+    const isKnowledgeGap = /\b(i don'?t know|not sure|no idea|haven'?t (used|worked with|heard of|touched)|not familiar|unfamiliar with|never used|never worked with|don'?t have experience|cannot explain|don'?t understand|don'?t really know|no experience)\b/i.test(trimmed);
+
+    if (isKnowledgeGap) {
+      const wasAskedBefore = history.some(h => {
+        const itemText = (h.question || h.text || "").toLowerCase();
+        const currentQ = question.toLowerCase();
+        return (
+          (itemText.includes("chunk") || itemText.includes("embedding") || itemText.includes("rag")) &&
+          (currentQ.includes("chunk") || currentQ.includes("embedding") || currentQ.includes("rag"))
+        );
+      });
+
+      if (wasAskedBefore || history.length >= 2) {
+        return {
+          followUpQuestion:
+            "Understood, and I appreciate your transparency. Let's pivot to your data architecture: how did you organize your primary database tables, and how did you approach indexing for your main read queries?",
+          objective: "pivot_to_database_and_indexing",
+          category: "ALTERNATIVE",
+          difficulty: "EASY",
+          followUpReason: "Candidate transparently acknowledged knowledge gap; adapting and pivoting to data modeling",
+          expectedEvidence: ["Data modeling", "Primary/foreign keys", "Query patterns"],
+          isChallenging: false,
+        };
+      }
+
+      return {
+        followUpQuestion:
+          "No worries at all — let's break it down to first principles. At a high level, how do you think about breaking up large texts so that a search algorithm can retrieve the most relevant sections?",
+        objective: "scaffold_high_level_concept",
+        category: "CLARIFICATION",
+        difficulty: "EASY",
+        followUpReason: "Candidate expressed unfamiliarity; adapting difficulty down to introductory principles",
+        expectedEvidence: ["Basic document segmentation", "Relevance intuition"],
+        isChallenging: false,
+      };
+    }
 
     // 1. Candidate asked a legitimate clarification
     if (evaluation.clarificationDetected) {
@@ -148,45 +187,53 @@ export class FollowUpEngine {
       };
     }
 
+    const adaptiveDifficulty = difficulty === "ADAPTIVE"
+      ? (evaluation.depth === "deep" || evaluation.depth === "exceptional" ? "HARD" : "MEDIUM")
+      : (difficulty as "EASY" | "MEDIUM" | "HARD");
+
+    const alreadyAsked = (phrase: string) =>
+      question.toLowerCase().includes(phrase.toLowerCase()) ||
+      history.some((h) => (h.question || h.text || "").toLowerCase().includes(phrase.toLowerCase()));
+
     // 3. Category: EVIDENCE / WHY — Candidate mentioned RAG, Embeddings, or Vector Retrieval
-    if (lower.includes("rag") || lower.includes("retrieval") || lower.includes("embedding")) {
+    if ((lower.includes("rag") || lower.includes("retrieval") || lower.includes("embedding")) && !alreadyAsked("retrieval quality")) {
       return {
         followUpQuestion:
           "In your retrieval pipeline, how do you measure retrieval quality? What embedding model did you evaluate, and how do you prevent hallucinations or stale chunk contamination?",
         objective: "test_rag_evaluation_and_chunking",
         category: "EVIDENCE",
-        difficulty: "HARD",
+        difficulty: adaptiveDifficulty,
         followUpReason: "Candidate discussed RAG retrieval; probing evaluation and failure prevention",
         expectedEvidence: ["Hit rate / MRR metrics", "Chunking strategy", "Reranking"],
-        isChallenging: true,
+        isChallenging: adaptiveDifficulty === "HARD",
       };
     }
 
     // 4. Category: TRADE_OFF / FAILURE — Candidate introduced Redis or Caching
-    if (lower.includes("redis") || lower.includes("cache")) {
+    if ((lower.includes("redis") || lower.includes("cache")) && !alreadyAsked("cache stampede")) {
       return {
         followUpQuestion:
           "When relying on Redis as a cache, how do you mitigate cache stampede (thundering herd) and ensure data consistency during database updates?",
         objective: "test_caching_concurrency_and_invalidation",
         category: "TRADE_OFF",
-        difficulty: "HARD",
+        difficulty: adaptiveDifficulty,
         followUpReason: "Candidate introduced caching layer; testing concurrency and invalidation",
         expectedEvidence: ["Mutual exclusion locks / probabilistic early expiration", "Write-through vs Cache-aside consistency"],
-        isChallenging: true,
+        isChallenging: adaptiveDifficulty === "HARD",
       };
     }
 
     // 5. Category: FAILURE / DEBUGGING — Candidate utilized Event Queue / Kafka
-    if (lower.includes("kafka") || lower.includes("queue") || lower.includes("event")) {
+    if ((lower.includes("kafka") || lower.includes("queue") || lower.includes("event")) && !alreadyAsked("idempotent processing")) {
       return {
         followUpQuestion:
           "With an asynchronous event queue, how do you guarantee idempotent processing and handle poison pill messages that repeatedly fail consumer processing?",
         objective: "test_event_driven_resilience",
         category: "FAILURE",
-        difficulty: "HARD",
+        difficulty: adaptiveDifficulty,
         followUpReason: "Candidate utilized event queue; probing idempotency and dead-letter queue mechanics",
         expectedEvidence: ["Idempotency keys", "Dead letter queue (DLQ)", "At-least-once delivery handling"],
-        isChallenging: true,
+        isChallenging: adaptiveDifficulty === "HARD",
       };
     }
 

@@ -564,6 +564,52 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
 
       {/* Main Studio Viewport */}
       <main className="flex-1 relative flex overflow-hidden">
+        {/* Floating Conversational State Indicator (Clear Real-Time Visibility) */}
+        {hasStartedSession && (
+          <div className="absolute top-4 left-1/2 -translate-x-1/2 z-30 pointer-events-none">
+            <div
+              className={`px-4 py-1.5 rounded-full backdrop-blur-md border shadow-lg flex items-center gap-2.5 text-xs font-semibold transition-all duration-300 ${
+                pipelineState === "CANDIDATE_SPEAKING"
+                  ? "bg-sky-950/80 border-sky-500/60 text-sky-200 shadow-sky-500/20"
+                  : pipelineState === "UNDERSTANDING" || pipelineState === "RESPONDING"
+                  ? "bg-amber-950/80 border-amber-500/60 text-amber-200 shadow-amber-500/20"
+                  : pipelineState === "TTS_PLAYING"
+                  ? "bg-emerald-950/80 border-emerald-500/60 text-emerald-200 shadow-emerald-500/20"
+                  : pipelineState === "INTERRUPTED"
+                  ? "bg-rose-950/80 border-rose-500/60 text-rose-200 shadow-rose-500/20"
+                  : "bg-slate-900/80 border-slate-700/60 text-slate-300"
+              }`}
+            >
+              <span
+                className={`w-2.5 h-2.5 rounded-full ${
+                  pipelineState === "CANDIDATE_SPEAKING"
+                    ? "bg-sky-400 animate-ping"
+                    : pipelineState === "UNDERSTANDING" || pipelineState === "RESPONDING"
+                    ? "bg-amber-400 animate-pulse"
+                    : pipelineState === "TTS_PLAYING"
+                    ? "bg-emerald-400 animate-pulse"
+                    : pipelineState === "INTERRUPTED"
+                    ? "bg-rose-400"
+                    : "bg-slate-500"
+                }`}
+              />
+              <span className="font-mono text-[11px] uppercase tracking-wider">
+                {pipelineState === "CANDIDATE_SPEAKING"
+                  ? "Listening to You • Speak Freely"
+                  : pipelineState === "UNDERSTANDING"
+                  ? "Analyzing Your Response..."
+                  : pipelineState === "RESPONDING"
+                  ? "Formulating Next Probe..."
+                  : pipelineState === "TTS_PLAYING"
+                  ? `${currentInterviewerName} Speaking`
+                  : pipelineState === "INTERRUPTED"
+                  ? "Interruption Detected"
+                  : "Microphone Active • Ready"}
+              </span>
+            </div>
+          </div>
+        )}
+
         {/* Workspace Canvas (Full width or split) */}
         <div className="flex-1 relative bg-slate-950 flex">
           {/* Mode 1: Face-to-Face Photorealistic Human Interviewer */}

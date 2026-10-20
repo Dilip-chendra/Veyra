@@ -10,6 +10,7 @@ export type ConversationalIntent =
   | "disagreement"
   | "thinking"
   | "pause"
+  | "knowledge_gap"
   | "off_topic"
   | "question_back"
   | "skip_request"
@@ -77,14 +78,15 @@ INTENT DEFINITIONS:
 - "question_back": Asking the interviewer a technical or context question before answering.
 - "correction" / "disagreement": Correcting something previously stated or challenging an assumption.
 - "off_topic": Unrelated response (e.g. answering with college name/background when asked an architectural question).
-- "thinking": Expressing uncertainty, not knowing the answer, hesitation, or needing time ("I don't know the answer", "Not sure", "Give me a second to think", "Let me pause").
+- "knowledge_gap": Stating lack of knowledge, unfamiliarity, or no prior experience with a technology or concept ("I don't know how chunking works", "I haven't worked with embeddings", "Not familiar with Redis", "I don't know the answer").
+- "thinking": Candidate asking for a brief moment to ponder or calculate ("Let me think for a second", "Give me a moment", "Hmm, let me work through this").
 - "skip_request": Explicit request to bypass or skip the current topic/question ("Can we skip this?", "Let's skip", "Pass on this").
 - "end_request": Explicitly wishing to conclude or end the interview.
 - "answer": An actual attempt to address the question (can be partial, complete, or superficial).
 
 OUTPUT STRICT JSON ONLY:
 {
-  "intent": "answer" | "clarification" | "repeat_request" | "meta_question" | "greeting" | "correction" | "disagreement" | "thinking" | "off_topic" | "question_back" | "skip_request" | "end_request" | "unknown",
+  "intent": "answer" | "clarification" | "repeat_request" | "meta_question" | "greeting" | "correction" | "disagreement" | "knowledge_gap" | "thinking" | "off_topic" | "question_back" | "skip_request" | "end_request" | "unknown",
   "meaning": "1-sentence summary of what the candidate expressed",
   "answerCompleteness": "none" | "partial" | "complete",
   "confidence": 0.0 to 1.0,
@@ -161,10 +163,23 @@ OUTPUT STRICT JSON ONLY:
         };
       }
 
-      if (/\b(don't know|do not know|not sure|give me a second|let me think)\b/i.test(lower)) {
+      if (/\b(i don'?t know|not sure|no idea|haven'?t (used|worked with|heard of|touched)|not familiar|unfamiliar with|never used|never worked with|don'?t have experience|cannot explain|don'?t understand|don'?t really know|no experience)\b/i.test(lower)) {
+        return {
+          intent: "knowledge_gap",
+          meaning: "Candidate transparently acknowledged not knowing or not having experience with the queried topic",
+          answerCompleteness: "none",
+          confidence: 0.95,
+          entities: [],
+          shouldAdvanceInterview: true,
+          shouldAskFollowUp: false,
+          shouldRepeatQuestion: false,
+        };
+      }
+
+      if (/\b(give me a second|let me think|give me a moment|let me pause|give me a minute)\b/i.test(lower)) {
         return {
           intent: "thinking",
-          meaning: "Candidate expressed uncertainty or needing time to formulate thoughts",
+          meaning: "Candidate expressed needing a brief moment to formulate thoughts",
           answerCompleteness: "none",
           confidence: 0.95,
           entities: [],

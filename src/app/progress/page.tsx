@@ -99,8 +99,8 @@ export default function ProgressTrackerPage() {
                 <div className="flex items-baseline gap-3 pt-1">
                   <span className="text-5xl font-black text-white font-mono">{intel?.overallReadiness || 0}</span>
                   <span className="text-sm text-slate-500 font-mono">/ 100</span>
-                  <span className={`text-xs px-3 py-1 rounded-full border font-semibold ${readinessLevelLabel.color}`}>
-                    {readinessLevelLabel.label}
+                  <span className={`text-xs px-3 py-1 rounded-full border font-semibold ${completed.length === 0 ? "text-slate-400 bg-slate-900 border-slate-800" : readinessLevelLabel.color}`}>
+                    {completed.length === 0 ? "No Sessions Completed" : readinessLevelLabel.label}
                   </span>
                 </div>
               </div>
@@ -206,7 +206,9 @@ export default function ProgressTrackerPage() {
                 </div>
               ) : (
                 <div className="p-6 rounded-2xl bg-slate-950 border border-slate-800 text-center text-xs text-slate-500">
-                  No active gaps detected. Great performance across recent sessions!
+                  {completed.length === 0
+                    ? "Complete your first mock interview to track and target active improvement areas."
+                    : "No active gaps detected. Great performance across recent sessions!"}
                 </div>
               )}
             </div>

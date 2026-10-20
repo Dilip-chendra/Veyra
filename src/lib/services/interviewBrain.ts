@@ -589,7 +589,8 @@ export class InterviewBrain {
       evaluation,
       context.difficulty,
       context.style,
-      context.candidateClaims.map(c => c.claimText)
+      context.candidateClaims.map(c => c.claimText),
+      context.history
     );
 
     // Record turn in memory

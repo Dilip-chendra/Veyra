@@ -11,7 +11,7 @@ export function HumanCinematicMoment() {
   const personas = {
     marcus: {
       name: "Marcus Vance",
-      title: "Engineering Director",
+      title: "Senior Engineering Director",
       experience: "Ex-Staff Distributed Systems · 14 Years Production Architecture",
       image: "/avatars/interviewer_male.jpg",
       quote: "I'm not interested in reciting textbook definitions. I want to see how you reason when the network splits, your cache evaporates, and your database is down to its last thread pool.",
@@ -23,7 +23,7 @@ export function HumanCinematicMoment() {
     },
     elena: {
       name: "Elena Rostova",
-      title: "Principal Systems Architect",
+      title: "VP of Engineering & Principal Technical Architect",
       experience: "Cloud Infrastructure & High-Throughput Data Planes · 12 Years Core Platforms",
       image: "/avatars/interviewer_female.jpg",
       quote: "True seniority isn't knowing what works when everything is green. It's knowing which guarantee breaks first when traffic increases tenfold and the disk fills up.",

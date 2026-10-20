@@ -137,6 +137,49 @@ export async function POST(
       orderBy: { sequence: "asc" },
     });
 
+    // On Turn 1: Finalize credit consumption and record device trial usage
+    // (Prevents free trial from being burned if candidate exited at the camera/preflight check)
+    if (existingTurns.length === 0) {
+      try {
+        const { EntitlementService } = await import("@/lib/services/entitlementService");
+        const { TrialEligibilityService } = await import("@/lib/services/trialEligibilityService");
+        const { DeviceService } = await import("@/lib/services/deviceService");
+        const deviceContext = DeviceService.extractDeviceContext(req);
+
+        let targetCredit = await db.interviewEntitlement.findFirst({
+          where: {
+            userId: session.userId,
+            interviewSessionId: interview.id,
+            status: "RESERVED",
+          },
+        });
+
+        if (!targetCredit) {
+          targetCredit = await db.interviewEntitlement.findFirst({
+            where: {
+              userId: session.userId,
+              status: "AVAILABLE",
+            },
+            orderBy: { createdAt: "asc" },
+          });
+        }
+
+        if (targetCredit) {
+          await EntitlementService.consumeCredit(targetCredit.id, interview.id);
+          if (targetCredit.source === "FREE" || targetCredit.source === "PROMO" || targetCredit.source === "REFERRAL") {
+            await TrialEligibilityService.recordTrialConsumption({
+              userId: session.userId,
+              installationId: deviceContext.installationId,
+              interviewSessionId: interview.id,
+              req,
+            }).catch(() => {});
+          }
+        }
+      } catch (turn1EntErr: any) {
+        console.warn("[Turn Route] Turn 1 entitlement finalization warning:", turn1EntErr.message);
+      }
+    }
+
     // Build chronological conversation history
     const history: { role: string; speaker: string; text: string }[] = [];
     if (existingTurns.length > 0) {
@@ -336,8 +379,10 @@ export async function POST(
       !nonAdvancingIntents.has(understanding.intent) &&
       !nonAdvancingActions.has(strategyDecision.action) &&
       (understanding.intent === "answer" ||
+        understanding.intent === "knowledge_gap" ||
         understanding.shouldAdvanceInterview ||
         strategyDecision.action === "MOVE_TO_NEXT_TOPIC" ||
+        strategyDecision.action === "SCAFFOLD_OR_PIVOT" ||
         strategyDecision.action === "PROBE_DEPTH" ||
         strategyDecision.action === "ASK_FOLLOW_UP");
 
@@ -545,7 +590,12 @@ export async function POST(
         alternativeDesignArgued: understanding.intent === "disagreement" || understanding.intent === "correction",
         claimsDetected: understanding.entities || [],
         evidenceExtracted: understanding.entities || [],
-        unresolvedGaps: understanding.intent === "off_topic" ? ["Candidate addressed background rather than question"] : [],
+        unresolvedGaps:
+          understanding.intent === "knowledge_gap"
+            ? ["Candidate identified knowledge boundary on current topic"]
+            : understanding.intent === "off_topic"
+            ? ["Candidate addressed background rather than question"]
+            : [],
       },
     };
 

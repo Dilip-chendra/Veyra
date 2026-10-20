@@ -47,10 +47,16 @@ export class ConversationalResponseGenerator {
   public static sanitizeSpokenText(
     text: string,
     candidateUtterance: string,
-    unresolvedQuestion: string
+    unresolvedQuestion: string,
+    action?: string
   ): string {
+    const isPivot = action === "SCAFFOLD_OR_PIVOT" || action === "MOVE_TO_NEXT_TOPIC";
+    const defaultFallback = isPivot
+      ? "Understood, and I appreciate your transparency. Let's pivot to your system architecture: how did you organize your primary data models and database layer?"
+      : `Understood. Let's return to the question at hand: ${unresolvedQuestion}`;
+
     if (!text || typeof text !== "string") {
-      return `Coming back to our technical discussion: ${unresolvedQuestion}`;
+      return defaultFallback;
     }
 
     // 1. Strip think blocks, code fences, and any JSON blocks
@@ -114,12 +120,12 @@ export class ConversationalResponseGenerator {
     const cleanNorm = clean.toLowerCase().replace(/[^a-z0-9\s]/g, "").trim();
     if (candNorm.length > 3 && (cleanNorm === candNorm || (cleanNorm.startsWith(candNorm) && cleanNorm.length < candNorm.length + 10))) {
       console.warn(`[ConversationalResponseGenerator] Suppressed echo of candidate utterance: "${candidateUtterance}"`);
-      return `I hear you. Moving forward with our technical problem: ${unresolvedQuestion}`;
+      return defaultFallback;
     }
 
     // 6. Final fallback if text became empty or too short
     if (!clean || clean.length < 5) {
-      return `Understood. Let's return to the question at hand: ${unresolvedQuestion}`;
+      return defaultFallback;
     }
 
     return InterviewMemory.formatForSpeech(clean);
@@ -153,8 +159,11 @@ CRITICAL RULES FOR SPOKEN WORDS:
 1. Speak with executive clarity, warmth, and senior technical authority like a Staff/Principal Engineer at Google or Stripe (1 to 3 spoken sentences max).
 2. IF CANDIDATE ASKED A DIRECT QUESTION (e.g. "How are you?", "What is your task?", "Who are you?", "Why should I answer?", "Are you an AI?", or asked about system requirements/scale):
    ANSWER THE CANDIDATE DIRECTLY FIRST! Never ignore their question. Then smoothly bridge back to the technical topic.
-3. IF CANDIDATE EXPRESSED UNCERTAINTY OR ASKED FOR TIME ("I don't know", "Not sure", "Give me a second", "Let me think"):
-   Be supportive and collegial! Say "Take your time" or provide a constructive hint breaking down the problem rather than being robotic.
+3. IF CANDIDATE ADMITTED A KNOWLEDGE GAP OR EXPRESSED UNCERTAINTY ("I don't know", "Haven't worked with that", "Not familiar", "No experience"):
+   Warmly validate their honesty: "I appreciate your transparency."
+   NEVER repeat the question they don't know!
+   If this is the first time on the topic: offer a gentle, high-level conceptual hint or ask a simplified introductory version of the question.
+   If candidate still cannot proceed or if this was already probed: cleanly pivot to an alternate technical domain (such as database design, API contracts, or general system architecture).
 4. IF CANDIDATE CHALLENGED OR CORRECTED AN ASSUMPTION:
    Acknowledge their correction collegially: "Fair point—you're right that eventual consistency changes the trade-offs here." Then evaluate the scenario based on their corrected premise.
 5. IF CANDIDATE GAVE A TECHNICAL ANSWER:
@@ -178,7 +187,7 @@ CRITICAL RULES FOR SPOKEN WORDS:
       ? (res.content as any).spokenResponse || (res.content as any).speech || JSON.stringify(res.content)
       : String(res.content ?? "");
 
-    const spoken = this.sanitizeSpokenText(contentStr, ctx.candidateTranscript, ctx.currentQuestion);
+    const spoken = this.sanitizeSpokenText(contentStr, ctx.candidateTranscript, ctx.currentQuestion, strategyDecision.action);
 
     return {
       spokenResponse: spoken,

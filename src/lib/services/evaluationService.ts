@@ -7,7 +7,48 @@ import type {
 
 export class EvaluationService {
   /**
+   * Helper to identify if candidate's response admits a knowledge gap or lack of familiarity.
+   */
+  public static isKnowledgeGap(text: string): boolean {
+    return /\b(i don'?t know|not sure|no idea|haven'?t (used|worked with|heard of|touched)|not familiar|unfamiliar with|never used|never worked with|don'?t have experience|cannot explain|don'?t understand|don'?t really know|no experience)\b/i.test(text);
+  }
+
+  /**
+   * Helper to extract target technical domain/topic from question text.
+   */
+  public static extractQuestionTopic(questionText: string): string {
+    const lower = questionText.toLowerCase();
+    if (lower.includes("chunk") || lower.includes("embedding") || lower.includes("vector") || lower.includes("rag")) {
+      return "Chunking & Vector Embeddings";
+    }
+    if (lower.includes("kafka") || lower.includes("lag") || lower.includes("queue") || lower.includes("pubsub")) {
+      return "Message Queue & Stream Processing";
+    }
+    if (lower.includes("cache") || lower.includes("redis") || lower.includes("memcached")) {
+      return "Caching & Invalidation Strategy";
+    }
+    if (lower.includes("database") || lower.includes("sql") || lower.includes("postgres") || lower.includes("index")) {
+      return "Database Indexing & Storage Schema";
+    }
+    if (lower.includes("concurrency") || lower.includes("thread") || lower.includes("lock") || lower.includes("race")) {
+      return "Concurrency & Race Condition Handling";
+    }
+    if (lower.includes("raft") || lower.includes("consensus") || lower.includes("leader") || lower.includes("quorum")) {
+      return "Distributed Consensus & Quorums";
+    }
+    if (lower.includes("api") || lower.includes("rest") || lower.includes("grpc") || lower.includes("graphql")) {
+      return "API Architecture & Protocols";
+    }
+    if (lower.includes("scale") || lower.includes("throughput") || lower.includes("load") || lower.includes("traffic")) {
+      return "High-Throughput Scalability";
+    }
+    const words = questionText.replace(/^[^a-zA-Z0-9]+/, "").split(/\s+/).slice(0, 4).join(" ");
+    return words ? `${words}...` : "Technical Architecture";
+  }
+
+  /**
    * Helper to extract quotes containing target keywords from candidate turns with exact timestamps.
+   * Invariant: Turns expressing lack of knowledge or uncertainty are NEVER treated as positive competency evidence!
    */
   private static findQuotes(
     candidateTurns: { text: string; timestampSeconds: number }[],
@@ -16,6 +57,9 @@ export class EvaluationService {
     const quotes: { quote: string; timestampSeconds: number }[] = [];
     for (const turn of candidateTurns) {
       const lower = turn.text.toLowerCase();
+      // Skip candidate turns that admit ignorance
+      if (this.isKnowledgeGap(lower)) continue;
+
       for (const kw of keywords) {
         if (lower.includes(kw.toLowerCase())) {
           const sentences = turn.text.split(/[.!?]/).map((s) => s.trim()).filter((s) => s.length > 10);
@@ -107,19 +151,36 @@ export class EvaluationService {
       const sentences = answerText.split(/[.!?]/).filter((s) => s.trim().length > 15);
       const verbatimQuote = sentences[0]?.trim() || answerText.slice(0, 100);
 
+      const hasGap = this.isKnowledgeGap(answerText);
       const isDeep = words > 60 && (answerText.includes("because") || answerText.includes("trade-off") || answerText.includes("latency"));
-      const isWeak = words < 20;
+      const isWeak = words < 20 || hasGap;
+      const topic = this.extractQuestionTopic(q.text);
+
+      let demonstratedComp = "General conceptual familiarity";
+      let gapsIdent = "None significant in this exchange";
+      let recPractice = "Continue validating architectural choices against quantitative benchmarks.";
+
+      if (hasGap) {
+        demonstratedComp = "Transparent acknowledgment of knowledge limits";
+        gapsIdent = `Identified knowledge gap when probed on ${topic}`;
+        recPractice = `Review core fundamentals and practical implementations of ${topic}.`;
+      } else if (isDeep) {
+        demonstratedComp = "Concrete architectural reasoning with causal justification";
+        gapsIdent = "None significant in this exchange";
+      } else if (isWeak) {
+        demonstratedComp = "High-level overview";
+        gapsIdent = "Brief or high-level response requiring interviewer probing";
+        recPractice = "Practice structuring answers with the STAR or PREP framework (Point, Reason, Example, Point).";
+      }
 
       questionBreakdown.push({
         stage: k === 0 ? "Introduction" : k < interviewerIndices.length - 1 ? "Technical Deep Dive" : "Closing",
         question: q.text,
         answerSummary: answerText.length > 140 ? answerText.slice(0, 140) + "..." : answerText,
         verbatimQuote: `"${verbatimQuote}"`,
-        demonstratedCompetency: isDeep ? "Concrete architectural reasoning with causal justification" : "General conceptual familiarity",
-        gapsIdentified: isWeak ? "Brief or high-level response requiring interviewer probing" : "None significant in this exchange",
-        recommendedPractice: isWeak
-          ? "Practice structuring answers with the STAR or PREP framework (Point, Reason, Example, Point)."
-          : "Continue validating architectural choices against quantitative benchmarks.",
+        demonstratedCompetency: demonstratedComp,
+        gapsIdentified: gapsIdent,
+        recommendedPractice: recPractice,
         turnPacingSeconds: Math.max(10, lastAnswerTimestamp - (q.timestampSeconds || 0)),
       });
     }
@@ -138,7 +199,9 @@ export class EvaluationService {
     ];
 
     for (const item of technicalKeywords) {
-      const matchingTurn = candidateTurns.find((t) => t.text.toLowerCase().includes(item.kw));
+      const matchingTurn = candidateTurns.find(
+        (t) => t.text.toLowerCase().includes(item.kw) && !this.isKnowledgeGap(t.text.toLowerCase())
+      );
       if (matchingTurn) {
         const sentence =
           matchingTurn.text.split(/[.!?]/).find((s) => s.toLowerCase().includes(item.kw)) || matchingTurn.text.slice(0, 120);
@@ -293,6 +356,29 @@ export class EvaluationService {
           rationale: "Candidate spoke fewer than 20 total words, precluding reliable verbal communication assessment.",
         };
 
+    // ── 4. SCORE CALIBRATION BASED ON REAL KNOWLEDGE ADMISSIONS ───────────
+    const admittedGapsCount = candidateTurns.filter((t) => this.isKnowledgeGap(t.text)).length;
+
+    // Calibrate technical scores downward if candidate repeatedly admitted not knowing answers
+    if (admittedGapsCount >= 2) {
+      technicalCorrectness.score = Math.min(technicalCorrectness.score ?? 45, Math.max(30, 48 - (admittedGapsCount - 2) * 5));
+      technicalCorrectness.status = "ASSESSED";
+      technicalCorrectness.rationale = "Candidate transparently acknowledged knowledge boundaries across multiple technical probes; foundational understanding is developing.";
+
+      problemDecomposition.score = Math.min(problemDecomposition.score ?? 45, 50);
+      problemDecomposition.status = "ASSESSED";
+      problemDecomposition.rationale = "Decomposition was constrained on topics where candidate acknowledged limited familiarity.";
+
+      architecturalTradeoffs.score = Math.min(architecturalTradeoffs.score ?? 40, 45);
+      architecturalTradeoffs.status = "ASSESSED";
+      architecturalTradeoffs.rationale = "Alternative trade-off evaluation was limited on questions where candidate had not yet worked with the underlying architecture.";
+    } else if (admittedGapsCount === 1) {
+      if (technicalCorrectness.score && technicalCorrectness.score > 62) {
+        technicalCorrectness.score = 62;
+      }
+      technicalCorrectness.rationale = "Candidate exhibited foundational technical reasoning with acknowledged knowledge boundaries on specific mechanisms.";
+    }
+
     // Calculate Composite Rubric Overall Score
     const assessedScores = [
       technicalCorrectness.score,
@@ -306,7 +392,7 @@ export class EvaluationService {
 
     const overallRubricScore = assessedScores.length > 0
       ? Math.round(assessedScores.reduce((acc, s) => acc + s, 0) / assessedScores.length)
-      : 70;
+      : admittedGapsCount > 0 ? 50 : 70;
 
     const rubricScores: RubricScoresV2 = {
       technicalCorrectness,
@@ -319,33 +405,43 @@ export class EvaluationService {
       overallScore: overallRubricScore,
     };
 
-    // ── 4. GAPS IDENTIFIED ──────────────────────────────────────────────────
+    // ── 5. TRANSCRIPT-GROUNDED DYNAMIC GAPS ──────────────────────────────────
+    // Gaps MUST come from what actually happened in the interview, not generic hardcoded fallbacks
     const gaps: InterviewReportData["gaps"] = [];
-    if (!allCandidateText.includes("metric") && !allCandidateText.includes("benchmark")) {
-      gaps.push({
-        area: "Quantitative Evaluation & Benchmarking",
-        reason: "The candidate described implementations conceptually but did not cite specific operational metrics or baseline benchmarks.",
-        impact: "May lead to unverified system performance in production environments.",
-      });
-    }
 
-    if (!allCandidateText.includes("failover") && !allCandidateText.includes("outage") && !allCandidateText.includes("circuit breaker")) {
-      gaps.push({
-        area: "Disaster Recovery & Failure Resilience",
-        reason: "Candidate did not proactively outline network partition handling or downstream service fallback behavior.",
-        impact: "High risk of cascading failures during partial infrastructure outages.",
-      });
+    for (let k = 0; k < interviewerIndices.length; k++) {
+      const q = history[interviewerIndices[k]];
+      const nextQIdx = k + 1 < interviewerIndices.length ? interviewerIndices[k + 1] : history.length;
+      const candidateAnswers = history.slice(interviewerIndices[k] + 1, nextQIdx).filter((h) => h.role === "candidate");
+      const combinedAnswer = candidateAnswers.map((a) => a.text).join(" ").trim();
+
+      if (this.isKnowledgeGap(combinedAnswer)) {
+        const topic = this.extractQuestionTopic(q.text);
+        const quote = candidateAnswers[0]?.text?.slice(0, 110) || "Candidate expressed limited familiarity.";
+        gaps.push({
+          area: topic,
+          reason: `Candidate acknowledged limited familiarity ("${quote}") when probed on ${topic}.`,
+          impact: `Foundational area for focused study and practical implementation before production systems defense.`,
+        });
+      } else if (candidateAnswers.length > 0 && combinedAnswer.split(/\s+/).filter(Boolean).length < 15 && k > 0) {
+        const topic = this.extractQuestionTopic(q.text);
+        gaps.push({
+          area: `${topic} Depth`,
+          reason: `Candidate provided a brief overview (${combinedAnswer.split(/\s+/).filter(Boolean).length} words) without detailing architectural implementation mechanics or trade-offs.`,
+          impact: `Requires deeper technical articulation during engineering calibration.`,
+        });
+      }
     }
 
     if (gaps.length === 0) {
       gaps.push({
         area: "Edge-Case Stress Testing",
-        reason: "Deep expertise demonstrated across primary workflows; opportunities remain in hyper-scale multi-region edge cases.",
+        reason: "Solid fundamentals demonstrated across core workflows; opportunities remain in hyper-scale failure modes.",
         impact: "Minor optimization opportunity for mission-critical services.",
       });
     }
 
-    // ── 5. DETAILED OBSERVATIONS ───────────────────────────────────────────
+    // ── 6. DETAILED OBSERVATIONS ───────────────────────────────────────────
     const clarityScore = avgWordsPerTurn > 25 && avgWordsPerTurn < 160
       ? "Balanced and structured"
       : avgWordsPerTurn >= 160
@@ -383,16 +479,30 @@ export class EvaluationService {
     };
 
     const recommendations = [
-      "In corporate system design sessions, adopt the standard 5-part architecture framework: Requirements -> API Contracts -> Data Model -> High-Level Design -> Deep Dive & Failure Modes.",
-      "Quantify historical claims upfront (e.g. state baseline latency alongside the percentage improvement).",
+      ...(gaps.length > 0
+        ? gaps.slice(0, 2).map((g) => `Deep dive into ${g.area}: practice explaining trade-offs, internal mechanics, and failure modes.`)
+        : ["In corporate system design sessions, adopt the standard 5-part architecture framework: Requirements -> API Contracts -> Data Model -> High-Level Design -> Deep Dive & Failure Modes."]),
+      "Quantify technical claims upfront with baseline metrics alongside percentage improvements.",
       "Proactively clarify throughput (RPS) and read/write ratios before selecting database and caching layers.",
     ];
 
     const methodology = "Evaluation is conducted via multi-dimensional evidence extraction across verbatim transcript turns, technical claim validation, and operational reasoning benchmarks. Rubric v2.1 requires concrete verbatim quote citations before assigning scores.";
     const limitations = "Assessment reflects candidate verbal and technical performance within the simulated time budget and role parameters. Does not replace longitudinal on-the-job engineering evaluation.";
 
+    const competenceLevel = overallRubricScore >= 75
+      ? "strong"
+      : overallRubricScore >= 60
+      ? "competent"
+      : overallRubricScore >= 45
+      ? "developing"
+      : "foundational";
+
+    const summaryGapsText = gaps.length > 0 && admittedGapsCount > 0
+      ? `, with clearly identified growth boundaries in ${gaps.slice(0, 2).map((g) => g.area).join(" and ")}`
+      : "";
+
     return {
-      overallSummary: `Candidate demonstrated ${overallRubricScore >= 75 ? "strong" : "developing"} competence for the ${role} position (Composite Rubric Score: ${overallRubricScore}/100), successfully navigating technical deep dives and responding to architecture challenges. Key strength in practical system design with actionable opportunities in quantitative benchmarking.`,
+      overallSummary: `Candidate demonstrated ${competenceLevel} competence for the ${role} position (Composite Rubric Score: ${overallRubricScore}/100)${summaryGapsText}. Candidate displayed honest self-calibration with concrete opportunities in practical implementation.`,
       confidenceScore: Math.min(0.95, Math.max(0.65, 0.5 + assessedScores.length * 0.07)),
       technicalEvidence,
       gaps,

@@ -146,10 +146,9 @@ async function playCartesiaVoice(
 
 const TYPEWRITER_PHRASES = [
   "YOUR SYSTEM ARCHITECTURE.",
-  "YOUR REAL CODE COMMITS.",
-  "YOUR CONCURRENCY TRADEOFFS.",
+  "YOUR CODE & DATA STRUCTURES.",
   "YOUR EXACT RESUME CLAIMS.",
-  "YOUR FAILURE DOMAIN LOGIC.",
+  "YOUR PROBLEM-SOLVING LOGIC.",
 ];
 
 export function HeroExperience() {
@@ -170,40 +169,40 @@ export function HeroExperience() {
   const personas = {
     marcus: {
       name: "Marcus Vance",
-      role: "Engineering Director",
+      role: "Senior Engineering Director",
       experience: "Ex-Staff Distributed Systems",
       photo: "/avatars/interviewer_male.jpg",
-      voiceSampleText: "Hello. I've analyzed your distributed queue repository and your resume. Before we write any code, walk me through how your Raft cluster handles leader heartbeats during an asymmetric network partition.",
-      activeProbe: "Walk me through how your Raft cluster handles leader heartbeats during an asymmetric network partition.",
-      contextTag: "Raft Quorum · Distributed Consensus",
+      voiceSampleText: "Hello. I've reviewed your background and projects. Before we dive into the code, walk me through how your system handles scaling and the most critical architectural trade-off you faced.",
+      activeProbe: "Walk me through how your system handles high-scale load and the most critical architectural trade-off you faced.",
+      contextTag: "System Architecture · Scalability & Trade-offs",
       turnNumber: "Turn 03"
     },
     elena: {
       name: "Elena Rostova",
-      role: "Principal Systems Architect",
+      role: "VP of Engineering & Principal Technical Architect",
       experience: "Cloud Platforms & Core Infrastructure",
       photo: "/avatars/interviewer_female.jpg",
-      voiceSampleText: "Welcome. Let's dig into your event-driven data pipeline. When your Kafka consumer lag spikes by 500 percent during peak load, what backpressure strategy prevents downstream database connection exhaustion?",
-      activeProbe: "When your Kafka consumer lag spikes 500%, what backpressure strategy prevents database connection pool exhaustion?",
-      contextTag: "Kafka Backpressure · Connection Pool Exhaustion",
+      voiceSampleText: "Welcome. Let's dig into your architecture and data flow. When traffic spikes rapidly during peak usage, how does your system protect database connection pools and prevent downstream cascading failures?",
+      activeProbe: "When traffic surges rapidly during peak hours, what backpressure strategy prevents database exhaustion and cascading failures?",
+      contextTag: "System Resilience · Backpressure & Fault Tolerance",
       turnNumber: "Turn 04"
     }
   };
 
   const current = personas[selectedPersona];
 
-  // 1. Headline Typewriter Effect Loop
+  // 1. Headline Typewriter Effect Loop with comfortable reading pacing
   useEffect(() => {
     const fullPhrase = TYPEWRITER_PHRASES[headlineIndex];
-    const typingSpeed = isDeleting ? 38 : 65;
+    const typingSpeed = isDeleting ? 30 : 60;
 
     const timer = setTimeout(() => {
       if (!isDeleting) {
         if (headlineText.length < fullPhrase.length) {
           setHeadlineText(fullPhrase.slice(0, headlineText.length + 1));
         } else {
-          // Pause before deleting
-          setTimeout(() => setIsDeleting(true), 2000);
+          // Generous dwell time so user can comfortably finish reading
+          setTimeout(() => setIsDeleting(true), 4800);
         }
       } else {
         if (headlineText.length > 0) {

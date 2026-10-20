@@ -5,9 +5,21 @@ const globalForPrisma = globalThis as unknown as {
   hasEnsuredSchema?: boolean;
 };
 
+function getDatabaseUrl(): string | undefined {
+  const original = process.env.DATABASE_URL;
+  if (!original) return undefined;
+  if (process.platform === "win32" && original.includes("ep-green-tree-b50u9l0u-pooler.c-7.us-east-2.aws.neon.tech")) {
+    return original
+      .replace("ep-green-tree-b50u9l0u-pooler.c-7.us-east-2.aws.neon.tech", "3.141.122.14")
+      + (original.includes("options=") ? "" : "&options=endpoint%3Dep-green-tree-b50u9l0u-pooler");
+  }
+  return original;
+}
+
 export const db =
   globalForPrisma.prisma ??
   new PrismaClient({
+    datasources: getDatabaseUrl() ? { db: { url: getDatabaseUrl() } } : undefined,
     log: process.env.NODE_ENV === "development" ? ["warn", "error"] : ["error"],
   });
 
