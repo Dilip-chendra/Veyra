@@ -63,6 +63,37 @@ const AI_TOOLS_OPTIONS = [
   "Ollama",
 ];
 
+function normalizeLinkedInUrl(raw?: string | null): string {
+  if (!raw || typeof raw !== "string") return "";
+  let val = raw.trim();
+  if (!val) return "";
+
+  if (!val.includes(".") && !val.includes("/")) {
+    val = val.replace(/^@/, "");
+    return `https://www.linkedin.com/in/${val}`;
+  }
+
+  if (val.startsWith("in/")) {
+    return `https://www.linkedin.com/${val}`;
+  }
+
+  if (!/^https?:\/\//i.test(val)) {
+    val = `https://${val}`;
+  }
+
+  return val;
+}
+
+function normalizeUrl(raw?: string | null): string {
+  if (!raw || typeof raw !== "string") return "";
+  let val = raw.trim();
+  if (!val) return "";
+  if (!/^https?:\/\//i.test(val)) {
+    val = `https://${val}`;
+  }
+  return val;
+}
+
 export default function CareerApplyPage() {
   const router = useRouter();
 
@@ -610,9 +641,15 @@ Check it out if you're preparing for tech interviews: https://veyrai.world
       }
     }
 
+    const cleanLinkedIn = normalizeLinkedInUrl(linkedInUrl);
+    const cleanGithub = normalizeUrl(githubUrl);
+    const cleanPortfolio = normalizeUrl(portfolioUrl);
+    const cleanOther = normalizeUrl(otherProfileUrl);
+    const cleanSocialPost = normalizeUrl(socialPostUrl);
+
     const socialProofPayload = {
       platform: socialPlatform,
-      postUrl: socialPostUrl.trim(),
+      postUrl: cleanSocialPost,
       proofPhotoFileName: socialProofFileName || undefined,
       proofPhotoBase64: socialProofBase64 || undefined,
     };
@@ -624,10 +661,10 @@ Check it out if you're preparing for tech interviews: https://veyrai.world
         phone: phone.trim(),
         country: country.trim(),
         city: city.trim(),
-        linkedInUrl: linkedInUrl.trim() || undefined,
-        githubUrl: githubUrl.trim() || undefined,
-        portfolioUrl: portfolioUrl.trim() || undefined,
-        otherProfileUrl: otherProfileUrl.trim() || undefined,
+        linkedInUrl: cleanLinkedIn || undefined,
+        githubUrl: cleanGithub || undefined,
+        portfolioUrl: cleanPortfolio || undefined,
+        otherProfileUrl: cleanOther || undefined,
       },
       education: {
         highestEducation,
@@ -645,7 +682,11 @@ Check it out if you're preparing for tech interviews: https://veyrai.world
         aiTools,
         familiarityLevel,
       },
-      projects: activeProjects,
+      projects: activeProjects.map((p) => ({
+        ...p,
+        githubUrl: normalizeUrl(p.githubUrl) || undefined,
+        liveUrl: normalizeUrl(p.liveUrl) || undefined,
+      })),
       productAnalysis: {
         mostImportantProblems: mostImportantProblems.trim(),
         bugsAndDefects: bugsAndDefects.trim(),
@@ -655,7 +696,7 @@ Check it out if you're preparing for tech interviews: https://veyrai.world
         agenticOpportunities: agenticOpportunities.trim(),
         technicalImprovements: technicalImprovements.trim(),
         prioritizationTop3: prioritizationTop3.trim(),
-        evidenceLink: evidenceLink.trim() || undefined,
+        evidenceLink: normalizeUrl(evidenceLink) || undefined,
         evidenceNotes: evidenceNotes.trim() || undefined,
       },
       thoughtQuestions: {
@@ -666,7 +707,7 @@ Check it out if you're preparing for tech interviews: https://veyrai.world
         aiToolVerificationMethod: aiToolVerificationMethod.trim(),
       },
       socialProof: socialProofPayload,
-      resumeUrl: resumeUrl.trim() || undefined,
+      resumeUrl: normalizeUrl(resumeUrl) || undefined,
       resumeFileName: resumeFileName || undefined,
       consentAccurate,
       consentProcess,
@@ -682,6 +723,9 @@ Check it out if you're preparing for tech interviews: https://veyrai.world
       const data = await res.json();
 
       if (!res.ok) {
+        if (data.step && typeof data.step === "number") {
+          setStep(data.step);
+        }
         throw new Error(data.error || "Submission failed. Please review your responses.");
       }
 
@@ -697,8 +741,16 @@ Check it out if you're preparing for tech interviews: https://veyrai.world
     } catch (err: any) {
       const msg = err.message || "An unexpected error occurred. Please try again.";
       setErrorMessage(msg);
-      if (msg.includes("Step 4") || msg.includes("contribution") || msg.includes("Project")) {
+      if (msg.includes("Step 1") || msg.includes("LinkedIn") || msg.includes("GitHub") || msg.includes("personalInfo")) {
+        setStep(1);
+      } else if (msg.includes("Step 2")) {
+        setStep(2);
+      } else if (msg.includes("Step 3")) {
+        setStep(3);
+      } else if (msg.includes("Step 4") || msg.includes("contribution") || msg.includes("Project")) {
         setStep(4);
+      } else if (msg.includes("Step 5")) {
+        setStep(5);
       }
       setIsSubmitting(false);
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -920,33 +972,54 @@ Check it out if you're preparing for tech interviews: https://veyrai.world
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-slate-300">LinkedIn URL</label>
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-medium text-slate-300">LinkedIn URL</label>
+                    <span className="text-[10px] text-slate-400 font-mono">e.g. linkedin.com/in/username</span>
+                  </div>
                   <input
-                    type="url"
+                    type="text"
                     value={linkedInUrl}
                     onChange={(e) => setLinkedInUrl(e.target.value)}
+                    onBlur={(e) => {
+                      const val = e.target.value.trim();
+                      if (val) setLinkedInUrl(normalizeLinkedInUrl(val));
+                    }}
                     placeholder="https://linkedin.com/in/username"
                     className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/80 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-slate-300">GitHub URL</label>
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-medium text-slate-300">GitHub URL</label>
+                    <span className="text-[10px] text-slate-400 font-mono">e.g. github.com/username</span>
+                  </div>
                   <input
-                    type="url"
+                    type="text"
                     value={githubUrl}
                     onChange={(e) => setGithubUrl(e.target.value)}
+                    onBlur={(e) => {
+                      const val = e.target.value.trim();
+                      if (val) setGithubUrl(normalizeUrl(val));
+                    }}
                     placeholder="https://github.com/username"
                     className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/80 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
 
                 <div className="space-y-1.5 sm:col-span-2">
-                  <label className="text-xs font-medium text-slate-300">Portfolio or Personal Website (Optional)</label>
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-medium text-slate-300">Portfolio or Personal Website (Optional)</label>
+                    <span className="text-[10px] text-slate-400 font-mono">e.g. yourname.dev</span>
+                  </div>
                   <input
-                    type="url"
+                    type="text"
                     value={portfolioUrl}
                     onChange={(e) => setPortfolioUrl(e.target.value)}
+                    onBlur={(e) => {
+                      const val = e.target.value.trim();
+                      if (val) setPortfolioUrl(normalizeUrl(val));
+                    }}
                     placeholder="https://yourportfolio.dev"
                     className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/80 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none"
                   />
@@ -1692,9 +1765,13 @@ Check it out if you're preparing for tech interviews: https://veyrai.world
                             Public Post URL *
                           </label>
                           <input
-                            type="url"
+                            type="text"
                             value={socialPostUrl}
                             onChange={(e) => setSocialPostUrl(e.target.value)}
+                            onBlur={(e) => {
+                              const val = e.target.value.trim();
+                              if (val) setSocialPostUrl(normalizeUrl(val));
+                            }}
                             placeholder="https://www.linkedin.com/posts/... or https://x.com/..."
                             className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-white/10 text-white text-xs sm:text-sm focus:border-indigo-500 focus:outline-none"
                           />

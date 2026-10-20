@@ -22,6 +22,58 @@ interface StoredApplicationMeta {
 const submittedApplications = new Map<string, StoredApplicationMeta>();
 const idempotencyKeyMap = new Map<string, StoredApplicationMeta>();
 
+function normalizeLinkedInUrl(raw?: unknown): string {
+  if (!raw || typeof raw !== "string") return "";
+  let val = raw.trim();
+  if (!val) return "";
+
+  // If user pasted something like "@handle" or "handle" without any domain or slash
+  if (!val.includes(".") && !val.includes("/")) {
+    val = val.replace(/^@/, "");
+    return `https://www.linkedin.com/in/${val}`;
+  }
+
+  // If it starts with in/username
+  if (val.startsWith("in/")) {
+    return `https://www.linkedin.com/${val}`;
+  }
+
+  // Prepend https:// if protocol is missing
+  if (!/^https?:\/\//i.test(val)) {
+    val = `https://${val}`;
+  }
+
+  return val;
+}
+
+function normalizeUrl(raw?: unknown): string {
+  if (!raw || typeof raw !== "string") return "";
+  let val = raw.trim();
+  if (!val) return "";
+  if (!/^https?:\/\//i.test(val)) {
+    val = `https://${val}`;
+  }
+  return val;
+}
+
+const flexibleUrlSchema = (fieldName: string) =>
+  z.preprocess((val) => {
+    if (typeof val !== "string") return "";
+    const trimmed = val.trim();
+    if (!trimmed) return "";
+    return fieldName === "LinkedIn" ? normalizeLinkedInUrl(trimmed) : normalizeUrl(trimmed);
+  }, z.string().refine((val) => {
+    if (!val) return true;
+    try {
+      const parsed = new URL(val);
+      return parsed.protocol === "http:" || parsed.protocol === "https:";
+    } catch {
+      return false;
+    }
+  }, {
+    message: `Please provide a valid ${fieldName} URL (e.g. https://${fieldName.toLowerCase().includes("linkedin") ? "linkedin.com/in/username" : fieldName.toLowerCase().includes("github") ? "github.com/username" : "example.com"})`,
+  }).optional().or(z.literal("")));
+
 const applicationSchema = z.object({
   personalInfo: z.object({
     fullName: z.string().trim().min(2, "Full name must be at least 2 characters"),
@@ -29,10 +81,10 @@ const applicationSchema = z.object({
     phone: z.string().trim().min(7, "Please provide a valid phone number"),
     country: z.string().trim().min(2, "Country is required"),
     city: z.string().trim().min(2, "City is required"),
-    linkedInUrl: z.string().trim().url().optional().or(z.literal("")),
-    githubUrl: z.string().trim().url().optional().or(z.literal("")),
-    portfolioUrl: z.string().trim().url().optional().or(z.literal("")),
-    otherProfileUrl: z.string().trim().url().optional().or(z.literal("")),
+    linkedInUrl: flexibleUrlSchema("LinkedIn"),
+    githubUrl: flexibleUrlSchema("GitHub"),
+    portfolioUrl: flexibleUrlSchema("Portfolio"),
+    otherProfileUrl: flexibleUrlSchema("Profile"),
   }),
   education: z.object({
     highestEducation: z.string().min(1, "Education level is required"),
@@ -59,8 +111,8 @@ const applicationSchema = z.object({
         techStack: z.string().trim().min(1, "Technologies are required"),
         aiTechUsed: z.string().trim().optional().or(z.literal("")),
         contribution: z.string().trim().min(1, "Your contribution is required"),
-        githubUrl: z.string().trim().url().optional().or(z.literal("")),
-        liveUrl: z.string().trim().url().optional().or(z.literal("")),
+        githubUrl: flexibleUrlSchema("Project GitHub"),
+        liveUrl: flexibleUrlSchema("Project Live Demo"),
       })
     )
     .max(CAREER_CONFIG.maxProjects)
@@ -74,7 +126,7 @@ const applicationSchema = z.object({
     agenticOpportunities: z.string().trim().min(5, "Please describe agentic AI opportunities"),
     technicalImprovements: z.string().trim().min(5, "Please specify technical/architectural improvements"),
     prioritizationTop3: z.string().trim().min(5, "Please explain your top 3 prioritized changes"),
-    evidenceLink: z.string().trim().optional().or(z.literal("")),
+    evidenceLink: flexibleUrlSchema("Evidence Link"),
     evidenceNotes: z.string().trim().optional().or(z.literal("")),
   }),
   thoughtQuestions: z.object({
@@ -86,12 +138,16 @@ const applicationSchema = z.object({
   }),
   socialProof: z.object({
     platform: z.string().trim().min(1, "Social media platform is required (e.g. LinkedIn, Twitter / X, Instagram)"),
-    postUrl: z.string().trim().min(5, "Please provide the public link to your social media post about Veyrai"),
+    postUrl: z.preprocess((val) => {
+      if (typeof val !== "string") return "";
+      const trimmed = val.trim();
+      return trimmed ? normalizeUrl(trimmed) : "";
+    }, z.string().trim().min(5, "Please provide the public link to your social media post about Veyrai")),
     proofPhotoUrl: z.string().trim().optional().or(z.literal("")),
     proofPhotoFileName: z.string().trim().optional().or(z.literal("")),
     proofPhotoBase64: z.string().trim().optional().or(z.literal("")),
   }),
-  resumeUrl: z.string().trim().optional().or(z.literal("")),
+  resumeUrl: flexibleUrlSchema("Resume URL"),
   resumeFileName: z.string().trim().optional().or(z.literal("")),
   resumeBase64: z.string().trim().optional().or(z.literal("")),
   consentAccurate: z.boolean().refine((val) => val === true, "You must confirm accuracy of information"),
@@ -126,9 +182,11 @@ export async function POST(req: Request) {
     if (!parseResult.success) {
       const issue = parseResult.error.errors[0];
       let firstError = issue?.message || "Invalid application payload";
+      let errorStep = 6;
 
       // Provide clear step-specific and project-specific guidance
       if (issue?.path?.[0] === "projects" && typeof issue.path[1] === "number") {
+        errorStep = 4;
         const projIdx = issue.path[1] + 1;
         const fieldName = issue.path[2];
         if (fieldName === "contribution") {
@@ -136,11 +194,31 @@ export async function POST(req: Request) {
         } else {
           firstError = `Project ${projIdx}: ${issue.message} (Step 4)`;
         }
+      } else if (issue?.path?.[0] === "personalInfo") {
+        errorStep = 1;
+        const fieldName = issue.path[1];
+        if (fieldName === "linkedInUrl") {
+          firstError = "Please check your LinkedIn URL in Step 1 (e.g. https://linkedin.com/in/your-profile).";
+        } else if (fieldName === "githubUrl") {
+          firstError = "Please check your GitHub URL in Step 1 (e.g. https://github.com/your-username).";
+        } else {
+          firstError = `${issue.message} (Step 1)`;
+        }
+      } else if (issue?.path?.[0] === "education") {
+        errorStep = 2;
+        firstError = `${issue.message} (Step 2)`;
+      } else if (issue?.path?.[0] === "skills") {
+        errorStep = 3;
+        firstError = `${issue.message} (Step 3)`;
+      } else if (issue?.path?.[0] === "productAnalysis") {
+        errorStep = 5;
+        firstError = `${issue.message} (Step 5)`;
       }
 
       return Response.json(
         {
           error: firstError,
+          step: errorStep,
           field: issue?.path?.join("."),
           details: parseResult.error.format(),
         },

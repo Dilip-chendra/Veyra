@@ -359,11 +359,28 @@ test("Career Portal: POST /api/careers/applications Validation, Duplication & Ex
     // 3. Valid payload returns 200 and applicationId
     const testEmail = `candidate.${Date.now()}@veyra-test.com`;
     const idempotencyKey = `idem_${Date.now()}`;
+
+    // Ensure candidate account exists for mandatory profile verification
+    const { db } = await import("../src/lib/db.ts");
+    await db.user.create({
+      data: {
+        id: `usr_test_${Date.now()}`,
+        email: testEmail,
+        name: "Test Candidate",
+        passwordHash: "dummyhash",
+      },
+    }).catch(() => {});
+
     const validSubmission = {
       ...missingContributionSubmission,
       personalInfo: {
         ...missingContributionSubmission.personalInfo,
         email: testEmail,
+        linkedInUrl: "linkedin.com/in/testcandidate", // Test URL normalization without https://
+      },
+      socialProof: {
+        platform: "LinkedIn",
+        postUrl: "https://linkedin.com/posts/testcandidate-review",
       },
       projects: [
         {
@@ -437,5 +454,112 @@ test("Career Portal: Contact API /api/contact Validation & Ticket Dispatch", asy
   const data = await validContactRes.json();
   assert.equal(data.success, true);
   assert.match(data.ticketId, /^SUP-2026-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{5}$/);
+});
+
+test("Career Portal: LinkedIn & Social URL Flexible Normalization", async () => {
+  const { POST } = await import("../src/app/api/careers/applications/route.ts");
+  const { db } = await import("../src/lib/db.ts");
+
+  const testEmail = `linkedin.norm.${Date.now()}@veyra-test.com`;
+  await db.user.create({
+    data: {
+      id: `usr_linkedin_${Date.now()}`,
+      email: testEmail,
+      name: "LinkedIn Normalization Candidate",
+      passwordHash: "dummyhash",
+    },
+  }).catch(() => {});
+
+  const variations = [
+    "linkedin.com/in/john-doe",
+    "www.linkedin.com/in/john-doe",
+    "https://linkedin.com/in/john-doe",
+    "https://www.linkedin.com/in/john-doe/",
+    "in/john-doe",
+    "@john-doe",
+  ];
+
+  let idx = 0;
+  for (const rawLinkedIn of variations) {
+    idx++;
+    const testEmail = `linkedin.norm.${idx}.${Date.now()}@veyra-test.com`;
+    await db.user.create({
+      data: {
+        id: `usr_linkedin_${idx}_${Date.now()}`,
+        email: testEmail,
+        name: `LinkedIn Normalization Candidate ${idx}`,
+        passwordHash: "dummyhash",
+      },
+    }).catch(() => {});
+
+    const payload = {
+      personalInfo: {
+        fullName: "John Doe",
+        email: testEmail,
+        phone: "+91 9876543210",
+        country: "India",
+        city: "Bengaluru",
+        linkedInUrl: rawLinkedIn,
+        githubUrl: "github.com/johndoe", // also verify github normalization
+      },
+      education: {
+        highestEducation: "Bachelor's Degree",
+        degree: "B.Tech",
+        branch: "Computer Science",
+        college: "BITS Pilani",
+        graduationYear: "2026",
+        status: "CURRENT_STUDENT",
+      },
+      skills: {
+        programmingLanguages: ["TypeScript"],
+        aiMlConcepts: ["LLMs"],
+        aiTools: ["Cursor"],
+        familiarityLevel: "INTERMEDIATE",
+      },
+      projects: [
+        {
+          name: "Project Beta",
+          description: "Search system",
+          problemSolved: "Fast retrieval",
+          techStack: "TypeScript",
+          contribution: "Built indexing logic",
+          githubUrl: "github.com/johndoe/beta",
+        },
+      ],
+      productAnalysis: {
+        mostImportantProblems: "Latency in audio turns creates conversational friction during interviews.",
+        bugsAndDefects: "None observed in initial smoke tests.",
+        userExperience: "Clean and responsive feedback.",
+        aiBehavior: "Dynamic follow-up questions were relevant.",
+        missingFeatures: "Need interactive sandbox.",
+        agenticOpportunities: "Agent could verify code in background.",
+        technicalImprovements: "Use WebSockets.",
+        prioritizationTop3: "1. WebSockets 2. Code execution 3. Hints",
+      },
+      thoughtQuestions: {
+        whyAgenticAi: "Autonomous execution with reflection unlocks developer leverage.",
+        admiredAiProduct: "Cursor for inline editing.",
+        singleImmediateImprovement: "Intermediate thinking indicators.",
+        difficultProblemSolved: "Distributed consensus.",
+        aiToolVerificationMethod: "Strict automated test suites.",
+      },
+      socialProof: {
+        platform: "LinkedIn",
+        postUrl: "linkedin.com/posts/johndoe-review",
+      },
+      consentAccurate: true,
+      consentProcess: true,
+      idempotencyKey: `idem_norm_${Date.now()}_${Math.random()}`,
+    };
+
+    const res = await POST({
+      headers: { get: () => `127.0.0.${idx}` },
+      json: async () => payload,
+    });
+
+    assert.equal(res.status, 200, `Expected 200 for LinkedIn URL variation: "${rawLinkedIn}"`);
+    const data = await res.json();
+    assert.equal(data.success, true);
+  }
 });
 

@@ -4,7 +4,7 @@ import { CAREER_CONFIG } from "../../../../lib/config/careerConfig.ts";
 
 export async function GET(req: Request) {
   try {
-    const url = new URL(req.url);
+    const url = new URL(req.url, "http://localhost");
     const queryEmail = url.searchParams.get("email")?.trim().toLowerCase();
     const session = await getSessionFromRequest(req).catch(() => null);
 
