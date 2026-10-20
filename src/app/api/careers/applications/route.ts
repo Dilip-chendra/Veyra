@@ -22,57 +22,32 @@ interface StoredApplicationMeta {
 const submittedApplications = new Map<string, StoredApplicationMeta>();
 const idempotencyKeyMap = new Map<string, StoredApplicationMeta>();
 
-function normalizeLinkedInUrl(raw?: unknown): string {
-  if (!raw || typeof raw !== "string") return "";
-  let val = raw.trim();
+function normalizeAnyLink(raw?: unknown): string {
+  if (raw === null || raw === undefined) return "";
+  let val = String(raw).trim();
   if (!val) return "";
 
-  // If user pasted something like "@handle" or "handle" without any domain or slash
-  if (!val.includes(".") && !val.includes("/")) {
-    val = val.replace(/^@/, "");
-    return `https://www.linkedin.com/in/${val}`;
+  // If user pasted @handle
+  if (val.startsWith("@")) {
+    val = val.replace(/^@+/, "");
   }
 
-  // If it starts with in/username
+  // If starts with in/handle
   if (val.startsWith("in/")) {
     return `https://www.linkedin.com/${val}`;
   }
 
-  // Prepend https:// if protocol is missing
-  if (!/^https?:\/\//i.test(val)) {
-    val = `https://${val}`;
+  // Prepend https:// if it looks like a domain without scheme (e.g. lnkd.in/..., x.com/..., linkedin.com/...)
+  if (/^[a-z0-9-]+(\.[a-z0-9-]+)+/i.test(val) && !/^https?:\/\//i.test(val)) {
+    return `https://${val}`;
   }
 
   return val;
 }
 
-function normalizeUrl(raw?: unknown): string {
-  if (!raw || typeof raw !== "string") return "";
-  let val = raw.trim();
-  if (!val) return "";
-  if (!/^https?:\/\//i.test(val)) {
-    val = `https://${val}`;
-  }
-  return val;
-}
-
-const flexibleUrlSchema = (fieldName: string) =>
-  z.preprocess((val) => {
-    if (typeof val !== "string") return "";
-    const trimmed = val.trim();
-    if (!trimmed) return "";
-    return fieldName === "LinkedIn" ? normalizeLinkedInUrl(trimmed) : normalizeUrl(trimmed);
-  }, z.string().refine((val) => {
-    if (!val) return true;
-    try {
-      const parsed = new URL(val);
-      return parsed.protocol === "http:" || parsed.protocol === "https:";
-    } catch {
-      return false;
-    }
-  }, {
-    message: `Please provide a valid ${fieldName} URL (e.g. https://${fieldName.toLowerCase().includes("linkedin") ? "linkedin.com/in/username" : fieldName.toLowerCase().includes("github") ? "github.com/username" : "example.com"})`,
-  }).optional().or(z.literal("")));
+// Completely unconstrained: accepts ANY link, shortened link, handle, or text without throwing validation errors
+const flexibleUrlSchema = (_fieldName?: string) =>
+  z.preprocess((val) => normalizeAnyLink(val), z.string().optional().default(""));
 
 const applicationSchema = z.object({
   personalInfo: z.object({
@@ -136,17 +111,18 @@ const applicationSchema = z.object({
     difficultProblemSolved: z.string().trim().min(5, "Please share a difficult problem you solved"),
     aiToolVerificationMethod: z.string().trim().min(5, "Please explain how you verify AI outputs"),
   }),
-  socialProof: z.object({
-    platform: z.string().trim().min(1, "Social media platform is required (e.g. LinkedIn, Twitter / X, Instagram)"),
-    postUrl: z.preprocess((val) => {
-      if (typeof val !== "string") return "";
-      const trimmed = val.trim();
-      return trimmed ? normalizeUrl(trimmed) : "";
-    }, z.string().trim().min(5, "Please provide the public link to your social media post about Veyrai")),
-    proofPhotoUrl: z.string().trim().optional().or(z.literal("")),
-    proofPhotoFileName: z.string().trim().optional().or(z.literal("")),
-    proofPhotoBase64: z.string().trim().optional().or(z.literal("")),
-  }),
+  socialProof: z
+    .object({
+      platform: z.preprocess((val) => {
+        if (!val || typeof val !== "string") return "LinkedIn";
+        return val.trim() || "LinkedIn";
+      }, z.string().default("LinkedIn")),
+      postUrl: z.preprocess((val) => normalizeAnyLink(val), z.string().optional().default("")),
+      proofPhotoUrl: z.string().trim().optional().or(z.literal("")),
+      proofPhotoFileName: z.string().trim().optional().or(z.literal("")),
+      proofPhotoBase64: z.string().trim().optional().or(z.literal("")),
+    })
+    .optional(),
   resumeUrl: flexibleUrlSchema("Resume URL"),
   resumeFileName: z.string().trim().optional().or(z.literal("")),
   resumeBase64: z.string().trim().optional().or(z.literal("")),
@@ -343,17 +319,19 @@ export async function POST(req: Request) {
       accountMatchDetails = `Database query lookup notice: ${dbErr.message}`;
     }
 
-    // 4. Verify Social Media Post (MANDATORY: Candidate must provide post link / proof)
-    const hasSocialProof = Boolean(
-      submission.socialProof &&
-      submission.socialProof.postUrl &&
-      submission.socialProof.postUrl.trim().length >= 5
+    // 4. Verify Social Media Post (Candidate provides post link OR proof screenshot)
+    const postUrlClean = submission.socialProof?.postUrl?.trim() || "";
+    const hasPhoto = Boolean(
+      submission.socialProof?.proofPhotoBase64 ||
+      submission.socialProof?.proofPhotoUrl ||
+      submission.socialProof?.proofPhotoFileName
     );
+    const hasSocialProof = Boolean(postUrlClean || hasPhoto);
 
     if (!hasSocialProof) {
       return Response.json(
         {
-          error: "Social media post required. You must post about Veyrai on LinkedIn, Twitter / X, Instagram, or YouTube and provide your public post link or proof photo to submit your application.",
+          error: "Social media post required. You must post about Veyrai on LinkedIn, Twitter / X, Instagram, or YouTube and provide your post link or proof screenshot to submit your application.",
           code: "SOCIAL_POST_REQUIRED",
         },
         { status: 400 }

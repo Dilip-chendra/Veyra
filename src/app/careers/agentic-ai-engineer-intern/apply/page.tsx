@@ -63,36 +63,31 @@ const AI_TOOLS_OPTIONS = [
   "Ollama",
 ];
 
-function normalizeLinkedInUrl(raw?: string | null): string {
+function normalizeAnyLink(raw?: string | null): string {
   if (!raw || typeof raw !== "string") return "";
   let val = raw.trim();
   if (!val) return "";
 
-  if (!val.includes(".") && !val.includes("/")) {
-    val = val.replace(/^@/, "");
-    return `https://www.linkedin.com/in/${val}`;
+  // If handle like @name
+  if (val.startsWith("@")) {
+    val = val.replace(/^@+/, "");
   }
 
+  // If in/name
   if (val.startsWith("in/")) {
     return `https://www.linkedin.com/${val}`;
   }
 
-  if (!/^https?:\/\//i.test(val)) {
-    val = `https://${val}`;
+  // Prepend https:// if it looks like a domain without scheme (e.g. lnkd.in/..., x.com/..., linkedin.com/...)
+  if (/^[a-z0-9-]+(\.[a-z0-9-]+)+/i.test(val) && !/^https?:\/\//i.test(val)) {
+    return `https://${val}`;
   }
 
   return val;
 }
 
-function normalizeUrl(raw?: string | null): string {
-  if (!raw || typeof raw !== "string") return "";
-  let val = raw.trim();
-  if (!val) return "";
-  if (!/^https?:\/\//i.test(val)) {
-    val = `https://${val}`;
-  }
-  return val;
-}
+const normalizeLinkedInUrl = normalizeAnyLink;
+const normalizeUrl = normalizeAnyLink;
 
 export default function CareerApplyPage() {
   const router = useRouter();
@@ -563,9 +558,10 @@ Check it out if you're preparing for tech interviews: https://veyrai.world
         );
         return false;
       }
-      if (!socialPostUrl.trim() || socialPostUrl.trim().length < 5) {
+      const hasProof = Boolean(socialPostUrl.trim() || socialProofBase64 || socialProofFileName);
+      if (!hasProof) {
         setErrorMessage(
-          "Mandatory requirement: Social media post link required. Please share a public post about Veyrai (LinkedIn, Twitter / X, Instagram, etc.) and provide the post URL."
+          "Social media post or proof required. Please share a post about Veyrai (LinkedIn, Twitter / X, Instagram, etc.) and provide the post link or proof screenshot."
         );
         return false;
       }
@@ -615,9 +611,10 @@ Check it out if you're preparing for tech interviews: https://veyrai.world
       return;
     }
 
-    if (!socialPostUrl.trim() || socialPostUrl.trim().length < 5) {
+    const hasProof = Boolean(socialPostUrl.trim() || socialProofBase64 || socialProofFileName);
+    if (!hasProof) {
       setErrorMessage(
-        "Mandatory requirement: Social media post link required. Please share a post about Veyrai and provide the public URL."
+        "Social media post or proof required. Please provide a post link or upload a proof screenshot."
       );
       return;
     }

@@ -663,3 +663,123 @@ test("Career Portal: Multi-Platform Social Proof Acceptance (Twitter/X, Instagra
   }
 });
 
+test("Career Portal: Unconstrained Social & Portfolio Links (lnkd.in, plain text, handles)", async () => {
+  const { POST } = await import("../src/app/api/careers/applications/route.ts");
+  const { db } = await import("../src/lib/db.ts");
+
+  // Specific user test cases: shortened lnkd.in URLs, plain text descriptions, handles with spaces
+  const unconstrainedCases = [
+    {
+      label: "Daiwik exact shortened LinkedIn post URL",
+      socialProof: { platform: "LinkedIn", postUrl: "https://lnkd.in/p/gR4gYKnB" },
+      linkedInUrl: "https://lnkd.in/in/daiwik",
+      githubUrl: "github.com/pendotadaiwik",
+      resumeUrl: "https://drive.google.com/file/d/123/view",
+    },
+    {
+      label: "Shortened URL without protocol",
+      socialProof: { platform: "LinkedIn", postUrl: "lnkd.in/p/gR4gYKnB" },
+      linkedInUrl: "in/daiwik-pendota",
+      githubUrl: "github: daiwik",
+      resumeUrl: "sent via drive link",
+    },
+    {
+      label: "Plain text social note and uploaded screenshot",
+      socialProof: {
+        platform: "Other",
+        postUrl: "Shared product audit on LinkedIn timeline",
+        proofPhotoBase64: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+        proofPhotoFileName: "post_screenshot.png",
+      },
+      linkedInUrl: "pendota daiwik",
+      githubUrl: "n/a",
+      resumeUrl: "resume attached in profile",
+    },
+  ];
+
+  let caseIdx = 200;
+  for (const c of unconstrainedCases) {
+    caseIdx++;
+    const testEmail = `unconstrained.${caseIdx}.${Date.now()}@veyra-test.com`;
+    await db.user.create({
+      data: {
+        id: `usr_unc_${caseIdx}_${Date.now()}`,
+        email: testEmail,
+        name: `Candidate ${caseIdx}`,
+        passwordHash: "hash123",
+      },
+    }).catch(() => {});
+
+    const payload = {
+      personalInfo: {
+        fullName: "Pendota Daiwik",
+        email: testEmail,
+        phone: "+91 9876543210",
+        country: "India",
+        city: "Hyderabad",
+        linkedInUrl: c.linkedInUrl,
+        githubUrl: c.githubUrl,
+        portfolioUrl: "https://daiwik.me",
+      },
+      education: {
+        highestEducation: "Bachelor's Degree",
+        degree: "B.Tech",
+        branch: "Computer Science",
+        college: "CBIT Hyderabad",
+        graduationYear: "2026",
+        status: "CURRENT_STUDENT",
+      },
+      skills: {
+        programmingLanguages: ["Python", "JavaScript"],
+        aiMlConcepts: ["Agents", "LLMs"],
+        aiTools: ["Claude", "ChatGPT"],
+        familiarityLevel: "INTERMEDIATE",
+      },
+      projects: [
+        {
+          name: "Agent Audit System",
+          description: "Audit agent performance",
+          problemSolved: "Context drift",
+          techStack: "TypeScript, Python",
+          contribution: "Built evaluation pipeline",
+          githubUrl: "github.com/daiwik/audit",
+          liveUrl: "audit.daiwik.me",
+        },
+      ],
+      productAnalysis: {
+        mostImportantProblems: "Audio stream delay when TTS model generates responses.",
+        bugsAndDefects: "Invalid URL error was preventing submission with shortened links.",
+        userExperience: "Clean obsidian dark mode with fast turn indicators.",
+        aiBehavior: "Acknowledges honesty when candidate says they don't know.",
+        missingFeatures: "Allow all link formats and shortened social URLs.",
+        agenticOpportunities: "Autonomous bug triage based on candidate reports.",
+        technicalImprovements: "Remove restrictive regex and URL constructors on form links.",
+        prioritizationTop3: "1. Unconstrained links 2. WebSockets 3. Adaptive engine",
+        evidenceLink: "https://lnkd.in/p/gR4gYKnB",
+      },
+      thoughtQuestions: {
+        whyAgenticAi: "Agentic AI enables autonomous reasoning and iteration.",
+        admiredAiProduct: "Cursor for fluid code modification.",
+        singleImmediateImprovement: "Zero link restrictions on forms.",
+        difficultProblemSolved: "Distributed state synchronization.",
+        aiToolVerificationMethod: "Automated regression tests and assertions.",
+      },
+      socialProof: c.socialProof,
+      resumeUrl: c.resumeUrl,
+      consentAccurate: true,
+      consentProcess: true,
+      idempotencyKey: `idem_unc_${Date.now()}_${Math.random()}`,
+    };
+
+    const res = await POST({
+      headers: { get: () => `10.1.0.${caseIdx}` },
+      json: async () => payload,
+    });
+
+    assert.equal(res.status, 200, `Expected 200 for case "${c.label}"`);
+    const data = await res.json();
+    assert.equal(data.success, true);
+    assert.match(data.applicationId, /^VAI-2026-/);
+  }
+});
+
