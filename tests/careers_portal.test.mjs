@@ -563,3 +563,103 @@ test("Career Portal: LinkedIn & Social URL Flexible Normalization", async () => 
   }
 });
 
+test("Career Portal: Multi-Platform Social Proof Acceptance (Twitter/X, Instagram, YouTube, Reddit, Other)", async () => {
+  const { POST } = await import("../src/app/api/careers/applications/route.ts");
+  const { db } = await import("../src/lib/db.ts");
+
+  const socialPlatformsToTest = [
+    { platform: "Twitter / X", url: "x.com/alexdev/status/1848291029384729" },
+    { platform: "Twitter / X", url: "https://twitter.com/alexdev/status/1848291029384729" },
+    { platform: "Instagram", url: "instagram.com/p/DBc8928392" },
+    { platform: "Instagram", url: "https://www.instagram.com/reel/DBc8928392/" },
+    { platform: "YouTube", url: "youtube.com/watch?v=dQw4w9WgXcQ" },
+    { platform: "YouTube", url: "https://youtu.be/dQw4w9WgXcQ" },
+    { platform: "Reddit", url: "reddit.com/r/reactjs/comments/17xyz/veyrai_interview_review" },
+    { platform: "Other", url: "threads.net/@alexdev/post/DA123456" },
+    { platform: "Other", url: "https://medium.com/@alexdev/building-with-veyrai" },
+  ];
+
+  let testIdx = 100;
+  for (const item of socialPlatformsToTest) {
+    testIdx++;
+    const testEmail = `social.${testIdx}.${Date.now()}@veyra-test.com`;
+    await db.user.create({
+      data: {
+        id: `usr_soc_${testIdx}_${Date.now()}`,
+        email: testEmail,
+        name: `Social Candidate ${testIdx}`,
+        passwordHash: "hash123",
+      },
+    }).catch(() => {});
+
+    const payload = {
+      personalInfo: {
+        fullName: "Alex Rivera",
+        email: testEmail,
+        phone: "+91 9123456789",
+        country: "India",
+        city: "Mumbai",
+        linkedInUrl: "linkedin.com/in/alexrivera",
+        githubUrl: "github.com/alexrivera",
+      },
+      education: {
+        highestEducation: "Bachelor's Degree",
+        degree: "B.E.",
+        branch: "Information Technology",
+        college: "VJTI Mumbai",
+        graduationYear: "2026",
+        status: "CURRENT_STUDENT",
+      },
+      skills: {
+        programmingLanguages: ["Python", "Go"],
+        aiMlConcepts: ["RAG", "Embeddings"],
+        aiTools: ["Gemini"],
+        familiarityLevel: "ADVANCED",
+      },
+      projects: [
+        {
+          name: "OmniSearch",
+          description: "Semantic search engine",
+          problemSolved: "Fast lookup",
+          techStack: "Go, Vector DB",
+          contribution: "Engineered indexing and reranking pipeline",
+        },
+      ],
+      productAnalysis: {
+        mostImportantProblems: "Latency in audio streaming during speech synthesis turns.",
+        bugsAndDefects: "Microphone permission banner persists on page reload.",
+        userExperience: "High fidelity audio with clear turn indicators.",
+        aiBehavior: "Dynamic follow-up questions adapted to background.",
+        missingFeatures: "Need downloadable PDF diagnostics.",
+        agenticOpportunities: "Autonomous agent synthesizing multi-round interview feedback.",
+        technicalImprovements: "Adopt WebSockets for sub-200ms audio latency.",
+        prioritizationTop3: "1. WebSockets 2. PDF report 3. Clean mic UI",
+      },
+      thoughtQuestions: {
+        whyAgenticAi: "Autonomous execution with reflection unlocks developer leverage.",
+        admiredAiProduct: "Cursor for inline editing.",
+        singleImmediateImprovement: "Intermediate thinking indicators.",
+        difficultProblemSolved: "Distributed consensus.",
+        aiToolVerificationMethod: "Strict automated test suites.",
+      },
+      socialProof: {
+        platform: item.platform,
+        postUrl: item.url,
+      },
+      consentAccurate: true,
+      consentProcess: true,
+      idempotencyKey: `idem_soc_${Date.now()}_${Math.random()}`,
+    };
+
+    const res = await POST({
+      headers: { get: () => `10.0.0.${testIdx}` },
+      json: async () => payload,
+    });
+
+    assert.equal(res.status, 200, `Expected 200 for platform "${item.platform}" with URL "${item.url}"`);
+    const data = await res.json();
+    assert.equal(data.success, true);
+    assert.match(data.applicationId, /^VAI-2026-/);
+  }
+});
+
