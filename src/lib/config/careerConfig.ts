@@ -5,6 +5,61 @@ export interface EvaluationCriteria {
   focusAreas: string[];
 }
 
+export interface InternResponsibility {
+  title: string;
+  description: string;
+}
+
+export const INTERN_RESPONSIBILITIES: InternResponsibility[] = [
+  {
+    title: "Explore Veyrai",
+    description:
+      "Use the platform like a real candidate and explore its features, including coding interviews, system design, login/signup, and audio/video setup.",
+  },
+  {
+    title: "Find Issues",
+    description:
+      "Identify bugs, confusing features, broken buttons, unexpected results, or anything that does not work as expected.",
+  },
+  {
+    title: "Share Your Findings",
+    description:
+      "Post your experience, observations, screenshots, short videos, and suggestions on your social media accounts.",
+  },
+  {
+    title: "Explain Your Experience",
+    description:
+      "Clearly describe what you tried, what worked, what did not work, and how the experience could be improved.",
+  },
+  {
+    title: "Suggest Improvements",
+    description:
+      "Share practical ideas to make Veyrai more useful, reliable, and user-friendly.",
+  },
+  {
+    title: "Stay Genuine",
+    description:
+      "Share honest feedback based on your actual experience. Do not make unsupported claims or disclose private information.",
+  },
+  {
+    title: "Team Review",
+    description:
+      "Our team will review your posts and findings, evaluate useful suggestions, and identify improvements to implement.",
+  },
+  {
+    title: "Collaborate and Learn",
+    description:
+      "Communicate with the team, discuss your observations, and learn how an AI-powered product is tested and improved.",
+  },
+];
+
+export const INTERN_CORE_VALUES = {
+  whatMattersMost:
+    "Curiosity, attention to detail, honest feedback, clear communication, and a willingness to explore and learn.",
+  experienceRequired:
+    "No prior professional experience required. We value genuine effort and useful observations over technical jargon.",
+};
+
 export const EVALUATION_MATRIX: EvaluationCriteria[] = [
   {
     category: "Product Observation",

@@ -21,6 +21,8 @@ import {
 import {
   CAREER_CONFIG,
   EVALUATION_MATRIX,
+  INTERN_RESPONSIBILITIES,
+  INTERN_CORE_VALUES,
   OBSERVATION_COMPARISONS,
   SELECTION_STAGES,
 } from "@/lib/config/careerConfig";
@@ -116,83 +118,122 @@ export default function InternshipDetailPage() {
           </div>
         </div>
 
-        {/* The Role & The Intersection */}
-        <section className="space-y-6 pt-6 border-t border-white/5">
-          <div className="space-y-2">
+        {/* The Role & Responsibilities */}
+        <section className="space-y-8 pt-6 border-t border-white/5">
+          <div className="space-y-3">
             <span className="text-xs font-mono uppercase tracking-widest text-indigo-400 font-bold">
-              The Intersection
+              Core Responsibilities
             </span>
-            <h2 className="text-2xl sm:text-3xl font-bold text-white">What You Will Do</h2>
-          </div>
-
-          <div className="text-slate-300 space-y-4 text-sm sm:text-base leading-relaxed">
-            <p>
-              This internship operates at the intersection of{" "}
-              <strong className="text-white">Agentic AI</strong>,{" "}
-              <strong className="text-white">LLM applications</strong>,{" "}
-              <strong className="text-white">AI evaluation</strong>,{" "}
-              <strong className="text-white">conversational intelligence</strong>, and{" "}
-              <strong className="text-white">product intelligence</strong>.
-            </p>
-            <p>
-              Your primary responsibility during the selection stage is to use Veyrai as a real candidate, attend interviews, and critically analyze the product from end to end.
-            </p>
-            <p>
-              After selection, your responsibilities will expand based on your demonstrated skill level:
+            <h2 className="text-2xl sm:text-4xl font-bold text-white tracking-tight">
+              Agentic AI Engineer Intern — Responsibilities
+            </h2>
+            <p className="text-slate-300 text-sm sm:text-base leading-relaxed max-w-3xl">
+              As an intern, you will explore Veyrai like a real candidate, uncover friction points, share your findings, and collaborate with our engineering team to make our AI interviewers more adaptive and reliable.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
-            {[
-              "Testing AI interview flows and evaluating multi-turn conversational responses",
-              "Identifying subtle failure modes, hallucinations, and stale context triggers",
-              "Designing rigorous AI evaluation scenarios and benchmark datasets",
-              "Investigating autonomous agent tool calling and code-execution sandboxes",
-              "Refining context pipelines, prompt structures, and interview rubrics",
-              "Building lightweight internal AI evaluation scripts and utilities",
-              "Analyzing real candidate transcripts to improve follow-up adaptivity",
-              "Researching modern agentic patterns (reflection, planning, and memory)",
-            ].map((item, idx) => (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+            {INTERN_RESPONSIBILITIES.map((item, idx) => (
               <div
                 key={idx}
-                className="flex items-start gap-3 p-4 rounded-xl bg-slate-900/40 border border-white/5 text-xs sm:text-sm text-slate-300"
+                className="p-5 sm:p-6 rounded-xl bg-slate-900/40 border border-white/5 space-y-2 hover:border-indigo-500/30 transition-all group"
               >
-                <CheckCircle2 className="w-4 h-4 text-indigo-400 shrink-0 mt-0.5" />
-                <span>{item}</span>
+                <div className="flex items-center gap-2.5">
+                  <div className="w-7 h-7 rounded-lg bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center shrink-0 group-hover:bg-indigo-500/20 transition-colors">
+                    <CheckCircle2 className="w-4 h-4 text-indigo-400" />
+                  </div>
+                  <h3 className="text-sm sm:text-base font-bold text-white">
+                    {item.title}
+                  </h3>
+                </div>
+                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed pl-9">
+                  {item.description}
+                </p>
               </div>
             ))}
           </div>
+
+          {/* Technical Scope Expansion Card */}
+          <div className="p-6 rounded-2xl bg-slate-900/30 border border-white/5 space-y-4">
+            <div className="text-xs font-mono uppercase tracking-wider text-slate-400 font-semibold flex items-center gap-2">
+              <Brain className="w-4 h-4 text-indigo-400" />
+              <span>Advanced Engineering Scope (Post-Selection)</span>
+            </div>
+            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+              After initial product testing and audits, your work expands into engineering autonomous interviewer agents:
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-slate-400">
+              <div className="flex items-center gap-2">
+                <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 shrink-0" />
+                <span>Testing AI interview flows &amp; multi-turn conversational responses</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 shrink-0" />
+                <span>Identifying failure modes, hallucinations, and stale context triggers</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 shrink-0" />
+                <span>Designing AI evaluation scenarios and benchmark datasets</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 shrink-0" />
+                <span>Investigating agent tool calling and code execution sandboxes</span>
+              </div>
+            </div>
+          </div>
         </section>
 
-        {/* You Don't Need Experience */}
+        {/* What Matters Most & Experience Required */}
         <section className="p-8 sm:p-10 rounded-2xl bg-gradient-to-b from-indigo-950/30 to-slate-900/60 border border-indigo-500/20 space-y-6">
           <div className="space-y-2">
             <span className="text-xs font-mono uppercase tracking-widest text-emerald-400 font-bold">
-              No Previous Jobs Required
+              Core Alignment &amp; Eligibility
             </span>
-            <h2 className="text-2xl sm:text-3xl font-bold text-white">You don&apos;t need experience.</h2>
+            <h2 className="text-2xl sm:text-3xl font-bold text-white">What Matters Most to Us</h2>
           </div>
 
-          <p className="text-slate-300 text-sm sm:text-base leading-relaxed">
-            You don&apos;t need previous internships, prior AI company experience, open-source pedigree, or published research papers. What matters to us is:
-          </p>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2">
+            <div className="p-6 rounded-xl bg-slate-950/70 border border-white/5 space-y-3">
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-indigo-400" />
+                <h3 className="text-xs font-mono uppercase tracking-wider text-indigo-300 font-bold">
+                  What Matters Most
+                </h3>
+              </div>
+              <p className="text-slate-200 text-sm sm:text-base leading-relaxed">
+                {INTERN_CORE_VALUES.whatMattersMost}
+              </p>
+            </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 text-sm">
-            <div className="p-4 rounded-xl bg-slate-950/60 border border-white/5 space-y-1">
-              <span className="text-indigo-400 font-semibold font-mono text-xs">01 OBSERVATION</span>
-              <p className="text-slate-200">Can you understand a real product and discover where it breaks?</p>
+            <div className="p-6 rounded-xl bg-slate-950/70 border border-white/5 space-y-3">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                <h3 className="text-xs font-mono uppercase tracking-wider text-emerald-300 font-bold">
+                  Experience Required
+                </h3>
+              </div>
+              <p className="text-slate-200 text-sm sm:text-base leading-relaxed">
+                {INTERN_CORE_VALUES.experienceRequired}
+              </p>
             </div>
-            <div className="p-4 rounded-xl bg-slate-950/60 border border-white/5 space-y-1">
-              <span className="text-indigo-400 font-semibold font-mono text-xs">02 ROOT CAUSE</span>
-              <p className="text-slate-200">Can you explain why problems happen and who they affect?</p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-4 border-t border-white/5 text-sm">
+            <div className="p-4 rounded-xl bg-slate-950/50 border border-white/5 space-y-1">
+              <span className="text-indigo-400 font-semibold font-mono text-xs">01 CURIOSITY</span>
+              <p className="text-slate-300 text-xs">Explore how complex AI systems operate under the hood.</p>
             </div>
-            <div className="p-4 rounded-xl bg-slate-950/60 border border-white/5 space-y-1">
-              <span className="text-indigo-400 font-semibold font-mono text-xs">03 REASONING</span>
-              <p className="text-slate-200">Can you think through pragmatic, realistic engineering solutions?</p>
+            <div className="p-4 rounded-xl bg-slate-950/50 border border-white/5 space-y-1">
+              <span className="text-indigo-400 font-semibold font-mono text-xs">02 ATTENTION TO DETAIL</span>
+              <p className="text-slate-300 text-xs">Spot subtle UX glitches, audio delays, and state desyncs.</p>
             </div>
-            <div className="p-4 rounded-xl bg-slate-950/60 border border-white/5 space-y-1">
-              <span className="text-indigo-400 font-semibold font-mono text-xs">04 AGILITY</span>
-              <p className="text-slate-200">Can you learn new AI concepts rapidly and apply them with precision?</p>
+            <div className="p-4 rounded-xl bg-slate-950/50 border border-white/5 space-y-1">
+              <span className="text-indigo-400 font-semibold font-mono text-xs">03 HONEST FEEDBACK</span>
+              <p className="text-slate-300 text-xs">Deliver candid, authentic critique rather than hollow praise.</p>
+            </div>
+            <div className="p-4 rounded-xl bg-slate-950/50 border border-white/5 space-y-1">
+              <span className="text-indigo-400 font-semibold font-mono text-xs">04 CLEAR COMMUNICATION</span>
+              <p className="text-slate-300 text-xs">Explain bugs and propose fixes with clarity and structure.</p>
             </div>
           </div>
         </section>
