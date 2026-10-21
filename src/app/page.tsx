@@ -33,7 +33,7 @@ export const metadata: Metadata = {
     description:
       "Master technical and coding interviews with Veyrai — the voice AI interviewer with sub-200ms spoken dialogue, live code execution, and adaptive follow-ups.",
     images: ["https://veyrai.world/og-image.png"],
-    creator: "@veyrai_world",
+    creator: "@Dilipchendra369",
   },
 };
 import { HeroExperience } from "@/components/landing/HeroExperience";

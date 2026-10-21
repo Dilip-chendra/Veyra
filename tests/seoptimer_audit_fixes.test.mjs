@@ -71,25 +71,29 @@ test("SEOptimer Audit Fix 4: llms.txt and llms-full.txt files exist in public/ f
   assert.ok(robotsTxt.includes('"/llms.txt"'), "robots.ts must allow /llms.txt");
 });
 
-test("SEOptimer Audit Fix 5: Footer links all social profiles (LinkedIn, X, YouTube, Instagram, GitHub)", () => {
+test("SEOptimer Audit Fix 5: Footer links active social profiles (LinkedIn, X, YouTube) and disables unlinked profiles (Instagram, GitHub)", () => {
   const footerContent = fs.readFileSync(path.join(ROOT, "src/components/layout/Footer.tsx"), "utf8");
 
-  assert.ok(footerContent.includes("https://www.linkedin.com/company/veyrai"), "Footer must link LinkedIn");
-  assert.ok(footerContent.includes("https://x.com/veyrai_world"), "Footer must link X");
-  assert.ok(footerContent.includes("https://youtube.com/@veyrai"), "Footer must link YouTube");
-  assert.ok(footerContent.includes("https://www.instagram.com/veyrai.world"), "Footer must link Instagram");
-  assert.ok(footerContent.includes("https://github.com/Dilip-chendra/Veyra"), "Footer must link GitHub");
+  assert.ok(footerContent.includes("https://www.linkedin.com/company/veyrai369"), "Footer must link LinkedIn to veyrai369");
+  assert.ok(footerContent.includes("https://x.com/Dilipchendra369"), "Footer must link X to Dilipchendra369");
+  assert.ok(footerContent.includes("https://www.youtube.com/channel/UCa6Y_7i7XSMeP7noyN-_rDw"), "Footer must link YouTube to channel");
+
+  // Verify Instagram and GitHub are unclickable spans
+  assert.ok(footerContent.includes('aria-label="Veyrai on Instagram (Unlinked)"'), "Instagram button must be unlinked");
+  assert.ok(footerContent.includes('aria-label="Veyrai on GitHub (Unlinked)"'), "GitHub button must be unlinked");
+  assert.ok(!footerContent.includes('href="https://www.instagram.com/'), "Footer must not contain clickable Instagram href");
+  assert.ok(!footerContent.includes('href="https://github.com/Dilip-chendra/Veyra"'), "Footer must not contain clickable GitHub href");
 });
 
 test("SEOptimer Audit Fix 6: Business Address and Phone number are present on site and in schema", () => {
   const footerContent = fs.readFileSync(path.join(ROOT, "src/components/layout/Footer.tsx"), "utf8");
   assert.ok(footerContent.includes("Hyderabad, Telangana"), "Footer must display location/address");
   assert.ok(footerContent.includes("founder@veyrai.world"), "Footer must display contact email");
-  assert.ok(footerContent.includes("+91 91234 56789"), "Footer must display phone number");
+  assert.ok(footerContent.includes("+91 70754 64029"), "Footer must display phone number");
 
   const layoutContent = fs.readFileSync(path.join(ROOT, "src/app/layout.tsx"), "utf8");
   assert.ok(layoutContent.includes('"@type": "LocalBusiness"'), "JSON-LD must include LocalBusiness schema");
-  assert.ok(layoutContent.includes('"telephone": "+91-9123456789"'), "JSON-LD must include telephone");
+  assert.ok(layoutContent.includes('"telephone": "+91-7075464029"'), "JSON-LD must include telephone");
   assert.ok(layoutContent.includes('"contactPoint"'), "JSON-LD must include contactPoint");
 });
 

@@ -66,7 +66,7 @@ export const metadata: Metadata = {
     description:
       "Master technical and coding interviews with Veyrai — the voice AI interviewer with sub-200ms spoken dialogue, live code execution, and adaptive follow-ups.",
     images: ["/og-image.png"],
-    creator: "@veyrai_world",
+    creator: "@Dilipchendra369",
   },
   robots: {
     index: true,
@@ -118,14 +118,12 @@ const jsonLdData = [
     "description":
       "Veyrai is an intelligent voice-based AI interviewer for realistic interview practice, adaptive follow-up questions, and AI-powered interview evaluation.",
     "email": "founder@veyrai.world",
-    "telephone": "+91-9123456789",
+    "telephone": "+91-7075464029",
     "sameAs": [
-      "https://www.linkedin.com/company/veyrai",
-      "https://x.com/veyrai_world",
-      "https://twitter.com/veyrai_world",
-      "https://youtube.com/@veyrai",
-      "https://www.instagram.com/veyrai.world",
-      "https://github.com/Dilip-chendra/Veyra"
+      "https://www.linkedin.com/company/veyrai369",
+      "https://x.com/Dilipchendra369",
+      "https://twitter.com/Dilipchendra369",
+      "https://www.youtube.com/channel/UCa6Y_7i7XSMeP7noyN-_rDw"
     ],
     "address": {
       "@type": "PostalAddress",
@@ -138,7 +136,7 @@ const jsonLdData = [
         "@type": "ContactPoint",
         "contactType": "Customer Support",
         "email": "founder@veyrai.world",
-        "telephone": "+91-9123456789",
+        "telephone": "+91-7075464029",
         "url": "https://veyrai.world/contact",
         "availableLanguage": ["English"]
       }
@@ -150,7 +148,7 @@ const jsonLdData = [
     "name": "Veyrai Technologies",
     "image": "https://veyrai.world/og-image.png",
     "url": "https://veyrai.world",
-    "telephone": "+91-9123456789",
+    "telephone": "+91-7075464029",
     "email": "founder@veyrai.world",
     "priceRange": "$$",
     "address": {
@@ -160,9 +158,9 @@ const jsonLdData = [
       "addressLocality": "Hyderabad"
     },
     "sameAs": [
-      "https://www.linkedin.com/company/veyrai",
-      "https://x.com/veyrai_world",
-      "https://youtube.com/@veyrai"
+      "https://www.linkedin.com/company/veyrai369",
+      "https://x.com/Dilipchendra369",
+      "https://www.youtube.com/channel/UCa6Y_7i7XSMeP7noyN-_rDw"
     ]
   },
   {
