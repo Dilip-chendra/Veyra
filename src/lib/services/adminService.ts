@@ -55,6 +55,12 @@ export class AdminService {
 
     const deviceTrialMetrics = await this.getDeviceTrialMetrics();
 
+    let reviewerAccess = null;
+    try {
+      const { ReviewerAccessService } = await import("./reviewerAccessService.ts");
+      reviewerAccess = await ReviewerAccessService.getReviewerAccessRecord();
+    } catch {}
+
     return {
       overview: {
         totalUsers,
@@ -64,6 +70,7 @@ export class AdminService {
         totalReports,
         completionRate: totalInterviews > 0 ? `${Math.round((completedInterviews / totalInterviews) * 100)}%` : "100%",
       },
+      reviewerAccess,
       deviceTrialMetrics,
       providerHealth,
       recentAuditEvents,

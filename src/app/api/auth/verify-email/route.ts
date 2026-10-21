@@ -45,6 +45,11 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "Invalid or expired email verification token" }, { status: 400 });
       }
 
+      try {
+        const { ReviewerAccessService } = await import("@/lib/services/reviewerAccessService");
+        await ReviewerAccessService.ensureReviewerAccess(session.userId);
+      } catch {}
+
       return NextResponse.json({ success: true, message: "Email successfully verified!" });
     }
 

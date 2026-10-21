@@ -95,6 +95,11 @@ export async function POST(req: NextRequest) {
     // Ensure 1 free lifetime interview entitlement exists (only if device is clean)
     await EntitlementService.ensureInitialEntitlements(user.id, null, installationId).catch(() => {});
 
+    try {
+      const { ReviewerAccessService } = await import("@/lib/services/reviewerAccessService");
+      await ReviewerAccessService.ensureReviewerAccess(user.id);
+    } catch {}
+
     const res = NextResponse.json({
       success: true,
       user: {

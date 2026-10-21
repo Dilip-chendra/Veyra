@@ -417,6 +417,12 @@ export class EntitlementService {
     await this.reconcileHistoricalEntitlements(userId);
     await this.ensureInitialEntitlements(userId, null, installationId);
 
+    // Check and apply temporary reviewer access if authorized evaluation account
+    try {
+      const { ReviewerAccessService } = await import("./reviewerAccessService.ts");
+      await ReviewerAccessService.ensureReviewerAccess(userId);
+    } catch {}
+
     // 1. Fetch user trust profile
     const user = await db.user.findUnique({
       where: { id: userId },
@@ -580,6 +586,7 @@ export class EntitlementService {
     // PRIORITY 1: Active Subscription Allowance
     // -------------------------------------------------------------
     if (subscriptionRemaining > 0 && activeSub) {
+      const isReviewer = activeSub.plan === "REVIEWER";
       return {
         statusCode: "ACTIVE_SUBSCRIPTION",
         canStartInterview: true,
@@ -591,9 +598,15 @@ export class EntitlementService {
         freeConsumed,
         paidConsumed,
         subscriptionConsumed,
-        headline: "Active Subscription Allowance Available",
-        subtext: `You have ${subscriptionRemaining} of ${activeSub.interviewsIncluded} interviews remaining under your ${activeSub.plan} plan.`,
-        ctaLabel: `Start Interview (${subscriptionRemaining} Left)`,
+        headline: isReviewer
+          ? "Reviewer Complimentary Access Active"
+          : "Active Subscription Allowance Available",
+        subtext: isReviewer
+          ? `Partnership evaluation active. You have full access to mock interviews, coding challenges, and system design exercises (${subscriptionRemaining} sessions remaining • Expires ${new Date(activeSub.currentPeriodEnd).toLocaleDateString()}).`
+          : `You have ${subscriptionRemaining} of ${activeSub.interviewsIncluded} interviews remaining under your ${activeSub.plan} plan.`,
+        ctaLabel: isReviewer
+          ? `Start Review Interview (${subscriptionRemaining} Left)`
+          : `Start Interview (${subscriptionRemaining} Left)`,
         ctaAction: "START_SUBSCRIPTION",
         isDeviceLimit: false,
         deviceTrialAlreadyUsed: false,
@@ -794,6 +807,11 @@ export class EntitlementService {
    */
   public static async reserveCredit(userId: string, installationId?: string | null) {
     await ensureDatabaseSchema().catch(() => {});
+
+    try {
+      const { ReviewerAccessService } = await import("./reviewerAccessService.ts");
+      await ReviewerAccessService.ensureReviewerAccess(userId);
+    } catch {}
 
     // Check if user has an active subscription with remaining allowance BEFORE starting the atomic transaction
     let activeSubId: string | null = null;

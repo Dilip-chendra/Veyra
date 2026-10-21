@@ -145,6 +145,11 @@ export async function GET(req: NextRequest) {
     // Ensure 1 free lifetime interview entitlement is seeded (only if device has not consumed a trial)
     await EntitlementService.ensureInitialEntitlements(user.id, null, deviceContext.installationId).catch(() => {});
 
+    try {
+      const { ReviewerAccessService } = await import("@/lib/services/reviewerAccessService");
+      await ReviewerAccessService.ensureReviewerAccess(user.id);
+    } catch {}
+
     // 5. Issue session token and cookie
     const token = await createSessionToken({
       userId: user.id,
