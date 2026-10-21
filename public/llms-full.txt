@@ -1,0 +1,50 @@
+# Veyrai Comprehensive LLM & Machine Context Specification
+
+> Platform Domain: https://veyrai.world
+> Canonical Brand: Veyrai (Veyrai Technologies)
+> Primary Category: Autonomous Voice AI Interviewer & Interview Preparation Platform
+
+## Executive Summary
+Veyrai is an enterprise-grade autonomous interview platform engineered to simulate real technical, algorithmic, system design, and behavioral interviews. Unlike scripted question-and-answer generators, Veyrai operates with dynamic context branching, multi-turn conversational memory, real-time code verification, and evidence-grounded evaluation rubrics.
+
+## Core Technical Architecture
+- Spoken Turn-Taking Latency: Sub-200ms round-trip voice stream via Cartesia Sonic-3.6 neural TTS and Ink-2 streaming STT.
+- Dynamic Cross-Examination Policy: Ingests candidate spoken transcripts, extracts technical claims, and formulates targeted follow-up probes.
+- Sandbox Code Execution: Integrated Monaco editor connected to isolated Piston sandbox runners supporting Python, JavaScript, TypeScript, Go, C++, and Java.
+- System Design Whiteboard: Interactive SVG node-and-edge architecture canvas with automated stress testing (10x Load Surge and Outage Failover simulations).
+- Verbatim Evaluation Dossier: Diagnostic scorecards citing exact candidate transcript quotes, algorithmic complexity analysis, and a personalized 7-day calibration curriculum.
+
+## Public Index & Sitemaps
+- Homepage: https://veyrai.world
+- AI Interview Hub: https://veyrai.world/ai-interview
+- AI Mock Interview: https://veyrai.world/ai-mock-interview
+- AI Interview Practice: https://veyrai.world/ai-interview-practice
+- Technical AI Interview: https://veyrai.world/technical-ai-interview
+- AI Coding Interview: https://veyrai.world/coding-interview
+- AI System Design Interview: https://veyrai.world/system-design-interview
+- Behavioral AI Interview: https://veyrai.world/behavioral-ai-interview
+- Resume-Based Practice: https://veyrai.world/resume-based-interview-practice
+- AI Interview Feedback: https://veyrai.world/ai-interview-feedback
+- Interview Readiness Checklist: https://veyrai.world/interview-readiness-checklist
+- AI Interview for Students: https://veyrai.world/ai-interview-for-students
+- AI Interview for Developers: https://veyrai.world/ai-interview-for-developers
+- AI Interview for AI/ML Engineers: https://veyrai.world/ai-interview-for-ai-ml-engineers
+- Careers & Internships: https://veyrai.world/careers
+- Agentic AI Engineer Intern: https://veyrai.world/careers/agentic-ai-engineer-intern
+- Pricing Plans: https://veyrai.world/pricing
+- About Veyrai: https://veyrai.world/about
+- Engineering Blog: https://veyrai.world/blog
+- Contact Support: https://veyrai.world/contact
+- Privacy Policy: https://veyrai.world/privacy
+- Terms of Service: https://veyrai.world/terms
+
+## Contact Information
+- Support Email: founder@veyrai.world
+- Support URL: https://veyrai.world/contact
+- Headquarters: Hyderabad, Telangana, India
+- Social Handles:
+  - LinkedIn: https://www.linkedin.com/company/veyrai
+  - X / Twitter: https://x.com/veyrai_world
+  - YouTube: https://youtube.com/@veyrai
+  - GitHub: https://github.com/Dilip-chendra/Veyra
+  - Instagram: https://www.instagram.com/veyrai.world

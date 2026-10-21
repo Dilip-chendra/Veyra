@@ -37,6 +37,8 @@ export default function robots(): MetadataRoute.Robots {
           "/behavioral-ai-interview",
           "/ai-interview-feedback",
           "/interview-readiness-checklist",
+          "/llms.txt",
+          "/llms-full.txt",
         ],
         disallow: [
           "/api/",

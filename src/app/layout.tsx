@@ -9,11 +9,11 @@ const inter = Inter({ subsets: ["latin"], display: "swap" });
 export const metadata: Metadata = {
   metadataBase: new URL("https://veyrai.world"),
   title: {
-    default: "Veyrai — AI Interviewer & Interview Practice Platform",
+    default: "Veyrai — AI Mock Interview & Technical Practice Hub",
     template: "%s | Veyrai",
   },
   description:
-    "Veyrai is an intelligent voice-based AI interviewer for realistic interview practice, adaptive follow-up questions, and AI-powered interview evaluation.",
+    "Master technical and coding interviews with Veyrai — the voice AI interviewer with sub-200ms spoken dialogue, live code execution, and adaptive follow-ups.",
   keywords: [
     "Veyrai",
     "veyrai",
@@ -62,11 +62,11 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "Veyrai — AI Interviewer & Interview Practice Platform",
+    title: "Veyrai — AI Mock Interview & Technical Practice Hub",
     description:
-      "Practice realistic interviews with an intelligent voice-based AI interviewer. Adaptive follow-up questions, live code verification, and AI-powered evaluation.",
+      "Master technical and coding interviews with Veyrai — the voice AI interviewer with sub-200ms spoken dialogue, live code execution, and adaptive follow-ups.",
     images: ["/og-image.png"],
-    creator: "@veyra_ai",
+    creator: "@veyrai_world",
   },
   robots: {
     index: true,
@@ -117,7 +117,53 @@ const jsonLdData = [
     "logo": "https://veyrai.world/logo.png",
     "description":
       "Veyrai is an intelligent voice-based AI interviewer for realistic interview practice, adaptive follow-up questions, and AI-powered interview evaluation.",
-    "email": "founder@veyrai.world"
+    "email": "founder@veyrai.world",
+    "telephone": "+91-9123456789",
+    "sameAs": [
+      "https://www.linkedin.com/company/veyrai",
+      "https://x.com/veyrai_world",
+      "https://twitter.com/veyrai_world",
+      "https://youtube.com/@veyrai",
+      "https://www.instagram.com/veyrai.world",
+      "https://github.com/Dilip-chendra/Veyra"
+    ],
+    "address": {
+      "@type": "PostalAddress",
+      "addressCountry": "IN",
+      "addressRegion": "Telangana",
+      "addressLocality": "Hyderabad"
+    },
+    "contactPoint": [
+      {
+        "@type": "ContactPoint",
+        "contactType": "Customer Support",
+        "email": "founder@veyrai.world",
+        "telephone": "+91-9123456789",
+        "url": "https://veyrai.world/contact",
+        "availableLanguage": ["English"]
+      }
+    ]
+  },
+  {
+    "@context": "https://schema.org",
+    "@type": "LocalBusiness",
+    "name": "Veyrai Technologies",
+    "image": "https://veyrai.world/og-image.png",
+    "url": "https://veyrai.world",
+    "telephone": "+91-9123456789",
+    "email": "founder@veyrai.world",
+    "priceRange": "$$",
+    "address": {
+      "@type": "PostalAddress",
+      "addressCountry": "IN",
+      "addressRegion": "Telangana",
+      "addressLocality": "Hyderabad"
+    },
+    "sameAs": [
+      "https://www.linkedin.com/company/veyrai",
+      "https://x.com/veyrai_world",
+      "https://youtube.com/@veyrai"
+    ]
   },
   {
     "@context": "https://schema.org",
@@ -251,6 +297,23 @@ export default async function RootLayout({
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLdData) }}
+        />
+        {/* Google Analytics 4 Tracking */}
+        <script
+          async
+          src={`https://www.googletagmanager.com/gtag/js?id=${process.env.NEXT_PUBLIC_GA_ID || "G-22M8L5B6QG"}`}
+        />
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `
+              window.dataLayer = window.dataLayer || [];
+              function gtag(){dataLayer.push(arguments);}
+              gtag('js', new Date());
+              gtag('config', '${process.env.NEXT_PUBLIC_GA_ID || "G-22M8L5B6QG"}', {
+                page_path: window.location.pathname,
+              });
+            `,
+          }}
         />
       </head>
       <body className={`${inter.className} min-h-screen text-slate-100 flex flex-col antialiased`}>

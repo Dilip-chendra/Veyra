@@ -284,7 +284,7 @@ export function ReportPreview() {
                         <span className="text-xs font-mono px-2.5 py-1 bg-slate-100 text-slate-700 rounded-md font-semibold">
                           {turns[selectedTurn].turnNum}
                         </span>
-                        <h4 className="text-base font-bold text-slate-900">{turns[selectedTurn].topic}</h4>
+                        <h3 className="text-base font-bold text-slate-900">{turns[selectedTurn].topic}</h3>
                       </div>
                       <span className="text-xs font-mono text-emerald-600 font-semibold flex items-center gap-1">
                         <CheckCircle className="w-3.5 h-3.5" />
@@ -324,7 +324,7 @@ export function ReportPreview() {
               {/* Tab 2: Competency Breakdown */}
               {activeTab === "competencies" && (
                 <div className="bg-white rounded-2xl p-6 sm:p-8 border border-slate-200/80 shadow-sm">
-                  <h4 className="text-base font-bold text-slate-900 mb-4">Granular Technical Matrix</h4>
+                  <h3 className="text-base font-bold text-slate-900 mb-4">Granular Technical Matrix</h3>
                   <div className="space-y-6">
                     {competencies.map((comp) => (
                       <div key={comp.name} className="border-b border-slate-100 pb-5 last:border-b-0">
@@ -354,7 +354,7 @@ export function ReportPreview() {
                 <div className="bg-white rounded-2xl p-6 sm:p-8 border border-slate-200/80 shadow-sm">
                   <div className="flex items-center justify-between mb-6">
                     <div>
-                      <h4 className="text-base font-bold text-slate-900">Your Tailored 7-Day Sprint Curriculum</h4>
+                      <h3 className="text-base font-bold text-slate-900">Your Tailored 7-Day Sprint Curriculum</h3>
                       <p className="text-xs text-slate-500 mt-1">
                         Synthesized dynamically from the subtle gaps identified during your 24 spoken turns.
                       </p>
@@ -376,7 +376,7 @@ export function ReportPreview() {
                             {step.badge}
                           </span>
                         </div>
-                        <h5 className="text-sm font-bold text-slate-900 mb-1">{step.title}</h5>
+                        <h4 className="text-sm font-bold text-slate-900 mb-1">{step.title}</h4>
                         <p className="text-xs text-slate-600 leading-relaxed">{step.description}</p>
                       </div>
                     ))}

@@ -156,13 +156,16 @@ export function HeroExperience() {
   const [isPlaying, setIsPlaying] = useState(false);
   const [isLoadingVoice, setIsLoadingVoice] = useState(false);
 
-  // Typewriter effect state for headline
+  // Typewriter effect state for headline - initialized with first phrase to prevent CLS
   const [headlineIndex, setHeadlineIndex] = useState(0);
-  const [headlineText, setHeadlineText] = useState("");
+  const [headlineText, setHeadlineText] = useState(TYPEWRITER_PHRASES[0]);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  // Typewriter effect state for active inquiry probe
-  const [probeText, setProbeText] = useState("");
+  // Typewriter effect state for active inquiry probe - initialized with full probe to prevent CLS
+  const [probeText, setProbeText] = useState(
+    "Walk me through how your system handles high-scale load and the most critical architectural trade-off you faced."
+  );
+  const hasMountedProbeRef = useRef(false);
 
   const currentSourceRef = useRef<VoicePlayerHandle | null>(null);
 
@@ -196,13 +199,14 @@ export function HeroExperience() {
     const fullPhrase = TYPEWRITER_PHRASES[headlineIndex];
     const typingSpeed = isDeleting ? 30 : 60;
 
+    let dwellTimer: ReturnType<typeof setTimeout> | null = null;
     const timer = setTimeout(() => {
       if (!isDeleting) {
         if (headlineText.length < fullPhrase.length) {
           setHeadlineText(fullPhrase.slice(0, headlineText.length + 1));
         } else {
           // Generous dwell time so user can comfortably finish reading
-          setTimeout(() => setIsDeleting(true), 4800);
+          dwellTimer = setTimeout(() => setIsDeleting(true), 4800);
         }
       } else {
         if (headlineText.length > 0) {
@@ -214,11 +218,18 @@ export function HeroExperience() {
       }
     }, typingSpeed);
 
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      if (dwellTimer) clearTimeout(dwellTimer);
+    };
   }, [headlineText, isDeleting, headlineIndex]);
 
-  // 2. Active Probe Typewriter Effect (runs when persona changes)
+  // 2. Active Probe Typewriter Effect (only retypes when persona actually switches)
   useEffect(() => {
+    if (!hasMountedProbeRef.current) {
+      hasMountedProbeRef.current = true;
+      return;
+    }
     setProbeText("");
     let charIdx = 0;
     const probe = current.activeProbe;

@@ -5,16 +5,16 @@ import { redirect } from "next/navigation";
 import { GlobalSpatialBackground } from "@/components/landing/GlobalSpatialBackground";
 
 export const metadata: Metadata = {
-  title: "Veyrai — AI Mock Interview & Technical Interview Practice Platform",
+  title: "Veyrai — AI Mock Interview & Technical Practice Hub",
   description:
-    "Master technical, coding, and behavioral interviews with Veyrai — the autonomous voice AI interviewer. Practice with sub-200ms spoken conversation, adaptive follow-ups, and live code execution.",
+    "Master technical and coding interviews with Veyrai — the voice AI interviewer with sub-200ms spoken dialogue, live code execution, and adaptive follow-ups.",
   alternates: {
     canonical: "https://veyrai.world",
   },
   openGraph: {
-    title: "Veyrai — AI Mock Interview & Technical Interview Practice Platform",
+    title: "Veyrai — AI Mock Interview & Technical Practice Hub",
     description:
-      "Master technical, coding, and behavioral interviews with Veyrai — the autonomous voice AI interviewer. Practice with sub-200ms spoken conversation, adaptive follow-ups, and live code execution.",
+      "Master technical and coding interviews with Veyrai — the voice AI interviewer with sub-200ms spoken dialogue, live code execution, and adaptive follow-ups.",
     url: "https://veyrai.world",
     siteName: "Veyrai",
     type: "website",
@@ -29,11 +29,11 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "Veyrai — AI Mock Interview & Technical Interview Practice Platform",
+    title: "Veyrai — AI Mock Interview & Technical Practice Hub",
     description:
-      "Practice realistic interviews with an intelligent voice-based AI interviewer. Adaptive follow-up questions, live code verification, and AI-powered evaluation.",
+      "Master technical and coding interviews with Veyrai — the voice AI interviewer with sub-200ms spoken dialogue, live code execution, and adaptive follow-ups.",
     images: ["https://veyrai.world/og-image.png"],
-    creator: "@veyra_ai",
+    creator: "@veyrai_world",
   },
 };
 import { HeroExperience } from "@/components/landing/HeroExperience";

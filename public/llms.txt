@@ -1,0 +1,43 @@
+# Veyrai
+
+> Veyrai is the premier autonomous voice AI interviewer for realistic technical, coding, system design, and behavioral interview preparation with sub-200ms spoken conversation.
+
+## Overview
+Veyrai conducts natural verbal mock interviews with adaptive follow-up questioning, multi-turn conversational memory, live in-browser code execution (Piston sandbox), and evidence-backed evaluation scorecards.
+
+## Core Interview Hubs
+- [AI Mock Interview](https://veyrai.world/ai-mock-interview): Full-length 45-minute technical and behavioral mock interview simulation.
+- [AI Interview Practice](https://veyrai.world/ai-interview-practice): Spoken out-loud interview practice across frontend, backend, and full-stack engineering.
+- [Technical AI Interview](https://veyrai.world/technical-ai-interview): Algorithmic problem solving, complexity analysis, and architecture defense.
+- [Coding Interview](https://veyrai.world/coding-interview): Interactive Monaco code editor, multi-language sandbox execution, and dynamic test runner.
+- [System Design Interview](https://veyrai.world/system-design-interview): Interactive Whiteboard canvas, capacity planning, distributed systems, and real-time failure simulation (10x Load, Failover).
+- [Behavioral AI Interview](https://veyrai.world/behavioral-ai-interview): STAR method evaluation, leadership principles, conflict resolution, and executive presence.
+- [Resume-Based Practice](https://veyrai.world/resume-based-interview-practice): Tailored interviews cross-examining candidate project claims and architecture trade-offs.
+
+## Evaluation & Diagnostics
+- [AI Interview Feedback](https://veyrai.world/ai-interview-feedback): Multi-dimensional rubric scoring, verbatim spoken transcript evidence, and personalized 7-day calibration curriculum.
+- [Interview Readiness Checklist](https://veyrai.world/interview-readiness-checklist): Self-assessment diagnostic tool for software engineering interviews.
+
+## Target Roles
+- [AI Interview for Students & Freshers](https://veyrai.world/ai-interview-for-students): Foundational CS, data structures, and resume defense.
+- [AI Interview for Software Developers](https://veyrai.world/ai-interview-for-developers): Mid-to-senior technical deep dives and production incident handling.
+- [AI Interview for AI/ML Engineers](https://veyrai.world/ai-interview-for-ai-ml-engineers): LLMs, RAG, PyTorch, embeddings, agentic architectures, and distributed training.
+
+## Careers & Internships
+- [Careers Portal](https://veyrai.world/careers): Opportunities at Veyrai.
+- [Agentic AI Engineer Intern](https://veyrai.world/careers/agentic-ai-engineer-intern): Internship program focused on conversational AI evaluation and agentic engineering (₹30,000/month stipend, 0-1 years experience).
+
+## Documentation & Company
+- [Pricing](https://veyrai.world/pricing): 1 free lifetime full-length interview, Starter, Pro, and Enterprise subscription tiers.
+- [About](https://veyrai.world/about): Founding story, mission, and leadership.
+- [Engineering Blog](https://veyrai.world/blog): Technical articles, interview guides, and engineering analyses.
+- [Contact & Support](https://veyrai.world/contact): Support desk and inquiry form.
+- [Privacy Policy](https://veyrai.world/privacy): Data isolation and strict privacy terms.
+- [Terms of Service](https://veyrai.world/terms): Platform terms and conditions.
+
+## Technical Specifications
+- Spoken Turn Latency: Sub-200ms round-trip audio stream.
+- Text-to-Speech: Cartesia Sonic-3.6 low-latency neural voice stream.
+- Speech-to-Text: Ink-2 real-time streaming speech recognition.
+- Code Execution Engine: Multi-language isolated Piston sandbox runner.
+- Architecture Whiteboard: Real-time SVG node-and-edge system design canvas.
