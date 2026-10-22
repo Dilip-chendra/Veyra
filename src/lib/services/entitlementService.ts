@@ -71,7 +71,7 @@ export const SUBSCRIPTION_PLANS: Record<string, PlanConfig> = {
     annualInterviews: 96,
     description: "Essential interview calibration for targeted job searches.",
     features: [
-      "8 Full-Length Adaptive AI Interviews per month",
+      "8 Full-Length Adaptive AI Interviews per month (96/year on annual plan)",
       "All Modes: Technical, Live Coding, System Design, Behavioral",
       "Resume & GitHub context grounding",
       "Interactive code execution in 8 languages",
@@ -92,7 +92,7 @@ export const SUBSCRIPTION_PLANS: Record<string, PlanConfig> = {
     annualInterviews: 300,
     description: "Intensive preparation for active technical interview rounds.",
     features: [
-      "25 Full-Length Adaptive AI Interviews per month",
+      "25 Full-Length Adaptive AI Interviews per month (300/year on annual plan)",
       "All Interview Modes + Project Defense & System Design",
       "Elena Rostova & Marcus Vance executive personas",
       "Whiteboard architecture & live canvas diagramming",
@@ -113,7 +113,7 @@ export const SUBSCRIPTION_PLANS: Record<string, PlanConfig> = {
     annualInterviews: 720,
     description: "Maximum mastery for career transitions and staff-level interviews.",
     features: [
-      "60 Full-Length Adaptive AI Interviews per month",
+      "60 Full-Length Adaptive AI Interviews per month (720/year on annual plan)",
       "Comprehensive multi-round mock simulation loops",
       "Custom company interview rubrics (Google, Meta, Amazon styles)",
       "Unlimited micro-drills & targeted answer repairs",

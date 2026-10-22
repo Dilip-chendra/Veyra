@@ -256,12 +256,21 @@ export const RazorpayPricingCards: React.FC = () => {
 
                 {/* Feature List */}
                 <ul className="space-y-2 pt-4 border-t border-slate-800 text-xs text-slate-300">
-                  {tier.features.map((feature, fIdx) => (
-                    <li key={fIdx} className="flex items-start gap-2">
-                      <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
-                      <span className="leading-tight">{feature}</span>
-                    </li>
-                  ))}
+                  {tier.features.map((feature, fIdx) => {
+                    let displayFeature = feature;
+                    if (tier.id !== "free" && fIdx === 0) {
+                      displayFeature = isYearly
+                        ? `Up to ${allowance} Full-Length Adaptive AI Interviews per year (${tier.interviewAllowance.monthly} / month)`
+                        : `Up to ${allowance} Full-Length Adaptive AI Interviews per month`;
+                    }
+
+                    return (
+                      <li key={fIdx} className="flex items-start gap-2">
+                        <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                        <span className="leading-tight">{displayFeature}</span>
+                      </li>
+                    );
+                  })}
                 </ul>
               </div>
 
