@@ -26,5 +26,21 @@ export default function manifest(): MetadataRoute.Manifest {
         type: "image/png",
       },
     ],
+    screenshots: [
+      {
+        src: "/og-image.png",
+        sizes: "1200x630",
+        type: "image/png",
+        form_factor: "wide",
+        label: "Veyrai AI Mock Interview & Technical Practice Hub",
+      },
+      {
+        src: "/screenshot-landing.png",
+        sizes: "1024x512",
+        type: "image/png",
+        form_factor: "wide",
+        label: "Veyrai Landing Page & Adaptive AI Experience",
+      },
+    ],
   };
 }
