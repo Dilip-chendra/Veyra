@@ -20,12 +20,15 @@ import {
   ShieldCheck,
   Play,
   Crown,
+  ShieldAlert,
+  Share2,
 } from "lucide-react";
 import { GithubIcon } from "@/components/ui/GithubIcon";
 import { InterviewPaywallModal } from "@/components/billing/InterviewPaywallModal";
 
 export default function DashboardPage() {
   const [profileData, setProfileData] = useState<any>(null);
+  const [session, setSession] = useState<any>(null);
   const [interviews, setInterviews] = useState<any[]>([]);
   const [entitlements, setEntitlements] = useState<any>(null);
   const [paymentOrders, setPaymentOrders] = useState<any[]>([]);
@@ -52,10 +55,12 @@ export default function DashboardPage() {
     loadEntitlements();
 
     Promise.all([
+      fetch("/api/auth/session").then((r) => (r.ok ? r.json() : null)),
       fetch("/api/profile").then((r) => (r.ok ? r.json() : null)),
       fetch("/api/interviews/list").then((r) => (r.ok ? r.json() : { interviews: [] })),
     ])
-      .then(([profileRes, intRes]) => {
+      .then(([sessionRes, profileRes, intRes]) => {
+        if (sessionRes?.user) setSession(sessionRes.user);
         if (profileRes) setProfileData(profileRes);
         if (intRes?.interviews) setInterviews(intRes.interviews);
       })
@@ -71,6 +76,9 @@ export default function DashboardPage() {
   const completedInterviews = interviews.filter((i) => i.status === "COMPLETED").length;
   const activeInterviews = interviews.filter((i) => i.status === "IN_PROGRESS" || i.status === "SCHEDULED").length;
   const recentSession = interviews[0];
+  const isFounderOrAdmin =
+    session?.role === "ADMIN" ||
+    (typeof session?.email === "string" && session.email.toLowerCase() === "dilip.madagari@gmail.com");
 
   return (
     <div className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-24 pb-12 space-y-8">
@@ -155,6 +163,65 @@ export default function DashboardPage() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
         {/* Left 2 Cols: Quick Actions + Recent Activity */}
         <div className="lg:col-span-2 space-y-6">
+          {/* Founder & Admin Control Center */}
+          {isFounderOrAdmin && (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                  <span>Founder & Admin Control Center</span>
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-950 border border-emerald-800 text-[10px] font-bold text-emerald-300">
+                    Founder Authorized
+                  </span>
+                </h2>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <Link
+                  href="/admin/referrals"
+                  className="p-5 rounded-2xl bg-gradient-to-br from-indigo-950/90 to-purple-950/70 border border-indigo-700 hover:border-indigo-500 transition-all space-y-2 group shadow-xl shadow-indigo-950/50"
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <div className="p-2 rounded-xl bg-indigo-900/80 text-indigo-300">
+                        <Share2 className="w-5 h-5 text-indigo-400" />
+                      </div>
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-indigo-400">
+                        Affiliates & Partners
+                      </span>
+                    </div>
+                    <ArrowRight className="w-4 h-4 text-indigo-400 group-hover:translate-x-1 transition-transform" />
+                  </div>
+                  <div className="text-sm font-bold text-white">Referral & Affiliate Tracking</div>
+                  <p className="text-[11px] text-slate-300 leading-relaxed">
+                    Onboard creators, manage referral links, lifetime attribution, commissions, and payouts.
+                  </p>
+                </Link>
+
+                <Link
+                  href="/admin"
+                  className="p-5 rounded-2xl bg-gradient-to-br from-purple-950/90 to-slate-900 border border-purple-800 hover:border-purple-600 transition-all space-y-2 group shadow-xl shadow-purple-950/50"
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <div className="p-2 rounded-xl bg-purple-900/80 text-purple-300">
+                        <ShieldAlert className="w-5 h-5 text-purple-400" />
+                      </div>
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-purple-400">
+                        System Health
+                      </span>
+                    </div>
+                    <ArrowRight className="w-4 h-4 text-purple-400 group-hover:translate-x-1 transition-transform" />
+                  </div>
+                  <div className="text-sm font-bold text-white">System Observability & Metrics</div>
+                  <p className="text-[11px] text-slate-300 leading-relaxed">
+                    Monitor provider latency, runtime execution, fraud appeals, and infrastructure health.
+                  </p>
+                </Link>
+              </div>
+            </div>
+          )}
+
           {/* Quick Actions */}
           <div className="space-y-3">
             <h2 className="text-sm font-bold text-slate-100 flex items-center gap-2">

@@ -19,6 +19,8 @@ import {
   FileText,
   TrendingUp,
   History,
+  ShieldAlert,
+  Share2,
 } from "lucide-react";
 import { UserSession } from "@/types";
 import { BrandLogo } from "@/components/ui/BrandLogo";
@@ -115,6 +117,10 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
     { href: "/company", label: "Employer", icon: Building2 },
   ];
 
+  const isFounderOrAdmin =
+    session?.role === "ADMIN" ||
+    (typeof session?.email === "string" && session.email.toLowerCase() === "dilip.madagari@gmail.com");
+
   return (
     <nav
       className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
@@ -132,24 +138,56 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
         {/* Desktop Nav Links */}
         <div className="hidden md:flex items-center gap-1">
           {session ? (
-            navLinks.map((link) => {
-              const Icon = link.icon;
-              const isActive = pathname.startsWith(link.href);
-              return (
-                <Link
-                  key={link.href}
-                  href={link.href}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                    isActive
-                      ? "bg-slate-800 text-indigo-300 border border-slate-700/80"
-                      : "text-slate-400 hover:text-slate-200 hover:bg-slate-900"
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5" />
-                  <span>{link.label}</span>
-                </Link>
-              );
-            })
+            <>
+              {navLinks.map((link) => {
+                const Icon = link.icon;
+                const isActive = pathname.startsWith(link.href);
+                return (
+                  <Link
+                    key={link.href}
+                    href={link.href}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                      isActive
+                        ? "bg-slate-800 text-indigo-300 border border-slate-700/80"
+                        : "text-slate-400 hover:text-slate-200 hover:bg-slate-900"
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                    <span>{link.label}</span>
+                  </Link>
+                );
+              })}
+
+              {isFounderOrAdmin && (
+                <div className="flex items-center gap-1 ml-1.5 pl-2 border-l border-slate-800">
+                  <Link
+                    href="/admin"
+                    className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                      pathname === "/admin"
+                        ? "bg-purple-950/80 text-purple-300 border border-purple-800/80"
+                        : "text-purple-400 hover:text-purple-200 hover:bg-purple-950/40"
+                    }`}
+                    title="Platform Health & Security Console"
+                  >
+                    <ShieldAlert className="w-3.5 h-3.5 text-purple-400" />
+                    <span>Admin</span>
+                  </Link>
+                  <Link
+                    href="/admin/referrals"
+                    className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                      pathname.startsWith("/admin/referrals")
+                        ? "bg-indigo-950 text-indigo-300 border border-indigo-700 shadow-sm shadow-indigo-500/20"
+                        : "text-indigo-400 hover:text-indigo-200 hover:bg-indigo-950/40"
+                    }`}
+                    title="Referral & Affiliate Tracking Dashboard"
+                  >
+                    <Share2 className="w-3.5 h-3.5 text-indigo-400" />
+                    <span>Referrals</span>
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  </Link>
+                </div>
+              )}
+            </>
           ) : (
             <div className="flex items-center gap-4 lg:gap-6 text-xs lg:text-[13px] font-medium text-slate-300">
               <Link href="/ai-mock-interview" className="hover:text-white transition-colors">AI Mock Interview</Link>
@@ -243,6 +281,30 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
                   {link.label}
                 </Link>
               ))}
+
+              {isFounderOrAdmin && (
+                <div className="pt-2 border-t border-slate-800 space-y-1">
+                  <div className="text-[10px] uppercase font-bold text-slate-500 px-3 tracking-wider">
+                    Founder & Admin
+                  </div>
+                  <Link
+                    href="/admin"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex items-center gap-2 px-3 py-2 text-sm text-purple-300 hover:bg-purple-950/40 rounded-lg"
+                  >
+                    <ShieldAlert className="w-4 h-4 text-purple-400" />
+                    <span>Admin Observability</span>
+                  </Link>
+                  <Link
+                    href="/admin/referrals"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex items-center gap-2 px-3 py-2 text-sm text-indigo-300 hover:bg-indigo-950/40 rounded-lg font-medium"
+                  >
+                    <Share2 className="w-4 h-4 text-indigo-400" />
+                    <span>Referrals & Affiliates</span>
+                  </Link>
+                </div>
+              )}
               <div className="pt-2 border-t border-slate-800 flex justify-between items-center">
                 <div className="flex items-center gap-4">
                   <Link

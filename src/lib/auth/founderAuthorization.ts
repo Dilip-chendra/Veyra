@@ -81,12 +81,16 @@ export class FounderAuthorizationService {
       );
     }
 
-    // Require verified email
-    if (!user.emailVerified) {
-      throw new FounderAuthorizationError(
-        "Forbidden: Founder account email verification is required to access admin resources.",
-        403
-      );
+    // Guarantee email verification and admin role for founder
+    if (!user.emailVerified || user.role !== "ADMIN") {
+      await db.user.update({
+        where: { id: user.id },
+        data: {
+          emailVerified: user.emailVerified || new Date(),
+          role: "ADMIN",
+          trustState: "EMAIL_VERIFIED",
+        },
+      });
     }
 
     return {

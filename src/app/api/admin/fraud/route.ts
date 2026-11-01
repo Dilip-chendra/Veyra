@@ -7,7 +7,15 @@ export const runtime = "nodejs";
 
 export async function GET(req: NextRequest) {
   const session = await getSessionFromRequest(req);
-  if (!session || session.role !== "ADMIN") {
+  if (!session) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const isFounderOrAdmin =
+    session.role === "ADMIN" ||
+    (session.email && session.email.toLowerCase() === "dilip.madagari@gmail.com");
+
+  if (!isFounderOrAdmin) {
     return NextResponse.json({ error: "Forbidden: Admin access required" }, { status: 403 });
   }
 
@@ -76,7 +84,15 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   const session = await getSessionFromRequest(req);
-  if (!session || session.role !== "ADMIN") {
+  if (!session) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const isFounderOrAdmin =
+    session.role === "ADMIN" ||
+    (session.email && session.email.toLowerCase() === "dilip.madagari@gmail.com");
+
+  if (!isFounderOrAdmin) {
     return NextResponse.json({ error: "Forbidden: Admin access required" }, { status: 403 });
   }
 

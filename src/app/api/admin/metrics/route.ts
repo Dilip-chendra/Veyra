@@ -8,7 +8,11 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  if (session.role !== "ADMIN") {
+  const isFounderOrAdmin =
+    session.role === "ADMIN" ||
+    (session.email && session.email.toLowerCase() === "dilip.madagari@gmail.com");
+
+  if (!isFounderOrAdmin) {
     const { RiskService } = await import("@/lib/services/riskService");
     await RiskService.logAbuseEvent({
       userId: session.userId,

@@ -207,19 +207,34 @@ const DDL_STATEMENTS = [
  * Executes raw idempotent DDL once per application process.
  */
 export async function ensureDatabaseSchema(): Promise<void> {
-  if (globalForPrisma.hasEnsuredSchema || process.env.SKIP_DB_ENSURE_SCHEMA === "true") return;
+  if (
+    globalForPrisma.hasEnsuredSchema ||
+    process.env.SKIP_DB_ENSURE_SCHEMA === "true" ||
+    process.env.NEXT_PHASE === "phase-production-build" ||
+    process.env.npm_lifecycle_event === "build"
+  ) return;
   globalForPrisma.hasEnsuredSchema = true;
 
   try {
     for (const statement of DDL_STATEMENTS) {
       await db.$executeRawUnsafe(statement);
     }
+
+    // Guarantee founder privileges for dilip.madagari@gmail.com
+    await db.user.updateMany({
+      where: { email: "dilip.madagari@gmail.com" },
+      data: { role: "ADMIN", trustState: "EMAIL_VERIFIED" },
+    }).catch(() => {});
   } catch (err: any) {
     console.warn("[DB Self-Healing Schema Warning]:", err?.message);
   }
 }
 
-// Fire asynchronously on first import unless explicitly skipped
-if (process.env.SKIP_DB_ENSURE_SCHEMA !== "true") {
+// Fire asynchronously on first import unless explicitly skipped or during build
+if (
+  process.env.SKIP_DB_ENSURE_SCHEMA !== "true" &&
+  process.env.NEXT_PHASE !== "phase-production-build" &&
+  process.env.npm_lifecycle_event !== "build"
+) {
   ensureDatabaseSchema().catch(() => {});
 }
