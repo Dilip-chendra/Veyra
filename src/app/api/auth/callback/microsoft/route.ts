@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { createSessionToken, setSessionCookie, normalizeEmail } from "@/lib/auth";
 import { SessionSecurityService } from "@/lib/services/sessionSecurityService";
 import { EntitlementService } from "@/lib/services/entitlementService";
+import { PartnerReferralService, REFERRAL_ATTRIBUTION_COOKIE } from "@/lib/services/partnerReferralService";
 
 export const runtime = "nodejs";
 
@@ -72,6 +73,8 @@ export async function GET(req: NextRequest) {
       include: { oauthAccounts: true },
     });
 
+    const isNewUser = !user;
+
     if (user) {
       const hasMs = user.oauthAccounts.some((oa: any) => oa.provider === "microsoft");
       if (!hasMs) {
@@ -125,6 +128,18 @@ export async function GET(req: NextRequest) {
 
         return newUser;
       });
+    }
+
+    if (isNewUser && user) {
+      const refCookie = req.cookies.get(REFERRAL_ATTRIBUTION_COOKIE)?.value;
+      if (refCookie) {
+        await PartnerReferralService.attributeUserSignup({
+          userId: user.id,
+          userEmail: user.email,
+          tokenOrCode: refCookie,
+          ipAddress: req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "",
+        }).catch(() => {});
+      }
     }
 
     // 4. Device Registration and Identity Clustering

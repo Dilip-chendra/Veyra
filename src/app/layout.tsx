@@ -1,7 +1,9 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
 import { Navbar } from "@/components/layout/Navbar";
+import { ReferralTracker } from "@/components/referrals/ReferralTracker";
 import { getSession } from "@/lib/auth";
 
 const inter = Inter({ subsets: ["latin"], display: "swap" });
@@ -315,6 +317,9 @@ export default async function RootLayout({
         />
       </head>
       <body className={`${inter.className} min-h-screen text-slate-100 flex flex-col antialiased`}>
+        <Suspense fallback={null}>
+          <ReferralTracker />
+        </Suspense>
         <Navbar initialSession={session} />
         <div className="flex-1 flex flex-col">{children}</div>
       </body>

@@ -80,7 +80,7 @@ export class ReferralService {
       },
     });
 
-    if (!attribution || attribution.status !== "PENDING" || attribution.rewardGranted) {
+    if (!attribution || attribution.status !== "PENDING" || attribution.rewardGranted || !attribution.referrerUserId) {
       return false;
     }
 
@@ -90,6 +90,9 @@ export class ReferralService {
 
     // Meaningful activation requirement
     if (isPhoneVerified && hasCompletedInterview) {
+      const referrerUserId = attribution.referrerUserId;
+      if (!referrerUserId) return false;
+
       await db.$transaction(async (tx) => {
         await tx.referralAttribution.update({
           where: { id: attribution.id },
@@ -103,7 +106,7 @@ export class ReferralService {
         // Grant 1 interview credit to the referrer
         await tx.interviewEntitlement.create({
           data: {
-            userId: attribution.referrerUserId,
+            userId: referrerUserId,
             source: "REFERRAL",
             status: "AVAILABLE",
           },
@@ -112,7 +115,7 @@ export class ReferralService {
         // Record ledger event
         await tx.interviewEntitlementEvent.create({
           data: {
-            userId: attribution.referrerUserId,
+            userId: referrerUserId,
             eventType: "REFERRAL_REWARDED",
             source: "REFERRAL",
             quantity: 1,

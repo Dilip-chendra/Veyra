@@ -182,6 +182,28 @@ export async function POST(
       await ReferralService.checkAndQualifyReferral(session.userId);
     } catch {}
 
+    // Track Partner Affiliate product activity
+    try {
+      const { PartnerReferralService } = await import("@/lib/services/partnerReferralService");
+      const completedCount = await db.interview.count({
+        where: { userId: session.userId, status: "COMPLETED" },
+      });
+      if (completedCount <= 1) {
+        await PartnerReferralService.trackProductActivity({
+          userId: session.userId,
+          eventType: "FIRST_INTERVIEW_COMPLETED",
+          eventReference: interview.id,
+          metadata: { role: interview.role },
+        });
+      }
+      await PartnerReferralService.trackProductActivity({
+        userId: session.userId,
+        eventType: "INTERVIEW_COMPLETED",
+        eventReference: interview.id,
+        metadata: { role: interview.role },
+      });
+    } catch {}
+
     // Send transactional completion email via Resend
     let emailSent = false;
     let emailId: string | null = null;

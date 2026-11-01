@@ -6,6 +6,7 @@ import { IdentityService } from "@/lib/services/identityService";
 import { RiskService } from "@/lib/services/riskService";
 import { SessionSecurityService } from "@/lib/services/sessionSecurityService";
 import { ReferralService } from "@/lib/services/referralService";
+import { PartnerReferralService, REFERRAL_ATTRIBUTION_COOKIE } from "@/lib/services/partnerReferralService";
 import { DeviceService } from "@/lib/services/deviceService";
 import { EmailIntelligenceService } from "@/lib/services/emailIntelligenceService";
 import { BotVerificationService } from "@/lib/services/botVerificationService";
@@ -144,13 +145,26 @@ export async function POST(req: NextRequest) {
       console.warn("[Signup] Failed to seed initial entitlement:", err);
     });
 
-    // Handle Referral attribution if referral code provided
-    if (referralCode) {
-      await ReferralService.attributeReferral({
-        referrerUserId: referralCode,
-        referredUserId: user.id,
+    // Handle Referral & Partner Affiliate Attribution
+    const refCookie = req.cookies.get(REFERRAL_ATTRIBUTION_COOKIE)?.value;
+    const effectiveRef = referralCode || refCookie;
+
+    if (effectiveRef) {
+      const partnerRes = await PartnerReferralService.attributeUserSignup({
+        userId: user.id,
+        userEmail: user.email,
+        tokenOrCode: effectiveRef,
         ipAddress: clientIp,
-      }).catch(() => {});
+      }).catch(() => null);
+
+      if (!partnerRes?.success && referralCode) {
+        // Fallback to peer-to-peer user referral if referralCode is a userId
+        await ReferralService.attributeReferral({
+          referrerUserId: referralCode,
+          referredUserId: user.id,
+          ipAddress: clientIp,
+        }).catch(() => {});
+      }
     }
 
     // Register Device & Cluster Graph

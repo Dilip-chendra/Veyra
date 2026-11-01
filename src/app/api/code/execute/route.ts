@@ -100,6 +100,15 @@ export async function POST(req: NextRequest) {
           },
         });
       }
+
+      // Track partner activity
+      const { PartnerReferralService } = await import("@/lib/services/partnerReferralService");
+      await PartnerReferralService.trackProductActivity({
+        userId: session.userId,
+        eventType: "CODING_PRACTICE",
+        eventReference: body.interviewId || "SANDBOX",
+        metadata: { language },
+      }).catch(() => {});
     } catch {}
 
     return NextResponse.json({

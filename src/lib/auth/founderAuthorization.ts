@@ -1,0 +1,125 @@
+import type { NextRequest } from "next/server";
+import { getSessionFromRequest, getSession, normalizeEmail } from "../auth.ts";
+import { EnvConfig } from "../config/env.ts";
+import { db } from "../db.ts";
+import { RiskService } from "../services/riskService.ts";
+
+export class FounderAuthorizationError extends Error {
+  public statusCode: number;
+  constructor(message: string, statusCode: number = 403) {
+    super(message);
+    this.name = "FounderAuthorizationError";
+    this.statusCode = statusCode;
+  }
+}
+
+export interface FounderContext {
+  userId: string;
+  email: string;
+  name: string;
+}
+
+export class FounderAuthorizationService {
+  /**
+   * Verifies that the current request is authenticated and strictly belongs to
+   * the verified founder account (dilip.madagari@gmail.com).
+   *
+   * Rejects any non-founder user (including standard ADMIN role accounts) with 403 Forbidden.
+   * Rejects unauthenticated requests with 401 Unauthorized.
+   * Logs unauthorized intrusion attempts to the persistent abuse event store.
+   */
+  public static async assertFounder(req?: NextRequest | Request | any): Promise<FounderContext> {
+    let session = null;
+    if (req) {
+      session = await getSessionFromRequest(req);
+    }
+    if (!session) {
+      session = await getSession();
+    }
+
+    if (!session || !session.userId) {
+      throw new FounderAuthorizationError("Unauthorized: Authentication required.", 401);
+    }
+
+    // Always fetch fresh user state from PostgreSQL to guarantee email verification status
+    const user = await db.user.findUnique({
+      where: { id: session.userId },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        emailVerified: true,
+        role: true,
+      },
+    });
+
+    if (!user) {
+      throw new FounderAuthorizationError("Unauthorized: Account does not exist.", 401);
+    }
+
+    const founderEmail = EnvConfig.getFounderAdminEmail();
+    const normalizedUserEmail = normalizeEmail(user.email);
+
+    if (normalizedUserEmail !== founderEmail) {
+      // Record security incident for unauthorized access to founder resources
+      await RiskService.logAbuseEvent({
+        userId: user.id,
+        eventType: "UNAUTHORIZED_FOUNDER_ACCESS_ATTEMPT",
+        severity: "HIGH",
+        metadata: {
+          attemptedByEmail: user.email,
+          attemptedRole: user.role,
+          targetFounderEmail: founderEmail,
+          path: req?.url || "admin/referrals",
+        },
+        actionTaken: "BLOCKED",
+      });
+
+      throw new FounderAuthorizationError(
+        "Forbidden: Access to the referral management console is strictly restricted to the platform founder.",
+        403
+      );
+    }
+
+    // Require verified email
+    if (!user.emailVerified) {
+      throw new FounderAuthorizationError(
+        "Forbidden: Founder account email verification is required to access admin resources.",
+        403
+      );
+    }
+
+    return {
+      userId: user.id,
+      email: user.email,
+      name: user.name || "Founder",
+    };
+  }
+
+  /**
+   * Records an auditable administrative change into PostgreSQL
+   */
+  public static async logAuditAction(params: {
+    adminUserId: string;
+    adminEmail: string;
+    action: string;
+    targetType: "PARTNER" | "COMMISSION" | "PAYOUT" | "ATTRIBUTION" | "SYSTEM";
+    targetId?: string | null;
+    metadata?: Record<string, any>;
+  }): Promise<void> {
+    try {
+      await db.adminAuditLog.create({
+        data: {
+          adminUserId: params.adminUserId,
+          adminEmail: params.adminEmail,
+          action: params.action,
+          targetType: params.targetType,
+          targetId: params.targetId || null,
+          metadata: JSON.stringify(params.metadata || {}),
+        },
+      });
+    } catch (err: any) {
+      console.error("[FounderAuditLog] Failed to persist audit record:", err.message);
+    }
+  }
+}

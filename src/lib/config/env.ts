@@ -83,4 +83,13 @@ export class EnvConfig {
     }
     return key.trim();
   }
+
+  /**
+   * Retrieves normalized Founder Admin email.
+   * Access to partner management, referral analytics, commissions, and payouts
+   * is strictly restricted to this account.
+   */
+  public static getFounderAdminEmail(): string {
+    return (process.env.FOUNDER_ADMIN_EMAIL || "dilip.madagari@gmail.com").trim().toLowerCase();
+  }
 }

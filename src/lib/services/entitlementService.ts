@@ -1115,7 +1115,7 @@ export class EntitlementService {
     }
 
     // 2. Atomic database update and credit grant
-    return await db.$transaction(async (tx) => {
+    const result = await db.$transaction(async (tx) => {
       const order = await tx.paymentOrder.findUnique({
         where: { razorpayOrderId },
       });
@@ -1225,6 +1225,24 @@ export class EntitlementService {
         granted: true,
       };
     });
+
+    // Partner Referral Commission Conversion
+    try {
+      const { PartnerReferralService } = await import("./partnerReferralService.ts");
+      const grossAmount = (result.order?.amount || PRICE_PER_INTERVIEW_PAISE) / 100;
+      await PartnerReferralService.processPaymentConversion({
+        paymentId: razorpayPaymentId,
+        orderId: razorpayOrderId,
+        userId,
+        grossAmount,
+        currency: PAYMENT_CURRENCY,
+        metadata: { source: "verifyPayment" },
+      });
+    } catch (e: any) {
+      console.warn("[PartnerCommission] Failed in verifyPayment:", e?.message);
+    }
+
+    return result;
   }
 
   /**
@@ -1314,6 +1332,27 @@ export class EntitlementService {
             }
           }
         });
+
+        // Partner Commission Conversion
+        try {
+          const { PartnerReferralService } = await import("./partnerReferralService.ts");
+          const order = await db.paymentOrder.findFirst({
+            where: { razorpayOrderId: orderId },
+          });
+          if (order?.userId) {
+            const gross = (order.amount || paymentEntity?.amount || 0) / 100;
+            await PartnerReferralService.processPaymentConversion({
+              paymentId,
+              orderId,
+              userId: order.userId,
+              grossAmount: gross,
+              currency: order.currency || "INR",
+              metadata: { source: "webhook", eventType },
+            });
+          }
+        } catch (e: any) {
+          console.warn("[PartnerCommission] Webhook conversion failed:", e?.message);
+        }
       }
     }
 
@@ -1361,6 +1400,17 @@ export class EntitlementService {
             }).catch(() => {});
           }
         });
+
+        // Partner Referral Commission Reversal
+        try {
+          const { PartnerReferralService } = await import("./partnerReferralService.ts");
+          await PartnerReferralService.processRefundOrChargeback({
+            paymentId,
+            reason: "Razorpay refund webhook processed",
+          });
+        } catch (e: any) {
+          console.warn("[PartnerCommission] Webhook refund reversal failed:", e?.message);
+        }
       }
     }
 
@@ -1431,6 +1481,24 @@ export class EntitlementService {
             },
           }).catch(() => {});
         });
+
+        // Partner Referral Subscription Conversion
+        try {
+          const { PartnerReferralService } = await import("./partnerReferralService.ts");
+          const subPaymentId = paymentEntity?.id;
+          const amountPaise = paymentEntity?.amount || 0;
+          if (subPaymentId && amountPaise > 0) {
+            await PartnerReferralService.processPaymentConversion({
+              paymentId: subPaymentId,
+              userId,
+              grossAmount: amountPaise / 100,
+              currency: paymentEntity?.currency || "INR",
+              metadata: { source: "subscription.charged", planId, interval },
+            });
+          }
+        } catch (e: any) {
+          console.warn("[PartnerCommission] Subscription webhook conversion failed:", e?.message);
+        }
       }
     } else if (eventType === "subscription.cancelled" || eventType === "subscription.halted") {
       const subEntity = payload.payload?.subscription?.entity;

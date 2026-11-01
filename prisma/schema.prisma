@@ -59,6 +59,8 @@ model User {
   securityAppeals       SecurityAppeal[]
   subscriptions         Subscription[]
   deviceTrials          DeviceTrialRecord[]
+  partnerConversions    PartnerConversion[]
+  referralEvents        ReferralEvent[]
 }
 
 model Organization {
@@ -740,19 +742,29 @@ model PromoRedemption {
 }
 
 model ReferralAttribution {
-  id              String    @id @default(cuid())
-  referrerUserId  String
-  referrer        User      @relation("ReferrerUser", fields: [referrerUserId], references: [id], onDelete: Cascade)
-  referredUserId  String    @unique
-  referred        User      @relation("ReferredUser", fields: [referredUserId], references: [id], onDelete: Cascade)
-  status          String    @default("PENDING") // PENDING, QUALIFIED, REWARDED, REJECTED
-  qualifiedAt     DateTime?
-  rewardGranted   Boolean   @default(false)
-  rejectionReason String?
-  ipAddress       String    @default("")
-  createdAt       DateTime  @default(now())
+  id                 String    @id @default(cuid())
+  referrerUserId     String?
+  referrer           User?     @relation("ReferrerUser", fields: [referrerUserId], references: [id], onDelete: Cascade)
+  referredUserId     String    @unique
+  referred           User      @relation("ReferredUser", fields: [referredUserId], references: [id], onDelete: Cascade)
+  status             String    @default("PENDING") // PENDING, QUALIFIED, REWARDED, REJECTED
+  qualifiedAt        DateTime?
+  rewardGranted      Boolean   @default(false)
+  rejectionReason    String?
+  ipAddress          String    @default("")
+  createdAt          DateTime  @default(now())
+
+  // Partner Affiliate Tracking fields
+  partnerId          String?
+  partner            Partner?  @relation(fields: [partnerId], references: [id], onDelete: SetNull)
+  anonymousVisitorId String?
+  attributedAt       DateTime  @default(now())
+  attributionSource  String    @default("LINK") // LINK, PROMO_CODE, DIRECT, MANUAL
+  attributionStatus  String    @default("ACTIVE") // ACTIVE, REVOKED, EXPIRED
 
   @@index([referrerUserId])
+  @@index([partnerId])
+  @@index([referredUserId])
 }
 
 model AbuseEvent {
@@ -919,6 +931,128 @@ model BotChallengeRecord {
 
   @@index([tokenHash])
   @@index([expiresAt])
+}
+
+model Partner {
+  id                    String              @id @default(cuid())
+  name                  String
+  email                 String
+  referralCode          String              @unique
+  promoCode             String?             @unique
+  commissionType        String              @default("PERCENTAGE") // PERCENTAGE, FIXED
+  commissionRate        Decimal             @default(20.0)
+  commissionDuration    String              @default("LIFETIME") // LIFETIME, FIRST_PURCHASE, FIXED_DURATION
+  attributionModel      String              @default("LAST_TOUCH") // LAST_TOUCH
+  attributionWindowDays Int                 @default(90)
+  agreementStartDate    DateTime            @default(now())
+  agreementEndDate      DateTime?
+  status                String              @default("ACTIVE") // ACTIVE, INACTIVE
+  metadata              String              @default("{}")
+  createdAt             DateTime            @default(now())
+  updatedAt             DateTime            @updatedAt
+
+  clicks                ReferralClick[]
+  attributions          ReferralAttribution[]
+  events                ReferralEvent[]
+  conversions           PartnerConversion[]
+  payouts               PartnerPayout[]
+
+  @@index([referralCode])
+  @@index([status])
+  @@index([email])
+}
+
+model ReferralClick {
+  id                  String   @id @default(cuid())
+  partnerId           String
+  partner             Partner  @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  referralCode        String
+  anonymousVisitorId  String
+  landingPage         String   @default("/")
+  referrerUrl         String?
+  campaign            String?
+  ipHash              String?
+  userAgent           String?
+  clickedAt           DateTime @default(now())
+
+  @@index([partnerId, clickedAt])
+  @@index([anonymousVisitorId])
+  @@index([referralCode])
+}
+
+model ReferralEvent {
+  id             String   @id @default(cuid())
+  partnerId      String
+  partner        Partner  @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  userId         String?
+  user           User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  eventType      String   // SIGNUP, FIRST_INTERVIEW_COMPLETED, INTERVIEW_COMPLETED, CODING_PRACTICE, PAID_CONVERSION, REFUND, CHARGEBACK
+  eventReference String?
+  metadata       String   @default("{}")
+  occurredAt     DateTime @default(now())
+  createdAt      DateTime @default(now())
+
+  @@index([partnerId, eventType])
+  @@index([userId])
+  @@index([occurredAt])
+}
+
+model PartnerConversion {
+  id                 String   @id @default(cuid())
+  partnerId          String
+  partner            Partner  @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  userId             String
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  paymentId          String   @unique
+  orderId            String?
+  grossAmount        Decimal  @default(0)
+  eligibleRevenue    Decimal  @default(0)
+  currency           String   @default("INR")
+  commissionRate     Decimal  @default(0)
+  commissionAmount   Decimal  @default(0)
+  commissionDuration String   @default("LIFETIME")
+  status             String   @default("PENDING") // PENDING, APPROVED, PAID, REVERSED
+  reversalReason     String?
+  convertedAt        DateTime @default(now())
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@index([partnerId, status])
+  @@index([userId])
+  @@index([convertedAt])
+}
+
+model PartnerPayout {
+  id              String    @id @default(cuid())
+  partnerId       String
+  partner         Partner   @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  amount          Decimal
+  currency        String    @default("INR")
+  payoutStatus    String    @default("PENDING") // PENDING, PROCESSING, COMPLETED, CANCELLED
+  payoutReference String?
+  periodStart     DateTime
+  periodEnd       DateTime
+  paidAt          DateTime?
+  notes           String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([partnerId, payoutStatus])
+  @@index([periodStart, periodEnd])
+}
+
+model AdminAuditLog {
+  id          String   @id @default(cuid())
+  adminUserId String?
+  adminEmail  String   @default("dilip.madagari@gmail.com")
+  action      String
+  targetType  String   // PARTNER, COMMISSION, PAYOUT, ATTRIBUTION
+  targetId    String?
+  metadata    String   @default("{}")
+  createdAt   DateTime @default(now())
+
+  @@index([action, createdAt])
+  @@index([targetType, targetId])
 }
 
 
