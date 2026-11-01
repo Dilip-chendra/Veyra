@@ -55,7 +55,7 @@ export const metadata: Metadata = {
       "Practice realistic interviews with an intelligent voice-based AI interviewer.",
     images: [
       {
-        url: "/og-image.png",
+        url: "https://veyrai.world/veyrai-preview.png",
         width: 1200,
         height: 630,
         alt: "Veyrai — AI Interviewer & Interview Practice Platform",
@@ -67,7 +67,7 @@ export const metadata: Metadata = {
     title: "Veyrai — AI Mock Interview & Technical Practice Hub",
     description:
       "Master technical and coding interviews with Veyrai — the voice AI interviewer with sub-200ms spoken dialogue, live code execution, and adaptive follow-ups.",
-    images: ["/og-image.png"],
+    images: ["https://veyrai.world/veyrai-preview.png"],
     creator: "@Dilipchendra369",
   },
   robots: {
@@ -148,7 +148,7 @@ const jsonLdData = [
     "@context": "https://schema.org",
     "@type": "LocalBusiness",
     "name": "Veyrai Technologies",
-    "image": "https://veyrai.world/og-image.png",
+    "image": "https://veyrai.world/veyrai-preview.png",
     "url": "https://veyrai.world",
     "telephone": "+91-7075464029",
     "email": "founder@veyrai.world",

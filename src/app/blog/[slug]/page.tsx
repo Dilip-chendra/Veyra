@@ -40,7 +40,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       tags: post.keywords,
       images: [
         {
-          url: "/og-image.png",
+          url: "https://veyrai.world/veyrai-preview.png",
           width: 1200,
           height: 630,
           alt: post.title,
@@ -51,7 +51,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       card: "summary_large_image",
       title: post.title,
       description: post.description,
-      images: ["/og-image.png"],
+      images: ["https://veyrai.world/veyrai-preview.png"],
     },
   };
 }
