@@ -377,7 +377,7 @@ export function HeroExperience() {
               </div>
             </div>
 
-            {/* CTA & Voice Preview Row */}
+            {/* Primary CTA Row */}
             <div className="mt-8 flex flex-wrap items-center gap-4 w-full sm:w-auto">
               <Link
                 href="/signup"
@@ -386,38 +386,6 @@ export function HeroExperience() {
                 <span>Launch Live Interview</span>
                 <ArrowRight className="w-4 h-4" />
               </Link>
-
-              {/* Cartesia Voice Preview Button */}
-              <button
-                type="button"
-                onClick={handleVoiceToggle}
-                disabled={isLoadingVoice}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-3 px-6 py-4 rounded-xl font-semibold text-sm bg-white/[0.06] hover:bg-white/[0.1] text-white border border-white/10 transition-all backdrop-blur-md"
-              >
-                {isLoadingVoice ? (
-                  <div className="w-4 h-4 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin" />
-                ) : isPlaying ? (
-                  <Square className="w-4 h-4 text-indigo-400 fill-indigo-400" />
-                ) : (
-                  <Volume2 className="w-4 h-4 text-indigo-400" />
-                )}
-                <span>
-                  {isLoadingVoice
-                    ? "Connecting Cartesia..."
-                    : isPlaying
-                    ? "Pause Voice Sample"
-                    : `Hear ${current.name.split(" ")[0]} Speak`}
-                </span>
-                
-                {/* Audio visualizer dots */}
-                {isPlaying && (
-                  <div className="flex items-center gap-1 ml-1">
-                    <span className="w-1 h-3 bg-indigo-400 rounded-full animate-pulse" />
-                    <span className="w-1 h-5 bg-indigo-400 rounded-full animate-pulse delay-75" />
-                    <span className="w-1 h-2 bg-indigo-400 rounded-full animate-pulse delay-150" />
-                  </div>
-                )}
-              </button>
             </div>
 
             {/* Bottom Proof Strip */}
