@@ -5,16 +5,16 @@ import { redirect } from "next/navigation";
 import { GlobalSpatialBackground } from "@/components/landing/GlobalSpatialBackground";
 
 export const metadata: Metadata = {
-  title: "Veyrai — AI Mock Interview & Technical Practice Hub",
+  title: "Veyrai — AI Technical Interview Preparation, Jobs & Internships",
   description:
-    "Master technical and coding interviews with Veyrai — the voice AI interviewer with sub-200ms spoken dialogue, live code execution, and adaptive follow-ups.",
+    "Master technical coding and system design interviews with voice AI. Discover verified internships, fresher openings, and software engineer jobs with referral access.",
   alternates: {
     canonical: "https://veyrai.world",
   },
   openGraph: {
-    title: "Veyrai — AI Mock Interview & Technical Practice Hub",
+    title: "Veyrai — AI Technical Interview Preparation, Jobs & Internships",
     description:
-      "Master technical and coding interviews with Veyrai — the voice AI interviewer with sub-200ms spoken dialogue, live code execution, and adaptive follow-ups.",
+      "Master technical coding and system design interviews with voice AI. Discover verified internships, fresher openings, and software engineer jobs with referral access.",
     url: "https://veyrai.world",
     siteName: "Veyrai",
     type: "website",
@@ -23,15 +23,15 @@ export const metadata: Metadata = {
         url: "https://veyrai.world/veyrai-og-2026.png",
         width: 1200,
         height: 630,
-        alt: "Veyrai — AI Mock Interview Platform",
+        alt: "Veyrai — AI Technical Interview Preparation, Jobs & Internships",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "Veyrai — AI Mock Interview & Technical Practice Hub",
+    title: "Veyrai — AI Technical Interview Preparation, Jobs & Internships",
     description:
-      "Master technical and coding interviews with Veyrai — the voice AI interviewer with sub-200ms spoken dialogue, live code execution, and adaptive follow-ups.",
+      "Master technical coding and system design interviews with voice AI. Discover verified internships, fresher openings, and software engineer jobs with referral access.",
     images: ["https://veyrai.world/veyrai-og-2026.png"],
     creator: "@Dilipchendra369",
   },

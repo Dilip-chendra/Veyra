@@ -176,6 +176,18 @@ const jsonLdData = [
     "hasPart": [
       {
         "@type": "WebPage",
+        "name": "Jobs & Internships Hub",
+        "description": "Browse verified tech jobs, internships, and fresher engineering opportunities.",
+        "url": "https://veyrai.world/jobs"
+      },
+      {
+        "@type": "WebPage",
+        "name": "Refer & Earn",
+        "description": "Invite friends to Veyrai and earn complimentary AI mock interview credits.",
+        "url": "https://veyrai.world/refer-and-earn"
+      },
+      {
+        "@type": "WebPage",
         "name": "AI Mock Interview",
         "description": "Simulate full 45-minute technical and behavioral mock interviews with live voice AI.",
         "url": "https://veyrai.world/ai-mock-interview"
@@ -219,41 +231,55 @@ const jsonLdData = [
       {
         "@type": "SiteNavigationElement",
         "position": 1,
+        "name": "Jobs & Internships Hub",
+        "description": "Browse verified tech jobs, internships, and fresher engineering opportunities.",
+        "url": "https://veyrai.world/jobs"
+      },
+      {
+        "@type": "SiteNavigationElement",
+        "position": 2,
+        "name": "Refer & Earn",
+        "description": "Invite friends to Veyrai and earn complimentary AI mock interview credits.",
+        "url": "https://veyrai.world/refer-and-earn"
+      },
+      {
+        "@type": "SiteNavigationElement",
+        "position": 3,
         "name": "AI Mock Interview",
         "description": "Simulate full 45-minute technical and behavioral mock interviews with live voice AI.",
         "url": "https://veyrai.world/ai-mock-interview"
       },
       {
         "@type": "SiteNavigationElement",
-        "position": 2,
+        "position": 4,
         "name": "Interview Practice",
         "description": "Practice coding, system design, and behavioral interviews out loud with active voice AI.",
         "url": "https://veyrai.world/ai-interview-practice"
       },
       {
         "@type": "SiteNavigationElement",
-        "position": 3,
+        "position": 5,
         "name": "Technical AI Interview",
         "description": "Practice technical coding, complexity analysis, and architecture defense.",
         "url": "https://veyrai.world/technical-ai-interview"
       },
       {
         "@type": "SiteNavigationElement",
-        "position": 4,
+        "position": 6,
         "name": "AI Coding Interview",
         "description": "Live code editor, multi-language sandbox execution, and algorithmic trade-off defense.",
         "url": "https://veyrai.world/coding-interview"
       },
       {
         "@type": "SiteNavigationElement",
-        "position": 5,
+        "position": 7,
         "name": "AI System Design Interview",
         "description": "Interactive architecture canvas, capacity planning, and distributed systems defense.",
         "url": "https://veyrai.world/system-design-interview"
       },
       {
         "@type": "SiteNavigationElement",
-        "position": 6,
+        "position": 8,
         "name": "Pricing Plans",
         "description": "1 free lifetime interview session and affordable subscription plans.",
         "url": "https://veyrai.world/pricing"

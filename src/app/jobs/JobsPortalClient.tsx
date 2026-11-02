@@ -159,8 +159,12 @@ export function JobsPortalClient({
         </div>
 
         <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-thin">
-          <button
-            onClick={() => updateFilters({ category: undefined, page: 1 })}
+          <Link
+            href="/jobs"
+            onClick={(e) => {
+              e.preventDefault();
+              updateFilters({ category: undefined, page: 1 });
+            }}
             className={`px-3.5 py-2 rounded-xl text-xs font-semibold shrink-0 transition-all ${
               !filters.category
                 ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/30"
@@ -168,12 +172,16 @@ export function JobsPortalClient({
             }`}
           >
             All Openings ({data.total})
-          </button>
+          </Link>
 
           {data.categories.map((c) => (
-            <button
+            <Link
               key={c.id}
-              onClick={() => updateFilters({ category: c.slug, page: 1 })}
+              href={`/jobs/category/${c.slug}`}
+              onClick={(e) => {
+                e.preventDefault();
+                updateFilters({ category: c.slug, page: 1 });
+              }}
               className={`px-3.5 py-2 rounded-xl text-xs font-semibold shrink-0 transition-all flex items-center gap-1.5 ${
                 filters.category === c.slug
                   ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/30"
@@ -186,7 +194,7 @@ export function JobsPortalClient({
                   {c._count.jobs}
                 </span>
               )}
-            </button>
+            </Link>
           ))}
         </div>
       </section>

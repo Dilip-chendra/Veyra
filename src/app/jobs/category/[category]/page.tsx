@@ -81,19 +81,72 @@ export default async function CategoryJobsPage(props: {
     getSession(),
   ]);
 
+  const collectionJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "CollectionPage",
+    name: `${category.name} Openings`,
+    description: category.description || `Browse verified ${category.name} openings at top companies.`,
+    url: `https://veyrai.world/jobs/category/${category.slug}`,
+    mainEntity: {
+      "@type": "ItemList",
+      numberOfItems: initialData.jobs.length,
+      itemListElement: initialData.jobs.map((job, idx) => ({
+        "@type": "ListItem",
+        position: idx + 1,
+        url: `https://veyrai.world/jobs/${job.slug}`,
+        name: `${job.title} at ${job.company.name}`,
+      })),
+    },
+  };
+
+  const breadcrumbsJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      {
+        "@type": "ListItem",
+        position: 1,
+        name: "Home",
+        item: "https://veyrai.world",
+      },
+      {
+        "@type": "ListItem",
+        position: 2,
+        name: "Jobs & Internships",
+        item: "https://veyrai.world/jobs",
+      },
+      {
+        "@type": "ListItem",
+        position: 3,
+        name: category.name,
+        item: `https://veyrai.world/jobs/category/${category.slug}`,
+      },
+    ],
+  };
+
   return (
-    <JobsPortalClient
-      initialData={initialData}
-      initialFilters={{
-        category: category.slug,
-        search,
-        workMode,
-        employmentType,
-        experienceLevel,
-        location,
-        sortBy,
-      }}
-      isAuthenticated={Boolean(session?.userId)}
-    />
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(collectionJsonLd) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbsJsonLd) }}
+      />
+      <JobsPortalClient
+        initialData={initialData}
+        initialFilters={{
+          category: category.slug,
+          search,
+          workMode,
+          employmentType,
+          experienceLevel,
+          location,
+          sortBy,
+        }}
+        isAuthenticated={Boolean(session?.userId)}
+      />
+    </>
   );
 }

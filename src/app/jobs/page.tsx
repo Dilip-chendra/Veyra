@@ -67,19 +67,67 @@ export default async function JobsPage(props: {
     getSession(),
   ]);
 
+  const collectionJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "CollectionPage",
+    name: "Veyrai Jobs & Internships Hub",
+    description:
+      "Explore verified internships, fresher openings, and tech jobs at top companies. Search by skills, location, and experience with zero login required. Prepare with voice AI interviews.",
+    url: "https://veyrai.world/jobs",
+    mainEntity: {
+      "@type": "ItemList",
+      numberOfItems: initialData.jobs.length,
+      itemListElement: initialData.jobs.map((job, idx) => ({
+        "@type": "ListItem",
+        position: idx + 1,
+        url: `https://veyrai.world/jobs/${job.slug}`,
+        name: `${job.title} at ${job.company.name}`,
+      })),
+    },
+  };
+
+  const breadcrumbsJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      {
+        "@type": "ListItem",
+        position: 1,
+        name: "Home",
+        item: "https://veyrai.world",
+      },
+      {
+        "@type": "ListItem",
+        position: 2,
+        name: "Jobs & Internships",
+        item: "https://veyrai.world/jobs",
+      },
+    ],
+  };
+
   return (
-    <JobsPortalClient
-      initialData={initialData}
-      initialFilters={{
-        search,
-        category,
-        workMode,
-        employmentType,
-        experienceLevel,
-        location,
-        sortBy,
-      }}
-      isAuthenticated={Boolean(session?.userId)}
-    />
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(collectionJsonLd) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbsJsonLd) }}
+      />
+      <JobsPortalClient
+        initialData={initialData}
+        initialFilters={{
+          search,
+          category,
+          workMode,
+          employmentType,
+          experienceLevel,
+          location,
+          sortBy,
+        }}
+        isAuthenticated={Boolean(session?.userId)}
+      />
+    </>
   );
 }

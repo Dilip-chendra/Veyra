@@ -83,20 +83,73 @@ export default async function CompanyJobsPage(props: {
     getSession(),
   ]);
 
+  const collectionJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "CollectionPage",
+    name: `${company.name} Open Positions`,
+    description: `Explore verified opportunities at ${company.name}.`,
+    url: `https://veyrai.world/jobs/company/${company.slug}`,
+    mainEntity: {
+      "@type": "ItemList",
+      numberOfItems: initialData.jobs.length,
+      itemListElement: initialData.jobs.map((job, idx) => ({
+        "@type": "ListItem",
+        position: idx + 1,
+        url: `https://veyrai.world/jobs/${job.slug}`,
+        name: `${job.title} at ${company.name}`,
+      })),
+    },
+  };
+
+  const breadcrumbsJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      {
+        "@type": "ListItem",
+        position: 1,
+        name: "Home",
+        item: "https://veyrai.world",
+      },
+      {
+        "@type": "ListItem",
+        position: 2,
+        name: "Jobs & Internships",
+        item: "https://veyrai.world/jobs",
+      },
+      {
+        "@type": "ListItem",
+        position: 3,
+        name: company.name,
+        item: `https://veyrai.world/jobs/company/${company.slug}`,
+      },
+    ],
+  };
+
   return (
-    <JobsPortalClient
-      initialData={initialData}
-      initialFilters={{
-        companySlug: company.slug,
-        search,
-        category,
-        workMode,
-        employmentType,
-        experienceLevel,
-        location,
-        sortBy,
-      }}
-      isAuthenticated={Boolean(session?.userId)}
-    />
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(collectionJsonLd) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbsJsonLd) }}
+      />
+      <JobsPortalClient
+        initialData={initialData}
+        initialFilters={{
+          companySlug: company.slug,
+          search,
+          category,
+          workMode,
+          employmentType,
+          experienceLevel,
+          location,
+          sortBy,
+        }}
+        isAuthenticated={Boolean(session?.userId)}
+      />
+    </>
   );
 }

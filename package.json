@@ -11,6 +11,7 @@
     "lint": "tsc --noEmit",
     "prisma:generate": "prisma generate",
     "prisma:push": "prisma db push",
+    "test:seo": "node scripts/verify-seo.mjs",
     "test": "node --env-file=.env --test --test-concurrency=1 tests/*.test.mjs tests/**/*.test.mjs tests/**/*.test.js"
   },
   "dependencies": {

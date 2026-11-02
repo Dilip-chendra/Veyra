@@ -7,12 +7,12 @@ export const Footer: React.FC = () => {
   return (
     <footer className="border-t border-white/5 py-14 text-xs text-slate-400" style={{ background: "#06070d" }}>
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-2 md:grid-cols-6 gap-8 mb-12">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-8 mb-12">
           {/* Brand Col */}
-          <div className="col-span-2 space-y-3.5">
+          <div className="col-span-2 sm:col-span-3 lg:col-span-1 space-y-3.5">
             <BrandLogo size={28} />
             <p className="text-slate-400 max-w-sm leading-relaxed text-xs">
-              Veyrai is the intelligent voice-based AI interviewer. Conducting natural spoken interviews with adaptive follow-up questioning, multi-turn memory, real-time code verification, and evidence-backed candidate evaluations.
+              Veyrai is the intelligent voice-based AI interviewer and student career development ecosystem. Conducting natural spoken interviews with adaptive follow-ups, real-time code verification, and verified job opportunities.
             </p>
 
             {/* Social Links */}
@@ -92,6 +92,20 @@ export const Footer: React.FC = () => {
               <li><Link href="/technical-ai-interview" className="hover:text-white transition-colors">Technical AI Interview</Link></li>
               <li><Link href="/resume-based-interview-practice" className="hover:text-white transition-colors">Resume-Based Practice</Link></li>
               <li><Link href="/ai-interview-feedback" className="hover:text-white transition-colors">Scorecards &amp; Feedback</Link></li>
+            </ul>
+          </div>
+
+          {/* Jobs & Internships Hub */}
+          <div className="space-y-3">
+            <div className="text-[11px] font-bold uppercase tracking-widest text-slate-300">Jobs &amp; Internships</div>
+            <ul className="space-y-2">
+              <li><Link href="/jobs" className="text-emerald-400 hover:text-white font-medium transition-colors">Jobs &amp; Internships Hub</Link></li>
+              <li><Link href="/jobs/category/fresher-jobs" className="hover:text-white transition-colors">Fresher Tech Jobs</Link></li>
+              <li><Link href="/jobs/category/internships" className="hover:text-white transition-colors">Student Internships</Link></li>
+              <li><Link href="/jobs/category/software-engineering" className="hover:text-white transition-colors">Software Engineering</Link></li>
+              <li><Link href="/jobs/category/remote-jobs" className="hover:text-white transition-colors">Remote Opportunities</Link></li>
+              <li><Link href="/jobs/category/ai-ml" className="hover:text-white transition-colors">AI / ML Positions</Link></li>
+              <li><Link href="/refer-and-earn" className="text-amber-300 hover:text-white font-medium transition-colors">Refer &amp; Earn Free Mock</Link></li>
             </ul>
           </div>
 
