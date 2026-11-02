@@ -2,9 +2,16 @@
 
 import React, { useState } from "react";
 import Image from "next/image";
-import { getCompanyInitials } from "@/lib/services/companyBrandingService";
 
-export { getCompanyInitials };
+export function getCompanyInitials(name: string): string {
+  if (!name || !name.trim()) return "CO";
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 1) {
+    const single = words[0];
+    return single.slice(0, 2).toUpperCase();
+  }
+  return (words[0][0] + words[1][0]).toUpperCase();
+}
 
 export interface CompanyLogoProps {
   company: {

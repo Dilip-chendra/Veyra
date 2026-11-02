@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { FounderAuthorizationService } from "@/lib/auth/founderAuthorization";
 import { db } from "@/lib/db";
-import fs from "node:fs/promises";
-import path from "node:path";
-import crypto from "node:crypto";
+import fs from "fs/promises";
+import path from "path";
+import crypto from "crypto";
 
 export const runtime = "nodejs";
 
