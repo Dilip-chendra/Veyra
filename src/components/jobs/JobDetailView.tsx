@@ -24,6 +24,7 @@ import {
   Layers,
   GraduationCap,
   Users,
+  Bell,
 } from "lucide-react";
 import { AiJobPrepModal } from "./AiJobPrepModal";
 import { AuthActionModal } from "./AuthActionModal";
@@ -240,6 +241,12 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
 
         {/* Badges Strip */}
         <div className="flex flex-wrap items-center gap-2.5 pt-4 border-t border-white/10 text-xs">
+          {job.hasReferral && (
+            <div className="px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-bold flex items-center gap-1.5 shadow-[0_0_15px_rgba(16,185,129,0.2)]">
+              <Bell className="w-3.5 h-3.5 text-emerald-400 animate-bounce" />
+              <span>Referral Available</span>
+            </div>
+          )}
           <div className="px-3 py-1.5 rounded-lg bg-slate-900 border border-white/10 text-slate-300">
             Work Mode: <strong className="text-white font-semibold">{job.workMode}</strong>
           </div>
@@ -330,6 +337,76 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
         {/* Left Column (8 cols): Job Details */}
         <div className="lg:col-span-8 space-y-8">
+          {/* Employee Referral Spotlight */}
+          {job.hasReferral && (
+            <section id="referral" className="rounded-3xl bg-gradient-to-br from-emerald-950/40 via-teal-950/20 to-[#090b14] border border-emerald-500/30 p-6 sm:p-8 space-y-5 shadow-2xl relative overflow-hidden">
+              <div className="absolute top-0 right-0 w-64 h-64 bg-emerald-500/5 rounded-full blur-3xl pointer-events-none" />
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-start sm:items-center gap-3.5">
+                  <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0 shadow-[0_0_20px_rgba(16,185,129,0.25)]">
+                    <Bell className="w-6 h-6 animate-pulse" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] font-mono uppercase font-black tracking-widest text-emerald-400">
+                        Veyrai Alumni & Employee Network
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
+                        REFERRAL PASS
+                      </span>
+                    </div>
+                    <h3 className="text-lg sm:text-xl font-black text-white tracking-tight">
+                      Internal Employee Referral Available
+                    </h3>
+                  </div>
+                </div>
+                <button
+                  onClick={() => {
+                    if (!isAuthenticated) {
+                      setAuthModal({
+                        open: true,
+                        title: "Request Employee Referral",
+                        desc: `Sign in or create your Veyrai account to request an internal employee referral for ${job.company.name} and share your benchmarked interview score with engineering referrers.`,
+                        returnUrl: `/jobs/${job.slug}#referral`,
+                      });
+                    } else {
+                      window.location.href = `mailto:referrals@veyrai.world?subject=${encodeURIComponent(`Referral Request: ${job.title} at ${job.company.name}`)}&body=${encodeURIComponent(`Hi Veyrai Team,\n\nI would like to request an internal referral for the ${job.title} role at ${job.company.name} (${typeof window !== 'undefined' ? window.location.href : ''}).\n\nPlease find my resume and profile details attached.\n\nThank you!`)}`;
+                    }
+                  }}
+                  className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs shadow-lg shadow-emerald-500/25 transition-all flex items-center justify-center gap-2 shrink-0 self-start sm:self-auto"
+                >
+                  <Bell className="w-4 h-4 fill-current" />
+                  <span>Request Referral Pass</span>
+                </button>
+              </div>
+
+              {job.referralNote && (
+                <div className="p-4 rounded-2xl bg-slate-900/90 border border-emerald-500/20 text-xs sm:text-sm text-slate-200 leading-relaxed flex items-start gap-3">
+                  <Sparkles className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                  <div>
+                    <span className="font-semibold text-emerald-300 block mb-1">Referral Instructions & Note:</span>
+                    <span className="text-slate-300">{job.referralNote}</span>
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1 text-xs text-slate-400">
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>Direct internal queue pass</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>Higher resume review rate</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>Benchmarked AI score attached</span>
+                </div>
+              </div>
+            </section>
+          )}
+
           {/* About The Role */}
           <section className="rounded-3xl bg-[#090b14]/90 border border-white/10 p-6 sm:p-8 space-y-4 shadow-xl">
             <h2 className="text-lg font-bold text-white flex items-center gap-2">

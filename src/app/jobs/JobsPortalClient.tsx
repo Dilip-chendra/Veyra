@@ -70,6 +70,7 @@ export function JobsPortalClient({
     if (updated.employmentType && updated.employmentType !== "ALL") params.set("employmentType", updated.employmentType);
     if (updated.experienceLevel && updated.experienceLevel !== "ALL") params.set("experienceLevel", updated.experienceLevel);
     if (updated.location) params.set("location", updated.location);
+    if (updated.hasReferral) params.set("hasReferral", "true");
     if (updated.sortBy && updated.sortBy !== "newest") params.set("sortBy", updated.sortBy);
     if (updated.page && updated.page > 1) params.set("page", String(updated.page));
 
@@ -98,20 +99,21 @@ export function JobsPortalClient({
     <div className="min-h-screen pt-24 pb-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-12">
       {/* 1. Hero Section */}
       <section className="text-center space-y-4 max-w-4xl mx-auto pt-4 pb-2">
-        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-[11px] font-bold uppercase tracking-[0.2em] text-indigo-300 border border-indigo-500/30 bg-indigo-500/10 shadow-[0_0_24px_rgba(99,102,241,0.25)]">
+        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-[11px] font-bold uppercase tracking-[0.2em] text-emerald-300 border border-emerald-500/30 bg-emerald-500/10 shadow-[0_0_24px_rgba(16,185,129,0.2)]">
           <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-          <span>Veyrai Jobs & Career Ecosystem</span>
+          <span>Veyrai Jobs & Internships Hub</span>
+          <span className="px-1.5 py-0.5 text-[9px] bg-emerald-500/30 text-emerald-200 rounded font-mono font-bold">NEW</span>
         </div>
 
         <h1 className="text-3xl sm:text-5xl lg:text-6xl font-black text-white tracking-tight uppercase leading-tight">
-          Your Next Career Opportunity{" "}
+          Explore Jobs & Internships{" "}
           <span className="font-serif italic font-normal text-transparent bg-clip-text bg-gradient-to-r from-[#FFE57F] via-amber-300 to-amber-100">
             Starts Here.
           </span>
         </h1>
 
         <p className="text-slate-300 text-sm sm:text-base max-w-2xl mx-auto font-normal leading-relaxed">
-          Discover internships, fresher openings and exciting engineering opportunities. Prepare with AI and take the next step towards your dream career with zero forced registration.
+          Discover verified internships, fresher openings, and high-impact engineering opportunities with employee referral access. Zero forced login required.
         </p>
 
         {/* Quick Submit & Browse Banner */}
@@ -215,8 +217,8 @@ export function JobsPortalClient({
           onCloseMobile={() => setIsMobileFilterOpen(false)}
         />
 
-        {/* Job Cards Container (8 cols on lg) */}
-        <div className="lg:col-span-9 space-y-6">
+        {/* Job Cards Container */}
+        <div className="lg:col-span-8 xl:col-span-9 space-y-6">
           {data.jobs.length === 0 ? (
             <div className="rounded-3xl bg-[#090b14]/90 border border-white/10 p-12 text-center space-y-4 shadow-xl">
               <Briefcase className="w-12 h-12 text-slate-500 mx-auto" />

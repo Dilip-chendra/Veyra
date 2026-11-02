@@ -14,6 +14,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (body.title !== undefined) updateData.title = body.title.trim();
     if (body.status !== undefined) updateData.status = body.status;
     if (body.featured !== undefined) updateData.featured = Boolean(body.featured);
+    if (body.hasReferral !== undefined) updateData.hasReferral = Boolean(body.hasReferral);
+    if (body.referralNote !== undefined) updateData.referralNote = body.referralNote ? body.referralNote.trim() : null;
     if (body.location !== undefined) updateData.location = body.location;
     if (body.workMode !== undefined) updateData.workMode = body.workMode;
     if (body.employmentType !== undefined) updateData.employmentType = body.employmentType;

@@ -14,6 +14,7 @@ export async function GET(req: NextRequest) {
     const experienceLevel = searchParams.get("experienceLevel") || undefined;
     const location = searchParams.get("location") || undefined;
     const companySlug = searchParams.get("company") || undefined;
+    const hasReferral = searchParams.get("hasReferral") === "true" || searchParams.get("referral") === "true" ? true : undefined;
     const sortBy = (searchParams.get("sortBy") as any) || "newest";
     const page = Number(searchParams.get("page")) || 1;
     const limit = Number(searchParams.get("limit")) || 12;
@@ -26,6 +27,7 @@ export async function GET(req: NextRequest) {
       experienceLevel,
       location,
       companySlug,
+      hasReferral,
       sortBy,
       page,
       limit,
@@ -66,6 +68,8 @@ export async function POST(req: NextRequest) {
       applicationUrl: body.applicationUrl,
       jobDescription: body.jobDescription,
       skills: body.skills || [],
+      hasReferral: Boolean(body.hasReferral),
+      referralNote: body.referralNote || undefined,
     });
 
     return NextResponse.json({ success: true, submissionId: submission.id });

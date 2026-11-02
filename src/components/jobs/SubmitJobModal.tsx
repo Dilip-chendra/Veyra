@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { PlusCircle, X, CheckCircle2, AlertCircle, Building2, Briefcase, MapPin, Link2 } from "lucide-react";
+import { PlusCircle, X, CheckCircle2, AlertCircle, Building2, Briefcase, MapPin, Link2, Bell } from "lucide-react";
 
 export interface SubmitJobModalProps {
   isOpen: boolean;
@@ -24,6 +24,8 @@ export function SubmitJobModal({ isOpen, onClose }: SubmitJobModalProps) {
     applicationUrl: "",
     jobDescription: "",
     skills: "",
+    hasReferral: false,
+    referralNote: "",
   });
 
   const [loading, setLoading] = useState(false);
@@ -283,6 +285,37 @@ export function SubmitJobModal({ isOpen, onClose }: SubmitJobModalProps) {
                   placeholder="Paste the official job description, eligibility criteria, and expectations..."
                   className="w-full p-3 rounded-xl bg-slate-900 border border-white/10 text-white focus:border-indigo-500 focus:outline-none leading-relaxed"
                 />
+              </div>
+
+              {/* Employee Referral Available Checkbox */}
+              <div className="p-3.5 rounded-2xl bg-emerald-950/20 border border-emerald-500/20 space-y-3">
+                <label className="flex items-center gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={formData.hasReferral}
+                    onChange={(e) => setFormData({ ...formData, hasReferral: e.target.checked })}
+                    className="w-4 h-4 rounded text-emerald-500 focus:ring-emerald-500 bg-slate-900 border-white/20"
+                  />
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
+                    <Bell className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Employee / Alumni Referral Available for this role</span>
+                  </div>
+                </label>
+
+                {formData.hasReferral && (
+                  <div>
+                    <label className="font-semibold text-slate-300 block mb-1 text-[11px]">
+                      Referral Instructions or Screening Criteria (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={formData.referralNote}
+                      onChange={(e) => setFormData({ ...formData, referralNote: e.target.value })}
+                      placeholder="e.g. Willing to refer candidates with 7.5+ CGPA and GitHub portfolio"
+                      className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-white/10 text-white focus:border-emerald-500 focus:outline-none text-xs"
+                    />
+                  </div>
+                )}
               </div>
 
               <div className="pt-2 flex justify-end gap-3">

@@ -9,6 +9,7 @@ export interface JobFilters {
   experienceLevel?: string;
   location?: string;
   companySlug?: string;
+  hasReferral?: boolean;
   sortBy?: "newest" | "deadline" | "popular";
   page?: number;
   limit?: number;
@@ -64,6 +65,10 @@ export class JobService {
 
     if (filters.location && filters.location.trim()) {
       where.location = { contains: filters.location.trim(), mode: "insensitive" };
+    }
+
+    if (filters.hasReferral) {
+      where.hasReferral = true;
     }
 
     let orderBy: Prisma.JobOrderByWithRelationInput = { createdAt: "desc" };
@@ -470,6 +475,8 @@ export class JobService {
     applicationUrl: string;
     jobDescription: string;
     skills?: string[];
+    hasReferral?: boolean;
+    referralNote?: string;
   }) {
     return await db.jobSubmission.create({
       data: {
@@ -487,6 +494,8 @@ export class JobService {
         applicationUrl: data.applicationUrl.trim(),
         jobDescription: data.jobDescription.trim(),
         skills: JSON.stringify(data.skills || []),
+        hasReferral: Boolean(data.hasReferral),
+        referralNote: data.referralNote?.trim() || null,
         status: "PENDING",
       },
     });

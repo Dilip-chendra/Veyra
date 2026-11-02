@@ -411,6 +411,11 @@ const DDL_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS "ReferralRewardTransaction_status_idx" ON "ReferralRewardTransaction"("status")`,
   `CREATE INDEX IF NOT EXISTS "ReferralRewardTransaction_referralCode_idx" ON "ReferralRewardTransaction"("referralCode")`,
   `CREATE INDEX IF NOT EXISTS "ReferralRewardTransaction_createdAt_idx" ON "ReferralRewardTransaction"("createdAt")`,
+  `ALTER TABLE "Job" ADD COLUMN IF NOT EXISTS "hasReferral" BOOLEAN NOT NULL DEFAULT false`,
+  `ALTER TABLE "Job" ADD COLUMN IF NOT EXISTS "referralNote" TEXT`,
+  `CREATE INDEX IF NOT EXISTS "Job_hasReferral_idx" ON "Job"("hasReferral")`,
+  `ALTER TABLE "JobSubmission" ADD COLUMN IF NOT EXISTS "hasReferral" BOOLEAN NOT NULL DEFAULT false`,
+  `ALTER TABLE "JobSubmission" ADD COLUMN IF NOT EXISTS "referralNote" TEXT`,
 ];
 
 /**

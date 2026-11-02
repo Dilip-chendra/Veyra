@@ -28,6 +28,7 @@ import {
   Building2,
   Send,
   Flag,
+  Bell,
 } from "lucide-react";
 
 interface JobItem {
@@ -41,6 +42,8 @@ interface JobItem {
   salaryRange?: string | null;
   status: string;
   featured: boolean;
+  hasReferral?: boolean;
+  referralNote?: string | null;
   viewCount: number;
   applyClickCount: number;
   applicationUrl?: string | null;
@@ -169,6 +172,8 @@ export default function FounderJobsDashboard() {
     qualificationsText: "B.Tech/B.E in Computer Science, IT or related disciplines (2024-2026 batch)\nSolid foundation in Data Structures, Algorithms and OOP\nStrong proficiency in at least one modern language",
     skillsText: "Data Structures, Algorithms, TypeScript, React, Python, PostgreSQL",
     featured: false,
+    hasReferral: false,
+    referralNote: "",
     status: "PUBLISHED",
   });
   const [submitting, setSubmitting] = useState(false);
@@ -310,6 +315,8 @@ export default function FounderJobsDashboard() {
             .map((s) => s.trim())
             .filter(Boolean),
           featured: createForm.featured,
+          hasReferral: createForm.hasReferral,
+          referralNote: createForm.referralNote?.trim() || null,
           status: createForm.status,
         }),
       });
@@ -361,6 +368,20 @@ export default function FounderJobsDashboard() {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ featured: !job.featured }),
+      });
+      if (res.ok) {
+        loadJobs();
+      }
+    } catch (e) {}
+  };
+
+  // Toggle Referral
+  const handleToggleReferral = async (job: JobItem) => {
+    try {
+      const res = await fetch(`/api/admin/jobs/${job.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ hasReferral: !job.hasReferral }),
       });
       if (res.ok) {
         loadJobs();
@@ -677,7 +698,7 @@ export default function FounderJobsDashboard() {
                     jobs.map((job) => (
                       <tr key={job.id} className="hover:bg-slate-850/50 transition">
                         <td className="p-4">
-                          <div className="flex items-center gap-3">
+                          <div className="flex items-center gap-2">
                             <button
                               onClick={() => handleToggleFeatured(job)}
                               title={job.featured ? "Featured Job (Click to unfeature)" : "Make Featured"}
@@ -689,12 +710,28 @@ export default function FounderJobsDashboard() {
                             >
                               <Star className={`w-3.5 h-3.5 ${job.featured ? "fill-amber-400" : ""}`} />
                             </button>
+                            <button
+                              onClick={() => handleToggleReferral(job)}
+                              title={job.hasReferral ? "Referral Active (Click to disable)" : "Enable Referral Pass"}
+                              className={`p-1.5 rounded-lg transition ${
+                                job.hasReferral
+                                  ? "text-emerald-400 bg-emerald-950/60 shadow-[0_0_10px_rgba(16,185,129,0.3)]"
+                                  : "text-slate-600 hover:text-slate-400"
+                              }`}
+                            >
+                              <Bell className={`w-3.5 h-3.5 ${job.hasReferral ? "fill-emerald-400 animate-pulse" : ""}`} />
+                            </button>
                             <div>
-                              <div className="font-semibold text-white hover:text-indigo-300 transition">
+                              <div className="font-semibold text-white hover:text-indigo-300 transition flex items-center gap-2">
                                 <Link href={`/jobs/${job.slug}`} target="_blank" className="flex items-center gap-1">
                                   <span>{job.title}</span>
                                   <ExternalLink className="w-3 h-3 text-slate-500" />
                                 </Link>
+                                {job.hasReferral && (
+                                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[9px] font-mono font-bold tracking-wider">
+                                    REFERRAL
+                                  </span>
+                                )}
                               </div>
                               <div className="text-[11px] text-slate-400 flex items-center gap-1.5">
                                 <span className="text-slate-300 font-medium">{job.company.name}</span>
@@ -1196,6 +1233,36 @@ export default function FounderJobsDashboard() {
                   onChange={(e) => setCreateForm({ ...createForm, skillsText: e.target.value })}
                   className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white"
                 />
+              </div>
+
+              <div className="p-3.5 rounded-2xl bg-emerald-950/20 border border-emerald-500/20 space-y-3">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={createForm.hasReferral}
+                    onChange={(e) => setCreateForm({ ...createForm, hasReferral: e.target.checked })}
+                    className="rounded text-emerald-500 focus:ring-emerald-500"
+                  />
+                  <span className="text-emerald-300 font-semibold flex items-center gap-1.5 text-xs">
+                    <Bell className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Employee / Alumni Referral Open for this opening</span>
+                  </span>
+                </label>
+
+                {createForm.hasReferral && (
+                  <div>
+                    <label className="text-slate-400 font-medium block mb-1 text-[11px]">
+                      Referral Instructions or Screen Notes (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Direct senior engineer referral available"
+                      value={createForm.referralNote}
+                      onChange={(e) => setCreateForm({ ...createForm, referralNote: e.target.value })}
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white"
+                    />
+                  </div>
+                )}
               </div>
 
               <div className="flex items-center justify-between pt-3 border-t border-slate-800">

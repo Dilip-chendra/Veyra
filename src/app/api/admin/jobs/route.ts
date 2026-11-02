@@ -75,6 +75,8 @@ export async function POST(req: NextRequest) {
         applicationDeadline: body.applicationDeadline ? new Date(body.applicationDeadline) : null,
         originalSource: body.originalSource || "Admin Created",
         featured: Boolean(body.featured),
+        hasReferral: Boolean(body.hasReferral),
+        referralNote: body.referralNote?.trim() || null,
         status: body.status || "PUBLISHED",
       },
     });

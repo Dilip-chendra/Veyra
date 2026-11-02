@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Filter, X, RotateCcw } from "lucide-react";
+import { Filter, X, RotateCcw, Bell } from "lucide-react";
 
 export interface JobFilterValues {
   category?: string;
@@ -9,6 +9,7 @@ export interface JobFilterValues {
   workMode?: string;
   employmentType?: string;
   experienceLevel?: string;
+  hasReferral?: boolean;
   sortBy?: "newest" | "deadline" | "popular";
 }
 
@@ -44,6 +45,27 @@ export function JobFilters({
           <RotateCcw className="w-3 h-3" />
           <span>Reset</span>
         </button>
+      </div>
+
+      {/* Referral Opening Filter */}
+      <div className="p-3 rounded-xl bg-gradient-to-r from-amber-500/10 via-orange-500/10 to-amber-500/5 border border-amber-500/30">
+        <label className="flex items-center justify-between cursor-pointer">
+          <div className="flex items-center gap-2">
+            <div className="w-7 h-7 rounded-lg bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400">
+              <Bell className="w-3.5 h-3.5 animate-bounce fill-amber-400/20" />
+            </div>
+            <div>
+              <div className="text-xs font-bold text-amber-300">Referral Openings</div>
+              <div className="text-[10px] text-amber-400/80">Alumni & employee referrals</div>
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={Boolean(values.hasReferral)}
+            onChange={(e) => onChange({ hasReferral: e.target.checked ? true : undefined })}
+            className="w-4 h-4 rounded bg-slate-900 border-amber-500/40 text-amber-500 focus:ring-0 cursor-pointer"
+          />
+        </label>
       </div>
 
       {/* Sort By */}
@@ -208,7 +230,7 @@ export function JobFilters({
   return (
     <>
       {/* Desktop Panel */}
-      <aside className="hidden lg:block w-64 shrink-0 rounded-2xl bg-[#090b14]/90 border border-white/10 p-5 shadow-xl">
+      <aside className="hidden lg:block lg:col-span-4 xl:col-span-3 w-full rounded-2xl bg-[#090b14]/90 border border-white/10 p-5 shadow-xl sticky top-24 self-start">
         {content}
       </aside>
 

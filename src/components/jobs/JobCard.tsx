@@ -14,6 +14,7 @@ import {
   CheckCircle2,
   Calendar,
   Share2,
+  Bell,
 } from "lucide-react";
 
 export interface JobCardProps {
@@ -31,6 +32,8 @@ export interface JobCardProps {
     createdAt: string;
     requiredSkills?: string;
     featured?: boolean;
+    hasReferral?: boolean;
+    referralNote?: string | null;
     company: {
       name: string;
       slug: string;
@@ -194,6 +197,12 @@ export function JobCard({
 
         {/* Badges Row */}
         <div className="flex flex-wrap items-center gap-2 mt-3 text-xs">
+          {job.hasReferral && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-gradient-to-r from-amber-500/20 via-orange-500/15 to-amber-500/20 border border-amber-500/40 text-amber-300 font-bold shadow-sm shadow-amber-500/10">
+              <Bell className="w-3.5 h-3.5 text-amber-400 fill-amber-400/40 animate-bounce" />
+              <span>Referral Available</span>
+            </span>
+          )}
           <span className={`px-2.5 py-1 rounded-md border font-medium ${workModeBadge}`}>
             {job.workMode}
           </span>
@@ -242,6 +251,16 @@ export function JobCard({
         </div>
 
         <div className="flex items-center gap-2">
+          {job.hasReferral && (
+            <Link
+              href={`/jobs/${job.slug}#referral`}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-amber-300 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-xs font-bold transition-all shadow-sm"
+              title="Employee Referral Available for this role"
+            >
+              <Bell className="w-3.5 h-3.5 text-amber-400 fill-amber-400/30" />
+              <span className="hidden sm:inline">Referral</span>
+            </Link>
+          )}
           <Link
             href={`/jobs/${job.slug}?tab=prepare`}
             className="hidden sm:inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-indigo-400 bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/20 font-semibold transition-colors"

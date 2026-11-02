@@ -111,7 +111,7 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
 
   const navLinks = [
     { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-    { href: "/jobs", label: "Jobs", icon: Briefcase },
+    { href: "/jobs", label: "Jobs & Internships", icon: Briefcase },
     { href: "/refer-and-earn", label: "Refer & Earn", icon: Gift },
     { href: "/sessions", label: "Sessions", icon: History },
     { href: "/coding", label: "Coding", icon: Code },
@@ -205,31 +205,42 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
               )}
             </>
           ) : (
-            <div className="flex items-center gap-4 lg:gap-6 text-xs lg:text-[13px] font-medium text-slate-300">
+            <div className="flex items-center gap-3 lg:gap-4 xl:gap-6 text-xs lg:text-[13px] font-medium text-slate-300">
               <Link
                 href="/jobs"
-                className="hover:text-white transition-colors flex items-center gap-1 text-emerald-400 font-semibold"
+                className="hover:text-white transition-colors flex items-center gap-1.5 text-emerald-400 font-semibold whitespace-nowrap"
               >
                 <Briefcase className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Jobs</span>
-                <span className="px-1.5 py-0.2 text-[9px] bg-emerald-500/20 text-emerald-300 rounded font-mono font-bold">
+                <span>Jobs & Internships</span>
+                <span className="px-1.5 py-0.5 text-[9px] bg-emerald-500/20 text-emerald-300 rounded font-mono font-bold tracking-wider">
                   NEW
                 </span>
               </Link>
               <Link
                 href="/refer-and-earn"
-                className="hover:text-white transition-colors flex items-center gap-1 text-indigo-300 font-medium"
+                className="hover:text-white transition-colors flex items-center gap-1.5 text-indigo-300 font-medium whitespace-nowrap"
               >
                 <Gift className="w-3.5 h-3.5 text-indigo-400" />
                 <span>Refer & Earn</span>
               </Link>
-              <Link href="/ai-mock-interview" className="hover:text-white transition-colors">AI Mock Interview</Link>
-              <Link href="/ai-interview-practice" className="hover:text-white transition-colors">Interview Practice</Link>
-              <Link href="/technical-ai-interview" className="hover:text-white transition-colors">Technical</Link>
-              <Link href="/coding-interview" className="hover:text-white transition-colors">Coding</Link>
-              <Link href="/system-design-interview" className="hover:text-white transition-colors">System Design</Link>
-              <Link href="/pricing" className="hover:text-white transition-colors">Pricing</Link>
-              <Link href="/blog" className="hover:text-white text-slate-400 transition-colors">Blog</Link>
+              <Link href="/ai-mock-interview" className="hover:text-white transition-colors whitespace-nowrap hidden sm:inline-block">
+                AI Interviews
+              </Link>
+              <Link href="/technical-ai-interview" className="hover:text-white transition-colors whitespace-nowrap hidden xl:inline-block">
+                Technical
+              </Link>
+              <Link href="/coding-interview" className="hover:text-white transition-colors whitespace-nowrap hidden xl:inline-block">
+                Coding
+              </Link>
+              <Link href="/system-design-interview" className="hover:text-white transition-colors whitespace-nowrap hidden 2xl:inline-block">
+                System Design
+              </Link>
+              <Link href="/pricing" className="hover:text-white transition-colors whitespace-nowrap">
+                Pricing
+              </Link>
+              <Link href="/blog" className="hover:text-white text-slate-400 transition-colors whitespace-nowrap hidden lg:inline-block">
+                Blog
+              </Link>
             </div>
           )}
         </div>

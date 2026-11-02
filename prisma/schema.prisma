@@ -1134,6 +1134,8 @@ model Job {
   lastVerifiedAt          DateTime        @default(now())
   status                  String          @default("PUBLISHED") // DRAFT, PUBLISHED, EXPIRED, ARCHIVED
   featured                Boolean         @default(false)
+  hasReferral             Boolean         @default(false)
+  referralNote            String?
   viewCount               Int             @default(0)
   applyClickCount         Int             @default(0)
   createdAt               DateTime        @default(now())
@@ -1152,6 +1154,7 @@ model Job {
   @@index([employmentType])
   @@index([experienceLevel])
   @@index([featured])
+  @@index([hasReferral])
 }
 
 model SavedJob {
@@ -1230,6 +1233,8 @@ model JobSubmission {
   applicationUrl   String
   jobDescription   String
   skills           String   @default("[]")
+  hasReferral      Boolean  @default(false)
+  referralNote     String?
   status           String   @default("PENDING") // PENDING, APPROVED, REJECTED
   adminNotes       String?
   createdAt        DateTime @default(now())
