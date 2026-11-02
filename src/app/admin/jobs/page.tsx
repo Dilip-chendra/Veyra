@@ -1443,28 +1443,35 @@ export default function FounderJobsDashboard() {
 
       {/* CREATE JOB MODAL */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm overflow-y-auto">
-          <div className="max-w-2xl w-full bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 space-y-5 shadow-2xl my-8">
-            <div className="flex items-center justify-between">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-md">
+          <div className="max-w-3xl w-full max-h-[90vh] bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+            {/* Sticky Modal Header */}
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-800 bg-slate-900 shrink-0">
               <div>
-                <h3 className="text-lg font-bold text-white">Post a Verified Job Opportunity</h3>
-                <p className="text-xs text-slate-400">Published directly to Veyrai Jobs with AI mock preparation.</p>
+                <h3 className="text-base sm:text-lg font-bold text-white">Post a Verified Opportunity</h3>
+                <p className="text-xs text-slate-400">Published directly to Veyrai Jobs &amp; Internships with AI mock preparation.</p>
               </div>
               <button
+                type="button"
                 onClick={() => setShowCreateModal(false)}
-                className="text-slate-500 hover:text-white text-lg font-bold"
+                className="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-slate-400 hover:text-white transition text-lg font-bold"
               >
                 &times;
               </button>
             </div>
 
             {formError && (
-              <div className="p-3 rounded-xl bg-rose-950/80 border border-rose-800 text-rose-300 text-xs">
+              <div className="mx-6 mt-4 p-3 rounded-xl bg-rose-950/80 border border-rose-800 text-rose-300 text-xs shrink-0">
                 {formError}
               </div>
             )}
 
-            <form onSubmit={handleCreateJob} className="space-y-4 text-xs">
+            {/* Scrollable Form Body */}
+            <form
+              id="create-job-form"
+              onSubmit={handleCreateJob}
+              className="p-6 overflow-y-auto space-y-5 flex-1 text-xs"
+            >
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
                   <label className="text-slate-300 font-semibold">Job Title *</label>
@@ -1780,35 +1787,39 @@ export default function FounderJobsDashboard() {
                 )}
               </div>
 
-              <div className="flex items-center justify-between pt-3 border-t border-slate-800">
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={createForm.featured}
-                    onChange={(e) => setCreateForm({ ...createForm, featured: e.target.checked })}
-                    className="rounded text-indigo-600"
-                  />
-                  <span className="text-slate-300 font-semibold">Feature this job on homepage</span>
-                </label>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowCreateModal(false)}
-                    className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={submitting}
-                    className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold disabled:opacity-50"
-                  >
-                    {submitting ? "Publishing..." : "Publish Job Listing"}
-                  </button>
-                </div>
-              </div>
             </form>
+
+            {/* Sticky Modal Footer */}
+            <div className="px-6 py-4 border-t border-slate-800 bg-slate-950/90 flex items-center justify-between shrink-0">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  form="create-job-form"
+                  checked={createForm.featured}
+                  onChange={(e) => setCreateForm({ ...createForm, featured: e.target.checked })}
+                  className="rounded text-indigo-600 focus:ring-0"
+                />
+                <span className="text-slate-300 font-semibold text-xs">Feature this job on homepage</span>
+              </label>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowCreateModal(false)}
+                  className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  form="create-job-form"
+                  disabled={submitting}
+                  className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-md shadow-indigo-600/30 disabled:opacity-50 transition"
+                >
+                  {submitting ? "Publishing..." : "Publish Job Listing"}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}
@@ -1816,7 +1827,7 @@ export default function FounderJobsDashboard() {
       {/* Company Information Confirmation Modal */}
       {companyInfoPreview.isOpen && (
         <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-700 rounded-3xl max-w-lg w-full p-6 space-y-5 shadow-2xl relative">
+          <div className="bg-slate-900 border border-slate-700 rounded-3xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-2xl relative">
             <div className="flex items-center justify-between pb-3 border-b border-slate-800">
               <div className="flex items-center gap-2.5">
                 <div className="p-2 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400">

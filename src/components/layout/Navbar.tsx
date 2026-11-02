@@ -23,6 +23,8 @@ import {
   Share2,
   Briefcase,
   Gift,
+  ChevronDown,
+  Mail,
 } from "lucide-react";
 import { UserSession } from "@/types";
 import { BrandLogo } from "@/components/ui/BrandLogo";
@@ -45,6 +47,8 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
     return null;
   });
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
+  const [practiceOpen, setPracticeOpen] = useState<boolean>(false);
+  const [adminMenuOpen, setAdminMenuOpen] = useState<boolean>(false);
   const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
@@ -79,6 +83,9 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
         }
       })
       .catch(() => {});
+    setPracticeOpen(false);
+    setAdminMenuOpen(false);
+    setMobileMenuOpen(false);
   }, [pathname]);
 
   useEffect(() => {
@@ -109,17 +116,23 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
   // Do not render standard navbar inside the full-screen live interview room
   if (pathname.includes("/live")) return null;
 
-  const navLinks = [
+  const primaryLinks = [
     { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-    { href: "/jobs", label: "Jobs & Internships", icon: Briefcase },
+    { href: "/jobs", label: "Jobs & Internships", icon: Briefcase, isNew: true },
     { href: "/refer-and-earn", label: "Refer & Earn", icon: Gift },
-    { href: "/sessions", label: "Sessions", icon: History },
-    { href: "/coding", label: "Coding", icon: Code },
-    { href: "/system-design", label: "Whiteboard", icon: Layers },
-    { href: "/panel", label: "Panel", icon: Users },
-    { href: "/progress", label: "Progress", icon: TrendingUp },
-    { href: "/company", label: "Employer", icon: Building2 },
   ];
+
+  const prepLinks = [
+    { href: "/sessions", label: "Mock Sessions", desc: "Past & active interview sessions", icon: History },
+    { href: "/coding", label: "Live Coding IDE", desc: "Algorithms & data structures", icon: Code },
+    { href: "/system-design", label: "System Design", desc: "Interactive architectural whiteboard", icon: Layers },
+    { href: "/panel", label: "Interview Panel", desc: "Behavioral & HR rounds", icon: Users },
+    { href: "/progress", label: "Readiness Tracker", desc: "Skill benchmark radar", icon: TrendingUp },
+  ];
+
+  const isPrepActive = ["/sessions", "/coding", "/system-design", "/panel", "/progress"].some((p) =>
+    pathname.startsWith(p)
+  );
 
   const isFounderOrAdmin =
     session?.role === "ADMIN" ||
@@ -135,72 +148,188 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
         {/* Brand Logo */}
-        <Link href={session ? "/dashboard" : "/"} className="flex items-center group">
+        <Link href={session ? "/dashboard" : "/"} className="flex items-center group shrink-0">
           <BrandLogo size={32} />
         </Link>
 
         {/* Desktop Nav Links */}
-        <div className="hidden md:flex items-center gap-1">
+        <div className="hidden lg:flex items-center gap-1.5">
           {session ? (
             <>
-              {navLinks.map((link) => {
+              {primaryLinks.map((link) => {
                 const Icon = link.icon;
                 const isActive = pathname.startsWith(link.href);
                 return (
                   <Link
                     key={link.href}
                     href={link.href}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap ${
                       isActive
-                        ? "bg-slate-800 text-indigo-300 border border-slate-700/80"
-                        : "text-slate-400 hover:text-slate-200 hover:bg-slate-900"
+                        ? "bg-slate-800 text-white border border-slate-700/80 shadow-sm"
+                        : "text-slate-400 hover:text-white hover:bg-slate-900"
                     }`}
                   >
                     <Icon className="w-3.5 h-3.5" />
                     <span>{link.label}</span>
+                    {link.isNew && (
+                      <span className="px-1.5 py-0.2 text-[9px] bg-emerald-500/20 text-emerald-300 rounded font-mono font-bold tracking-wider">
+                        NEW
+                      </span>
+                    )}
                   </Link>
                 );
               })}
 
-              {isFounderOrAdmin && (
-                <div className="flex items-center gap-1 ml-1.5 pl-2 border-l border-slate-800">
-                  <Link
-                    href="/admin/jobs"
-                    className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                      pathname.startsWith("/admin/jobs")
-                        ? "bg-emerald-950 text-emerald-300 border border-emerald-750 shadow-sm shadow-emerald-500/20"
-                        : "text-emerald-400 hover:text-emerald-200 hover:bg-emerald-950/40"
+              {/* Practice Dropdown */}
+              <div
+                className="relative"
+                onMouseEnter={() => setPracticeOpen(true)}
+                onMouseLeave={() => setPracticeOpen(false)}
+              >
+                <button
+                  type="button"
+                  onClick={() => setPracticeOpen(!practiceOpen)}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap ${
+                    isPrepActive
+                      ? "bg-slate-800 text-indigo-300 border border-slate-700/80 shadow-sm"
+                      : "text-slate-400 hover:text-white hover:bg-slate-900"
+                  }`}
+                >
+                  <Code className="w-3.5 h-3.5 text-indigo-400" />
+                  <span>Interview Prep</span>
+                  <ChevronDown
+                    className={`w-3 h-3 transition-transform duration-200 ${
+                      practiceOpen ? "rotate-180 text-indigo-400" : "text-slate-500"
                     }`}
-                    title="Veyrai Jobs Command Console"
-                  >
-                    <Briefcase className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>Jobs</span>
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                  </Link>
-                  <Link
-                    href="/admin/referrals"
-                    className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                      pathname.startsWith("/admin/referrals")
-                        ? "bg-indigo-950 text-indigo-300 border border-indigo-700 shadow-sm shadow-indigo-500/20"
+                  />
+                </button>
+
+                {practiceOpen && (
+                  <div className="absolute top-full left-0 mt-1 w-64 rounded-2xl bg-slate-900/95 backdrop-blur-xl border border-slate-800 shadow-2xl p-2 space-y-1 z-50 animate-in fade-in zoom-in-95 duration-150">
+                    {prepLinks.map((sub) => {
+                      const SubIcon = sub.icon;
+                      const isSubActive = pathname.startsWith(sub.href);
+                      return (
+                        <Link
+                          key={sub.href}
+                          href={sub.href}
+                          onClick={() => setPracticeOpen(false)}
+                          className={`flex items-start gap-3 p-2 rounded-xl transition ${
+                            isSubActive ? "bg-slate-800 text-white" : "hover:bg-slate-800/60 text-slate-300"
+                          }`}
+                        >
+                          <div className="p-1.5 rounded-lg bg-slate-800 border border-slate-700/60 text-indigo-400 mt-0.5 shrink-0">
+                            <SubIcon className="w-3.5 h-3.5" />
+                          </div>
+                          <div>
+                            <div className="text-xs font-bold text-white">{sub.label}</div>
+                            <div className="text-[10px] text-slate-400 leading-snug">{sub.desc}</div>
+                          </div>
+                        </Link>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Employer Link */}
+              <Link
+                href="/company"
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap ${
+                  pathname.startsWith("/company")
+                    ? "bg-slate-800 text-white border border-slate-700/80 shadow-sm"
+                    : "text-slate-400 hover:text-white hover:bg-slate-900"
+                }`}
+              >
+                <Building2 className="w-3.5 h-3.5" />
+                <span>Employer</span>
+              </Link>
+
+              {/* Founder & Admin Hub Dropdown */}
+              {isFounderOrAdmin && (
+                <div
+                  className="relative ml-1 pl-2 border-l border-slate-800"
+                  onMouseEnter={() => setAdminMenuOpen(true)}
+                  onMouseLeave={() => setAdminMenuOpen(false)}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setAdminMenuOpen(!adminMenuOpen)}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
+                      pathname.startsWith("/admin")
+                        ? "bg-indigo-950 text-indigo-300 border border-indigo-700 shadow-md shadow-indigo-500/20"
                         : "text-indigo-400 hover:text-indigo-200 hover:bg-indigo-950/40"
                     }`}
-                    title="Referral & Affiliate Tracking Dashboard"
                   >
-                    <Share2 className="w-3.5 h-3.5 text-indigo-400" />
-                    <span>Referrals</span>
-                  </Link>
-                  <Link
-                    href="/admin"
-                    className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                      pathname === "/admin"
-                        ? "bg-purple-950/80 text-purple-300 border border-purple-800/80"
-                        : "text-purple-400 hover:text-purple-200 hover:bg-purple-950/40"
-                    }`}
-                    title="Platform Health & Security Console"
-                  >
-                    <ShieldAlert className="w-3.5 h-3.5 text-purple-400" />
-                    <span>Admin</span>
-                  </Link>
+                    <ShieldAlert className="w-3.5 h-3.5 text-indigo-400" />
+                    <span>Founder Hub</span>
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                    <ChevronDown
+                      className={`w-3 h-3 transition-transform duration-200 ${
+                        adminMenuOpen ? "rotate-180 text-indigo-400" : "text-slate-500"
+                      }`}
+                    />
+                  </button>
+
+                  {adminMenuOpen && (
+                    <div className="absolute top-full right-0 mt-1 w-64 rounded-2xl bg-slate-900/95 backdrop-blur-xl border border-slate-800 shadow-2xl p-2 space-y-1 z-50 animate-in fade-in zoom-in-95 duration-150">
+                      <Link
+                        href="/admin/jobs"
+                        onClick={() => setAdminMenuOpen(false)}
+                        className="flex items-center gap-2.5 p-2 rounded-xl text-xs text-emerald-300 hover:bg-emerald-950/40 transition"
+                      >
+                        <div className="p-1.5 rounded-lg bg-emerald-950/80 border border-emerald-800 text-emerald-400 shrink-0">
+                          <Briefcase className="w-3.5 h-3.5" />
+                        </div>
+                        <div>
+                          <div className="font-bold text-white">Jobs Command Center</div>
+                          <div className="text-[10px] text-slate-400">Post &amp; verify opportunities</div>
+                        </div>
+                      </Link>
+
+                      <Link
+                        href="/admin/referrals"
+                        onClick={() => setAdminMenuOpen(false)}
+                        className="flex items-center gap-2.5 p-2 rounded-xl text-xs text-indigo-300 hover:bg-indigo-950/40 transition"
+                      >
+                        <div className="p-1.5 rounded-lg bg-indigo-950/80 border border-indigo-800 text-indigo-400 shrink-0">
+                          <Share2 className="w-3.5 h-3.5" />
+                        </div>
+                        <div>
+                          <div className="font-bold text-white">Referrals &amp; Affiliates</div>
+                          <div className="text-[10px] text-slate-400">Manage creator links &amp; rewards</div>
+                        </div>
+                      </Link>
+
+                      <Link
+                        href="/admin/campaigns"
+                        onClick={() => setAdminMenuOpen(false)}
+                        className="flex items-center gap-2.5 p-2 rounded-xl text-xs text-purple-300 hover:bg-purple-950/40 transition"
+                      >
+                        <div className="p-1.5 rounded-lg bg-purple-950/80 border border-purple-800 text-purple-400 shrink-0">
+                          <Mail className="w-3.5 h-3.5" />
+                        </div>
+                        <div>
+                          <div className="font-bold text-white">Member Announcements</div>
+                          <div className="text-[10px] text-slate-400">Bulk email campaign console</div>
+                        </div>
+                      </Link>
+
+                      <Link
+                        href="/admin"
+                        onClick={() => setAdminMenuOpen(false)}
+                        className="flex items-center gap-2.5 p-2 rounded-xl text-xs text-slate-300 hover:bg-slate-800 transition border-t border-slate-800/80 pt-2"
+                      >
+                        <div className="p-1.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-400 shrink-0">
+                          <ShieldAlert className="w-3.5 h-3.5" />
+                        </div>
+                        <div>
+                          <div className="font-bold text-white">Platform Observability</div>
+                          <div className="text-[10px] text-slate-400">Health, latency &amp; audit logs</div>
+                        </div>
+                      </Link>
+                    </div>
+                  )}
                 </div>
               )}
             </>
@@ -315,16 +444,51 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
         <div className="md:hidden bg-slate-900 border-b border-slate-800 px-4 py-3 space-y-2">
           {session ? (
             <>
-              {navLinks.map((link) => (
+              <div className="space-y-1">
+                {primaryLinks.map((link) => (
+                  <Link
+                    key={link.href}
+                    href={link.href}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex items-center justify-between px-3 py-2 text-sm text-slate-200 hover:bg-slate-800 rounded-lg font-medium"
+                  >
+                    <span className="flex items-center gap-2">
+                      <link.icon className="w-4 h-4 text-indigo-400" />
+                      <span>{link.label}</span>
+                    </span>
+                    {link.isNew && (
+                      <span className="px-1.5 py-0.2 text-[9px] bg-emerald-500/20 text-emerald-300 rounded font-mono font-bold">
+                        NEW
+                      </span>
+                    )}
+                  </Link>
+                ))}
+              </div>
+
+              <div className="pt-2 border-t border-slate-800 space-y-1">
+                <div className="text-[10px] uppercase font-bold text-slate-500 px-3 tracking-wider">
+                  Interview Preparation
+                </div>
+                {prepLinks.map((sub) => (
+                  <Link
+                    key={sub.href}
+                    href={sub.href}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex items-center gap-2.5 px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 rounded-lg"
+                  >
+                    <sub.icon className="w-4 h-4 text-indigo-400" />
+                    <span>{sub.label}</span>
+                  </Link>
+                ))}
                 <Link
-                  key={link.href}
-                  href={link.href}
+                  href="/company"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="block px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 rounded-lg"
+                  className="flex items-center gap-2.5 px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 rounded-lg"
                 >
-                  {link.label}
+                  <Building2 className="w-4 h-4 text-indigo-400" />
+                  <span>Employer</span>
                 </Link>
-              ))}
+              </div>
 
               {isFounderOrAdmin && (
                 <div className="pt-2 border-t border-slate-800 space-y-1">
@@ -348,11 +512,19 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
                     <span>Referrals & Affiliates</span>
                   </Link>
                   <Link
+                    href="/admin/campaigns"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex items-center gap-2 px-3 py-2 text-sm text-purple-300 hover:bg-purple-950/40 rounded-lg font-medium"
+                  >
+                    <Mail className="w-4 h-4 text-purple-400" />
+                    <span>Member Announcements</span>
+                  </Link>
+                  <Link
                     href="/admin"
                     onClick={() => setMobileMenuOpen(false)}
-                    className="flex items-center gap-2 px-3 py-2 text-sm text-purple-300 hover:bg-purple-950/40 rounded-lg"
+                    className="flex items-center gap-2 px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 rounded-lg"
                   >
-                    <ShieldAlert className="w-4 h-4 text-purple-400" />
+                    <ShieldAlert className="w-4 h-4 text-slate-400" />
                     <span>Admin Observability</span>
                   </Link>
                 </div>
