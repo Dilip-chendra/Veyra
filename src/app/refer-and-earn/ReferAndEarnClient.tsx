@@ -129,32 +129,82 @@ export function ReferAndEarnClient({ session }: ReferAndEarnClientProps) {
               </div>
 
               {/* Stat Counters */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 border-t border-white/10">
-                <div className="p-4 rounded-2xl bg-slate-900 border border-white/5 text-center">
-                  <span className="text-2xl font-black text-white font-mono block">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 pt-4 border-t border-white/10">
+                <div className="p-3.5 rounded-2xl bg-slate-900 border border-white/5 text-center">
+                  <span className="text-xl font-black text-white font-mono block">
+                    {data?.stats?.totalVisits || 0}
+                  </span>
+                  <span className="text-[10px] text-slate-400 font-medium uppercase tracking-wider">Link Visits</span>
+                </div>
+                <div className="p-3.5 rounded-2xl bg-slate-900 border border-white/5 text-center">
+                  <span className="text-xl font-black text-white font-mono block">
                     {data?.stats?.totalInvited || 0}
                   </span>
-                  <span className="text-[11px] text-slate-400 font-medium">Friends Invited</span>
+                  <span className="text-[10px] text-slate-400 font-medium uppercase tracking-wider">Invited</span>
                 </div>
-                <div className="p-4 rounded-2xl bg-slate-900 border border-white/5 text-center">
-                  <span className="text-2xl font-black text-emerald-400 font-mono block">
+                <div className="p-3.5 rounded-2xl bg-slate-900 border border-white/5 text-center">
+                  <span className="text-xl font-black text-emerald-400 font-mono block">
                     {data?.stats?.successfulReferrals || 0}
                   </span>
-                  <span className="text-[11px] text-slate-400 font-medium">Verified Signups</span>
+                  <span className="text-[10px] text-slate-400 font-medium uppercase tracking-wider">Verified Signups</span>
                 </div>
-                <div className="p-4 rounded-2xl bg-slate-900 border border-white/5 text-center">
-                  <span className="text-2xl font-black text-amber-400 font-mono block">
+                <div className="p-3.5 rounded-2xl bg-slate-900 border border-white/5 text-center">
+                  <span className="text-xl font-black text-amber-400 font-mono block">
                     {data?.stats?.pendingReferrals || 0}
                   </span>
-                  <span className="text-[11px] text-slate-400 font-medium">Pending Activation</span>
+                  <span className="text-[10px] text-slate-400 font-medium uppercase tracking-wider">Pending</span>
                 </div>
-                <div className="p-4 rounded-2xl bg-slate-900 border border-white/5 text-center">
-                  <span className="text-2xl font-black text-indigo-400 font-mono block">
+                <div className="p-3.5 rounded-2xl bg-slate-900 border border-white/5 text-center">
+                  <span className="text-xl font-black text-indigo-400 font-mono block">
                     {data?.stats?.earnedInterviewCredits || 0}
                   </span>
-                  <span className="text-[11px] text-slate-400 font-medium">Credits Earned</span>
+                  <span className="text-[10px] text-slate-400 font-medium uppercase tracking-wider">Credits Earned</span>
+                </div>
+                <div className="p-3.5 rounded-2xl bg-slate-900 border border-white/5 text-center">
+                  <span className="text-xl font-black text-purple-400 font-mono block">
+                    {data?.stats?.usedInterviewCredits || 0}
+                  </span>
+                  <span className="text-[10px] text-slate-400 font-medium uppercase tracking-wider">Credits Used</span>
                 </div>
               </div>
+
+              {/* Referral Activity History */}
+              {data?.history && data.history.length > 0 && (
+                <div className="pt-4 border-t border-white/10 space-y-3">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300">
+                    Recent Referral Activity
+                  </h4>
+                  <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                    {data.history.map((item: any) => (
+                      <div
+                        key={item.id}
+                        className="p-3 rounded-xl bg-slate-900/80 border border-white/5 flex items-center justify-between text-xs"
+                      >
+                        <div className="space-y-0.5">
+                          <div className="font-semibold text-white">{item.referredName}</div>
+                          <div className="text-[10px] text-slate-500 font-mono">
+                            Joined {new Date(item.createdAt).toLocaleDateString()}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-emerald-400 font-bold text-[11px]">
+                            +{item.creditsGranted || 1} Credit
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase ${
+                              item.status === "ISSUED" || item.status === "QUALIFIED"
+                                ? "bg-emerald-950 text-emerald-300 border border-emerald-800"
+                                : "bg-amber-950 text-amber-300 border border-amber-800"
+                            }`}
+                          >
+                            {item.status === "ISSUED" || item.status === "QUALIFIED" ? "Rewarded" : item.status}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )
         ) : (

@@ -37,26 +37,36 @@ export async function GET(req: NextRequest) {
       campaign,
     });
 
-    if (!result.success || !result.token) {
-      return NextResponse.json(
-        { success: false, error: result.message || "Invalid or inactive referral code." },
-        { status: 404 }
-      );
+    let token = result.token;
+    let partnerInfo = result.partner;
+
+    if (!result.success || !token) {
+      // Fallback: Check if code is a genuine student peer referral
+      const { ReferralRewardService } = await import("@/lib/services/referralRewardService");
+      const studentCode = await ReferralRewardService.resolveReferralCode(code);
+      if (studentCode.isValid) {
+        token = studentCode.code;
+      } else {
+        return NextResponse.json(
+          { success: false, error: result.message || "Invalid or inactive referral code." },
+          { status: 404 }
+        );
+      }
     }
 
     const response = NextResponse.json({
       success: true,
-      partner: result.partner,
-      token: result.token,
+      partner: partnerInfo,
+      token,
     });
 
     // Set first-party secure attribution cookie (90 days default)
     response.cookies.set({
       name: REFERRAL_ATTRIBUTION_COOKIE,
-      value: result.token,
+      value: token,
       maxAge: DEFAULT_ATTRIBUTION_WINDOW_DAYS * 24 * 60 * 60,
       path: "/",
-      httpOnly: true,
+      httpOnly: false,
       sameSite: "lax",
       secure: EnvConfig.isProduction(),
     });

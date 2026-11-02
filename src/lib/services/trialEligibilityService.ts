@@ -106,6 +106,26 @@ export class TrialEligibilityService {
     // Has this user account itself already consumed a free trial?
     // -------------------------------------------------------------
     try {
+      // Check if user has an active unconsumed FREE, PROMO, or REFERRAL entitlement
+      const availableEntitlement = await db.interviewEntitlement.findFirst({
+        where: {
+          userId,
+          source: { in: ["FREE", "PROMO", "REFERRAL"] },
+          status: "AVAILABLE",
+        },
+      }).catch(() => null);
+
+      if (availableEntitlement) {
+        // Genuine referral or welcome entitlement is ready — device recognition must NOT block!
+        return {
+          allowed: true,
+          reason: "TRIAL_ELIGIBLE",
+          deviceTrialAlreadyUsed: false,
+          requiresPayment: false,
+          freeRemaining: 1,
+        };
+      }
+
       const consumedEntitlement = await db.interviewEntitlement.findFirst({
         where: {
           userId,

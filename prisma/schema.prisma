@@ -16,6 +16,7 @@ model User {
   phone            String?
   phoneVerified    DateTime?
   emailVerified    DateTime?
+  referralCode     String?           @unique
   trustState       String            @default("IDENTITY_UNVERIFIED") // IDENTITY_UNVERIFIED, EMAIL_VERIFIED, PHONE_VERIFIED, FULLY_VERIFIED, TRUSTED, RESTRICTED, UNDER_REVIEW, SUSPENDED
   resetToken       String?
   resetTokenExpiry DateTime?
@@ -63,6 +64,8 @@ model User {
   referralEvents        ReferralEvent[]
   savedJobs             SavedJob[]
   jobApplications       JobApplication[]
+  referralRewardsGiven  ReferralRewardTransaction[] @relation("ReferrerRewards")
+  referralRewardsReceived ReferralRewardTransaction? @relation("ReferredRewards")
 }
 
 model Organization {
@@ -1246,6 +1249,53 @@ model ReferralMilestoneConfig {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 }
+
+model ReferralCampaignConfig {
+  id                        String    @id @default("DEFAULT")
+  enabled                   Boolean   @default(true)
+  welcomeRewardCredits      Int       @default(1)
+  referrerRewardCredits     Int       @default(1)
+  startDate                 DateTime?
+  endDate                   DateTime?
+  maxRewardedReferrals      Int?
+  attributionWindowDays     Int       @default(90)
+  allowExistingAccountClaim Boolean   @default(false)
+  requireEmailVerification  Boolean   @default(false)
+  suspiciousRiskThreshold   Int       @default(70)
+  createdAt                 DateTime  @default(now())
+  updatedAt                 DateTime  @updatedAt
+}
+
+model ReferralRewardTransaction {
+  id                     String    @id @default(cuid())
+  referrerUserId         String?
+  referrer               User?     @relation("ReferrerRewards", fields: [referrerUserId], references: [id], onDelete: SetNull)
+  referredUserId         String    @unique
+  referred               User      @relation("ReferredRewards", fields: [referredUserId], references: [id], onDelete: Cascade)
+  referralCode           String
+  status                 String    @default("ISSUED") // ISSUED, PENDING, REVERSED, FLAGGED_REVIEW
+  welcomeCreditsGranted  Int       @default(1)
+  referrerCreditsGranted Int       @default(1)
+  referredEntitlementId  String?
+  referrerEntitlementId  String?
+  riskScore              Int       @default(0)
+  riskFlags              String    @default("[]") // JSON array of risk indicators
+  registeredAt           DateTime  @default(now())
+  verifiedAt             DateTime?
+  issuedAt               DateTime  @default(now())
+  reversedAt             DateTime?
+  reversalReason         String?
+  reversedByAdmin        String?
+  notes                  String?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  @@index([referrerUserId])
+  @@index([status])
+  @@index([referralCode])
+  @@index([createdAt])
+}
+
 
 
 

@@ -22,7 +22,11 @@ import {
   XCircle,
   Clock,
   Layers,
+  Gift,
+  Award,
 } from "lucide-react";
+import { StudentCampaignTab } from "./components/StudentCampaignTab";
+import { StudentRewardsTab } from "./components/StudentRewardsTab";
 
 interface Partner {
   id: string;
@@ -79,7 +83,9 @@ interface Payout {
 }
 
 export default function FounderReferralsDashboard() {
-  const [tab, setTab] = useState<"overview" | "partners" | "commissions" | "payouts" | "reports">("overview");
+  const [tab, setTab] = useState<
+    "overview" | "campaign" | "studentRewards" | "partners" | "commissions" | "payouts" | "reports"
+  >("overview");
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState<{ status: number; message: string } | null>(null);
   const [overview, setOverview] = useState<any>(null);
@@ -341,6 +347,8 @@ export default function FounderReferralsDashboard() {
       <div className="flex items-center gap-2 border-b border-slate-800/80 pb-3 overflow-x-auto">
         {[
           { id: "overview", label: "Overview & Funnel", icon: TrendingUp },
+          { id: "campaign", label: "Student Welcome Campaign", icon: Gift },
+          { id: "studentRewards", label: "Student Rewards & Audit", icon: Award },
           { id: "partners", label: `Partners (${partners.length})`, icon: Users },
           { id: "commissions", label: `Commissions (${commissions.length})`, icon: DollarSign },
           { id: "payouts", label: "Payout Governance", icon: Layers },
@@ -540,7 +548,13 @@ export default function FounderReferralsDashboard() {
         </div>
       )}
 
-      {/* TAB 2: PARTNERS MANAGEMENT */}
+      {/* TAB 2: STUDENT CAMPAIGN SETTINGS */}
+      {tab === "campaign" && <StudentCampaignTab />}
+
+      {/* TAB 3: STUDENT REWARDS & AUDIT */}
+      {tab === "studentRewards" && <StudentRewardsTab />}
+
+      {/* TAB 4: PARTNERS MANAGEMENT */}
       {tab === "partners" && (
         <div className="space-y-6">
           <div className="flex items-center justify-between">

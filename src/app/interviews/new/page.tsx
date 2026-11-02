@@ -101,7 +101,7 @@ export default function NewInterviewPage() {
       if (res.ok) {
         const data = await res.json();
         setEntitlements(data);
-        if (data.isDeviceLimit || data.deviceTrialAlreadyUsed || data.statusCode === "DEVICE_TRIAL_ALREADY_USED") {
+        if (!data.canStartInterview && (data.isDeviceLimit || data.deviceTrialAlreadyUsed || data.statusCode === "DEVICE_TRIAL_ALREADY_USED")) {
           setIsDeviceLimit(true);
         } else {
           setIsDeviceLimit(false);

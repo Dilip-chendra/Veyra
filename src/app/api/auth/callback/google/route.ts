@@ -133,14 +133,28 @@ export async function GET(req: NextRequest) {
 
     if (isNewUser && user) {
       const refCookie = req.cookies.get(REFERRAL_ATTRIBUTION_COOKIE)?.value;
+      const clientIp = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "";
+      const userAgent = req.headers.get("user-agent") || "";
+
       if (refCookie) {
+        const { ReferralRewardService } = await import("@/lib/services/referralRewardService");
+        await ReferralRewardService.processReferralWelcomeReward({
+          referredUserId: user.id,
+          referralCode: refCookie,
+          ipAddress: clientIp,
+          userAgent,
+        }).catch(() => {});
+
         await PartnerReferralService.attributeUserSignup({
           userId: user.id,
           userEmail: user.email,
           tokenOrCode: refCookie,
-          ipAddress: req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "",
+          ipAddress: clientIp,
         }).catch(() => {});
       }
+
+      const { ReferralRewardService } = await import("@/lib/services/referralRewardService");
+      await ReferralRewardService.ensureUserReferralCode(user).catch(() => {});
     }
 
     // 4. Device Registration and Identity Clustering

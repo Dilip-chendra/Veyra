@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionFromRequest } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { ReferralRewardService } from "@/lib/services/referralRewardService";
 
 export const runtime = "nodejs";
 
@@ -11,7 +12,25 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "Unauthorized: Sign in required" }, { status: 401 });
     }
 
-    const [attributions, milestones, earnedEntitlements] = await Promise.all([
+    const user = await db.user.findUnique({
+      where: { id: session.userId },
+      select: { id: true, name: true, referralCode: true },
+    });
+    if (!user) {
+      return NextResponse.json({ error: "User not found" }, { status: 404 });
+    }
+
+    const referralCode = await ReferralRewardService.ensureUserReferralCode(user);
+
+    const [
+      attributions,
+      milestones,
+      earnedEntitlements,
+      consumedEntitlements,
+      rewardTransactions,
+      linkVisits,
+      myReceivedReward,
+    ] = await Promise.all([
       db.referralAttribution.findMany({
         where: { referrerUserId: session.userId },
         select: {
@@ -40,30 +59,63 @@ export async function GET(req: NextRequest) {
           source: "REFERRAL",
         },
       }),
+      db.interviewEntitlement.count({
+        where: {
+          userId: session.userId,
+          source: "REFERRAL",
+          status: "CONSUMED",
+        },
+      }),
+      db.referralRewardTransaction.findMany({
+        where: { referrerUserId: session.userId },
+        orderBy: { createdAt: "desc" },
+        include: {
+          referred: { select: { name: true, createdAt: true } },
+        },
+      }),
+      db.referralClick.count({
+        where: { referralCode },
+      }).catch(() => 0),
+      db.referralRewardTransaction.findUnique({
+        where: { referredUserId: session.userId },
+        include: { referrer: { select: { name: true } } },
+      }).catch(() => null),
     ]);
 
     const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://veyrai.world";
-    const referralCode = session.userId;
-    const referralLink = `${baseUrl}/signup?ref=${referralCode}`;
+    const referralLink = `${baseUrl}/referral/${referralCode}`;
 
-    const successfulReferrals = attributions.filter((a) => a.rewardGranted || a.status === "QUALIFIED").length;
-    const pendingReferrals = attributions.filter((a) => a.status === "PENDING").length;
+    const successfulReferrals = rewardTransactions.filter((r) => r.status === "ISSUED").length ||
+      attributions.filter((a) => a.rewardGranted || a.status === "QUALIFIED").length;
+    const pendingReferrals = rewardTransactions.filter((r) => r.status === "FLAGGED_REVIEW" || r.status === "PENDING").length ||
+      attributions.filter((a) => a.status === "PENDING").length;
 
-    // Mask referee names/emails for privacy
-    const sanitizedReferrals = attributions.map((a) => {
-      const name = a.referred?.name || "Student Friend";
-      const maskedName = name.split(" ")[0] + " ••••";
-      return {
-        id: a.id,
-        status: a.status,
-        rewardGranted: a.rewardGranted,
-        createdAt: a.createdAt,
-        qualifiedAt: a.qualifiedAt,
-        referredName: maskedName,
-      };
-    });
+    // Mask referee names for student privacy
+    const sanitizedHistory = rewardTransactions.length > 0
+      ? rewardTransactions.map((tx) => {
+          const rawName = tx.referred?.name || "Student Friend";
+          const maskedName = rawName.split(" ")[0] + " ••••";
+          return {
+            id: tx.id,
+            status: tx.status,
+            creditsGranted: tx.referrerCreditsGranted,
+            createdAt: tx.createdAt,
+            referredName: maskedName,
+          };
+        })
+      : attributions.map((a) => {
+          const name = a.referred?.name || "Student Friend";
+          const maskedName = name.split(" ")[0] + " ••••";
+          return {
+            id: a.id,
+            status: a.status === "QUALIFIED" || a.rewardGranted ? "ISSUED" : a.status,
+            creditsGranted: 1,
+            createdAt: a.createdAt,
+            referredName: maskedName,
+          };
+        });
 
-    const shareMessage = `Hey! I've been practicing for tech interviews on Veyrai (sub-200ms voice AI technical interviewer). Join through my link and we both get a FREE full-length AI mock interview with code execution: ${referralLink}`;
+    const shareMessage = `I've joined Veyrai to prepare for technical interviews with AI. Join through my invitation and get a FREE AI mock interview too! ${referralLink}`;
 
     return NextResponse.json({
       referralCode,
@@ -73,10 +125,12 @@ export async function GET(req: NextRequest) {
       twitterUrl: `https://twitter.com/intent/tweet?text=${encodeURIComponent(shareMessage)}`,
       linkedinUrl: `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(referralLink)}`,
       stats: {
-        totalInvited: attributions.length,
+        totalVisits: linkVisits,
+        totalInvited: Math.max(attributions.length, rewardTransactions.length),
         successfulReferrals,
         pendingReferrals,
         earnedInterviewCredits: earnedEntitlements,
+        usedInterviewCredits: consumedEntitlements,
       },
       milestones: milestones.map((m) => ({
         milestoneCount: m.milestoneCount,
@@ -86,7 +140,17 @@ export async function GET(req: NextRequest) {
         achieved: successfulReferrals >= m.milestoneCount,
         progress: Math.min(100, Math.round((successfulReferrals / m.milestoneCount) * 100)),
       })),
-      history: sanitizedReferrals,
+      history: sanitizedHistory,
+      receivedReward: myReceivedReward
+        ? {
+            hasReceived: true,
+            referrerName: myReceivedReward.referrer?.name
+              ? myReceivedReward.referrer.name.split(" ")[0]
+              : "Your Friend",
+            creditsGranted: myReceivedReward.welcomeCreditsGranted,
+            status: myReceivedReward.status,
+          }
+        : null,
     });
   } catch (error: any) {
     console.error("[API Student Referral Error]:", error);

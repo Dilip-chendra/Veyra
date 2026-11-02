@@ -363,6 +363,54 @@ const DDL_STATEMENTS = [
     "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "ReferralMilestoneConfig_milestoneCount_key" ON "ReferralMilestoneConfig"("milestoneCount")`,
+
+  // Referral Welcome Campaign & Reward Transaction Audit Tables
+  `ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "referralCode" TEXT`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "User_referralCode_key" ON "User"("referralCode")`,
+  `CREATE TABLE IF NOT EXISTS "ReferralCampaignConfig" (
+    "id" TEXT NOT NULL PRIMARY KEY DEFAULT 'DEFAULT',
+    "enabled" BOOLEAN NOT NULL DEFAULT true,
+    "welcomeRewardCredits" INTEGER NOT NULL DEFAULT 1,
+    "referrerRewardCredits" INTEGER NOT NULL DEFAULT 1,
+    "startDate" TIMESTAMP(3),
+    "endDate" TIMESTAMP(3),
+    "maxRewardedReferrals" INTEGER,
+    "attributionWindowDays" INTEGER NOT NULL DEFAULT 90,
+    "allowExistingAccountClaim" BOOLEAN NOT NULL DEFAULT false,
+    "requireEmailVerification" BOOLEAN NOT NULL DEFAULT false,
+    "suspiciousRiskThreshold" INTEGER NOT NULL DEFAULT 70,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS "ReferralRewardTransaction" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "referrerUserId" TEXT,
+    "referredUserId" TEXT NOT NULL,
+    "referralCode" TEXT NOT NULL,
+    "status" TEXT NOT NULL DEFAULT 'ISSUED',
+    "welcomeCreditsGranted" INTEGER NOT NULL DEFAULT 1,
+    "referrerCreditsGranted" INTEGER NOT NULL DEFAULT 1,
+    "referredEntitlementId" TEXT,
+    "referrerEntitlementId" TEXT,
+    "riskScore" INTEGER NOT NULL DEFAULT 0,
+    "riskFlags" TEXT NOT NULL DEFAULT '[]',
+    "registeredAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "verifiedAt" TIMESTAMP(3),
+    "issuedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "reversedAt" TIMESTAMP(3),
+    "reversalReason" TEXT,
+    "reversedByAdmin" TEXT,
+    "notes" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "ReferralRewardTransaction_referrerUserId_fkey" FOREIGN KEY ("referrerUserId") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE,
+    CONSTRAINT "ReferralRewardTransaction_referredUserId_fkey" FOREIGN KEY ("referredUserId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "ReferralRewardTransaction_referredUserId_key" ON "ReferralRewardTransaction"("referredUserId")`,
+  `CREATE INDEX IF NOT EXISTS "ReferralRewardTransaction_referrerUserId_idx" ON "ReferralRewardTransaction"("referrerUserId")`,
+  `CREATE INDEX IF NOT EXISTS "ReferralRewardTransaction_status_idx" ON "ReferralRewardTransaction"("status")`,
+  `CREATE INDEX IF NOT EXISTS "ReferralRewardTransaction_referralCode_idx" ON "ReferralRewardTransaction"("referralCode")`,
+  `CREATE INDEX IF NOT EXISTS "ReferralRewardTransaction_createdAt_idx" ON "ReferralRewardTransaction"("createdAt")`,
 ];
 
 /**

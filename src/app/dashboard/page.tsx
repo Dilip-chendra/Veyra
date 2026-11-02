@@ -42,6 +42,7 @@ export default function DashboardPage() {
     applications: any[];
     recommendedJobs: any[];
   } | null>(null);
+  const [referralInfo, setReferralInfo] = useState<any>(null);
   const [isPaywallOpen, setIsPaywallOpen] = useState(false);
   const [loading, setLoading] = useState(true);
 
@@ -69,12 +70,14 @@ export default function DashboardPage() {
       fetch("/api/profile").then((r) => (r.ok ? r.json() : null)),
       fetch("/api/interviews/list").then((r) => (r.ok ? r.json() : { interviews: [] })),
       fetch("/api/student/jobs").then((r) => (r.ok ? r.json() : null)),
+      fetch("/api/referrals/student").then((r) => (r.ok ? r.json() : null)),
     ])
-      .then(([sessionRes, profileRes, intRes, careerRes]) => {
+      .then(([sessionRes, profileRes, intRes, careerRes, refRes]) => {
         if (sessionRes?.user) setSession(sessionRes.user);
         if (profileRes) setProfileData(profileRes);
         if (intRes?.interviews) setInterviews(intRes.interviews);
         if (careerRes) setCareerData(careerRes);
+        if (refRes) setReferralInfo(refRes);
       })
       .catch((err) => console.error(err))
       .finally(() => setLoading(false));
@@ -94,6 +97,36 @@ export default function DashboardPage() {
 
   return (
     <div className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-24 pb-12 space-y-8">
+      {/* Referral Welcome Celebration Banner */}
+      {referralInfo?.receivedReward?.hasReceived && (entitlements?.freeRemaining ?? 1) > 0 && (
+        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-indigo-950 via-purple-950/60 to-slate-900 border border-indigo-500/40 p-6 shadow-2xl flex flex-col md:flex-row md:items-center justify-between gap-5">
+          <div className="flex items-center gap-4">
+            <div className="w-12 h-12 rounded-2xl bg-indigo-600/30 border border-indigo-400/50 flex items-center justify-center text-indigo-300 shrink-0 shadow-lg shadow-indigo-600/30">
+              <Gift className="w-6 h-6 animate-pulse" />
+            </div>
+            <div className="space-y-1">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-950/90 border border-emerald-800 text-[11px] font-semibold text-emerald-300">
+                <Sparkles className="w-3 h-3 text-emerald-400" />
+                <span>Complimentary Welcome Offer Active</span>
+              </div>
+              <h2 className="text-base sm:text-lg font-bold text-white tracking-tight">
+                Your first AI mock interview is FREE! (Invited by {referralInfo.receivedReward.referrerName})
+              </h2>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                Your invitation reward has been credited. Master live coding, system design, and behavioral questions with sub-200ms voice dialogue.
+              </p>
+            </div>
+          </div>
+          <Link
+            href="/interviews/new"
+            className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-bold text-xs transition shadow-xl shadow-emerald-500/25 whitespace-nowrap self-start md:self-auto"
+          >
+            <Play className="w-4 h-4 fill-current" />
+            <span>Start My Free Interview</span>
+          </Link>
+        </div>
+      )}
+
       {/* Top Welcome Banner */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-xl">
         <div className="space-y-1.5">

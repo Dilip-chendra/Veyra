@@ -319,18 +319,8 @@ export class EntitlementService {
     }).catch(() => 0);
 
     if (existingCount === 0) {
-      // Check device trial status if installationId provided
-      if (installationId) {
-        try {
-          const { DeviceService } = await import("./deviceService.ts");
-          const isConsumed = await DeviceService.isDeviceTrialConsumed(installationId);
-          if (isConsumed) {
-            console.warn(`[EntitlementService] Device ${installationId} already consumed free trial. Free entitlement withheld for user ${userId}.`);
-            return;
-          }
-        } catch {}
-      }
-
+      // Shared device support: Device recognition no longer withholds initial account entitlement.
+      // Every genuine new account receives their initial complimentary calibration entitlement.
       const user = await client.user.findUnique({
         where: { id: userId },
         select: { id: true, phone: true, phoneVerified: true, trustState: true },
@@ -533,10 +523,15 @@ export class EntitlementService {
       try {
         const { DeviceService } = await import("./deviceService.ts");
         const isDeviceConsumed = await DeviceService.isDeviceTrialConsumed(installationId);
+        
+        // Fair device rule: Device signals serve as risk indicators, but NEVER deny an account
+        // that legitimately holds an AVAILABLE free, promo, or referral entitlement.
         if (isDeviceConsumed) {
-          deviceTrialAlreadyUsed = true;
-          deviceTrialMessage = "You've reached the free-trial limit on this device. A free trial has already been used on this device. Creating another account or signing in with a different email, Google account, Microsoft account, or phone number will not provide another free trial. Choose a plan to continue using Veyrai.";
-          freeRemaining = 0;
+          if (hasAccountUsedFreeTrial || freeRemaining === 0) {
+            deviceTrialAlreadyUsed = true;
+            deviceTrialMessage = "You've reached the free-trial limit on this account. Choose a plan or earn free interviews with Refer & Earn.";
+            freeRemaining = 0;
+          }
         } else {
           // Check multi-account cluster linked to device
           const device = await db.deviceInstance.findUnique({
@@ -548,19 +543,11 @@ export class EntitlementService {
           }).catch(() => null);
 
           if (device) {
-            if (device.hasConsumedTrial || (device.deviceTrials && device.deviceTrials.length > 0)) {
+            const hasConsumedOnDevice = device.hasConsumedTrial || (device.deviceTrials && device.deviceTrials.length > 0);
+            if (hasConsumedOnDevice && (hasAccountUsedFreeTrial || freeRemaining === 0)) {
               deviceTrialAlreadyUsed = true;
-              deviceTrialMessage = "You've reached the free-trial limit on this device. A free trial has already been used on this device. Creating another account or signing in with a different email, Google account, Microsoft account, or phone number will not provide another free trial. Choose a plan to continue using Veyrai.";
+              deviceTrialMessage = "You've reached the free-trial limit on this account. Choose a plan to continue using Veyrai.";
               freeRemaining = 0;
-            } else if (device.clusterMembers) {
-              for (const member of device.clusterMembers) {
-                if (member.cluster && member.cluster.freeEntitlementsClaimed > 0 && member.userId !== userId) {
-                  deviceTrialAlreadyUsed = true;
-                  deviceTrialMessage = "You've reached the free-trial limit on this device. A free trial has already been used on this device. Creating another account or signing in with a different email, Google account, Microsoft account, or phone number will not provide another free trial. Choose a plan to continue using Veyrai.";
-                  freeRemaining = 0;
-                  break;
-                }
-              }
             }
           }
         }
@@ -887,16 +874,8 @@ export class EntitlementService {
         orderBy: { createdAt: "asc" },
       });
 
-      // 3. Fall back to FREE / PROMO / REFERRAL credits (Subject to device trial eligibility)
+      // 3. Fall back to FREE / PROMO / REFERRAL credits
       if (!candidate) {
-        const accessStatus = await this.getInterviewAccessStatus(userId, installationId);
-        if (!accessStatus.canStartInterview || accessStatus.freeRemaining === 0) {
-          if (accessStatus.statusCode === "DEVICE_TRIAL_ALREADY_USED") {
-            throw new DeviceTrialLimitError(accessStatus.supportingText || accessStatus.subtext);
-          }
-          throw new PaymentRequiredError(accessStatus.subtext);
-        }
-
         candidate = await tx.interviewEntitlement.findFirst({
           where: {
             userId,
@@ -905,6 +884,14 @@ export class EntitlementService {
           },
           orderBy: { createdAt: "asc" },
         });
+
+        if (!candidate) {
+          const accessStatus = await this.getInterviewAccessStatus(userId, installationId);
+          if (accessStatus.statusCode === "DEVICE_TRIAL_ALREADY_USED") {
+            throw new DeviceTrialLimitError(accessStatus.supportingText || accessStatus.subtext);
+          }
+          throw new PaymentRequiredError(accessStatus.subtext || "Please choose a subscription plan to continue practicing.");
+        }
       }
 
       if (!candidate) {

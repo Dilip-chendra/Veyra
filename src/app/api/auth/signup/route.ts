@@ -145,27 +145,33 @@ export async function POST(req: NextRequest) {
       console.warn("[Signup] Failed to seed initial entitlement:", err);
     });
 
-    // Handle Referral & Partner Affiliate Attribution
+    // Handle Referral Welcome Reward & Partner Affiliate Attribution
     const refCookie = req.cookies.get(REFERRAL_ATTRIBUTION_COOKIE)?.value;
     const effectiveRef = referralCode || refCookie;
 
     if (effectiveRef) {
-      const partnerRes = await PartnerReferralService.attributeUserSignup({
+      const { ReferralRewardService } = await import("@/lib/services/referralRewardService");
+      await ReferralRewardService.processReferralWelcomeReward({
+        referredUserId: user.id,
+        referralCode: effectiveRef,
+        ipAddress: clientIp,
+        userAgent,
+      }).catch((err) => {
+        console.warn("[Signup] Failed to process referral welcome reward:", err?.message);
+      });
+
+      // Also attribute to Partner tracking if code belongs to an affiliate partner
+      await PartnerReferralService.attributeUserSignup({
         userId: user.id,
         userEmail: user.email,
         tokenOrCode: effectiveRef,
         ipAddress: clientIp,
       }).catch(() => null);
-
-      if (!partnerRes?.success && referralCode) {
-        // Fallback to peer-to-peer user referral if referralCode is a userId
-        await ReferralService.attributeReferral({
-          referrerUserId: referralCode,
-          referredUserId: user.id,
-          ipAddress: clientIp,
-        }).catch(() => {});
-      }
     }
+
+    // Ensure newly registered user has a clean, readable referral code
+    const { ReferralRewardService } = await import("@/lib/services/referralRewardService");
+    await ReferralRewardService.ensureUserReferralCode(user).catch(() => {});
 
     // Register Device & Cluster Graph
     await DeviceService.registerDevice(installationId, userAgent, clientIp);
