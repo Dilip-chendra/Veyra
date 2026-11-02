@@ -42,8 +42,8 @@ async function interface_check() {
   check(sitemapSrc.includes("db.job.findMany"), "Sitemap: dynamic database queries for published jobs", "Missing Prisma db.job.findMany");
   check(sitemapSrc.includes("status: \"PUBLISHED\""), "Sitemap: queries only PUBLISHED status jobs", "Missing PUBLISHED filter");
   check(sitemapSrc.includes("applicationDeadline"), "Sitemap: filters out expired jobs by applicationDeadline", "Missing applicationDeadline filter");
-  check(sitemapSrc.includes("${baseUrl}/jobs") || sitemapSrc.includes("https://veyrai.world/jobs"), "Sitemap: includes /jobs root portal", "Missing /jobs in sitemap");
-  check(sitemapSrc.includes("${baseUrl}/refer-and-earn") || sitemapSrc.includes("https://veyrai.world/refer-and-earn"), "Sitemap: includes /refer-and-earn", "Missing /refer-and-earn in sitemap");
+  check(sitemapSrc.includes('"/jobs"') || sitemapSrc.includes("${baseUrl}/jobs") || sitemapSrc.includes("https://veyrai.world/jobs"), "Sitemap: includes /jobs root portal", "Missing /jobs in sitemap");
+  check(sitemapSrc.includes('"/refer-and-earn"') || sitemapSrc.includes("${baseUrl}/refer-and-earn") || sitemapSrc.includes("https://veyrai.world/refer-and-earn"), "Sitemap: includes /refer-and-earn", "Missing /refer-and-earn in sitemap");
   check(sitemapSrc.includes("BLOG_POSTS.map"), "Sitemap: includes all authoritative blog posts", "Missing blog posts in sitemap");
   check(!sitemapSrc.includes("/admin") && !sitemapSrc.includes("/dashboard"), "Sitemap: excludes private admin and user dashboards", "Private paths found in sitemap");
 

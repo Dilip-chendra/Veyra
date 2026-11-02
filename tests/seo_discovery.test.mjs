@@ -105,7 +105,6 @@ test("SEO & Discovery: Private routes enforce robots noindex and nofollow", () =
     "reset-password",
     "coding",
     "system-design",
-    "jobs",
     "projects",
     "resumes",
     "skills",
@@ -118,6 +117,14 @@ test("SEO & Discovery: Private routes enforce robots noindex and nofollow", () =
     assert.match(content, /index:\s*false/, `${dir}/layout.tsx must specify index: false`);
     assert.match(content, /follow:\s*false/, `${dir}/layout.tsx must specify follow: false`);
   }
+});
+
+test("SEO & Discovery: Public Jobs portal permits indexing and follow", () => {
+  const layoutFile = path.join(ROOT, "src/app/jobs/layout.tsx");
+  assert.ok(fs.existsSync(layoutFile), "Layout file missing for public route: jobs");
+  const content = fs.readFileSync(layoutFile, "utf-8");
+  assert.match(content, /index:\s*true/, "jobs/layout.tsx must specify index: true");
+  assert.match(content, /follow:\s*true/, "jobs/layout.tsx must specify follow: true");
 });
 
 test("SEO & Discovery: Homepage H1 contains 'Veyrai — The Human AI Interviewer'", () => {
