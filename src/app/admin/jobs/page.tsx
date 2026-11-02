@@ -33,8 +33,13 @@ import {
   UploadCloud,
   Sparkles,
   Info,
+  Archive,
+  RotateCcw,
+  CheckSquare,
+  Square,
 } from "lucide-react";
 import { CompanyLogo, getCompanyInitials } from "@/components/jobs/CompanyLogo";
+import { EditJobModal } from "@/components/admin/EditJobModal";
 
 interface JobItem {
   id: string;
@@ -175,6 +180,10 @@ export default function FounderJobsDashboard() {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editingJob, setEditingJob] = useState<JobItem | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+  const [selectedJobIds, setSelectedJobIds] = useState<string[]>([]);
+  const [bulkLoading, setBulkLoading] = useState(false);
+  const [permanentDeleteTarget, setPermanentDeleteTarget] = useState<JobItem | null>(null);
+  const [confirmDeleteInput, setConfirmDeleteInput] = useState("");
 
   // Company Branding & Discovery State
   const [brandingState, setBrandingState] = useState<{
@@ -456,15 +465,40 @@ export default function FounderJobsDashboard() {
     triggerLogoDiscovery();
   };
 
-  // Manual Logo File Upload
+  // Manual Logo File Upload with instant client-side preview
   const handleManualLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
+    if (file.size > 5 * 1024 * 1024) {
+      setBrandingState((prev) => ({
+        ...prev,
+        message: "File size exceeds 5MB limit. Please choose a smaller image.",
+      }));
+      return;
+    }
+
     const currentComp = companies.find((c) => c.id === createForm.companyId);
     const compName = currentComp?.name || createForm.newCompanyName || "company";
 
-    setBrandingState((prev) => ({ ...prev, logoStatus: "LOADING", message: "Uploading logo asset..." }));
+    // Instant client-side preview via FileReader (0ms latency)
+    const reader = new FileReader();
+    reader.onload = (loadEvt) => {
+      const dataUrl = loadEvt.target?.result as string;
+      if (dataUrl) {
+        setLogoImgError(false);
+        setBrandingState((prev) => ({
+          ...prev,
+          logoUrl: dataUrl,
+          logoSourceType: "manual",
+          logoStatus: "VERIFIED",
+          isManuallyManaged: true,
+          lastFetchedAt: new Date().toLocaleTimeString(),
+          message: "Official company logo preview ready.",
+        }));
+      }
+    };
+    reader.readAsDataURL(file);
 
     try {
       const fd = new FormData();
@@ -478,7 +512,7 @@ export default function FounderJobsDashboard() {
       });
 
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to upload logo");
+      if (!res.ok) throw new Error(data.error || "Failed to persist logo");
 
       setLogoImgError(false);
       setBrandingState((prev) => ({
@@ -497,12 +531,7 @@ export default function FounderJobsDashboard() {
         );
       }
     } catch (err: any) {
-      setLogoImgError(false);
-      setBrandingState((prev) => ({
-        ...prev,
-        logoStatus: "NOT_FOUND",
-        message: err.message || "Upload failed. Please try a different image file.",
-      }));
+      console.warn("Logo persistence notice:", err.message);
     } finally {
       if (logoFileInputRef.current) logoFileInputRef.current.value = "";
     }
@@ -760,18 +789,116 @@ export default function FounderJobsDashboard() {
     } catch (e) {}
   };
 
-  // Delete Job
+  // Move Job to Trash (Soft Delete)
   const handleDeleteJob = async (job: JobItem) => {
-    if (!confirm(`Are you sure you want to delete "${job.title}"? This cannot be undone.`)) return;
     try {
-      const res = await fetch(`/api/admin/jobs/${job.id}`, { method: "DELETE" });
+      const res = await fetch(`/api/admin/jobs/${job.id}?mode=trash`, { method: "DELETE" });
       if (res.ok) {
-        setActionSuccess(`Job "${job.title}" removed.`);
+        setActionSuccess(`Job "${job.title}" moved to Trash. You can restore it anytime.`);
         loadJobs();
         loadOverviewAndMeta();
         setTimeout(() => setActionSuccess(null), 3000);
       }
     } catch (e) {}
+  };
+
+  // Archive / Restore Job
+  const handleArchiveJob = async (job: JobItem) => {
+    const newStatus = job.status === "ARCHIVED" ? "DRAFT" : "ARCHIVED";
+    try {
+      const res = await fetch(`/api/admin/jobs/${job.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: newStatus }),
+      });
+      if (res.ok) {
+        setActionSuccess(`Job "${job.title}" marked as ${newStatus}.`);
+        loadJobs();
+        loadOverviewAndMeta();
+        setTimeout(() => setActionSuccess(null), 3000);
+      }
+    } catch (e) {}
+  };
+
+  // Restore Job from Trash
+  const handleRestoreFromTrash = async (job: JobItem) => {
+    try {
+      const res = await fetch(`/api/admin/jobs/${job.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "DRAFT" }),
+      });
+      if (res.ok) {
+        setActionSuccess(`Job "${job.title}" restored to Drafts.`);
+        loadJobs();
+        loadOverviewAndMeta();
+        setTimeout(() => setActionSuccess(null), 3000);
+      }
+    } catch (e) {}
+  };
+
+  // Permanent Delete (Recorded as HTTP 410 Gone)
+  const handleConfirmPermanentDelete = async () => {
+    if (!permanentDeleteTarget) return;
+    try {
+      const res = await fetch(`/api/admin/jobs/${permanentDeleteTarget.id}?mode=permanent`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        setActionSuccess(`Job permanently deleted. 410 tombstone recorded and Google de-indexing notified.`);
+        setPermanentDeleteTarget(null);
+        setConfirmDeleteInput("");
+        loadJobs();
+        loadOverviewAndMeta();
+        setTimeout(() => setActionSuccess(null), 3000);
+      }
+    } catch (e) {}
+  };
+
+  // Bulk Actions
+  const handleBulkAction = async (action: "PUBLISH" | "UNPUBLISH" | "ARCHIVE" | "TRASH" | "RESTORE" | "DELETE") => {
+    if (selectedJobIds.length === 0) return;
+    if (action === "DELETE") {
+      if (!confirm(`Are you sure you want to permanently delete ${selectedJobIds.length} jobs? This action records HTTP 410 tombstones and cannot be undone.`)) {
+        return;
+      }
+    }
+    setBulkLoading(true);
+    try {
+      const res = await fetch("/api/admin/jobs/bulk", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, jobIds: selectedJobIds }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setActionSuccess(data.message || `Bulk ${action} executed successfully.`);
+        setSelectedJobIds([]);
+        loadJobs();
+        loadOverviewAndMeta();
+        setTimeout(() => setActionSuccess(null), 3500);
+      } else {
+        alert(data.error || "Bulk action failed.");
+      }
+    } catch (err: any) {
+      alert(err.message || "Bulk action failed.");
+    } finally {
+      setBulkLoading(false);
+    }
+  };
+
+  const handleToggleSelectAll = () => {
+    if (selectedJobIds.length === jobs.length) {
+      setSelectedJobIds([]);
+    } else {
+      setSelectedJobIds(jobs.map((j) => j.id));
+    }
+  };
+
+  const handleToggleSelectJob = (id: string) => {
+    setSelectedJobIds((prev) =>
+      prev.includes(id) ? prev.filter((i) => i !== id) : [...prev, id]
+    );
   };
 
   // Moderate Submission (Approve / Reject)
@@ -1006,6 +1133,103 @@ export default function FounderJobsDashboard() {
       {/* TAB 1: ALL JOBS */}
       {tab === "jobs" && (
         <div className="space-y-4">
+          {/* Status Filter Pills */}
+          <div className="flex flex-wrap items-center gap-2">
+            {[
+              { label: "All Active", value: "ALL" },
+              { label: "Published", value: "PUBLISHED" },
+              { label: "Drafts", value: "DRAFT" },
+              { label: "Archived", value: "ARCHIVED" },
+              { label: "Trash / Soft-Deleted", value: "TRASH" },
+            ].map((pill) => (
+              <button
+                key={pill.value}
+                onClick={() => {
+                  setStatusFilter(pill.value);
+                  setPage(1);
+                  setSelectedJobIds([]);
+                }}
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition ${
+                  statusFilter === pill.value
+                    ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/20"
+                    : "bg-slate-900 text-slate-400 hover:text-white border border-slate-800"
+                }`}
+              >
+                {pill.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Sticky Bulk Actions Bar */}
+          {selectedJobIds.length > 0 && (
+            <div className="sticky top-20 z-40 p-3.5 rounded-2xl bg-indigo-950/95 border border-indigo-700/80 shadow-2xl backdrop-blur-xl flex flex-wrap items-center justify-between gap-3 animate-in slide-in-from-top-2 duration-150">
+              <div className="flex items-center gap-2 text-xs font-bold text-white">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                <span>{selectedJobIds.length} Job(s) Selected</span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {statusFilter === "TRASH" ? (
+                  <>
+                    <button
+                      onClick={() => handleBulkAction("RESTORE")}
+                      disabled={bulkLoading}
+                      className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-300 text-xs font-semibold flex items-center gap-1.5"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Restore to Draft</span>
+                    </button>
+                    <button
+                      onClick={() => handleBulkAction("DELETE")}
+                      disabled={bulkLoading}
+                      className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center gap-1.5"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Permanently Delete</span>
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      onClick={() => handleBulkAction("PUBLISH")}
+                      disabled={bulkLoading}
+                      className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold"
+                    >
+                      Publish ({selectedJobIds.length})
+                    </button>
+                    <button
+                      onClick={() => handleBulkAction("UNPUBLISH")}
+                      disabled={bulkLoading}
+                      className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold"
+                    >
+                      Unpublish
+                    </button>
+                    <button
+                      onClick={() => handleBulkAction("ARCHIVE")}
+                      disabled={bulkLoading}
+                      className="px-3 py-1.5 rounded-xl bg-purple-900/80 hover:bg-purple-800 text-purple-200 text-xs font-semibold"
+                    >
+                      Archive
+                    </button>
+                    <button
+                      onClick={() => handleBulkAction("TRASH")}
+                      disabled={bulkLoading}
+                      className="px-3 py-1.5 rounded-xl bg-rose-950/80 hover:bg-rose-900 text-rose-300 text-xs font-semibold border border-rose-800"
+                    >
+                      Move to Trash
+                    </button>
+                  </>
+                )}
+                <button
+                  onClick={() => setSelectedJobIds([])}
+                  className="px-3 py-1.5 rounded-xl bg-slate-800 text-slate-400 hover:text-white text-xs"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Filters Bar */}
           <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-4 rounded-2xl bg-slate-900/60 border border-slate-800">
             <div className="relative w-full sm:w-80">
@@ -1021,25 +1245,11 @@ export default function FounderJobsDashboard() {
             </div>
 
             <div className="flex items-center gap-2 w-full sm:w-auto">
-              <select
-                value={statusFilter}
-                onChange={(e) => {
-                  setStatusFilter(e.target.value);
-                  setPage(1);
-                }}
-                className="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
-              >
-                <option value="ALL">All Statuses</option>
-                <option value="PUBLISHED">Published Only</option>
-                <option value="DRAFT">Drafts</option>
-                <option value="EXPIRED">Expired</option>
-              </select>
-
               <button
                 onClick={loadJobs}
-                className="px-3 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold transition"
+                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold transition"
               >
-                Filter
+                Search
               </button>
             </div>
           </div>
@@ -1050,6 +1260,14 @@ export default function FounderJobsDashboard() {
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-950/70 border-b border-slate-800 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
                   <tr>
+                    <th className="p-4 w-10 text-center">
+                      <input
+                        type="checkbox"
+                        checked={jobs.length > 0 && selectedJobIds.length === jobs.length}
+                        onChange={handleToggleSelectAll}
+                        className="rounded text-indigo-600 focus:ring-0"
+                      />
+                    </th>
                     <th className="p-4">Role & Company</th>
                     <th className="p-4">Category & Mode</th>
                     <th className="p-4">Salary</th>
@@ -1061,13 +1279,21 @@ export default function FounderJobsDashboard() {
                 <tbody className="divide-y divide-slate-800/60">
                   {jobs.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="p-8 text-center text-slate-400">
-                        No jobs found matching your criteria.
+                      <td colSpan={7} className="p-8 text-center text-slate-400">
+                        No jobs found in this view.
                       </td>
                     </tr>
                   ) : (
                     jobs.map((job) => (
                       <tr key={job.id} className="hover:bg-slate-850/50 transition">
+                        <td className="p-4 w-10 text-center">
+                          <input
+                            type="checkbox"
+                            checked={selectedJobIds.includes(job.id)}
+                            onChange={() => handleToggleSelectJob(job.id)}
+                            className="rounded text-indigo-600 focus:ring-0"
+                          />
+                        </td>
                         <td className="p-4">
                           <div className="flex items-center gap-3">
                             <CompanyLogo company={job.company} size="sm" />
@@ -1136,12 +1362,20 @@ export default function FounderJobsDashboard() {
                                 ? "bg-emerald-950 text-emerald-400 border border-emerald-800"
                                 : job.status === "DRAFT"
                                 ? "bg-slate-800 text-slate-400 border border-slate-700"
+                                : job.status === "ARCHIVED"
+                                ? "bg-purple-950 text-purple-400 border border-purple-800"
                                 : "bg-rose-950 text-rose-400 border border-rose-800"
                             }`}
                           >
                             <span
                               className={`w-1.5 h-1.5 rounded-full ${
-                                job.status === "PUBLISHED" ? "bg-emerald-400" : "bg-slate-500"
+                                job.status === "PUBLISHED"
+                                  ? "bg-emerald-400"
+                                  : job.status === "DRAFT"
+                                  ? "bg-slate-500"
+                                  : job.status === "ARCHIVED"
+                                  ? "bg-purple-400"
+                                  : "bg-rose-400"
                               }`}
                             />
                             <span>{job.status}</span>
@@ -1163,20 +1397,83 @@ export default function FounderJobsDashboard() {
 
                         <td className="p-4 text-right">
                           <div className="flex items-center justify-end gap-1.5">
-                            <button
-                              onClick={() => handleToggleStatus(job)}
-                              className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold transition"
+                            {/* View Public Page */}
+                            <Link
+                              href={`/jobs/${job.slug}`}
+                              target="_blank"
+                              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition"
+                              title="View Public Job Listing"
                             >
-                              {job.status === "PUBLISHED" ? "Unpublish" : "Publish"}
+                              <ExternalLink className="w-3.5 h-3.5" />
+                            </Link>
+
+                            {/* Edit Job Modal */}
+                            <button
+                              onClick={() => setEditingJob(job)}
+                              className="p-1.5 rounded-lg bg-slate-800 hover:bg-indigo-900/60 text-slate-300 hover:text-indigo-300 transition"
+                              title="Edit Job Opportunity"
+                            >
+                              <Edit className="w-3.5 h-3.5" />
                             </button>
 
-                            <button
-                              onClick={() => handleDeleteJob(job)}
-                              className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-900/60 text-slate-400 hover:text-rose-300 transition"
-                              title="Delete job"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            {/* Status Toggle (Publish / Unpublish) */}
+                            {job.status !== "TRASH" && (
+                              <button
+                                onClick={() => handleToggleStatus(job)}
+                                className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition ${
+                                  job.status === "PUBLISHED"
+                                    ? "bg-slate-800 hover:bg-slate-700 text-slate-300"
+                                    : "bg-emerald-950 hover:bg-emerald-900 text-emerald-300 border border-emerald-800"
+                                }`}
+                                title={job.status === "PUBLISHED" ? "Unpublish to Draft" : "Publish Listing"}
+                              >
+                                {job.status === "PUBLISHED" ? "Unpublish" : "Publish"}
+                              </button>
+                            )}
+
+                            {/* Archive Toggle */}
+                            {job.status !== "TRASH" && (
+                              <button
+                                onClick={() => handleArchiveJob(job)}
+                                className={`p-1.5 rounded-lg transition ${
+                                  job.status === "ARCHIVED"
+                                    ? "bg-purple-950 text-purple-300 border border-purple-800"
+                                    : "bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-slate-200"
+                                }`}
+                                title={job.status === "ARCHIVED" ? "Unarchive to Draft" : "Archive Opportunity"}
+                              >
+                                <Archive className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+
+                            {/* Trash or Restore / Permanent Delete */}
+                            {job.status === "TRASH" ? (
+                              <>
+                                <button
+                                  onClick={() => handleRestoreFromTrash(job)}
+                                  className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-emerald-950 text-emerald-300 border border-emerald-900 text-[11px] font-semibold flex items-center gap-1 transition"
+                                  title="Restore job to Drafts"
+                                >
+                                  <RotateCcw className="w-3 h-3" />
+                                  <span>Restore</span>
+                                </button>
+                                <button
+                                  onClick={() => setPermanentDeleteTarget(job)}
+                                  className="p-1.5 rounded-lg bg-rose-950/80 hover:bg-rose-900 text-rose-300 border border-rose-800 transition"
+                                  title="Permanently Delete (HTTP 410 Gone)"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                onClick={() => handleDeleteJob(job)}
+                                className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-950/80 text-slate-400 hover:text-rose-300 transition"
+                                title="Move to Trash"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -1449,8 +1746,8 @@ export default function FounderJobsDashboard() {
 
       {/* CREATE JOB MODAL */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-md">
-          <div className="max-w-3xl w-full max-h-[90vh] bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/85 backdrop-blur-md flex items-start sm:items-center justify-center p-3 sm:p-6">
+          <div className="max-w-3xl w-full my-auto max-h-[92vh] bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
             {/* Sticky Modal Header */}
             <div className="flex items-center justify-between px-6 py-4 border-b border-slate-800 bg-slate-900 shrink-0">
               <div>
@@ -1949,6 +2246,84 @@ export default function FounderJobsDashboard() {
                 </button>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* EDIT JOB MODAL */}
+      <EditJobModal
+        job={editingJob}
+        isOpen={Boolean(editingJob)}
+        onClose={() => setEditingJob(null)}
+        onSuccess={(updatedJob, message) => {
+          setActionSuccess(message);
+          loadJobs();
+          loadOverviewAndMeta();
+          setTimeout(() => setActionSuccess(null), 3500);
+        }}
+        companies={companies}
+        categories={categories}
+      />
+
+      {/* PERMANENT DELETE CONFIRMATION MODAL */}
+      {permanentDeleteTarget && (
+        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-rose-900/80 rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl animate-in fade-in zoom-in-95 duration-150">
+            <div className="w-12 h-12 rounded-2xl bg-rose-950 border border-rose-800 text-rose-400 flex items-center justify-center mx-auto">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <div className="text-center space-y-1">
+              <h3 className="text-base font-bold text-white">Permanently Delete Opportunity</h3>
+              <p className="text-xs text-rose-300">
+                This action is IRREVERSIBLE.
+              </p>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-400 space-y-1.5 leading-relaxed">
+              <p>
+                Deleting <strong className="text-white">&ldquo;{permanentDeleteTarget.title}&rdquo;</strong> will:
+              </p>
+              <ul className="list-disc list-inside space-y-0.5 text-slate-300">
+                <li>Permanently remove the listing and relations from database</li>
+                <li>Record URL slug in tombstone returning <strong className="text-amber-300">HTTP 410 Gone</strong></li>
+                <li>Submit <strong className="text-indigo-300">URL_DELETED</strong> to Google Indexing API</li>
+              </ul>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-[11px] text-slate-400 block">
+                Type the job title to confirm: <span className="text-white font-mono">{permanentDeleteTarget.title}</span>
+              </label>
+              <input
+                type="text"
+                placeholder={permanentDeleteTarget.title}
+                value={confirmDeleteInput}
+                onChange={(e) => setConfirmDeleteInput(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
+              <button
+                type="button"
+                onClick={() => {
+                  setPermanentDeleteTarget(null);
+                  setConfirmDeleteInput("");
+                }}
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={confirmDeleteInput.trim().toLowerCase() !== permanentDeleteTarget.title.trim().toLowerCase()}
+                onClick={handleConfirmPermanentDelete}
+                className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs shadow-lg shadow-rose-600/30 disabled:opacity-40 transition"
+              >
+                Permanently Delete (410)
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { FounderAuthorizationService } from "@/lib/auth/founderAuthorization";
 import { db } from "@/lib/db";
+import { GoogleIndexingService } from "@/lib/services/googleIndexingService";
 
 export const runtime = "nodejs";
 
@@ -9,6 +10,15 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const founder = await FounderAuthorizationService.assertFounder(req);
     const { id } = await params;
     const body = await req.json();
+
+    const existingJob = await db.job.findUnique({
+      where: { id },
+      include: { company: true },
+    });
+
+    if (!existingJob) {
+      return NextResponse.json({ error: "Job opportunity not found." }, { status: 404 });
+    }
 
     const updateData: any = {};
     if (body.title !== undefined) updateData.title = body.title.trim();
@@ -20,17 +30,89 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (body.workMode !== undefined) updateData.workMode = body.workMode;
     if (body.employmentType !== undefined) updateData.employmentType = body.employmentType;
     if (body.experienceLevel !== undefined) updateData.experienceLevel = body.experienceLevel;
+    if (body.experienceRequirement !== undefined) updateData.experienceRequirement = body.experienceRequirement;
     if (body.salaryRange !== undefined) updateData.salaryRange = body.salaryRange;
+    if (body.salaryCurrency !== undefined) updateData.salaryCurrency = body.salaryCurrency;
+    if (body.applicationType !== undefined) updateData.applicationType = body.applicationType;
     if (body.applicationUrl !== undefined) updateData.applicationUrl = body.applicationUrl;
+    if (body.aboutRole !== undefined) updateData.aboutRole = body.aboutRole;
+    if (body.responsibilities !== undefined) {
+      updateData.responsibilities = Array.isArray(body.responsibilities)
+        ? JSON.stringify(body.responsibilities)
+        : body.responsibilities;
+    }
+    if (body.requiredSkills !== undefined) {
+      updateData.requiredSkills = Array.isArray(body.requiredSkills)
+        ? JSON.stringify(body.requiredSkills)
+        : body.requiredSkills;
+    }
+    if (body.requiredQualifications !== undefined) {
+      updateData.requiredQualifications = Array.isArray(body.requiredQualifications)
+        ? JSON.stringify(body.requiredQualifications)
+        : body.requiredQualifications;
+    }
+    if (body.preferredQualifications !== undefined) {
+      updateData.preferredQualifications = Array.isArray(body.preferredQualifications)
+        ? JSON.stringify(body.preferredQualifications)
+        : body.preferredQualifications;
+    }
+    if (body.benefits !== undefined) {
+      updateData.benefits = Array.isArray(body.benefits)
+        ? JSON.stringify(body.benefits)
+        : body.benefits;
+    }
     if (body.applicationDeadline !== undefined) {
       updateData.applicationDeadline = body.applicationDeadline ? new Date(body.applicationDeadline) : null;
     }
-    if (body.lastVerifiedAt !== undefined) updateData.lastVerifiedAt = new Date();
+    if (body.lastVerifiedAt !== undefined) {
+      updateData.lastVerifiedAt = new Date();
+    }
+
+    // Slug management: check if slug changed
+    let slugChanged = false;
+    let oldSlug = existingJob.slug;
+    if (body.slug && body.slug.trim() && body.slug.trim() !== existingJob.slug) {
+      const sanitizedSlug = body.slug.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/(^-|-$)/g, "");
+      const conflicting = await db.job.findUnique({ where: { slug: sanitizedSlug } });
+      if (conflicting && conflicting.id !== id) {
+        return NextResponse.json({ error: "The requested URL slug is already in use by another job." }, { status: 400 });
+      }
+
+      updateData.slug = sanitizedSlug;
+      slugChanged = true;
+
+      // Create permanent 301 redirect entry in JobSlugRedirect
+      await db.jobSlugRedirect.upsert({
+        where: { fromSlug: oldSlug },
+        create: {
+          fromSlug: oldSlug,
+          toSlug: sanitizedSlug,
+        },
+        update: {
+          toSlug: sanitizedSlug,
+        },
+      }).catch(() => {});
+    }
 
     const job = await db.job.update({
       where: { id },
       data: updateData,
     });
+
+    // Google Indexing API synchronization
+    const effectiveStatus = updateData.status || existingJob.status;
+    const finalSlug = updateData.slug || existingJob.slug;
+
+    if (effectiveStatus === "PUBLISHED") {
+      // If slug changed, delete old URL and publish new URL
+      if (slugChanged) {
+        GoogleIndexingService.notifyJobDeleted(oldSlug).catch(() => {});
+      }
+      GoogleIndexingService.notifyJobUpdated(finalSlug).catch(() => {});
+    } else if (existingJob.status === "PUBLISHED" && effectiveStatus !== "PUBLISHED") {
+      // Job unpublished / archived / moved to trash
+      GoogleIndexingService.notifyJobDeleted(oldSlug).catch(() => {});
+    }
 
     await db.adminAuditLog.create({
       data: {
@@ -39,7 +121,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         action: "UPDATE_JOB",
         targetType: "JOB",
         targetId: id,
-        metadata: JSON.stringify(updateData),
+        metadata: JSON.stringify({ updateData, slugChanged, oldSlug }),
       },
     });
 
@@ -54,21 +136,90 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   try {
     const founder = await FounderAuthorizationService.assertFounder(req);
     const { id } = await params;
+    const { searchParams } = new URL(req.url);
+    const mode = searchParams.get("mode") || "trash"; // "trash" (soft delete) or "permanent"
 
-    await db.job.delete({ where: { id } });
-
-    await db.adminAuditLog.create({
-      data: {
-        adminUserId: founder.userId,
-        adminEmail: founder.email,
-        action: "DELETE_JOB",
-        targetType: "JOB",
-        targetId: id,
-        metadata: JSON.stringify({ deletedAt: new Date().toISOString() }),
-      },
+    const job = await db.job.findUnique({
+      where: { id },
+      select: { id: true, slug: true, title: true, status: true },
     });
 
-    return NextResponse.json({ success: true, message: "Job deleted successfully" });
+    if (!job) {
+      return NextResponse.json({ error: "Job opportunity not found." }, { status: 404 });
+    }
+
+    if (mode === "permanent") {
+      // 1. Record 410 Gone tombstone in DeletedJobSlug
+      await db.deletedJobSlug
+        .upsert({
+          where: { slug: job.slug },
+          create: {
+            slug: job.slug,
+            jobTitle: job.title,
+            reason: "PERMANENTLY_REMOVED",
+          },
+          update: {
+            deletedAt: new Date(),
+          },
+        })
+        .catch(() => {});
+
+      // 2. Clean up relations
+      await db.jobView.deleteMany({ where: { jobId: id } }).catch(() => {});
+      await db.savedJob.deleteMany({ where: { jobId: id } }).catch(() => {});
+      await db.jobApplication.deleteMany({ where: { jobId: id } }).catch(() => {});
+      await db.jobReport.deleteMany({ where: { jobId: id } }).catch(() => {});
+
+      // 3. Delete job record
+      await db.job.delete({ where: { id } });
+
+      // 4. Notify Google Indexing API of permanent removal
+      GoogleIndexingService.notifyJobDeleted(job.slug).catch(() => {});
+
+      await db.adminAuditLog.create({
+        data: {
+          adminUserId: founder.userId,
+          adminEmail: founder.email,
+          action: "PERMANENT_DELETE_JOB",
+          targetType: "JOB",
+          targetId: id,
+          metadata: JSON.stringify({ slug: job.slug, title: job.title }),
+        },
+      });
+
+      return NextResponse.json({
+        success: true,
+        mode: "permanent",
+        message: "Job permanently removed with 410 tombstone recorded and Google de-indexing submitted.",
+      });
+    } else {
+      // Soft Delete: Move to Trash
+      const updated = await db.job.update({
+        where: { id },
+        data: { status: "TRASH" },
+      });
+
+      // Submit URL_DELETED to remove from Google index while in trash
+      GoogleIndexingService.notifyJobDeleted(job.slug).catch(() => {});
+
+      await db.adminAuditLog.create({
+        data: {
+          adminUserId: founder.userId,
+          adminEmail: founder.email,
+          action: "TRASH_JOB",
+          targetType: "JOB",
+          targetId: id,
+          metadata: JSON.stringify({ slug: job.slug }),
+        },
+      });
+
+      return NextResponse.json({
+        success: true,
+        mode: "trash",
+        job: updated,
+        message: "Job moved to Trash. It can be restored at any time.",
+      });
+    }
   } catch (error: any) {
     const status = error.statusCode || 500;
     return NextResponse.json({ error: error.message || "Failed to delete job" }, { status });

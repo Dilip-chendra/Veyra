@@ -478,6 +478,25 @@ const DDL_STATEMENTS = [
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "EmailUnsubscribe_email_key" ON "EmailUnsubscribe"("email")`,
+
+  // Job Redirects & 410 Tombstones
+  `CREATE TABLE IF NOT EXISTS "JobSlugRedirect" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "fromSlug" TEXT NOT NULL,
+    "toSlug" TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "JobSlugRedirect_fromSlug_key" ON "JobSlugRedirect"("fromSlug")`,
+  `CREATE INDEX IF NOT EXISTS "JobSlugRedirect_fromSlug_idx" ON "JobSlugRedirect"("fromSlug")`,
+  `CREATE TABLE IF NOT EXISTS "DeletedJobSlug" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "slug" TEXT NOT NULL,
+    "jobTitle" TEXT NOT NULL,
+    "reason" TEXT NOT NULL DEFAULT 'PERMANENTLY_REMOVED',
+    "deletedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "DeletedJobSlug_slug_key" ON "DeletedJobSlug"("slug")`,
+  `CREATE INDEX IF NOT EXISTS "DeletedJobSlug_slug_idx" ON "DeletedJobSlug"("slug")`,
 ];
 
 /**

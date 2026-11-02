@@ -554,8 +554,8 @@ To unsubscribe: ${unsubscribeUrl}
     isTest?: boolean;
   }): Promise<SendResult> {
     const { to, firstName, appUrl, trackingEnabled, isTest } = params;
-    const apiKey = process.env.RESEND_API_KEY?.trim();
-    const fromAddress = process.env.EMAIL_FROM?.trim() || "Veyrai <updates@veyrai.world>";
+    const apiKey = (process.env.RESEND_API_KEY || "").trim().replace(/^["']|["']$/g, "");
+    const fromAddress = (process.env.EMAIL_FROM || "Veyrai <updates@veyrai.world>").trim().replace(/^["']|["']$/g, "");
 
     const html = this.renderHtml({ firstName, email: to, appUrl, trackingEnabled: !isTest && trackingEnabled });
     const text = this.renderText({ firstName, email: to, appUrl });
@@ -590,9 +590,10 @@ To unsubscribe: ${unsubscribeUrl}
         return { success: true, messageId: data.id, status: res.status };
       }
 
-      // If custom domain is not yet verified on Resend, fallback to Resend sandbox sender
-      if ((res.status === 403 || res.status === 422) && fromAddress !== "Veyrai <onboarding@resend.dev>") {
-        console.warn(`[EmailCampaignService] Resend rejected custom sender ${fromAddress} (HTTP ${res.status}). Retrying via sandbox sender (onboarding@resend.dev)...`);
+      // If custom sender is rejected with 403 / 422 and recipient is founder, retry via sandbox
+      const isFounderRecipient = to.toLowerCase().trim() === "dilip.madagari@gmail.com";
+      if ((res.status === 403 || res.status === 422) && isFounderRecipient && fromAddress !== "Veyrai <onboarding@resend.dev>") {
+        console.warn(`[EmailCampaignService] Resend rejected custom sender for founder test (HTTP ${res.status}). Retrying via sandbox sender (onboarding@resend.dev)...`);
         const fallbackRes = await fetch("https://api.resend.com/emails", {
           method: "POST",
           headers: {
@@ -730,90 +731,89 @@ To unsubscribe: ${unsubscribeUrl}
 
     console.log(`[EmailCampaignService] Beginning bulk send for ${eligible.length} eligible recipients...`);
 
-    for (let i = 0; i < eligible.length; i++) {
-      const recipient = eligible[i];
+    const CHUNK_SIZE = 5;
+    for (let c = 0; c < eligible.length; c += CHUNK_SIZE) {
+      const chunk = eligible.slice(c, c + CHUNK_SIZE);
 
-      // Check existing message ledger entry for idempotency
-      const existingMessage = await db.emailCampaignMessage.findUnique({
-        where: {
-          campaignId_userId: {
-            campaignId: campaign.id,
-            userId: recipient.userId,
-          },
-        },
-      });
+      await Promise.all(
+        chunk.map(async (recipient) => {
+          // Check existing message ledger entry for idempotency
+          const existingMessage = await db.emailCampaignMessage.findUnique({
+            where: {
+              campaignId_userId: {
+                campaignId: campaign.id,
+                userId: recipient.userId,
+              },
+            },
+          });
 
-      if (existingMessage && existingMessage.status === "SENT") {
-        // Already successfully sent, skip!
-        continue;
-      }
+          if (existingMessage && existingMessage.status === "SENT") {
+            return;
+          }
 
-      // Upsert ledger record as PENDING
-      const ledgerEntry = await db.emailCampaignMessage.upsert({
-        where: {
-          campaignId_userId: {
-            campaignId: campaign.id,
-            userId: recipient.userId,
-          },
-        },
-        create: {
-          campaignId: campaign.id,
-          userId: recipient.userId,
-          recipientEmail: recipient.email,
-          recipientName: recipient.name,
-          status: "PENDING",
-          attempts: 1,
-        },
-        update: {
-          attempts: { increment: 1 },
-        },
-      });
+          // Upsert ledger record as PENDING
+          const ledgerEntry = await db.emailCampaignMessage.upsert({
+            where: {
+              campaignId_userId: {
+                campaignId: campaign.id,
+                userId: recipient.userId,
+              },
+            },
+            create: {
+              campaignId: campaign.id,
+              userId: recipient.userId,
+              recipientEmail: recipient.email,
+              recipientName: recipient.name,
+              status: "PENDING",
+              attempts: 1,
+            },
+            update: {
+              attempts: { increment: 1 },
+            },
+          });
 
-      // Dispatch email
-      const result = await this.sendSingleEmail({
-        to: recipient.email,
-        firstName: recipient.firstName,
-        appUrl,
-        trackingEnabled: true,
-        isTest: false,
-      });
+          // Dispatch email
+          const result = await this.sendSingleEmail({
+            to: recipient.email,
+            firstName: recipient.firstName,
+            appUrl,
+            trackingEnabled: true,
+            isTest: false,
+          });
 
-      if (result.success) {
-        sentCount++;
-        await db.emailCampaignMessage.update({
-          where: { id: ledgerEntry.id },
-          data: {
-            status: "SENT",
-            resendMessageId: result.messageId,
-            sentAt: new Date(),
-            error: null,
-          },
-        });
-      } else {
-        failedCount++;
-        await db.emailCampaignMessage.update({
-          where: { id: ledgerEntry.id },
-          data: {
-            status: "FAILED",
-            error: result.error?.substring(0, 500) || "Unknown delivery error",
-          },
-        });
-        console.warn(`[EmailCampaignService] Send failed for ${recipient.email}: ${result.error}`);
-      }
+          if (result.success) {
+            sentCount++;
+            await db.emailCampaignMessage.update({
+              where: { id: ledgerEntry.id },
+              data: {
+                status: "SENT",
+                resendMessageId: result.messageId,
+                sentAt: new Date(),
+                error: null,
+              },
+            });
+          } else {
+            failedCount++;
+            await db.emailCampaignMessage.update({
+              where: { id: ledgerEntry.id },
+              data: {
+                status: "FAILED",
+                error: result.error?.substring(0, 500) || "Unknown delivery error",
+              },
+            });
+            console.warn(`[EmailCampaignService] Send failed for ${recipient.email}: ${result.error}`);
+          }
+        })
+      );
 
-      // Update aggregate counters periodically every 10 sends or on completion
-      if ((i + 1) % 10 === 0 || i === eligible.length - 1) {
-        await db.emailCampaign.update({
-          where: { id: campaign.id },
-          data: {
-            sentCount,
-            failedCount,
-          },
-        });
-      }
+      // Periodically persist progress counters
+      await db.emailCampaign.update({
+        where: { id: campaign.id },
+        data: { sentCount, failedCount },
+      }).catch(() => {});
 
-      // Rate limit delay (250ms interval)
-      if (i < eligible.length - 1) {
+      // Rate limit delay between concurrent batches
+      if (c + CHUNK_SIZE < eligible.length) {
         await new Promise((resolve) => setTimeout(resolve, batchDelayMs));
       }
     }

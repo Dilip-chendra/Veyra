@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { FounderAuthorizationService } from "@/lib/auth/founderAuthorization";
 import { JobService } from "@/lib/services/jobService";
+import { GoogleIndexingService } from "@/lib/services/googleIndexingService";
 import { db } from "@/lib/db";
 
 export const runtime = "nodejs";
@@ -92,6 +93,11 @@ export async function POST(req: NextRequest) {
         metadata: JSON.stringify({ title: job.title, slug: job.slug, company: company.name }),
       },
     });
+
+    // Notify Google Indexing API if published
+    if (job.status === "PUBLISHED") {
+      GoogleIndexingService.notifyJobUpdated(job.slug).catch(() => {});
+    }
 
     return NextResponse.json({ success: true, job });
   } catch (error: any) {

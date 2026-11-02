@@ -531,6 +531,8 @@ export class JobService {
     const where: Prisma.JobWhereInput = {};
     if (params.status && params.status !== "ALL") {
       where.status = params.status;
+    } else {
+      where.status = { not: "TRASH" };
     }
     if (params.search && params.search.trim()) {
       const q = params.search.trim();
@@ -561,10 +563,12 @@ export class JobService {
         },
       }),
       Promise.all([
-        db.job.count(),
+        db.job.count({ where: { status: { not: "TRASH" } } }),
         db.job.count({ where: { status: "PUBLISHED" } }),
         db.job.count({ where: { status: "DRAFT" } }),
         db.job.count({ where: { status: "EXPIRED" } }),
+        db.job.count({ where: { status: "ARCHIVED" } }),
+        db.job.count({ where: { status: "TRASH" } }),
         db.jobSubmission.count({ where: { status: "PENDING" } }),
         db.jobReport.count({ where: { status: "PENDING" } }),
       ]),
@@ -581,8 +585,10 @@ export class JobService {
         publishedJobs: statusCounts[1],
         draftJobs: statusCounts[2],
         expiredJobs: statusCounts[3],
-        pendingSubmissions: statusCounts[4],
-        pendingReports: statusCounts[5],
+        archivedJobs: statusCounts[4],
+        trashJobs: statusCounts[5],
+        pendingSubmissions: statusCounts[6],
+        pendingReports: statusCounts[7],
       },
     };
   }

@@ -1372,6 +1372,25 @@ model EmailUnsubscribe {
   @@index([email])
 }
 
+model JobSlugRedirect {
+  id        String   @id @default(cuid())
+  fromSlug  String   @unique
+  toSlug    String
+  createdAt DateTime @default(now())
+
+  @@index([fromSlug])
+}
+
+model DeletedJobSlug {
+  id        String   @id @default(cuid())
+  slug      String   @unique
+  jobTitle  String
+  reason    String   @default("PERMANENTLY_REMOVED") // PERMANENTLY_REMOVED, EXPIRED
+  deletedAt DateTime @default(now())
+
+  @@index([slug])
+}
+
 
 
 

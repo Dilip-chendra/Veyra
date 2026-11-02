@@ -554,13 +554,35 @@ export default function AdminCampaignsPage() {
               </button>
 
               {bulkStatus && (
-                <div className="p-3 rounded-xl bg-slate-900 border border-slate-800 text-xs space-y-1">
-                  <div className="font-bold text-white">Bulk Dispatch Summary:</div>
-                  <div className="text-emerald-400">Sent: {bulkStatus.sentCount}</div>
-                  <div className={bulkStatus.failedCount > 0 ? "text-red-400 font-bold" : "text-slate-400"}>
-                    Failed: {bulkStatus.failedCount}
+                <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 text-xs space-y-2">
+                  <div className="font-bold text-white flex items-center justify-between">
+                    <span>Bulk Dispatch Summary:</span>
+                    <span className={bulkStatus.sentCount > 0 ? "text-emerald-400" : "text-slate-400"}>
+                      {bulkStatus.sentCount}/{bulkStatus.totalEligible} Delivered
+                    </span>
                   </div>
-                  <div className="text-slate-300">Total eligible: {bulkStatus.totalEligible}</div>
+                  <div className="text-emerald-400 flex items-center justify-between">
+                    <span>Successfully Sent:</span>
+                    <span className="font-bold">{bulkStatus.sentCount}</span>
+                  </div>
+                  <div className={`${bulkStatus.failedCount > 0 ? "text-red-400 font-bold" : "text-slate-400"} flex items-center justify-between`}>
+                    <span>Failed Deliveries:</span>
+                    <span>{bulkStatus.failedCount}</span>
+                  </div>
+                  <div className="text-slate-300 flex items-center justify-between border-t border-slate-800 pt-1.5">
+                    <span>Total Eligible:</span>
+                    <span>{bulkStatus.totalEligible}</span>
+                  </div>
+                  {bulkStatus.failedCount > 0 && (
+                    <button
+                      onClick={handleResetCampaign}
+                      disabled={resetting}
+                      className="mt-2 w-full py-2.5 px-3 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-semibold flex items-center justify-center gap-1.5 transition text-xs shadow-md shadow-amber-600/20"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>{resetting ? "Resetting State..." : "Reset & Retry Failed Deliveries"}</span>
+                    </button>
+                  )}
                 </div>
               )}
             </div>

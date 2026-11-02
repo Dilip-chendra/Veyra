@@ -1,29 +1,62 @@
 import React from "react";
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { JobService } from "@/lib/services/jobService";
 import { getSession } from "@/lib/auth";
+import { db } from "@/lib/db";
 import { JobDetailView } from "@/components/jobs/JobDetailView";
+import { JobTombstoneView } from "@/components/jobs/JobTombstoneView";
 
 export const revalidate = 60; // Revalidate every minute
 
 export async function generateMetadata(props: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await props.params;
+
+  // Check 1: Redirects
+  const redirectRecord = await db.jobSlugRedirect
+    .findUnique({ where: { fromSlug: slug } })
+    .catch(() => null);
+
+  if (redirectRecord) {
+    redirect(`/jobs/${redirectRecord.toSlug}`);
+  }
+
+  // Check 2: Tombstone
+  const tombstone = await db.deletedJobSlug
+    .findUnique({ where: { slug } })
+    .catch(() => null);
+
+  if (tombstone) {
+    return {
+      title: `Opportunity Closed: ${tombstone.jobTitle} | Veyrai Jobs`,
+      description: "This job opportunity has been closed and removed from Veyrai Jobs.",
+      robots: { index: false, follow: false },
+    };
+  }
+
   const data = await JobService.getJobBySlug(slug);
   if (!data?.job) {
     return {
-      title: "Job Listing | Veyrai Jobs",
+      title: "Job Listing | Veyrai Jobs & Internships",
       description: "Discover tech opportunities and internships on Veyrai Jobs.",
+      robots: { index: false, follow: true },
     };
   }
 
   const { job } = data;
-  const title = `${job.title} at ${job.company.name} | Veyrai Jobs`;
+  const isExpired =
+    job.status !== "PUBLISHED" ||
+    Boolean(job.applicationDeadline && new Date(job.applicationDeadline) < new Date());
+
+  const title = `${job.title} at ${job.company.name} | Veyrai Jobs & Internships`;
   const description = `${job.title} opening at ${job.company.name} in ${job.location}. ${job.experienceRequirement || job.experienceLevel}. Read full job description and prepare with AI.`;
 
   return {
     title,
     description,
+    robots: isExpired
+      ? { index: false, follow: true } // De-index expired jobs cleanly per Google recommendations
+      : { index: true, follow: true },
     alternates: {
       canonical: `https://veyrai.world/jobs/${job.slug}`,
     },
@@ -54,6 +87,33 @@ export async function generateMetadata(props: { params: Promise<{ slug: string }
 
 export default async function JobDetailPage(props: { params: Promise<{ slug: string }> }) {
   const { slug } = await props.params;
+
+  // 1. Check permanent redirects (HTTP 301)
+  const redirectRecord = await db.jobSlugRedirect
+    .findUnique({ where: { fromSlug: slug } })
+    .catch(() => null);
+
+  if (redirectRecord) {
+    redirect(`/jobs/${redirectRecord.toSlug}`);
+  }
+
+  // 2. Check tombstones (HTTP 410 Gone)
+  const tombstone = await db.deletedJobSlug
+    .findUnique({ where: { slug } })
+    .catch(() => null);
+
+  if (tombstone) {
+    return (
+      <JobTombstoneView
+        slug={slug}
+        jobTitle={tombstone.jobTitle}
+        reason={tombstone.reason}
+        deletedAt={tombstone.deletedAt}
+      />
+    );
+  }
+
+  // 3. Fetch Job Data
   const [data, session] = await Promise.all([
     JobService.getJobBySlug(slug),
     getSession(),
@@ -65,114 +125,130 @@ export default async function JobDetailPage(props: { params: Promise<{ slug: str
 
   const { job } = data;
 
+  const isExpired =
+    job.status !== "PUBLISHED" ||
+    Boolean(job.applicationDeadline && new Date(job.applicationDeadline) < new Date());
+
   // Google JobPosting Structured Data (JSON-LD)
-  let skillsArray: string[] = [];
-  try {
-    skillsArray = JSON.parse(job.requiredSkills || "[]");
-  } catch {}
+  // Per Google Search Central:
+  // - NEVER output JobPosting structured data if the job is expired, filled, or unpublished.
+  // - validThrough MUST only use genuine employer application deadlines; no automatic 90-day expiry.
+  // - directApply MUST only be true if application happens on-platform (DIRECT_VEYRAI).
+  let jobPostingJsonLd: any = null;
 
-  // Resolve valid logo URL (avoid prepending domain to full URLs or data URIs)
-  let orgLogo: string = "https://veyrai.world/logo.png";
-  if (job.company.logoUrl) {
-    if (job.company.logoUrl.startsWith("http")) {
-      orgLogo = job.company.logoUrl;
-    } else if (job.company.logoUrl.startsWith("/")) {
-      orgLogo = `https://veyrai.world${job.company.logoUrl}`;
-    }
-  }
+  if (!isExpired) {
+    let skillsArray: string[] = [];
+    try {
+      skillsArray = JSON.parse(job.requiredSkills || "[]");
+    } catch {}
 
-  // Calculate validThrough (default to 90 days from datePosted if no explicit deadline)
-  const datePosted = job.createdAt ? new Date(job.createdAt) : new Date();
-  const validThrough = job.applicationDeadline
-    ? new Date(job.applicationDeadline).toISOString()
-    : new Date(datePosted.getTime() + 90 * 24 * 60 * 60 * 1000).toISOString();
-
-  // Normalize employmentType according to schema.org
-  const employmentTypeMap: Record<string, string> = {
-    FULL_TIME: "FULL_TIME",
-    INTERNSHIP: "INTERN",
-    PART_TIME: "PART_TIME",
-    CONTRACT: "CONTRACTOR",
-  };
-  const schemaEmploymentType = employmentTypeMap[job.employmentType] || "FULL_TIME";
-
-  // Parse salary if available
-  let baseSalarySchema: any = undefined;
-  if (job.salaryRange) {
-    const isMonthly = /month/i.test(job.salaryRange);
-    const numbers = job.salaryRange.match(/[\d,]+/g);
-    if (numbers && numbers.length > 0) {
-      const cleanNums = numbers
-        .map((n) => parseInt(n.replace(/,/g, ""), 10))
-        .filter((n) => !isNaN(n) && n > 0);
-      if (cleanNums.length === 1) {
-        baseSalarySchema = {
-          "@type": "MonetaryAmount",
-          currency: job.salaryCurrency || "INR",
-          value: {
-            "@type": "QuantitativeValue",
-            value: cleanNums[0],
-            unitText: isMonthly ? "MONTH" : "YEAR",
-          },
-        };
-      } else if (cleanNums.length >= 2) {
-        baseSalarySchema = {
-          "@type": "MonetaryAmount",
-          currency: job.salaryCurrency || "INR",
-          value: {
-            "@type": "QuantitativeValue",
-            minValue: Math.min(cleanNums[0], cleanNums[1]),
-            maxValue: Math.max(cleanNums[0], cleanNums[1]),
-            unitText: isMonthly ? "MONTH" : "YEAR",
-          },
-        };
+    // Resolve valid logo URL (avoid prepending domain to full URLs or data URIs)
+    let orgLogo: string = "https://veyrai.world/logo.png";
+    if (job.company.logoUrl) {
+      if (job.company.logoUrl.startsWith("http") || job.company.logoUrl.startsWith("data:")) {
+        orgLogo = job.company.logoUrl;
+      } else if (job.company.logoUrl.startsWith("/")) {
+        orgLogo = `https://veyrai.world${job.company.logoUrl}`;
       }
     }
-  }
 
-  const jobPostingJsonLd = {
-    "@context": "https://schema.org",
-    "@type": "JobPosting",
-    title: job.title,
-    description: job.aboutRole || `${job.title} opening at ${job.company.name}`,
-    datePosted: datePosted.toISOString(),
-    validThrough,
-    employmentType: schemaEmploymentType,
-    hiringOrganization: {
-      "@type": "Organization",
-      name: job.company.name,
-      sameAs: job.company.websiteUrl || undefined,
-      logo: orgLogo,
-    },
-    identifier: {
-      "@type": "PropertyValue",
-      name: job.company.name,
-      value: job.id,
-    },
-    jobLocation:
-      job.workMode === "REMOTE"
-        ? {
-            "@type": "Place",
-            address: {
-              "@type": "PostalAddress",
-              addressCountry: "IN",
+    const datePosted = job.createdAt ? new Date(job.createdAt) : new Date();
+
+    // Use actual application deadline ONLY (do not invent 90-day expiry)
+    const validThrough = job.applicationDeadline
+      ? new Date(job.applicationDeadline).toISOString()
+      : undefined;
+
+    // Normalize employmentType according to schema.org
+    const employmentTypeMap: Record<string, string> = {
+      FULL_TIME: "FULL_TIME",
+      INTERNSHIP: "INTERN",
+      PART_TIME: "PART_TIME",
+      CONTRACT: "CONTRACTOR",
+    };
+    const schemaEmploymentType = employmentTypeMap[job.employmentType] || "FULL_TIME";
+
+    // Parse salary if available
+    let baseSalarySchema: any = undefined;
+    if (job.salaryRange) {
+      const isMonthly = /month/i.test(job.salaryRange);
+      const numbers = job.salaryRange.match(/[\d,]+/g);
+      if (numbers && numbers.length > 0) {
+        const cleanNums = numbers
+          .map((n) => parseInt(n.replace(/,/g, ""), 10))
+          .filter((n) => !isNaN(n) && n > 0);
+        if (cleanNums.length === 1) {
+          baseSalarySchema = {
+            "@type": "MonetaryAmount",
+            currency: job.salaryCurrency || "INR",
+            value: {
+              "@type": "QuantitativeValue",
+              value: cleanNums[0],
+              unitText: isMonthly ? "MONTH" : "YEAR",
             },
-          }
-        : {
-            "@type": "Place",
-            address: {
-              "@type": "PostalAddress",
-              addressLocality: job.location,
-              addressCountry: "IN",
+          };
+        } else if (cleanNums.length >= 2) {
+          baseSalarySchema = {
+            "@type": "MonetaryAmount",
+            currency: job.salaryCurrency || "INR",
+            value: {
+              "@type": "QuantitativeValue",
+              minValue: Math.min(cleanNums[0], cleanNums[1]),
+              maxValue: Math.max(cleanNums[0], cleanNums[1]),
+              unitText: isMonthly ? "MONTH" : "YEAR",
             },
-          },
-    applicantLocationRequirements:
-      job.workMode === "REMOTE" ? { "@type": "Country", name: "India" } : undefined,
-    jobLocationType: job.workMode === "REMOTE" ? "TELECOMMUTE" : undefined,
-    directApply: true,
-    baseSalary: baseSalarySchema,
-    skills: skillsArray.length > 0 ? skillsArray.join(", ") : undefined,
-  };
+          };
+        }
+      }
+    }
+
+    // directApply: only true if application flow happens on-platform
+    const directApply = job.applicationType === "DIRECT_VEYRAI";
+
+    jobPostingJsonLd = {
+      "@context": "https://schema.org",
+      "@type": "JobPosting",
+      title: job.title,
+      description: job.aboutRole || `${job.title} opening at ${job.company.name}`,
+      datePosted: datePosted.toISOString(),
+      ...(validThrough ? { validThrough } : {}),
+      employmentType: schemaEmploymentType,
+      hiringOrganization: {
+        "@type": "Organization",
+        name: job.company.name,
+        sameAs: job.company.websiteUrl || undefined,
+        logo: orgLogo,
+      },
+      identifier: {
+        "@type": "PropertyValue",
+        name: job.company.name,
+        value: job.id,
+      },
+      jobLocation:
+        job.workMode === "REMOTE"
+          ? {
+              "@type": "Place",
+              address: {
+                "@type": "PostalAddress",
+                addressCountry: "IN",
+              },
+            }
+          : {
+              "@type": "Place",
+              address: {
+                "@type": "PostalAddress",
+                addressLocality: job.location,
+                addressCountry: "IN",
+              },
+            },
+      applicantLocationRequirements:
+        job.workMode === "REMOTE" ? { "@type": "Country", name: "India" } : undefined,
+      jobLocationType: job.workMode === "REMOTE" ? "TELECOMMUTE" : undefined,
+      ...(directApply ? { directApply: true } : {}),
+      baseSalary: baseSalarySchema,
+      skills: skillsArray.length > 0 ? skillsArray.join(", ") : undefined,
+    };
+  }
 
   const breadcrumbsJsonLd = {
     "@context": "https://schema.org",
@@ -207,10 +283,12 @@ export default async function JobDetailPage(props: { params: Promise<{ slug: str
 
   return (
     <>
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jobPostingJsonLd) }}
-      />
+      {jobPostingJsonLd && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(jobPostingJsonLd) }}
+        />
+      )}
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbsJsonLd) }}
