@@ -22,6 +22,11 @@ import {
   Crown,
   ShieldAlert,
   Share2,
+  Briefcase,
+  Bookmark,
+  Gift,
+  ExternalLink,
+  CheckCircle2,
 } from "lucide-react";
 import { GithubIcon } from "@/components/ui/GithubIcon";
 import { InterviewPaywallModal } from "@/components/billing/InterviewPaywallModal";
@@ -32,6 +37,11 @@ export default function DashboardPage() {
   const [interviews, setInterviews] = useState<any[]>([]);
   const [entitlements, setEntitlements] = useState<any>(null);
   const [paymentOrders, setPaymentOrders] = useState<any[]>([]);
+  const [careerData, setCareerData] = useState<{
+    savedJobs: any[];
+    applications: any[];
+    recommendedJobs: any[];
+  } | null>(null);
   const [isPaywallOpen, setIsPaywallOpen] = useState(false);
   const [loading, setLoading] = useState(true);
 
@@ -58,11 +68,13 @@ export default function DashboardPage() {
       fetch("/api/auth/session").then((r) => (r.ok ? r.json() : null)),
       fetch("/api/profile").then((r) => (r.ok ? r.json() : null)),
       fetch("/api/interviews/list").then((r) => (r.ok ? r.json() : { interviews: [] })),
+      fetch("/api/student/jobs").then((r) => (r.ok ? r.json() : null)),
     ])
-      .then(([sessionRes, profileRes, intRes]) => {
+      .then(([sessionRes, profileRes, intRes, careerRes]) => {
         if (sessionRes?.user) setSession(sessionRes.user);
         if (profileRes) setProfileData(profileRes);
         if (intRes?.interviews) setInterviews(intRes.interviews);
+        if (careerRes) setCareerData(careerRes);
       })
       .catch((err) => console.error(err))
       .finally(() => setLoading(false));
@@ -176,7 +188,28 @@ export default function DashboardPage() {
                 </h2>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <Link
+                  href="/admin/jobs"
+                  className="p-5 rounded-2xl bg-gradient-to-br from-emerald-950/90 to-slate-900 border border-emerald-850 hover:border-emerald-600 transition-all space-y-2 group shadow-xl shadow-emerald-950/40"
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <div className="p-2 rounded-xl bg-emerald-900/80 text-emerald-300">
+                        <Briefcase className="w-5 h-5 text-emerald-400" />
+                      </div>
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-emerald-400">
+                        Job Ecosystem
+                      </span>
+                    </div>
+                    <ArrowRight className="w-4 h-4 text-emerald-400 group-hover:translate-x-1 transition-transform" />
+                  </div>
+                  <div className="text-sm font-bold text-white">Veyrai Jobs Command Console</div>
+                  <p className="text-[11px] text-slate-300 leading-relaxed">
+                    Publish jobs, moderate recruiter submissions, monitor outbound CTR, and resolve reported links.
+                  </p>
+                </Link>
+
                 <Link
                   href="/admin/referrals"
                   className="p-5 rounded-2xl bg-gradient-to-br from-indigo-950/90 to-purple-950/70 border border-indigo-700 hover:border-indigo-500 transition-all space-y-2 group shadow-xl shadow-indigo-950/50"
@@ -344,6 +377,175 @@ export default function DashboardPage() {
               </Link>
             </div>
           )}
+
+          {/* Student Career Ecosystem: Job Tracker & Saved Jobs */}
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold text-slate-100 flex items-center gap-2">
+                <Briefcase className="w-4 h-4 text-emerald-400" />
+                <span>My Career & Job Applications</span>
+              </h2>
+              <Link
+                href="/jobs"
+                className="text-xs font-semibold text-indigo-400 hover:text-indigo-300 flex items-center gap-1 transition"
+              >
+                <span>Browse Jobs</span>
+                <ArrowRight className="w-3 h-3" />
+              </Link>
+            </div>
+
+            {/* Applications Tracker Card */}
+            <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-4 shadow-xl">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-xs font-bold text-white uppercase tracking-wider">Application Tracker</h3>
+                  <span className="px-2 py-0.5 rounded-full bg-slate-800 text-[10px] font-bold text-slate-300">
+                    {careerData?.applications?.length ?? 0}
+                  </span>
+                </div>
+                <Link href="/jobs" className="text-[11px] text-indigo-400 hover:underline">
+                  Find Opportunities
+                </Link>
+              </div>
+
+              {!careerData?.applications || careerData.applications.length === 0 ? (
+                <div className="p-4 rounded-2xl bg-slate-950 border border-slate-850 text-center space-y-2">
+                  <p className="text-xs text-slate-400">
+                    You haven&apos;t tracked any applications yet. Browse verified fresher and internship openings to get started.
+                  </p>
+                  <Link
+                    href="/jobs"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600/20 text-indigo-300 hover:bg-indigo-600/30 text-xs font-semibold transition"
+                  >
+                    <Briefcase className="w-3.5 h-3.5" />
+                    <span>Explore Verified Tech Jobs</span>
+                  </Link>
+                </div>
+              ) : (
+                <div className="space-y-2.5 max-h-64 overflow-y-auto pr-1">
+                  {careerData.applications.map((app: any) => (
+                    <div
+                      key={app.id}
+                      className="p-3.5 rounded-xl bg-slate-950 border border-slate-800/80 flex items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="font-semibold text-white truncate">{app.job.title}</div>
+                        <div className="text-[11px] text-indigo-400 flex items-center gap-1.5">
+                          <span>{app.job.company.name}</span>
+                          <span>•</span>
+                          <span className="text-slate-500 font-mono">
+                            Applied {new Date(app.appliedAt).toLocaleDateString()}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                            app.status === "OFFER"
+                              ? "bg-emerald-950 text-emerald-400 border border-emerald-800"
+                              : app.status === "INTERVIEW_SCHEDULED"
+                              ? "bg-indigo-950 text-indigo-300 border border-indigo-700"
+                              : app.status === "REJECTED"
+                              ? "bg-rose-950 text-rose-400 border border-rose-800"
+                              : "bg-amber-950/80 text-amber-300 border border-amber-800/80"
+                          }`}
+                        >
+                          {app.status.replace("_", " ")}
+                        </span>
+                        <Link
+                          href={`/jobs/${app.job.slug}`}
+                          className="p-1.5 rounded-lg bg-slate-850 hover:bg-slate-700 text-slate-300 transition"
+                          title="View Job"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </Link>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Saved Jobs Card */}
+            {careerData?.savedJobs && careerData.savedJobs.length > 0 && (
+              <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-4 shadow-xl">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Bookmark className="w-4 h-4 text-indigo-400" />
+                    <h3 className="text-xs font-bold text-white uppercase tracking-wider">Bookmarked Jobs</h3>
+                    <span className="px-2 py-0.5 rounded-full bg-slate-800 text-[10px] font-bold text-slate-300">
+                      {careerData.savedJobs.length}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="space-y-2.5 max-h-56 overflow-y-auto pr-1">
+                  {careerData.savedJobs.map((saved: any) => (
+                    <div
+                      key={saved.id}
+                      className="p-3.5 rounded-xl bg-slate-950 border border-slate-800/80 flex items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="font-semibold text-white truncate">{saved.job.title}</div>
+                        <div className="text-[11px] text-slate-400">
+                          {saved.job.company.name} • {saved.job.location} ({saved.job.workMode})
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <Link
+                          href={`/interviews/new?role=${encodeURIComponent(saved.job.title)}&company=${encodeURIComponent(saved.job.company.name)}&jobSlug=${encodeURIComponent(saved.job.slug)}`}
+                          className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold transition"
+                        >
+                          Prepare with AI
+                        </Link>
+                        <Link
+                          href={`/jobs/${saved.job.slug}`}
+                          className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-semibold transition"
+                        >
+                          View
+                        </Link>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Refer & Earn Student Program Banner */}
+            <div className="p-6 rounded-3xl bg-gradient-to-br from-indigo-950/70 via-slate-900 to-purple-950/60 border border-indigo-800/80 space-y-3 shadow-xl">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <div className="p-2 rounded-xl bg-indigo-900/80 text-indigo-300">
+                    <Gift className="w-4 h-4 text-indigo-400" />
+                  </div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-400">
+                    Student Referral Program
+                  </span>
+                </div>
+                <span className="px-2.5 py-0.5 rounded-full bg-emerald-950 border border-emerald-800 text-[10px] font-bold text-emerald-300">
+                  Free Interviews
+                </span>
+              </div>
+
+              <div className="text-sm font-bold text-white">Invite a Friend. Both Get a Free AI Interview!</div>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                Share your personal referral link with classmates. When they sign up, both of you unlock 1 complete adaptive technical mock interview instantly.
+              </p>
+
+              <div className="pt-1">
+                <Link
+                  href="/refer-and-earn"
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition shadow-md shadow-indigo-600/20"
+                >
+                  <Gift className="w-3.5 h-3.5" />
+                  <span>Get My Referral Link</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+            </div>
+          </div>
         </div>
 
         {/* Right Col: Knowledge Model & Entitlements */}

@@ -15,14 +15,34 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [oauthNotice, setOauthNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [returnUrl, setReturnUrl] = useState<string | null>(null);
+
+  const getSafeReturnUrl = (url?: string | null) => {
+    const candidate = url || returnUrl;
+    if (candidate && candidate.startsWith("/") && !candidate.startsWith("//")) {
+      return candidate;
+    }
+    return "/dashboard";
+  };
 
   useEffect(() => {
+    let currentReturnUrl: string | null = null;
+    if (typeof window !== "undefined") {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        currentReturnUrl = params.get("returnUrl") || params.get("redirect");
+        if (currentReturnUrl && currentReturnUrl.startsWith("/") && !currentReturnUrl.startsWith("//")) {
+          setReturnUrl(currentReturnUrl);
+        }
+      } catch (e) {}
+    }
+
     // Check if user is already authenticated
     fetch("/api/auth/session")
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (data?.user) {
-          window.location.href = "/dashboard";
+          window.location.href = getSafeReturnUrl(currentReturnUrl);
         }
       })
       .catch(() => {});
@@ -86,7 +106,7 @@ export default function LoginPage() {
         } catch (e) {}
       }
 
-      window.location.href = "/dashboard";
+      window.location.href = getSafeReturnUrl();
     } catch (err: any) {
       setError(err.message);
     } finally {
@@ -206,7 +226,10 @@ export default function LoginPage() {
 
         <div className="text-center pt-2 text-xs text-slate-400">
           Don&apos;t have an account?{" "}
-          <Link href="/signup" className="text-indigo-400 hover:text-indigo-300 font-semibold underline">
+          <Link
+            href={returnUrl ? `/signup?returnUrl=${encodeURIComponent(returnUrl)}` : "/signup"}
+            className="text-indigo-400 hover:text-indigo-300 font-semibold underline"
+          >
             Create an account
           </Link>
         </div>

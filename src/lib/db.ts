@@ -200,6 +200,169 @@ const DDL_STATEMENTS = [
   )`,
   `CREATE INDEX IF NOT EXISTS "AdminAuditLog_action_createdAt_idx" ON "AdminAuditLog"("action", "createdAt")`,
   `CREATE INDEX IF NOT EXISTS "AdminAuditLog_targetType_targetId_idx" ON "AdminAuditLog"("targetType", "targetId")`,
+
+  // Veyrai Jobs & Career Ecosystem Tables
+  `CREATE TABLE IF NOT EXISTS "Company" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "name" TEXT NOT NULL,
+    "slug" TEXT NOT NULL,
+    "logoUrl" TEXT,
+    "websiteUrl" TEXT,
+    "careersUrl" TEXT,
+    "description" TEXT,
+    "headquarters" TEXT,
+    "industry" TEXT DEFAULT 'Technology',
+    "size" TEXT DEFAULT '1,000+ employees',
+    "verified" BOOLEAN NOT NULL DEFAULT true,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "Company_slug_key" ON "Company"("slug")`,
+  `CREATE INDEX IF NOT EXISTS "Company_name_idx" ON "Company"("name")`,
+  `CREATE TABLE IF NOT EXISTS "JobCategory" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "name" TEXT NOT NULL,
+    "slug" TEXT NOT NULL,
+    "description" TEXT,
+    "icon" TEXT,
+    "order" INTEGER NOT NULL DEFAULT 0,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "JobCategory_slug_key" ON "JobCategory"("slug")`,
+  `CREATE TABLE IF NOT EXISTS "Job" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "title" TEXT NOT NULL,
+    "slug" TEXT NOT NULL,
+    "companyId" TEXT NOT NULL,
+    "categoryId" TEXT NOT NULL,
+    "location" TEXT NOT NULL DEFAULT 'Bengaluru, India',
+    "workMode" TEXT NOT NULL DEFAULT 'ONSITE',
+    "employmentType" TEXT NOT NULL DEFAULT 'FULL_TIME',
+    "experienceLevel" TEXT NOT NULL DEFAULT 'FRESHER',
+    "experienceRequirement" TEXT,
+    "educationRequirement" TEXT,
+    "graduationYear" TEXT,
+    "salaryRange" TEXT,
+    "salaryCurrency" TEXT NOT NULL DEFAULT 'INR',
+    "openingsCount" INTEGER,
+    "aboutRole" TEXT NOT NULL,
+    "aboutCompany" TEXT,
+    "responsibilities" TEXT NOT NULL DEFAULT '[]',
+    "requiredQualifications" TEXT NOT NULL DEFAULT '[]',
+    "preferredQualifications" TEXT NOT NULL DEFAULT '[]',
+    "requiredSkills" TEXT NOT NULL DEFAULT '[]',
+    "toolsAndTechnologies" TEXT NOT NULL DEFAULT '[]',
+    "benefits" TEXT NOT NULL DEFAULT '[]',
+    "applicationType" TEXT NOT NULL DEFAULT 'EXTERNAL',
+    "applicationUrl" TEXT,
+    "applicationInstructions" TEXT,
+    "applicationDeadline" TIMESTAMP(3),
+    "originalSource" TEXT NOT NULL DEFAULT 'Official Company Career Portal',
+    "lastVerifiedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "status" TEXT NOT NULL DEFAULT 'PUBLISHED',
+    "featured" BOOLEAN NOT NULL DEFAULT false,
+    "viewCount" INTEGER NOT NULL DEFAULT 0,
+    "applyClickCount" INTEGER NOT NULL DEFAULT 0,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "Job_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "Company"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT "Job_categoryId_fkey" FOREIGN KEY ("categoryId") REFERENCES "JobCategory"("id") ON DELETE RESTRICT ON UPDATE CASCADE
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "Job_slug_key" ON "Job"("slug")`,
+  `CREATE INDEX IF NOT EXISTS "Job_status_createdAt_idx" ON "Job"("status", "createdAt")`,
+  `CREATE INDEX IF NOT EXISTS "Job_categoryId_idx" ON "Job"("categoryId")`,
+  `CREATE INDEX IF NOT EXISTS "Job_companyId_idx" ON "Job"("companyId")`,
+  `CREATE INDEX IF NOT EXISTS "Job_workMode_idx" ON "Job"("workMode")`,
+  `CREATE INDEX IF NOT EXISTS "Job_employmentType_idx" ON "Job"("employmentType")`,
+  `CREATE INDEX IF NOT EXISTS "Job_experienceLevel_idx" ON "Job"("experienceLevel")`,
+  `CREATE INDEX IF NOT EXISTS "Job_featured_idx" ON "Job"("featured")`,
+  `CREATE TABLE IF NOT EXISTS "SavedJob" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "userId" TEXT NOT NULL,
+    "jobId" TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "SavedJob_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT "SavedJob_jobId_fkey" FOREIGN KEY ("jobId") REFERENCES "Job"("id") ON DELETE CASCADE ON UPDATE CASCADE
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "SavedJob_userId_jobId_key" ON "SavedJob"("userId", "jobId")`,
+  `CREATE INDEX IF NOT EXISTS "SavedJob_userId_idx" ON "SavedJob"("userId")`,
+  `CREATE INDEX IF NOT EXISTS "SavedJob_jobId_idx" ON "SavedJob"("jobId")`,
+  `CREATE TABLE IF NOT EXISTS "JobApplication" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "userId" TEXT NOT NULL,
+    "jobId" TEXT NOT NULL,
+    "method" TEXT NOT NULL DEFAULT 'EXTERNAL_TRACKED',
+    "status" TEXT NOT NULL DEFAULT 'APPLIED',
+    "notes" TEXT,
+    "resumeUrl" TEXT,
+    "appliedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "JobApplication_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT "JobApplication_jobId_fkey" FOREIGN KEY ("jobId") REFERENCES "Job"("id") ON DELETE CASCADE ON UPDATE CASCADE
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "JobApplication_userId_jobId_key" ON "JobApplication"("userId", "jobId")`,
+  `CREATE INDEX IF NOT EXISTS "JobApplication_userId_status_idx" ON "JobApplication"("userId", "status")`,
+  `CREATE INDEX IF NOT EXISTS "JobApplication_jobId_idx" ON "JobApplication"("jobId")`,
+  `CREATE TABLE IF NOT EXISTS "JobView" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "jobId" TEXT NOT NULL,
+    "userId" TEXT,
+    "anonymousVisitorId" TEXT,
+    "ipHash" TEXT,
+    "userAgent" TEXT,
+    "viewedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "JobView_jobId_fkey" FOREIGN KEY ("jobId") REFERENCES "Job"("id") ON DELETE CASCADE ON UPDATE CASCADE
+  )`,
+  `CREATE INDEX IF NOT EXISTS "JobView_jobId_viewedAt_idx" ON "JobView"("jobId", "viewedAt")`,
+  `CREATE INDEX IF NOT EXISTS "JobView_anonymousVisitorId_idx" ON "JobView"("anonymousVisitorId")`,
+  `CREATE TABLE IF NOT EXISTS "JobReport" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "jobId" TEXT NOT NULL,
+    "userId" TEXT,
+    "reporterEmail" TEXT,
+    "reason" TEXT NOT NULL,
+    "details" TEXT,
+    "status" TEXT NOT NULL DEFAULT 'PENDING',
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "JobReport_jobId_fkey" FOREIGN KEY ("jobId") REFERENCES "Job"("id") ON DELETE CASCADE ON UPDATE CASCADE
+  )`,
+  `CREATE INDEX IF NOT EXISTS "JobReport_jobId_status_idx" ON "JobReport"("jobId", "status")`,
+  `CREATE TABLE IF NOT EXISTS "JobSubmission" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "submitterName" TEXT NOT NULL,
+    "submitterEmail" TEXT NOT NULL,
+    "submitterRole" TEXT NOT NULL,
+    "companyName" TEXT NOT NULL,
+    "jobTitle" TEXT NOT NULL,
+    "jobCategory" TEXT NOT NULL,
+    "location" TEXT NOT NULL,
+    "workMode" TEXT NOT NULL DEFAULT 'ONSITE',
+    "employmentType" TEXT NOT NULL DEFAULT 'FULL_TIME',
+    "experience" TEXT NOT NULL DEFAULT 'Fresher',
+    "salary" TEXT,
+    "applicationUrl" TEXT NOT NULL,
+    "jobDescription" TEXT NOT NULL,
+    "skills" TEXT NOT NULL DEFAULT '[]',
+    "status" TEXT NOT NULL DEFAULT 'PENDING',
+    "adminNotes" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE INDEX IF NOT EXISTS "JobSubmission_status_createdAt_idx" ON "JobSubmission"("status", "createdAt")`,
+  `CREATE INDEX IF NOT EXISTS "JobSubmission_submitterEmail_idx" ON "JobSubmission"("submitterEmail")`,
+  `CREATE TABLE IF NOT EXISTS "ReferralMilestoneConfig" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "milestoneCount" INTEGER NOT NULL,
+    "rewardCredits" INTEGER NOT NULL,
+    "rewardTitle" TEXT NOT NULL,
+    "description" TEXT,
+    "isActive" BOOLEAN NOT NULL DEFAULT true,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "ReferralMilestoneConfig_milestoneCount_key" ON "ReferralMilestoneConfig"("milestoneCount")`,
 ];
 
 /**
@@ -217,7 +380,13 @@ export async function ensureDatabaseSchema(): Promise<void> {
 
   try {
     for (const statement of DDL_STATEMENTS) {
-      await db.$executeRawUnsafe(statement);
+      try {
+        await db.$executeRawUnsafe(statement);
+      } catch (stmtErr: any) {
+        if (!stmtErr?.message?.includes("already exists")) {
+          console.warn("[DB Schema Statement Notice]:", stmtErr?.message?.substring(0, 100));
+        }
+      }
     }
 
     // Guarantee founder privileges for dilip.madagari@gmail.com

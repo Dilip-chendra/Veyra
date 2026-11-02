@@ -82,6 +82,7 @@ export default function NewInterviewPage() {
   const [jobDescriptionText, setJobDescriptionText] = useState("");
   const [savedJds, setSavedJds] = useState<any[]>([]);
   const [selectedJdId, setSelectedJdId] = useState<string>("");
+  const [calibratedJob, setCalibratedJob] = useState<{ title: string; company: string; slug: string } | null>(null);
 
   // Submission & Entitlement State
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -165,6 +166,47 @@ export default function NewInterviewPage() {
         }
       })
       .catch(() => {});
+
+    // Check for Job Calibration Query Parameters (?role=...&company=...&jobSlug=...)
+    if (typeof window !== "undefined") {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const roleParam = params.get("role");
+        const companyParam = params.get("company");
+        const jobSlugParam = params.get("jobSlug");
+
+        if (roleParam) {
+          if (STANDARD_ROLES.includes(roleParam)) {
+            setSelectedRole(roleParam);
+          } else {
+            setIsCustomRole(true);
+            setCustomRoleText(roleParam);
+          }
+        }
+
+        if (companyParam) {
+          setCalibratedJob({
+            title: roleParam || "Software Engineer",
+            company: companyParam,
+            slug: jobSlugParam || "",
+          });
+        }
+
+        if (jobSlugParam) {
+          fetch(`/api/jobs/${jobSlugParam}`)
+            .then((r) => (r.ok ? r.json() : null))
+            .then((data) => {
+              if (data?.job) {
+                const j = data.job;
+                const fullText = `Role: ${j.title}\nCompany: ${j.company.name}\nLocation: ${j.location} (${j.workMode})\nExperience: ${j.experienceLevel}\n\nAbout Role:\n${j.aboutRole}\n\nKey Responsibilities:\n${(j.responsibilities || []).map((r: string) => `- ${r}`).join("\n")}\n\nRequired Qualifications:\n${(j.requiredQualifications || []).map((q: string) => `- ${q}`).join("\n")}\n\nSkills:\n${(j.requiredSkills || []).join(", ")}`;
+                setJobDescriptionText(fullText);
+                setJdMode("paste");
+              }
+            })
+            .catch(() => {});
+        }
+      } catch (e) {}
+    }
   }, []);
 
   // Handle File Upload for Resume
@@ -508,6 +550,35 @@ export default function NewInterviewPage() {
         <div className="flex items-center gap-3 p-4 bg-rose-950/70 border border-rose-800 rounded-2xl text-xs text-rose-200 shadow-xl">
           <AlertCircle className="w-5 h-5 text-rose-400 shrink-0" />
           <span>{errorMsg}</span>
+        </div>
+      )}
+
+      {calibratedJob && (
+        <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-950/80 via-slate-900 to-indigo-950/80 border border-emerald-700/80 flex items-center justify-between gap-3 text-xs shadow-xl">
+          <div className="flex items-center gap-3">
+            <div className="p-2 rounded-xl bg-emerald-900/80 text-emerald-300">
+              <Briefcase className="w-4 h-4 text-emerald-400" />
+            </div>
+            <div>
+              <div className="font-bold text-white flex items-center gap-2">
+                <span>Job-Specific Interview Calibrated:</span>
+                <span className="text-emerald-300 font-mono">{calibratedJob.company} — {calibratedJob.title}</span>
+              </div>
+              <div className="text-[11px] text-slate-300">
+                Target competencies, system architecture scope, and verbal interview persona have been aligned to this job description.
+              </div>
+            </div>
+          </div>
+          {calibratedJob.slug && (
+            <a
+              href={`/jobs/${calibratedJob.slug}`}
+              target="_blank"
+              rel="noreferrer"
+              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold shrink-0 transition"
+            >
+              View Job
+            </a>
+          )}
         </div>
       )}
 

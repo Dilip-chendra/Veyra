@@ -36,6 +36,27 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { path: "/behavioral-ai-interview", changeFrequency: "weekly" as const, priority: 0.9 },
     { path: "/ai-interview-feedback", changeFrequency: "weekly" as const, priority: 0.8 },
     { path: "/interview-readiness-checklist", changeFrequency: "weekly" as const, priority: 0.9 },
+    // Veyrai Jobs & Career Ecosystem Public Routes
+    { path: "/jobs", changeFrequency: "daily" as const, priority: 1.0 },
+    { path: "/refer-and-earn", changeFrequency: "weekly" as const, priority: 0.9 },
+    { path: "/jobs/category/internships", changeFrequency: "daily" as const, priority: 0.9 },
+    { path: "/jobs/category/fresher-jobs", changeFrequency: "daily" as const, priority: 0.9 },
+    { path: "/jobs/category/software-engineering", changeFrequency: "daily" as const, priority: 0.9 },
+    { path: "/jobs/category/remote-jobs", changeFrequency: "daily" as const, priority: 0.9 },
+    { path: "/jobs/category/ai-ml", changeFrequency: "daily" as const, priority: 0.9 },
+    { path: "/jobs/category/data-science", changeFrequency: "daily" as const, priority: 0.9 },
+    { path: "/jobs/category/frontend", changeFrequency: "daily" as const, priority: 0.9 },
+    { path: "/jobs/category/backend", changeFrequency: "daily" as const, priority: 0.9 },
+    { path: "/jobs/category/full-stack", changeFrequency: "daily" as const, priority: 0.9 },
+    { path: "/jobs/category/graduate-trainee", changeFrequency: "daily" as const, priority: 0.9 },
+    { path: "/jobs/company/google", changeFrequency: "daily" as const, priority: 0.8 },
+    { path: "/jobs/company/microsoft", changeFrequency: "daily" as const, priority: 0.8 },
+    { path: "/jobs/company/amazon", changeFrequency: "daily" as const, priority: 0.8 },
+    { path: "/jobs/company/meta", changeFrequency: "daily" as const, priority: 0.8 },
+    { path: "/jobs/company/nvidia", changeFrequency: "daily" as const, priority: 0.8 },
+    { path: "/jobs/company/atlassian", changeFrequency: "daily" as const, priority: 0.8 },
+    { path: "/jobs/company/uber", changeFrequency: "daily" as const, priority: 0.8 },
+    { path: "/jobs/company/adobe", changeFrequency: "daily" as const, priority: 0.8 },
   ];
 
   const blogRoutes = BLOG_POSTS.map((post) => ({

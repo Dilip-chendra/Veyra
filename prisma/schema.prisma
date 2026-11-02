@@ -61,6 +61,8 @@ model User {
   deviceTrials          DeviceTrialRecord[]
   partnerConversions    PartnerConversion[]
   referralEvents        ReferralEvent[]
+  savedJobs             SavedJob[]
+  jobApplications       JobApplication[]
 }
 
 model Organization {
@@ -1054,6 +1056,197 @@ model AdminAuditLog {
   @@index([action, createdAt])
   @@index([targetType, targetId])
 }
+
+// ==========================================
+// VEYRAI JOBS & CAREER ECOSYSTEM DATA MODELS
+// ==========================================
+
+model Company {
+  id            String    @id @default(cuid())
+  name          String
+  slug          String    @unique
+  logoUrl       String?
+  websiteUrl    String?
+  careersUrl    String?
+  description   String?
+  headquarters  String?
+  industry      String?   @default("Technology")
+  size          String?   @default("1,000+ employees")
+  verified      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  jobs          Job[]
+
+  @@index([slug])
+  @@index([name])
+}
+
+model JobCategory {
+  id          String    @id @default(cuid())
+  name        String
+  slug        String    @unique
+  description String?
+  icon        String?
+  order       Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  jobs        Job[]
+
+  @@index([slug])
+}
+
+model Job {
+  id                      String          @id @default(cuid())
+  title                   String
+  slug                    String          @unique
+  companyId               String
+  company                 Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  categoryId              String
+  category                JobCategory     @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  location                String          @default("Bengaluru, India")
+  workMode                String          @default("ONSITE") // ONSITE, HYBRID, REMOTE
+  employmentType          String          @default("FULL_TIME") // FULL_TIME, INTERNSHIP, PART_TIME, CONTRACT
+  experienceLevel         String          @default("FRESHER") // FRESHER, ZERO_TO_ONE, ONE_TO_THREE, THREE_TO_FIVE, FIVE_PLUS
+  experienceRequirement  String?
+  educationRequirement   String?
+  graduationYear          String?
+  salaryRange             String?
+  salaryCurrency          String          @default("INR")
+  openingsCount           Int?
+  aboutRole               String
+  aboutCompany            String?
+  responsibilities        String          @default("[]") // JSON string array
+  requiredQualifications  String          @default("[]") // JSON string array
+  preferredQualifications String          @default("[]") // JSON string array
+  requiredSkills          String          @default("[]") // JSON string array
+  toolsAndTechnologies    String          @default("[]") // JSON string array
+  benefits                String          @default("[]") // JSON string array
+  applicationType         String          @default("EXTERNAL") // EXTERNAL, DIRECT_VEYRAI
+  applicationUrl          String?
+  applicationInstructions String?
+  applicationDeadline     DateTime?
+  originalSource          String          @default("Official Company Career Portal")
+  lastVerifiedAt          DateTime        @default(now())
+  status                  String          @default("PUBLISHED") // DRAFT, PUBLISHED, EXPIRED, ARCHIVED
+  featured                Boolean         @default(false)
+  viewCount               Int             @default(0)
+  applyClickCount         Int             @default(0)
+  createdAt               DateTime        @default(now())
+  updatedAt               DateTime        @updatedAt
+
+  applications            JobApplication[]
+  savedBy                 SavedJob[]
+  views                   JobView[]
+  reports                 JobReport[]
+
+  @@index([slug])
+  @@index([status, createdAt])
+  @@index([categoryId])
+  @@index([companyId])
+  @@index([workMode])
+  @@index([employmentType])
+  @@index([experienceLevel])
+  @@index([featured])
+}
+
+model SavedJob {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobId     String
+  job       Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, jobId])
+  @@index([userId])
+  @@index([jobId])
+}
+
+model JobApplication {
+  id          String    @id @default(cuid())
+  userId      String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobId       String
+  job         Job       @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  method      String    @default("EXTERNAL_TRACKED") // EXTERNAL_TRACKED, DIRECT_VEYRAI
+  status      String    @default("APPLIED") // SAVED, READY_TO_APPLY, APPLIED, UNDER_REVIEW, SHORTLISTED, INTERVIEW_SCHEDULED, REJECTED, SELECTED
+  notes       String?
+  resumeUrl   String?
+  appliedAt   DateTime  @default(now())
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([userId, jobId])
+  @@index([userId, status])
+  @@index([jobId])
+}
+
+model JobView {
+  id                 String   @id @default(cuid())
+  jobId              String
+  job                Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  userId             String?
+  anonymousVisitorId String?
+  ipHash             String?
+  userAgent          String?
+  viewedAt           DateTime @default(now())
+
+  @@index([jobId, viewedAt])
+  @@index([anonymousVisitorId])
+}
+
+model JobReport {
+  id            String   @id @default(cuid())
+  jobId         String
+  job           Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  userId        String?
+  reporterEmail String?
+  reason        String   // EXPIRED, LINK_BROKEN, MISLEADING, OTHER
+  details       String?
+  status        String   @default("PENDING") // PENDING, REVIEWED, RESOLVED, DISMISSED
+  createdAt     DateTime @default(now())
+
+  @@index([jobId, status])
+}
+
+model JobSubmission {
+  id               String   @id @default(cuid())
+  submitterName    String
+  submitterEmail   String
+  submitterRole    String   // Recruiter, Hiring Manager, Founder, Student/Community
+  companyName      String
+  jobTitle         String
+  jobCategory      String
+  location         String
+  workMode         String   @default("ONSITE")
+  employmentType   String   @default("FULL_TIME")
+  experience       String   @default("Fresher")
+  salary           String?
+  applicationUrl   String
+  jobDescription   String
+  skills           String   @default("[]")
+  status           String   @default("PENDING") // PENDING, APPROVED, REJECTED
+  adminNotes       String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([status, createdAt])
+  @@index([submitterEmail])
+}
+
+model ReferralMilestoneConfig {
+  id             String   @id @default(cuid())
+  milestoneCount Int      @unique // e.g. 1, 3, 5, 10
+  rewardCredits  Int      // e.g. 1, 2, 3, 5
+  rewardTitle    String
+  description    String?
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
 
 
 

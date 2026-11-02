@@ -1,0 +1,1235 @@
+"use client";
+
+import React, { useEffect, useState, useCallback } from "react";
+import Link from "next/link";
+import {
+  Briefcase,
+  TrendingUp,
+  Eye,
+  ExternalLink,
+  ShieldCheck,
+  ShieldAlert,
+  PlusCircle,
+  Check,
+  RefreshCw,
+  AlertCircle,
+  ArrowRight,
+  Filter,
+  CheckCircle2,
+  XCircle,
+  Clock,
+  Trash2,
+  Edit,
+  Star,
+  Users,
+  Search,
+  ChevronLeft,
+  ChevronRight,
+  Building2,
+  Send,
+  Flag,
+} from "lucide-react";
+
+interface JobItem {
+  id: string;
+  title: string;
+  slug: string;
+  location: string;
+  workMode: string;
+  employmentType: string;
+  experienceLevel: string;
+  salaryRange?: string | null;
+  status: string;
+  featured: boolean;
+  viewCount: number;
+  applyClickCount: number;
+  applicationUrl?: string | null;
+  createdAt: string;
+  company: {
+    id: string;
+    name: string;
+    slug: string;
+    logoUrl?: string | null;
+  };
+  category: {
+    id: string;
+    name: string;
+    slug: string;
+  };
+  _count?: {
+    applications: number;
+    savedBy: number;
+    views: number;
+    reports: number;
+  };
+}
+
+interface SubmissionItem {
+  id: string;
+  submitterName: string;
+  submitterEmail: string;
+  submitterRole: string;
+  companyName: string;
+  jobTitle: string;
+  jobCategory: string;
+  location: string;
+  workMode: string;
+  employmentType: string;
+  experience: string;
+  salary?: string | null;
+  applicationUrl: string;
+  jobDescription: string;
+  skills: string;
+  status: string;
+  createdAt: string;
+}
+
+interface ReportItem {
+  id: string;
+  jobId: string;
+  reason: string;
+  details?: string | null;
+  reporterEmail?: string | null;
+  status: string;
+  createdAt: string;
+  job?: {
+    id: string;
+    title: string;
+    slug: string;
+    status: string;
+    applicationUrl?: string | null;
+    company: { name: string; logoUrl?: string | null };
+  };
+}
+
+interface AnalyticsData {
+  totalJobs: number;
+  activeJobs: number;
+  expiredJobs: number;
+  totalViews: number;
+  totalApplyClicks: number;
+  totalSaved: number;
+  totalApplications: number;
+  pendingSubmissions: number;
+  pendingReports: number;
+  topJobs: Array<{
+    id: string;
+    title: string;
+    slug: string;
+    viewCount: number;
+    applyClickCount: number;
+    company: { name: string };
+  }>;
+  categories: Array<{
+    name: string;
+    slug: string;
+    jobCount: number;
+  }>;
+}
+
+export default function FounderJobsDashboard() {
+  const [tab, setTab] = useState<"jobs" | "submissions" | "reports" | "analytics">("jobs");
+  const [loading, setLoading] = useState(true);
+  const [authError, setAuthError] = useState<{ status: number; message: string } | null>(null);
+
+  // Data states
+  const [jobs, setJobs] = useState<JobItem[]>([]);
+  const [analytics, setAnalytics] = useState<AnalyticsData | null>(null);
+  const [submissions, setSubmissions] = useState<SubmissionItem[]>([]);
+  const [reports, setReports] = useState<ReportItem[]>([]);
+  const [companies, setCompanies] = useState<Array<{ id: string; name: string; slug: string }>>([]);
+  const [categories, setCategories] = useState<Array<{ id: string; name: string; slug: string }>>([]);
+
+  // Filter & Search states
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalJobsCount, setTotalJobsCount] = useState(0);
+
+  // Modals
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [editingJob, setEditingJob] = useState<JobItem | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+
+  // Create Job Form
+  const [createForm, setCreateForm] = useState({
+    title: "",
+    companyId: "",
+    newCompanyName: "",
+    categoryId: "",
+    location: "Bengaluru, India",
+    workMode: "HYBRID",
+    employmentType: "FULL_TIME",
+    experienceLevel: "FRESHER",
+    salaryRange: "₹8,00,000 - ₹14,00,000 / year",
+    applicationUrl: "",
+    aboutRole: "",
+    responsibilitiesText: "Write clean, performant, and testable code\nCollaborate across engineering teams\nParticipate in code and architectural reviews",
+    qualificationsText: "B.Tech/B.E in Computer Science, IT or related disciplines (2024-2026 batch)\nSolid foundation in Data Structures, Algorithms and OOP\nStrong proficiency in at least one modern language",
+    skillsText: "Data Structures, Algorithms, TypeScript, React, Python, PostgreSQL",
+    featured: false,
+    status: "PUBLISHED",
+  });
+  const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  // Load jobs list
+  const loadJobs = useCallback(async () => {
+    try {
+      const q = new URLSearchParams({
+        page: page.toString(),
+        limit: "20",
+        status: statusFilter,
+        ...(search.trim() ? { search: search.trim() } : {}),
+      });
+
+      const res = await fetch(`/api/admin/jobs?${q.toString()}`);
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        setAuthError({ status: res.status, message: body.error || "Access Denied" });
+        return;
+      }
+
+      const data = await res.json();
+      setJobs(data.jobs || []);
+      setTotalPages(data.totalPages || 1);
+      setTotalJobsCount(data.total || 0);
+      setAuthError(null);
+    } catch (err: any) {
+      setAuthError({ status: 500, message: err.message || "Failed to load jobs" });
+    }
+  }, [page, statusFilter, search]);
+
+  // Load analytics & metadata
+  const loadOverviewAndMeta = useCallback(async () => {
+    try {
+      const [analyticsRes, metaRes] = await Promise.all([
+        fetch("/api/admin/jobs/analytics"),
+        fetch("/api/admin/jobs/metadata"),
+      ]);
+
+      if (analyticsRes.ok) {
+        const anData = await analyticsRes.json();
+        setAnalytics(anData);
+      }
+      if (metaRes.ok) {
+        const metaData = await metaRes.json();
+        setCompanies(metaData.companies || []);
+        setCategories(metaData.categories || []);
+        if (metaData.categories?.length > 0 && !createForm.categoryId) {
+          setCreateForm((prev) => ({ ...prev, categoryId: metaData.categories[0].id }));
+        }
+        if (metaData.companies?.length > 0 && !createForm.companyId) {
+          setCreateForm((prev) => ({ ...prev, companyId: metaData.companies[0].id }));
+        }
+      }
+    } catch (e) {}
+  }, [createForm.categoryId, createForm.companyId]);
+
+  // Load submissions
+  const loadSubmissions = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/jobs/submissions");
+      if (res.ok) {
+        const data = await res.json();
+        setSubmissions(data.submissions || []);
+      }
+    } catch (e) {}
+  }, []);
+
+  // Load reports
+  const loadReports = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/jobs/reports");
+      if (res.ok) {
+        const data = await res.json();
+        setReports(data.reports || []);
+      }
+    } catch (e) {}
+  }, []);
+
+  // Initial load
+  useEffect(() => {
+    setLoading(true);
+    Promise.all([loadJobs(), loadOverviewAndMeta(), loadSubmissions(), loadReports()]).finally(() => {
+      setLoading(false);
+    });
+  }, [loadJobs, loadOverviewAndMeta, loadSubmissions, loadReports]);
+
+  // Handle Create Job Submission
+  const handleCreateJob = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+    setSubmitting(true);
+
+    try {
+      let finalCompanyId = createForm.companyId;
+
+      // Create new company on the fly if typed
+      if (createForm.newCompanyName.trim()) {
+        const compRes = await fetch("/api/admin/jobs/metadata", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: createForm.newCompanyName.trim() }),
+        });
+        const compData = await compRes.json();
+        if (!compRes.ok) throw new Error(compData.error || "Failed to create company");
+        finalCompanyId = compData.company.id;
+        setCompanies((prev) => [...prev, compData.company]);
+      }
+
+      if (!finalCompanyId) {
+        throw new Error("Please select or enter a company");
+      }
+
+      const res = await fetch("/api/admin/jobs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: createForm.title.trim(),
+          companyId: finalCompanyId,
+          categoryId: createForm.categoryId,
+          location: createForm.location.trim(),
+          workMode: createForm.workMode,
+          employmentType: createForm.employmentType,
+          experienceLevel: createForm.experienceLevel,
+          salaryRange: createForm.salaryRange.trim() || undefined,
+          applicationUrl: createForm.applicationUrl.trim() || undefined,
+          aboutRole: createForm.aboutRole.trim(),
+          responsibilities: createForm.responsibilitiesText
+            .split("\n")
+            .map((s) => s.trim())
+            .filter(Boolean),
+          requiredQualifications: createForm.qualificationsText
+            .split("\n")
+            .map((s) => s.trim())
+            .filter(Boolean),
+          requiredSkills: createForm.skillsText
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean),
+          featured: createForm.featured,
+          status: createForm.status,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to create job posting");
+
+      setActionSuccess(`Job "${createForm.title}" published successfully!`);
+      setShowCreateModal(false);
+      setCreateForm((prev) => ({
+        ...prev,
+        title: "",
+        newCompanyName: "",
+        aboutRole: "",
+        applicationUrl: "",
+      }));
+      loadJobs();
+      loadOverviewAndMeta();
+      setTimeout(() => setActionSuccess(null), 4000);
+    } catch (err: any) {
+      setFormError(err.message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // Toggle Publish / Unpublish
+  const handleToggleStatus = async (job: JobItem) => {
+    const newStatus = job.status === "PUBLISHED" ? "DRAFT" : "PUBLISHED";
+    try {
+      const res = await fetch(`/api/admin/jobs/${job.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: newStatus }),
+      });
+      if (res.ok) {
+        setActionSuccess(`Job status updated to ${newStatus}`);
+        loadJobs();
+        loadOverviewAndMeta();
+        setTimeout(() => setActionSuccess(null), 3000);
+      }
+    } catch (e) {}
+  };
+
+  // Toggle Featured
+  const handleToggleFeatured = async (job: JobItem) => {
+    try {
+      const res = await fetch(`/api/admin/jobs/${job.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ featured: !job.featured }),
+      });
+      if (res.ok) {
+        loadJobs();
+      }
+    } catch (e) {}
+  };
+
+  // Delete Job
+  const handleDeleteJob = async (job: JobItem) => {
+    if (!confirm(`Are you sure you want to delete "${job.title}"? This cannot be undone.`)) return;
+    try {
+      const res = await fetch(`/api/admin/jobs/${job.id}`, { method: "DELETE" });
+      if (res.ok) {
+        setActionSuccess(`Job "${job.title}" removed.`);
+        loadJobs();
+        loadOverviewAndMeta();
+        setTimeout(() => setActionSuccess(null), 3000);
+      }
+    } catch (e) {}
+  };
+
+  // Moderate Submission (Approve / Reject)
+  const handleModerateSubmission = async (id: string, action: "APPROVE" | "REJECT") => {
+    try {
+      const res = await fetch(`/api/admin/jobs/submissions/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      if (res.ok) {
+        setActionSuccess(`Submission ${action === "APPROVE" ? "Approved & Published" : "Rejected"}`);
+        loadSubmissions();
+        loadJobs();
+        loadOverviewAndMeta();
+        setTimeout(() => setActionSuccess(null), 3000);
+      }
+    } catch (e) {}
+  };
+
+  // Resolve Report
+  const handleResolveReport = async (id: string, action: "RESOLVE" | "EXPIRE_JOB" | "DISMISS") => {
+    try {
+      const res = await fetch(`/api/admin/jobs/reports/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      if (res.ok) {
+        setActionSuccess(`Report processed: ${action.replace("_", " ")}`);
+        loadReports();
+        loadJobs();
+        loadOverviewAndMeta();
+        setTimeout(() => setActionSuccess(null), 3000);
+      }
+    } catch (e) {}
+  };
+
+  // Unauthorized screen
+  if (authError) {
+    return (
+      <div className="flex-1 flex items-center justify-center p-6 min-h-[70vh]">
+        <div className="max-w-md w-full p-8 rounded-3xl bg-slate-900 border border-rose-900/60 text-center space-y-4 shadow-2xl">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-rose-950/80 border border-rose-800 flex items-center justify-center">
+            <ShieldAlert className="w-7 h-7 text-rose-400" />
+          </div>
+          <h1 className="text-xl font-bold text-white">Founder Authentication Required</h1>
+          <p className="text-xs text-slate-400 leading-relaxed">
+            {authError.message}. Access to Veyrai Jobs moderation and publishing is restricted to the platform founder.
+          </p>
+          <div className="pt-2">
+            <Link
+              href="/dashboard"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 transition"
+            >
+              <ArrowRight className="w-4 h-4 rotate-180" />
+              <span>Return to Workspace</span>
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-24 pb-16 space-y-8">
+      {/* Top Header Banner */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-slate-900/90 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl">
+        <div className="space-y-1.5">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-950 border border-emerald-800/80 text-[11px] font-mono text-emerald-300">
+            <ShieldCheck className="w-3.5 h-3.5" />
+            <span>Founder Job Management Center</span>
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight flex items-center gap-2.5">
+            <span>Veyrai Jobs Command Console</span>
+          </h1>
+          <p className="text-xs text-slate-400">
+            Publish verified opportunities, moderate employer submissions, inspect application CTR, and resolve expired listings.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <button
+            onClick={() => {
+              loadJobs();
+              loadOverviewAndMeta();
+              loadSubmissions();
+              loadReports();
+            }}
+            className="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 transition"
+            title="Refresh All Data"
+          >
+            <RefreshCw className="w-4 h-4" />
+          </button>
+
+          <Link
+            href="/jobs"
+            target="_blank"
+            className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition"
+          >
+            <span>Live Portal</span>
+            <ExternalLink className="w-3.5 h-3.5 text-slate-400" />
+          </Link>
+
+          <button
+            onClick={() => setShowCreateModal(true)}
+            className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-lg shadow-indigo-600/25 transition"
+          >
+            <PlusCircle className="w-4 h-4" />
+            <span>Post New Job</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Action Notification */}
+      {actionSuccess && (
+        <div className="p-4 rounded-2xl bg-emerald-950/80 border border-emerald-800 text-emerald-300 text-xs font-semibold flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+            <span>{actionSuccess}</span>
+          </div>
+          <button onClick={() => setActionSuccess(null)} className="text-emerald-400 hover:text-white">
+            &times;
+          </button>
+        </div>
+      )}
+
+      {/* Analytics KPI Row */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
+          <div className="text-[10px] uppercase font-semibold text-slate-400">Published Jobs</div>
+          <div className="text-xl font-bold font-mono text-white">{analytics?.activeJobs ?? "..."}</div>
+          <div className="text-[10px] text-emerald-400 font-medium">Live on portal</div>
+        </div>
+
+        <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
+          <div className="text-[10px] uppercase font-semibold text-slate-400">Total Views</div>
+          <div className="text-xl font-bold font-mono text-indigo-400">
+            {analytics?.totalViews ? analytics.totalViews.toLocaleString() : 0}
+          </div>
+          <div className="text-[10px] text-slate-500">Candidate impressions</div>
+        </div>
+
+        <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
+          <div className="text-[10px] uppercase font-semibold text-slate-400">Apply Clicks</div>
+          <div className="text-xl font-bold font-mono text-white">
+            {analytics?.totalApplyClicks ? analytics.totalApplyClicks.toLocaleString() : 0}
+          </div>
+          <div className="text-[10px] text-indigo-400 font-medium">Outbound redirects</div>
+        </div>
+
+        <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
+          <div className="text-[10px] uppercase font-semibold text-slate-400">Applications</div>
+          <div className="text-xl font-bold font-mono text-white">{analytics?.totalApplications ?? 0}</div>
+          <div className="text-[10px] text-purple-400 font-medium">Student tracked</div>
+        </div>
+
+        <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
+          <div className="text-[10px] uppercase font-semibold text-slate-400">Submissions Queue</div>
+          <div className="text-xl font-bold font-mono text-amber-400">{analytics?.pendingSubmissions ?? 0}</div>
+          <div className="text-[10px] text-amber-400/80 font-medium">Awaiting approval</div>
+        </div>
+
+        <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
+          <div className="text-[10px] uppercase font-semibold text-slate-400">Flagged Reports</div>
+          <div className="text-xl font-bold font-mono text-rose-400">{analytics?.pendingReports ?? 0}</div>
+          <div className="text-[10px] text-rose-400/80 font-medium">Requires review</div>
+        </div>
+      </div>
+
+      {/* Navigation Tabs */}
+      <div className="flex items-center gap-2 border-b border-slate-800 pb-2">
+        <button
+          onClick={() => setTab("jobs")}
+          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition ${
+            tab === "jobs"
+              ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/20"
+              : "text-slate-400 hover:text-white hover:bg-slate-900"
+          }`}
+        >
+          <Briefcase className="w-3.5 h-3.5" />
+          <span>Job Listings ({totalJobsCount})</span>
+        </button>
+
+        <button
+          onClick={() => setTab("submissions")}
+          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition ${
+            tab === "submissions"
+              ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/20"
+              : "text-slate-400 hover:text-white hover:bg-slate-900"
+          }`}
+        >
+          <Users className="w-3.5 h-3.5" />
+          <span>Submissions Queue</span>
+          {submissions.filter((s) => s.status === "PENDING").length > 0 && (
+            <span className="px-1.5 py-0.2 rounded-full bg-amber-500 text-slate-950 font-bold text-[10px]">
+              {submissions.filter((s) => s.status === "PENDING").length}
+            </span>
+          )}
+        </button>
+
+        <button
+          onClick={() => setTab("reports")}
+          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition ${
+            tab === "reports"
+              ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/20"
+              : "text-slate-400 hover:text-white hover:bg-slate-900"
+          }`}
+        >
+          <Flag className="w-3.5 h-3.5" />
+          <span>Reported Listings</span>
+          {reports.filter((r) => r.status === "PENDING").length > 0 && (
+            <span className="px-1.5 py-0.2 rounded-full bg-rose-500 text-white font-bold text-[10px]">
+              {reports.filter((r) => r.status === "PENDING").length}
+            </span>
+          )}
+        </button>
+
+        <button
+          onClick={() => setTab("analytics")}
+          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition ${
+            tab === "analytics"
+              ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/20"
+              : "text-slate-400 hover:text-white hover:bg-slate-900"
+          }`}
+        >
+          <TrendingUp className="w-3.5 h-3.5" />
+          <span>Analytics & Top Roles</span>
+        </button>
+      </div>
+
+      {/* TAB 1: ALL JOBS */}
+      {tab === "jobs" && (
+        <div className="space-y-4">
+          {/* Filters Bar */}
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-4 rounded-2xl bg-slate-900/60 border border-slate-800">
+            <div className="relative w-full sm:w-80">
+              <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                placeholder="Search by role or company..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && loadJobs()}
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+
+            <div className="flex items-center gap-2 w-full sm:w-auto">
+              <select
+                value={statusFilter}
+                onChange={(e) => {
+                  setStatusFilter(e.target.value);
+                  setPage(1);
+                }}
+                className="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
+              >
+                <option value="ALL">All Statuses</option>
+                <option value="PUBLISHED">Published Only</option>
+                <option value="DRAFT">Drafts</option>
+                <option value="EXPIRED">Expired</option>
+              </select>
+
+              <button
+                onClick={loadJobs}
+                className="px-3 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold transition"
+              >
+                Filter
+              </button>
+            </div>
+          </div>
+
+          {/* Jobs Table */}
+          <div className="rounded-2xl bg-slate-900 border border-slate-800 overflow-hidden shadow-xl">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-950/70 border-b border-slate-800 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
+                  <tr>
+                    <th className="p-4">Role & Company</th>
+                    <th className="p-4">Category & Mode</th>
+                    <th className="p-4">Salary</th>
+                    <th className="p-4">Status</th>
+                    <th className="p-4 text-center">Stats</th>
+                    <th className="p-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/60">
+                  {jobs.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="p-8 text-center text-slate-400">
+                        No jobs found matching your criteria.
+                      </td>
+                    </tr>
+                  ) : (
+                    jobs.map((job) => (
+                      <tr key={job.id} className="hover:bg-slate-850/50 transition">
+                        <td className="p-4">
+                          <div className="flex items-center gap-3">
+                            <button
+                              onClick={() => handleToggleFeatured(job)}
+                              title={job.featured ? "Featured Job (Click to unfeature)" : "Make Featured"}
+                              className={`p-1.5 rounded-lg transition ${
+                                job.featured
+                                  ? "text-amber-400 bg-amber-950/60"
+                                  : "text-slate-600 hover:text-slate-400"
+                              }`}
+                            >
+                              <Star className={`w-3.5 h-3.5 ${job.featured ? "fill-amber-400" : ""}`} />
+                            </button>
+                            <div>
+                              <div className="font-semibold text-white hover:text-indigo-300 transition">
+                                <Link href={`/jobs/${job.slug}`} target="_blank" className="flex items-center gap-1">
+                                  <span>{job.title}</span>
+                                  <ExternalLink className="w-3 h-3 text-slate-500" />
+                                </Link>
+                              </div>
+                              <div className="text-[11px] text-slate-400 flex items-center gap-1.5">
+                                <span className="text-slate-300 font-medium">{job.company.name}</span>
+                                <span>•</span>
+                                <span>{job.location}</span>
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+
+                        <td className="p-4">
+                          <div className="text-slate-300 font-medium">{job.category?.name || "General"}</div>
+                          <div className="text-[10px] text-slate-500">
+                            {job.workMode} • {job.experienceLevel}
+                          </div>
+                        </td>
+
+                        <td className="p-4">
+                          <div className="text-slate-300 font-mono text-[11px]">
+                            {job.salaryRange || "Not Disclosed"}
+                          </div>
+                        </td>
+
+                        <td className="p-4">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                              job.status === "PUBLISHED"
+                                ? "bg-emerald-950 text-emerald-400 border border-emerald-800"
+                                : job.status === "DRAFT"
+                                ? "bg-slate-800 text-slate-400 border border-slate-700"
+                                : "bg-rose-950 text-rose-400 border border-rose-800"
+                            }`}
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                job.status === "PUBLISHED" ? "bg-emerald-400" : "bg-slate-500"
+                              }`}
+                            />
+                            <span>{job.status}</span>
+                          </span>
+                        </td>
+
+                        <td className="p-4 text-center">
+                          <div className="flex items-center justify-center gap-3 text-[11px]">
+                            <span title="Views" className="flex items-center gap-1 text-slate-400">
+                              <Eye className="w-3 h-3 text-slate-500" />
+                              <span>{job.viewCount}</span>
+                            </span>
+                            <span title="Apply Clicks" className="flex items-center gap-1 text-indigo-300">
+                              <ExternalLink className="w-3 h-3 text-indigo-400" />
+                              <span>{job.applyClickCount}</span>
+                            </span>
+                          </div>
+                        </td>
+
+                        <td className="p-4 text-right">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              onClick={() => handleToggleStatus(job)}
+                              className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold transition"
+                            >
+                              {job.status === "PUBLISHED" ? "Unpublish" : "Publish"}
+                            </button>
+
+                            <button
+                              onClick={() => handleDeleteJob(job)}
+                              className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-900/60 text-slate-400 hover:text-rose-300 transition"
+                              title="Delete job"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Pagination Controls */}
+            {totalPages > 1 && (
+              <div className="p-4 border-t border-slate-800 flex items-center justify-between text-xs text-slate-400">
+                <span>
+                  Showing page {page} of {totalPages} ({totalJobsCount} total jobs)
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    disabled={page <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white disabled:opacity-30"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <button
+                    disabled={page >= totalPages}
+                    onClick={() => setPage((p) => p + 1)}
+                    className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white disabled:opacity-30"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: SUBMISSIONS MODERATION QUEUE */}
+      {tab === "submissions" && (
+        <div className="space-y-4">
+          <div className="p-4 rounded-2xl bg-slate-900/60 border border-slate-800 flex items-center justify-between">
+            <div>
+              <h2 className="text-sm font-bold text-white">Community & Recruiter Submissions</h2>
+              <p className="text-xs text-slate-400">
+                Review job submissions from community recruiters. 1-click Approve creates an active published listing.
+              </p>
+            </div>
+            <button
+              onClick={loadSubmissions}
+              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold"
+            >
+              Refresh
+            </button>
+          </div>
+
+          {submissions.length === 0 ? (
+            <div className="p-12 text-center rounded-2xl bg-slate-900 border border-slate-800 text-slate-400 text-xs">
+              No submissions currently in the queue.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {submissions.map((sub) => (
+                <div
+                  key={sub.id}
+                  className="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-3 flex flex-col justify-between shadow-xl"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="font-bold text-sm text-white">{sub.jobTitle}</div>
+                        <div className="text-xs font-semibold text-indigo-400">{sub.companyName}</div>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                          sub.status === "PENDING"
+                            ? "bg-amber-950 text-amber-300 border border-amber-800"
+                            : sub.status === "APPROVED"
+                            ? "bg-emerald-950 text-emerald-300"
+                            : "bg-rose-950 text-rose-300"
+                        }`}
+                      >
+                        {sub.status}
+                      </span>
+                    </div>
+
+                    <div className="text-[11px] text-slate-400 space-y-1">
+                      <div>
+                        <strong className="text-slate-300">Location:</strong> {sub.location} ({sub.workMode})
+                      </div>
+                      <div>
+                        <strong className="text-slate-300">Experience:</strong> {sub.experience} •{" "}
+                        <strong className="text-slate-300">Salary:</strong> {sub.salary || "Not specified"}
+                      </div>
+                      <div>
+                        <strong className="text-slate-300">Submitter:</strong> {sub.submitterName} (
+                        <a href={`mailto:${sub.submitterEmail}`} className="text-indigo-400 hover:underline">
+                          {sub.submitterEmail}
+                        </a>
+                        ) — {sub.submitterRole}
+                      </div>
+                      <div>
+                        <strong className="text-slate-300">Apply Link:</strong>{" "}
+                        <a
+                          href={sub.applicationUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-indigo-400 hover:underline truncate inline-block max-w-[280px] align-bottom"
+                        >
+                          {sub.applicationUrl}
+                        </a>
+                      </div>
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-slate-950 border border-slate-800/80 text-[11px] text-slate-300 max-h-32 overflow-y-auto leading-relaxed whitespace-pre-wrap">
+                      {sub.jobDescription}
+                    </div>
+                  </div>
+
+                  {sub.status === "PENDING" && (
+                    <div className="flex items-center gap-2 pt-2 border-t border-slate-800">
+                      <button
+                        onClick={() => handleModerateSubmission(sub.id, "APPROVE")}
+                        className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition flex items-center justify-center gap-1.5"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        <span>Approve & Publish</span>
+                      </button>
+                      <button
+                        onClick={() => handleModerateSubmission(sub.id, "REJECT")}
+                        className="flex-1 py-2 rounded-xl bg-slate-800 hover:bg-rose-900/60 text-slate-300 hover:text-rose-200 text-xs font-bold transition flex items-center justify-center gap-1.5"
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        <span>Reject</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 3: REPORTED LISTINGS */}
+      {tab === "reports" && (
+        <div className="space-y-4">
+          <div className="p-4 rounded-2xl bg-slate-900/60 border border-slate-800 flex items-center justify-between">
+            <div>
+              <h2 className="text-sm font-bold text-white">Flagged Job Reports</h2>
+              <p className="text-xs text-slate-400">
+                User reports for expired openings, broken apply links, or inaccurate salary ranges.
+              </p>
+            </div>
+            <button
+              onClick={loadReports}
+              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold"
+            >
+              Refresh
+            </button>
+          </div>
+
+          {reports.length === 0 ? (
+            <div className="p-12 text-center rounded-2xl bg-slate-900 border border-slate-800 text-slate-400 text-xs">
+              No reported listings currently pending resolution.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {reports.map((rep) => (
+                <div
+                  key={rep.id}
+                  className="p-5 rounded-2xl bg-slate-900 border border-slate-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <span className="px-2 py-0.5 rounded bg-rose-950 border border-rose-800 text-rose-300 text-[10px] font-bold uppercase">
+                        {rep.reason}
+                      </span>
+                      <span className="text-xs text-slate-400">
+                        Reported {new Date(rep.createdAt).toLocaleDateString()}
+                      </span>
+                    </div>
+                    <div className="text-sm font-bold text-white">
+                      {rep.job?.title || "Unknown Job"} —{" "}
+                      <span className="text-indigo-400">{rep.job?.company?.name}</span>
+                    </div>
+                    {rep.details && <p className="text-xs text-slate-300 italic">{rep.details}</p>}
+                    {rep.reporterEmail && (
+                      <div className="text-[11px] text-slate-500">Reporter: {rep.reporterEmail}</div>
+                    )}
+                  </div>
+
+                  {rep.status === "PENDING" ? (
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        onClick={() => handleResolveReport(rep.id, "EXPIRE_JOB")}
+                        className="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold transition"
+                      >
+                        Mark Job Expired
+                      </button>
+                      <button
+                        onClick={() => handleResolveReport(rep.id, "DISMISS")}
+                        className="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition"
+                      >
+                        Dismiss
+                      </button>
+                    </div>
+                  ) : (
+                    <span className="text-xs text-slate-500 font-semibold">{rep.status}</span>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 4: ANALYTICS */}
+      {tab === "analytics" && analytics && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {/* Top Viewed Jobs */}
+            <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-4">
+              <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                <Eye className="w-4 h-4 text-indigo-400" />
+                <span>Top Performing Jobs by Views</span>
+              </h3>
+              <div className="space-y-3">
+                {analytics.topJobs.map((tj, idx) => (
+                  <div
+                    key={tj.id}
+                    className="p-3.5 rounded-xl bg-slate-950 border border-slate-850 flex items-center justify-between"
+                  >
+                    <div className="space-y-0.5">
+                      <div className="text-xs font-bold text-white flex items-center gap-2">
+                        <span className="text-slate-500 font-mono">#{idx + 1}</span>
+                        <span>{tj.title}</span>
+                      </div>
+                      <div className="text-[11px] text-indigo-400">{tj.company.name}</div>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-xs font-bold font-mono text-white">{tj.viewCount} views</div>
+                      <div className="text-[10px] text-emerald-400 font-mono">{tj.applyClickCount} apply clicks</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Category Distribution */}
+            <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-4">
+              <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                <Briefcase className="w-4 h-4 text-emerald-400" />
+                <span>Category Distribution</span>
+              </h3>
+              <div className="space-y-2.5">
+                {analytics.categories.map((cat) => (
+                  <div
+                    key={cat.slug}
+                    className="p-3 rounded-xl bg-slate-950 border border-slate-850 flex items-center justify-between text-xs"
+                  >
+                    <span className="text-slate-300 font-medium">{cat.name}</span>
+                    <span className="font-mono font-bold text-indigo-300">{cat.jobCount} jobs</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* CREATE JOB MODAL */}
+      {showCreateModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm overflow-y-auto">
+          <div className="max-w-2xl w-full bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 space-y-5 shadow-2xl my-8">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-lg font-bold text-white">Post a Verified Job Opportunity</h3>
+                <p className="text-xs text-slate-400">Published directly to Veyrai Jobs with AI mock preparation.</p>
+              </div>
+              <button
+                onClick={() => setShowCreateModal(false)}
+                className="text-slate-500 hover:text-white text-lg font-bold"
+              >
+                &times;
+              </button>
+            </div>
+
+            {formError && (
+              <div className="p-3 rounded-xl bg-rose-950/80 border border-rose-800 text-rose-300 text-xs">
+                {formError}
+              </div>
+            )}
+
+            <form onSubmit={handleCreateJob} className="space-y-4 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="text-slate-300 font-semibold">Job Title *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Software Engineer - University Graduate"
+                    value={createForm.title}
+                    onChange={(e) => setCreateForm({ ...createForm, title: e.target.value })}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-slate-300 font-semibold">Company *</label>
+                  <select
+                    value={createForm.companyId}
+                    onChange={(e) => setCreateForm({ ...createForm, companyId: e.target.value })}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white"
+                  >
+                    {companies.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    placeholder="Or enter new company name..."
+                    value={createForm.newCompanyName}
+                    onChange={(e) => setCreateForm({ ...createForm, newCompanyName: e.target.value })}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-1.5 text-xs text-slate-300 placeholder-slate-600 mt-1"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="space-y-1.5">
+                  <label className="text-slate-300 font-semibold">Category *</label>
+                  <select
+                    value={createForm.categoryId}
+                    onChange={(e) => setCreateForm({ ...createForm, categoryId: e.target.value })}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white"
+                  >
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-slate-300 font-semibold">Work Mode</label>
+                  <select
+                    value={createForm.workMode}
+                    onChange={(e) => setCreateForm({ ...createForm, workMode: e.target.value })}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white"
+                  >
+                    <option value="ONSITE">On-Site</option>
+                    <option value="HYBRID">Hybrid</option>
+                    <option value="REMOTE">Remote</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-slate-300 font-semibold">Experience Level</label>
+                  <select
+                    value={createForm.experienceLevel}
+                    onChange={(e) => setCreateForm({ ...createForm, experienceLevel: e.target.value })}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white"
+                  >
+                    <option value="INTERNSHIP">Internship</option>
+                    <option value="FRESHER">Fresher (0-1 yrs)</option>
+                    <option value="MID">Mid-Level (1-3 yrs)</option>
+                    <option value="SENIOR">Senior (3+ yrs)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="text-slate-300 font-semibold">Location</label>
+                  <input
+                    type="text"
+                    value={createForm.location}
+                    onChange={(e) => setCreateForm({ ...createForm, location: e.target.value })}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-slate-300 font-semibold">Salary / Stipend</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. ₹10,00,000 - ₹18,00,000 / year"
+                    value={createForm.salaryRange}
+                    onChange={(e) => setCreateForm({ ...createForm, salaryRange: e.target.value })}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-slate-300 font-semibold">Official Application URL *</label>
+                <input
+                  type="url"
+                  required
+                  placeholder="https://careers.google.com/jobs/..."
+                  value={createForm.applicationUrl}
+                  onChange={(e) => setCreateForm({ ...createForm, applicationUrl: e.target.value })}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-slate-300 font-semibold">About the Role *</label>
+                <textarea
+                  rows={3}
+                  required
+                  placeholder="Summarize the primary scope of this role..."
+                  value={createForm.aboutRole}
+                  onChange={(e) => setCreateForm({ ...createForm, aboutRole: e.target.value })}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl p-3 text-white"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-slate-300 font-semibold">Required Skills (Comma separated)</label>
+                <input
+                  type="text"
+                  placeholder="Python, Algorithms, React, PostgreSQL"
+                  value={createForm.skillsText}
+                  onChange={(e) => setCreateForm({ ...createForm, skillsText: e.target.value })}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white"
+                />
+              </div>
+
+              <div className="flex items-center justify-between pt-3 border-t border-slate-800">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={createForm.featured}
+                    onChange={(e) => setCreateForm({ ...createForm, featured: e.target.checked })}
+                    className="rounded text-indigo-600"
+                  />
+                  <span className="text-slate-300 font-semibold">Feature this job on homepage</span>
+                </label>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowCreateModal(false)}
+                    className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold disabled:opacity-50"
+                  >
+                    {submitting ? "Publishing..." : "Publish Job Listing"}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

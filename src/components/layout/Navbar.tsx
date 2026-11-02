@@ -21,6 +21,8 @@ import {
   History,
   ShieldAlert,
   Share2,
+  Briefcase,
+  Gift,
 } from "lucide-react";
 import { UserSession } from "@/types";
 import { BrandLogo } from "@/components/ui/BrandLogo";
@@ -109,6 +111,8 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
 
   const navLinks = [
     { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+    { href: "/jobs", label: "Jobs", icon: Briefcase },
+    { href: "/refer-and-earn", label: "Refer & Earn", icon: Gift },
     { href: "/sessions", label: "Sessions", icon: History },
     { href: "/coding", label: "Coding", icon: Code },
     { href: "/system-design", label: "Whiteboard", icon: Layers },
@@ -161,16 +165,17 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
               {isFounderOrAdmin && (
                 <div className="flex items-center gap-1 ml-1.5 pl-2 border-l border-slate-800">
                   <Link
-                    href="/admin"
+                    href="/admin/jobs"
                     className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                      pathname === "/admin"
-                        ? "bg-purple-950/80 text-purple-300 border border-purple-800/80"
-                        : "text-purple-400 hover:text-purple-200 hover:bg-purple-950/40"
+                      pathname.startsWith("/admin/jobs")
+                        ? "bg-emerald-950 text-emerald-300 border border-emerald-750 shadow-sm shadow-emerald-500/20"
+                        : "text-emerald-400 hover:text-emerald-200 hover:bg-emerald-950/40"
                     }`}
-                    title="Platform Health & Security Console"
+                    title="Veyrai Jobs Command Console"
                   >
-                    <ShieldAlert className="w-3.5 h-3.5 text-purple-400" />
-                    <span>Admin</span>
+                    <Briefcase className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Jobs</span>
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                   </Link>
                   <Link
                     href="/admin/referrals"
@@ -183,13 +188,41 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
                   >
                     <Share2 className="w-3.5 h-3.5 text-indigo-400" />
                     <span>Referrals</span>
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  </Link>
+                  <Link
+                    href="/admin"
+                    className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                      pathname === "/admin"
+                        ? "bg-purple-950/80 text-purple-300 border border-purple-800/80"
+                        : "text-purple-400 hover:text-purple-200 hover:bg-purple-950/40"
+                    }`}
+                    title="Platform Health & Security Console"
+                  >
+                    <ShieldAlert className="w-3.5 h-3.5 text-purple-400" />
+                    <span>Admin</span>
                   </Link>
                 </div>
               )}
             </>
           ) : (
             <div className="flex items-center gap-4 lg:gap-6 text-xs lg:text-[13px] font-medium text-slate-300">
+              <Link
+                href="/jobs"
+                className="hover:text-white transition-colors flex items-center gap-1 text-emerald-400 font-semibold"
+              >
+                <Briefcase className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Jobs</span>
+                <span className="px-1.5 py-0.2 text-[9px] bg-emerald-500/20 text-emerald-300 rounded font-mono font-bold">
+                  NEW
+                </span>
+              </Link>
+              <Link
+                href="/refer-and-earn"
+                className="hover:text-white transition-colors flex items-center gap-1 text-indigo-300 font-medium"
+              >
+                <Gift className="w-3.5 h-3.5 text-indigo-400" />
+                <span>Refer & Earn</span>
+              </Link>
               <Link href="/ai-mock-interview" className="hover:text-white transition-colors">AI Mock Interview</Link>
               <Link href="/ai-interview-practice" className="hover:text-white transition-colors">Interview Practice</Link>
               <Link href="/technical-ai-interview" className="hover:text-white transition-colors">Technical</Link>
@@ -288,12 +321,12 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
                     Founder & Admin
                   </div>
                   <Link
-                    href="/admin"
+                    href="/admin/jobs"
                     onClick={() => setMobileMenuOpen(false)}
-                    className="flex items-center gap-2 px-3 py-2 text-sm text-purple-300 hover:bg-purple-950/40 rounded-lg"
+                    className="flex items-center gap-2 px-3 py-2 text-sm text-emerald-300 hover:bg-emerald-950/40 rounded-lg font-medium"
                   >
-                    <ShieldAlert className="w-4 h-4 text-purple-400" />
-                    <span>Admin Observability</span>
+                    <Briefcase className="w-4 h-4 text-emerald-400" />
+                    <span>Jobs Command Center</span>
                   </Link>
                   <Link
                     href="/admin/referrals"
@@ -302,6 +335,14 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
                   >
                     <Share2 className="w-4 h-4 text-indigo-400" />
                     <span>Referrals & Affiliates</span>
+                  </Link>
+                  <Link
+                    href="/admin"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex items-center gap-2 px-3 py-2 text-sm text-purple-300 hover:bg-purple-950/40 rounded-lg"
+                  >
+                    <ShieldAlert className="w-4 h-4 text-purple-400" />
+                    <span>Admin Observability</span>
                   </Link>
                 </div>
               )}
@@ -332,7 +373,14 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
             </>
           ) : (
             <div className="flex flex-col gap-2 pt-2">
-              <Link href="/ai-mock-interview" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-indigo-300 font-semibold hover:bg-slate-800 rounded-lg">AI Mock Interview</Link>
+              <Link href="/jobs" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-emerald-300 font-bold hover:bg-slate-800 rounded-lg flex items-center justify-between">
+                <span>Jobs & Internships</span>
+                <span className="px-1.5 py-0.2 text-[9px] bg-emerald-500/20 text-emerald-300 rounded font-mono">NEW</span>
+              </Link>
+              <Link href="/refer-and-earn" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-indigo-300 font-semibold hover:bg-slate-800 rounded-lg">
+                Refer & Earn (Free Interviews)
+              </Link>
+              <Link href="/ai-mock-interview" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-200 font-semibold hover:bg-slate-800 rounded-lg">AI Mock Interview</Link>
               <Link href="/ai-interview-practice" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-200 hover:bg-slate-800 rounded-lg">Interview Practice</Link>
               <Link href="/technical-ai-interview" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-200 hover:bg-slate-800 rounded-lg">Technical Interview</Link>
               <Link href="/coding-interview" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-200 hover:bg-slate-800 rounded-lg">Coding Interview</Link>

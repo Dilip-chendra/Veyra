@@ -1,0 +1,645 @@
+import { db } from "../db";
+import { Prisma } from "@prisma/client";
+
+export interface JobFilters {
+  search?: string;
+  category?: string;
+  workMode?: string;
+  employmentType?: string;
+  experienceLevel?: string;
+  location?: string;
+  companySlug?: string;
+  sortBy?: "newest" | "deadline" | "popular";
+  page?: number;
+  limit?: number;
+}
+
+export class JobService {
+  /**
+   * Search and filter published jobs with server-side pagination
+   */
+  public static async getPublishedJobs(filters: JobFilters = {}) {
+    const page = Math.max(1, Number(filters.page) || 1);
+    const limit = Math.min(50, Math.max(1, Number(filters.limit) || 12));
+    const skip = (page - 1) * limit;
+
+    const where: Prisma.JobWhereInput = {
+      status: "PUBLISHED",
+    };
+
+    if (filters.search && filters.search.trim()) {
+      const q = filters.search.trim();
+      where.OR = [
+        { title: { contains: q, mode: "insensitive" } },
+        { aboutRole: { contains: q, mode: "insensitive" } },
+        { location: { contains: q, mode: "insensitive" } },
+        { company: { name: { contains: q, mode: "insensitive" } } },
+        { requiredSkills: { contains: q, mode: "insensitive" } },
+      ];
+    }
+
+    if (filters.category) {
+      where.category = {
+        slug: filters.category,
+      };
+    }
+
+    if (filters.companySlug) {
+      where.company = {
+        slug: filters.companySlug,
+      };
+    }
+
+    if (filters.workMode && filters.workMode !== "ALL") {
+      where.workMode = filters.workMode;
+    }
+
+    if (filters.employmentType && filters.employmentType !== "ALL") {
+      where.employmentType = filters.employmentType;
+    }
+
+    if (filters.experienceLevel && filters.experienceLevel !== "ALL") {
+      where.experienceLevel = filters.experienceLevel;
+    }
+
+    if (filters.location && filters.location.trim()) {
+      where.location = { contains: filters.location.trim(), mode: "insensitive" };
+    }
+
+    let orderBy: Prisma.JobOrderByWithRelationInput = { createdAt: "desc" };
+    if (filters.sortBy === "deadline") {
+      orderBy = { applicationDeadline: "asc" };
+    } else if (filters.sortBy === "popular") {
+      orderBy = { viewCount: "desc" };
+    }
+
+    const [total, jobs, categories, totalCompanies] = await Promise.all([
+      db.job.count({ where }),
+      db.job.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy,
+        include: {
+          company: {
+            select: {
+              id: true,
+              name: true,
+              slug: true,
+              logoUrl: true,
+              verified: true,
+              headquarters: true,
+            },
+          },
+          category: {
+            select: {
+              id: true,
+              name: true,
+              slug: true,
+              icon: true,
+            },
+          },
+        },
+      }),
+      db.jobCategory.findMany({
+        orderBy: { order: "asc" },
+        include: {
+          _count: {
+            select: { jobs: { where: { status: "PUBLISHED" } } },
+          },
+        },
+      }),
+      db.company.count({ where: { verified: true } }),
+    ]);
+
+    return {
+      jobs,
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit) || 1,
+      categories,
+      totalCompanies,
+    };
+  }
+
+  /**
+   * Fetch single job by slug with related jobs and view tracking
+   */
+  public static async getJobBySlug(slug: string, userId?: string | null) {
+    const job = await db.job.findUnique({
+      where: { slug },
+      include: {
+        company: true,
+        category: true,
+      },
+    });
+
+    if (!job) return null;
+
+    // Asynchronously record view and increment view count
+    db.job
+      .update({
+        where: { id: job.id },
+        data: { viewCount: { increment: 1 } },
+      })
+      .catch(() => {});
+
+    db.jobView
+      .create({
+        data: {
+          jobId: job.id,
+          userId: userId || null,
+        },
+      })
+      .catch(() => {});
+
+    // Fetch related jobs in the same category or company
+    const relatedJobs = await db.job.findMany({
+      where: {
+        status: "PUBLISHED",
+        id: { not: job.id },
+        OR: [{ categoryId: job.categoryId }, { companyId: job.companyId }],
+      },
+      take: 4,
+      orderBy: { createdAt: "desc" },
+      include: {
+        company: {
+          select: {
+            name: true,
+            slug: true,
+            logoUrl: true,
+          },
+        },
+        category: {
+          select: {
+            name: true,
+            slug: true,
+          },
+        },
+      },
+    });
+
+    // Check user-specific states if logged in
+    let isSaved = false;
+    let applicationStatus: string | null = null;
+
+    if (userId) {
+      const [saved, application] = await Promise.all([
+        db.savedJob.findUnique({
+          where: {
+            userId_jobId: {
+              userId,
+              jobId: job.id,
+            },
+          },
+        }),
+        db.jobApplication.findUnique({
+          where: {
+            userId_jobId: {
+              userId,
+              jobId: job.id,
+            },
+          },
+        }),
+      ]);
+
+      isSaved = Boolean(saved);
+      applicationStatus = application?.status || null;
+    }
+
+    return {
+      job,
+      relatedJobs,
+      isSaved,
+      applicationStatus,
+    };
+  }
+
+  /**
+   * Record outbound apply click
+   */
+  public static async recordApplyClick(slug: string) {
+    return await db.job.update({
+      where: { slug },
+      data: { applyClickCount: { increment: 1 } },
+    });
+  }
+
+  /**
+   * Toggle save / bookmark for authenticated user
+   */
+  public static async toggleSaveJob(userId: string, jobId: string) {
+    const existing = await db.savedJob.findUnique({
+      where: {
+        userId_jobId: {
+          userId,
+          jobId,
+        },
+      },
+    });
+
+    if (existing) {
+      await db.savedJob.delete({
+        where: { id: existing.id },
+      });
+      return { saved: false, message: "Job removed from saved list" };
+    } else {
+      await db.savedJob.create({
+        data: {
+          userId,
+          jobId,
+        },
+      });
+      return { saved: true, message: "Job saved successfully" };
+    }
+  }
+
+  /**
+   * Track application or update application status
+   */
+  public static async trackApplication(
+    userId: string,
+    jobId: string,
+    data: {
+      status?: string;
+      notes?: string;
+      method?: string;
+    }
+  ) {
+    const status = data.status || "APPLIED";
+    const method = data.method || "EXTERNAL_TRACKED";
+
+    return await db.jobApplication.upsert({
+      where: {
+        userId_jobId: {
+          userId,
+          jobId,
+        },
+      },
+      update: {
+        status,
+        notes: data.notes !== undefined ? data.notes : undefined,
+        updatedAt: new Date(),
+      },
+      create: {
+        userId,
+        jobId,
+        status,
+        method,
+        notes: data.notes || "",
+        appliedAt: new Date(),
+      },
+      include: {
+        job: {
+          include: {
+            company: true,
+          },
+        },
+      },
+    });
+  }
+
+  /**
+   * Fetch student's career portfolio (saved jobs + applications)
+   */
+  public static async getStudentPortfolio(userId: string) {
+    const [savedJobs, applications] = await Promise.all([
+      db.savedJob.findMany({
+        where: { userId },
+        orderBy: { createdAt: "desc" },
+        include: {
+          job: {
+            include: {
+              company: true,
+              category: true,
+            },
+          },
+        },
+      }),
+      db.jobApplication.findMany({
+        where: { userId },
+        orderBy: { updatedAt: "desc" },
+        include: {
+          job: {
+            include: {
+              company: true,
+              category: true,
+            },
+          },
+        },
+      }),
+    ]);
+
+    return {
+      savedJobs: savedJobs.map((s) => ({ ...s.job, savedAt: s.createdAt })),
+      applications: applications.map((a) => ({
+        id: a.id,
+        status: a.status,
+        method: a.method,
+        notes: a.notes,
+        appliedAt: a.appliedAt,
+        updatedAt: a.updatedAt,
+        job: a.job,
+      })),
+      stats: {
+        totalSaved: savedJobs.length,
+        totalApplied: applications.filter((a) => a.status === "APPLIED").length,
+        underReview: applications.filter((a) => a.status === "UNDER_REVIEW" || a.status === "SHORTLISTED").length,
+        interviewScheduled: applications.filter((a) => a.status === "INTERVIEW_SCHEDULED").length,
+      },
+    };
+  }
+
+  /**
+   * Generate structured AI preparation plan tailored specifically to a job
+   */
+  public static async getJobPreparationPlan(slug: string) {
+    const job = await db.job.findUnique({
+      where: { slug },
+      include: { company: true, category: true },
+    });
+
+    if (!job) return null;
+
+    let skills: string[] = [];
+    try {
+      skills = JSON.parse(job.requiredSkills || "[]");
+    } catch {
+      skills = [];
+    }
+
+    let tools: string[] = [];
+    try {
+      tools = JSON.parse(job.toolsAndTechnologies || "[]");
+    } catch {
+      tools = [];
+    }
+
+    // Role-specific targeted preparation roadmap
+    const roadmap = [
+      {
+        step: 1,
+        title: "Language & Foundational Competencies",
+        focus: `Master core language semantics and runtime behaviors in ${skills.slice(0, 3).join(", ") || "primary language"}.`,
+        tasks: [
+          `Review memory model, garbage collection, and concurrency primitives in ${skills[0] || "primary language"}.`,
+          "Brush up on Object-Oriented Design principles and SOLID architecture.",
+          "Practice articulating time and space complexity aloud for each algorithm.",
+        ],
+        estimatedTime: "2 - 3 Days",
+      },
+      {
+        step: 2,
+        title: "Algorithmic Drills & Data Structures",
+        focus: `Practice role-specific problem patterns expected at ${job.company.name}.`,
+        tasks: [
+          "Arrays, Two Pointers, Sliding Window, and Hash Maps.",
+          "Trees, Graph Traversals (BFS/DFS), and Topological Sort.",
+          "Dynamic Programming state transitions and recursion memoization.",
+        ],
+        estimatedTime: "3 - 5 Days",
+      },
+      {
+        step: 3,
+        title: "System & Architecture Calibration",
+        focus: job.experienceLevel === "FRESHER"
+          ? "Database schema design, indexing, ACID transactions, and RESTful API design."
+          : "Distributed message queues, caching strategies, horizontal partitioning, and failure domain mitigation.",
+        tasks: [
+          "Design scalable REST/gRPC endpoints with rate limiting and idempotency.",
+          "Relational vs NoSQL database trade-offs and query optimization.",
+          "Walk through edge failure cases (network partition, deadlocks, cascade failures).",
+        ],
+        estimatedTime: "3 - 4 Days",
+      },
+      {
+        step: 4,
+        title: "Job-Specific AI Mock Interview Simulation",
+        focus: `Live adaptive sparring with Veyrai's AI Interviewer calibrated to ${job.title} at ${job.company.name}.`,
+        tasks: [
+          "Sub-200ms real-time conversational technical sparring.",
+          "Live in-browser code execution under verbal scrutiny.",
+          "Instant rubric evaluation score and architectural improvement roadmap.",
+        ],
+        estimatedTime: "30 - 45 Minutes",
+      },
+    ];
+
+    const sampleQuestions = [
+      `How would you structure a low-latency service in ${skills[0] || "your language"} to handle unexpected traffic spikes without dropping requests?`,
+      `In ${job.company.name}'s architectural scale, how do you handle data consistency between primary storage and cache when cache updates fail?`,
+      `Walk me through an edge-case bug you encountered in a recent project. How did you diagnose and defend your fix?`,
+      `How do you design a database schema for high read throughput while maintaining atomic consistency?`,
+    ];
+
+    return {
+      job: {
+        id: job.id,
+        title: job.title,
+        slug: job.slug,
+        companyName: job.company.name,
+        companySlug: job.company.slug,
+        experienceLevel: job.experienceLevel,
+        skills,
+        tools,
+      },
+      roadmap,
+      sampleQuestions,
+      recommendedRole: job.title,
+      suggestedDurationMinutes: 30,
+      suggestedDifficulty: job.experienceLevel === "FRESHER" ? "MEDIUM" : "HARD",
+    };
+  }
+
+  /**
+   * Submit a job to the moderation queue
+   */
+  public static async submitJob(data: {
+    submitterName: string;
+    submitterEmail: string;
+    submitterRole: string;
+    companyName: string;
+    jobTitle: string;
+    jobCategory: string;
+    location: string;
+    workMode: string;
+    employmentType: string;
+    experience: string;
+    salary?: string;
+    applicationUrl: string;
+    jobDescription: string;
+    skills?: string[];
+  }) {
+    return await db.jobSubmission.create({
+      data: {
+        submitterName: data.submitterName.trim(),
+        submitterEmail: data.submitterEmail.trim().toLowerCase(),
+        submitterRole: data.submitterRole.trim(),
+        companyName: data.companyName.trim(),
+        jobTitle: data.jobTitle.trim(),
+        jobCategory: data.jobCategory.trim(),
+        location: data.location.trim(),
+        workMode: data.workMode || "ONSITE",
+        employmentType: data.employmentType || "FULL_TIME",
+        experience: data.experience || "Fresher",
+        salary: data.salary?.trim() || null,
+        applicationUrl: data.applicationUrl.trim(),
+        jobDescription: data.jobDescription.trim(),
+        skills: JSON.stringify(data.skills || []),
+        status: "PENDING",
+      },
+    });
+  }
+
+  /**
+   * Report an expired or broken job listing
+   */
+  public static async reportJob(slug: string, data: { reason: string; details?: string; reporterEmail?: string; userId?: string }) {
+    const job = await db.job.findUnique({ where: { slug } });
+    if (!job) throw new Error("Job not found");
+
+    return await db.jobReport.create({
+      data: {
+        jobId: job.id,
+        reason: data.reason,
+        details: data.details || null,
+        reporterEmail: data.reporterEmail || null,
+        userId: data.userId || null,
+        status: "PENDING",
+      },
+    });
+  }
+
+  /**
+   * Admin: List all jobs with filters & counts
+   */
+  public static async getAdminJobs(params: { status?: string; search?: string; page?: number; limit?: number }) {
+    const page = Math.max(1, Number(params.page) || 1);
+    const limit = Math.min(50, Math.max(1, Number(params.limit) || 20));
+    const skip = (page - 1) * limit;
+
+    const where: Prisma.JobWhereInput = {};
+    if (params.status && params.status !== "ALL") {
+      where.status = params.status;
+    }
+    if (params.search && params.search.trim()) {
+      const q = params.search.trim();
+      where.OR = [
+        { title: { contains: q, mode: "insensitive" } },
+        { company: { name: { contains: q, mode: "insensitive" } } },
+      ];
+    }
+
+    const [total, jobs, statusCounts] = await Promise.all([
+      db.job.count({ where }),
+      db.job.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: { createdAt: "desc" },
+        include: {
+          company: true,
+          category: true,
+          _count: {
+            select: {
+              applications: true,
+              savedBy: true,
+              views: true,
+              reports: true,
+            },
+          },
+        },
+      }),
+      Promise.all([
+        db.job.count(),
+        db.job.count({ where: { status: "PUBLISHED" } }),
+        db.job.count({ where: { status: "DRAFT" } }),
+        db.job.count({ where: { status: "EXPIRED" } }),
+        db.jobSubmission.count({ where: { status: "PENDING" } }),
+        db.jobReport.count({ where: { status: "PENDING" } }),
+      ]),
+    ]);
+
+    return {
+      jobs,
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit) || 1,
+      metrics: {
+        totalJobs: statusCounts[0],
+        publishedJobs: statusCounts[1],
+        draftJobs: statusCounts[2],
+        expiredJobs: statusCounts[3],
+        pendingSubmissions: statusCounts[4],
+        pendingReports: statusCounts[5],
+      },
+    };
+  }
+
+  /**
+   * Admin: Real Analytics aggregation
+   */
+  public static async getAdminJobAnalytics() {
+    const [
+      totalJobs,
+      activeJobs,
+      expiredJobs,
+      totalViews,
+      totalApplyClicks,
+      totalSaved,
+      totalApplications,
+      pendingSubmissions,
+      pendingReports,
+      topJobs,
+      categories,
+    ] = await Promise.all([
+      db.job.count(),
+      db.job.count({ where: { status: "PUBLISHED" } }),
+      db.job.count({ where: { status: "EXPIRED" } }),
+      db.jobView.count(),
+      db.job.aggregate({ _sum: { applyClickCount: true } }),
+      db.savedJob.count(),
+      db.jobApplication.count(),
+      db.jobSubmission.count({ where: { status: "PENDING" } }),
+      db.jobReport.count({ where: { status: "PENDING" } }),
+      db.job.findMany({
+        where: { status: "PUBLISHED" },
+        take: 5,
+        orderBy: { viewCount: "desc" },
+        select: {
+          id: true,
+          title: true,
+          slug: true,
+          viewCount: true,
+          applyClickCount: true,
+          company: { select: { name: true } },
+        },
+      }),
+      db.jobCategory.findMany({
+        include: {
+          _count: { select: { jobs: true } },
+        },
+      }),
+    ]);
+
+    return {
+      totalJobs,
+      activeJobs,
+      expiredJobs,
+      totalViews,
+      totalApplyClicks: totalApplyClicks._sum.applyClickCount || 0,
+      totalSaved,
+      totalApplications,
+      pendingSubmissions,
+      pendingReports,
+      topJobs,
+      categories: categories.map((c) => ({
+        name: c.name,
+        slug: c.slug,
+        jobCount: c._count.jobs,
+      })),
+    };
+  }
+}

@@ -1,0 +1,99 @@
+import { NextRequest, NextResponse } from "next/server";
+import { FounderAuthorizationService } from "@/lib/auth/founderAuthorization";
+import { JobService } from "@/lib/services/jobService";
+import { db } from "@/lib/db";
+
+export const runtime = "nodejs";
+
+export async function GET(req: NextRequest) {
+  try {
+    await FounderAuthorizationService.assertFounder(req);
+
+    const { searchParams } = new URL(req.url);
+    const status = searchParams.get("status") || "ALL";
+    const search = searchParams.get("search") || undefined;
+    const page = Number(searchParams.get("page")) || 1;
+    const limit = Number(searchParams.get("limit")) || 20;
+
+    const data = await JobService.getAdminJobs({ status, search, page, limit });
+    return NextResponse.json(data);
+  } catch (error: any) {
+    const status = error.statusCode || 500;
+    return NextResponse.json({ error: error.message || "Admin authorization failed" }, { status });
+  }
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const founder = await FounderAuthorizationService.assertFounder(req);
+    const body = await req.json();
+
+    if (!body.title || !body.companyId || !body.categoryId || !body.aboutRole) {
+      return NextResponse.json({ error: "Missing required job fields" }, { status: 400 });
+    }
+
+    // Generate slug from title + company
+    const company = await db.company.findUnique({ where: { id: body.companyId } });
+    if (!company) {
+      return NextResponse.json({ error: "Selected company does not exist" }, { status: 400 });
+    }
+
+    const baseSlug = `${company.slug}-${body.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "")}`;
+    let uniqueSlug = baseSlug;
+    let counter = 1;
+    while (await db.job.findUnique({ where: { slug: uniqueSlug } })) {
+      uniqueSlug = `${baseSlug}-${counter++}`;
+    }
+
+    const job = await db.job.create({
+      data: {
+        title: body.title.trim(),
+        slug: uniqueSlug,
+        companyId: body.companyId,
+        categoryId: body.categoryId,
+        location: body.location || "Bengaluru, India",
+        workMode: body.workMode || "ONSITE",
+        employmentType: body.employmentType || "FULL_TIME",
+        experienceLevel: body.experienceLevel || "FRESHER",
+        experienceRequirement: body.experienceRequirement || null,
+        educationRequirement: body.educationRequirement || null,
+        graduationYear: body.graduationYear || null,
+        salaryRange: body.salaryRange || null,
+        salaryCurrency: body.salaryCurrency || "INR",
+        openingsCount: body.openingsCount ? Number(body.openingsCount) : null,
+        aboutRole: body.aboutRole,
+        aboutCompany: body.aboutCompany || company.description,
+        responsibilities: JSON.stringify(body.responsibilities || []),
+        requiredQualifications: JSON.stringify(body.requiredQualifications || []),
+        preferredQualifications: JSON.stringify(body.preferredQualifications || []),
+        requiredSkills: JSON.stringify(body.requiredSkills || []),
+        toolsAndTechnologies: JSON.stringify(body.toolsAndTechnologies || []),
+        benefits: JSON.stringify(body.benefits || []),
+        applicationType: body.applicationType || "EXTERNAL",
+        applicationUrl: body.applicationUrl || null,
+        applicationInstructions: body.applicationInstructions || null,
+        applicationDeadline: body.applicationDeadline ? new Date(body.applicationDeadline) : null,
+        originalSource: body.originalSource || "Admin Created",
+        featured: Boolean(body.featured),
+        status: body.status || "PUBLISHED",
+      },
+    });
+
+    // Audit log
+    await db.adminAuditLog.create({
+      data: {
+        adminUserId: founder.userId,
+        adminEmail: founder.email,
+        action: "CREATE_JOB",
+        targetType: "JOB",
+        targetId: job.id,
+        metadata: JSON.stringify({ title: job.title, slug: job.slug, company: company.name }),
+      },
+    });
+
+    return NextResponse.json({ success: true, job });
+  } catch (error: any) {
+    const status = error.statusCode || 500;
+    return NextResponse.json({ error: error.message || "Failed to create job" }, { status });
+  }
+}

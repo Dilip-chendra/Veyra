@@ -1,0 +1,99 @@
+import React from "react";
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { JobService } from "@/lib/services/jobService";
+import { getSession } from "@/lib/auth";
+import { db } from "@/lib/db";
+import { JobsPortalClient } from "../../JobsPortalClient";
+
+export const revalidate = 60;
+
+export async function generateMetadata(props: { params: Promise<{ category: string }> }): Promise<Metadata> {
+  const { category: categorySlug } = await props.params;
+  const category = await db.jobCategory.findUnique({ where: { slug: categorySlug } });
+
+  if (!category) {
+    return {
+      title: "Job Category | Veyrai Jobs",
+      description: "Browse curated tech jobs and internships on Veyrai Jobs.",
+    };
+  }
+
+  const title = `${category.name} in India & Remote | Veyrai Jobs`;
+  const description = `${category.description || `Browse verified ${category.name} openings at top companies.`} Zero login required to view full job descriptions. Prepare with AI.`;
+
+  return {
+    title,
+    description,
+    alternates: {
+      canonical: `https://veyrai.world/jobs/category/${category.slug}`,
+    },
+    openGraph: {
+      title,
+      description,
+      url: `https://veyrai.world/jobs/category/${category.slug}`,
+      siteName: "Veyrai Jobs",
+      type: "website",
+      images: [{ url: "https://veyrai.world/veyrai-og-2026.png", width: 1200, height: 630 }],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description,
+      images: ["https://veyrai.world/veyrai-og-2026.png"],
+      creator: "@Dilipchendra369",
+    },
+  };
+}
+
+export default async function CategoryJobsPage(props: {
+  params: Promise<{ category: string }>;
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
+  const { category: categorySlug } = await props.params;
+  const searchParams = await props.searchParams;
+
+  const category = await db.jobCategory.findUnique({ where: { slug: categorySlug } });
+  if (!category) {
+    notFound();
+  }
+
+  const search = typeof searchParams.search === "string" ? searchParams.search : undefined;
+  const workMode = typeof searchParams.workMode === "string" ? searchParams.workMode : undefined;
+  const employmentType = typeof searchParams.employmentType === "string" ? searchParams.employmentType : undefined;
+  const experienceLevel = typeof searchParams.experienceLevel === "string" ? searchParams.experienceLevel : undefined;
+  const location = typeof searchParams.location === "string" ? searchParams.location : undefined;
+  const sortBy = (typeof searchParams.sortBy === "string" ? searchParams.sortBy : "newest") as any;
+  const page = typeof searchParams.page === "string" ? Number(searchParams.page) : 1;
+
+  const [initialData, session] = await Promise.all([
+    JobService.getPublishedJobs({
+      category: category.slug,
+      search,
+      workMode,
+      employmentType,
+      experienceLevel,
+      location,
+      sortBy,
+      page,
+      limit: 12,
+    }),
+    getSession(),
+  ]);
+
+  return (
+    <JobsPortalClient
+      initialData={initialData}
+      initialFilters={{
+        category: category.slug,
+        search,
+        workMode,
+        employmentType,
+        experienceLevel,
+        location,
+        sortBy,
+      }}
+      isAuthenticated={Boolean(session?.userId)}
+    />
+  );
+}

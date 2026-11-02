@@ -1,0 +1,607 @@
+"use client";
+
+import React, { useState } from "react";
+import Link from "next/link";
+import Image from "next/image";
+import {
+  Building2,
+  MapPin,
+  Briefcase,
+  Clock,
+  Calendar,
+  Bookmark,
+  ExternalLink,
+  Sparkles,
+  Share2,
+  CheckCircle2,
+  AlertCircle,
+  ArrowRight,
+  ShieldAlert,
+  ChevronLeft,
+  ChevronRight,
+  Check,
+  Award,
+  Layers,
+  GraduationCap,
+  Users,
+} from "lucide-react";
+import { AiJobPrepModal } from "./AiJobPrepModal";
+import { AuthActionModal } from "./AuthActionModal";
+import { ReportJobModal } from "./ReportJobModal";
+
+export interface JobDetailViewProps {
+  initialData: {
+    job: any;
+    relatedJobs: any[];
+    isSaved: boolean;
+    applicationStatus: string | null;
+  };
+  isAuthenticated?: boolean;
+}
+
+export function JobDetailView({ initialData, isAuthenticated = false }: JobDetailViewProps) {
+  const { job, relatedJobs } = initialData;
+  const [isSaved, setIsSaved] = useState(initialData.isSaved);
+  const [appStatus, setAppStatus] = useState<string | null>(initialData.applicationStatus);
+  const [isPrepOpen, setIsPrepOpen] = useState(false);
+  const [isReportOpen, setIsReportOpen] = useState(false);
+  const [authModal, setAuthModal] = useState<{ open: boolean; title?: string; desc?: string; returnUrl?: string }>({
+    open: false,
+  });
+  const [copied, setCopied] = useState(false);
+  const [markingApplied, setMarkingApplied] = useState(false);
+
+  let responsibilities: string[] = [];
+  let requiredQuals: string[] = [];
+  let preferredQuals: string[] = [];
+  let skills: string[] = [];
+  let tools: string[] = [];
+  let benefits: string[] = [];
+
+  try { responsibilities = JSON.parse(job.responsibilities || "[]"); } catch {}
+  try { requiredQuals = JSON.parse(job.requiredQualifications || "[]"); } catch {}
+  try { preferredQuals = JSON.parse(job.preferredQualifications || "[]"); } catch {}
+  try { skills = JSON.parse(job.requiredSkills || "[]"); } catch {}
+  try { tools = JSON.parse(job.toolsAndTechnologies || "[]"); } catch {}
+  try { benefits = JSON.parse(job.benefits || "[]"); } catch {}
+
+  const handleSaveToggle = async () => {
+    if (!isAuthenticated) {
+      setAuthModal({
+        open: true,
+        title: "Save Job to Your Career Dashboard",
+        desc: "Create or log in to your Veyrai account to bookmark this opportunity and track it alongside your interview prep.",
+        returnUrl: `/jobs/${job.slug}`,
+      });
+      return;
+    }
+
+    try {
+      const res = await fetch(`/api/jobs/${job.slug}/save`, { method: "POST" });
+      const data = await res.json();
+      if (res.ok) {
+        setIsSaved(data.saved);
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const handleApplyClick = async () => {
+    // Record outbound click metric
+    fetch(`/api/jobs/${job.slug}/click`, { method: "POST" }).catch(() => {});
+
+    // Open employer's external application URL in a new tab without forcing login
+    if (job.applicationUrl) {
+      window.open(job.applicationUrl, "_blank", "noopener,noreferrer");
+    }
+  };
+
+  const handleMarkAsApplied = async () => {
+    if (!isAuthenticated) {
+      setAuthModal({
+        open: true,
+        title: "Track Application Status",
+        desc: "Sign in to track this job application in your personal student dashboard from Applied through to Interview Scheduled.",
+        returnUrl: `/jobs/${job.slug}`,
+      });
+      return;
+    }
+
+    setMarkingApplied(true);
+    try {
+      const res = await fetch(`/api/jobs/${job.slug}/apply`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "APPLIED" }),
+      });
+      if (res.ok) {
+        setAppStatus("APPLIED");
+      }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setMarkingApplied(false);
+    }
+  };
+
+  const handleShare = () => {
+    const url = window.location.href;
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }
+  };
+
+  return (
+    <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 pt-24 pb-16 space-y-8">
+      {/* Back Link Breadcrumb */}
+      <div className="flex items-center gap-2 text-xs text-slate-400">
+        <Link href="/jobs" className="hover:text-white flex items-center gap-1 transition-colors">
+          <ChevronLeft className="w-3.5 h-3.5" />
+          <span>All Jobs</span>
+        </Link>
+        <span>/</span>
+        <Link href={`/jobs/category/${job.category?.slug}`} className="hover:text-white transition-colors">
+          {job.category?.name || "Category"}
+        </Link>
+        <span>/</span>
+        <span className="text-slate-300 truncate max-w-xs">{job.title}</span>
+      </div>
+
+      {/* Main Job Hero Header */}
+      <div className="rounded-3xl bg-[#090b14]/90 border border-white/10 p-6 sm:p-8 shadow-2xl space-y-6">
+        <div className="flex flex-col md:flex-row md:items-start justify-between gap-6">
+          {/* Company & Role Info */}
+          <div className="flex items-start gap-4 sm:gap-5">
+            <Link
+              href={`/jobs/company/${job.company.slug}`}
+              className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-slate-900 border border-white/10 flex items-center justify-center p-3 shrink-0 shadow-md hover:border-indigo-500/40 transition-colors"
+            >
+              {job.company.logoUrl ? (
+                <Image
+                  src={job.company.logoUrl}
+                  alt={`${job.company.name} logo`}
+                  width={64}
+                  height={64}
+                  className="w-full h-full object-contain"
+                />
+              ) : (
+                <Building2 className="w-8 h-8 text-slate-400" />
+              )}
+            </Link>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-2">
+                <Link
+                  href={`/jobs/company/${job.company.slug}`}
+                  className="text-sm font-bold text-slate-300 hover:text-white flex items-center gap-1.5 transition-colors"
+                >
+                  <span>{job.company.name}</span>
+                  {job.company.verified && (
+                    <span title="Verified Employer" className="inline-flex items-center">
+                      <CheckCircle2 className="w-4 h-4 text-indigo-400" />
+                    </span>
+                  )}
+                </Link>
+                {job.featured && (
+                  <span className="px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-400 text-[10px] font-bold uppercase tracking-wider">
+                    Featured
+                  </span>
+                )}
+              </div>
+
+              <h1 className="text-xl sm:text-2xl md:text-3xl font-black text-white tracking-tight leading-tight">
+                {job.title}
+              </h1>
+
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400 pt-1">
+                <span className="flex items-center gap-1">
+                  <MapPin className="w-3.5 h-3.5 text-slate-400" />
+                  <span>{job.location}</span>
+                </span>
+                <span className="flex items-center gap-1">
+                  <Clock className="w-3.5 h-3.5 text-slate-400" />
+                  <span>Posted {new Date(job.createdAt).toLocaleDateString()}</span>
+                </span>
+                {job.applicationDeadline && (
+                  <span className="flex items-center gap-1 text-amber-400">
+                    <Calendar className="w-3.5 h-3.5" />
+                    <span>Deadline: {new Date(job.applicationDeadline).toLocaleDateString()}</span>
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Top Quick Actions (Save & Share) */}
+          <div className="flex items-center gap-2 self-start">
+            <button
+              onClick={handleShare}
+              className="px-3.5 py-2 rounded-xl bg-slate-900 border border-white/10 text-slate-300 hover:text-white text-xs font-semibold flex items-center gap-1.5 transition-colors"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              <span>{copied ? "Copied Link!" : "Share"}</span>
+            </button>
+            <button
+              onClick={handleSaveToggle}
+              className={`px-3.5 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+                isSaved
+                  ? "bg-amber-500/10 text-amber-300 border-amber-500/30"
+                  : "bg-slate-900 text-slate-300 border-white/10 hover:text-white"
+              }`}
+            >
+              <Bookmark className={`w-3.5 h-3.5 ${isSaved ? "fill-amber-400 text-amber-400" : ""}`} />
+              <span>{isSaved ? "Saved" : "Save Job"}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Badges Strip */}
+        <div className="flex flex-wrap items-center gap-2.5 pt-4 border-t border-white/10 text-xs">
+          <div className="px-3 py-1.5 rounded-lg bg-slate-900 border border-white/10 text-slate-300">
+            Work Mode: <strong className="text-white font-semibold">{job.workMode}</strong>
+          </div>
+          <div className="px-3 py-1.5 rounded-lg bg-slate-900 border border-white/10 text-slate-300">
+            Employment: <strong className="text-white font-semibold">{job.employmentType.replace(/_/g, " ")}</strong>
+          </div>
+          <div className="px-3 py-1.5 rounded-lg bg-slate-900 border border-white/10 text-slate-300">
+            Experience: <strong className="text-white font-semibold">{job.experienceRequirement || job.experienceLevel}</strong>
+          </div>
+          {job.salaryRange && (
+            <div className="px-3 py-1.5 rounded-lg bg-indigo-500/10 border border-indigo-500/20 text-indigo-300 font-bold">
+              {job.salaryRange}
+            </div>
+          )}
+          {job.openingsCount && (
+            <div className="px-3 py-1.5 rounded-lg bg-slate-900 border border-white/10 text-slate-300">
+              Openings: <strong className="text-white font-semibold">{job.openingsCount}</strong>
+            </div>
+          )}
+        </div>
+
+        {/* Primary Action Row: Apply Now + Prepare with AI */}
+        <div className="p-4 rounded-2xl bg-gradient-to-r from-indigo-950/60 via-purple-950/40 to-slate-900 border border-indigo-500/20 flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="space-y-0.5 text-center sm:text-left">
+            <div className="text-xs font-bold text-white flex items-center justify-center sm:justify-start gap-1.5">
+              <Sparkles className="w-4 h-4 text-amber-400" />
+              <span>Veyrai AI Preparation Recommendation</span>
+            </div>
+            <p className="text-[11px] text-slate-400">
+              Generate a role-specific roadmap and practice voice technical interviews calibrated to {job.company.name}.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto justify-center">
+            <button
+              onClick={() => setIsPrepOpen(true)}
+              className="flex-1 sm:flex-initial px-4 py-2.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 text-xs font-bold flex items-center justify-center gap-1.5 transition-all shadow-sm"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Prepare for this Job</span>
+            </button>
+
+            <button
+              onClick={handleApplyClick}
+              className="flex-1 sm:flex-initial px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-lg shadow-indigo-600/30 transition-all flex items-center justify-center gap-2"
+            >
+              <span>Apply on Company Website</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Application Tracker Status Pill */}
+        <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400 pt-1">
+          <span className="flex items-center gap-1.5">
+            <span>Original Source: </span>
+            <strong className="text-slate-300">{job.originalSource}</strong>
+          </span>
+
+          <div className="flex items-center gap-2">
+            {appStatus ? (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 font-semibold text-[11px]">
+                <Check className="w-3.5 h-3.5" />
+                <span>Marked as: {appStatus}</span>
+              </span>
+            ) : (
+              <button
+                onClick={handleMarkAsApplied}
+                disabled={markingApplied}
+                className="text-xs text-indigo-400 hover:text-indigo-300 font-medium underline underline-offset-4 transition-colors"
+              >
+                Mark as submitted in my tracker
+              </button>
+            )}
+
+            <button
+              onClick={() => setIsReportOpen(true)}
+              className="text-xs text-slate-500 hover:text-rose-400 flex items-center gap-1 ml-2 transition-colors"
+            >
+              <ShieldAlert className="w-3.5 h-3.5" />
+              <span>Report Expired</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Main Two-Column Layout: Job Details + Sidebar */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+        {/* Left Column (8 cols): Job Details */}
+        <div className="lg:col-span-8 space-y-8">
+          {/* About The Role */}
+          <section className="rounded-3xl bg-[#090b14]/90 border border-white/10 p-6 sm:p-8 space-y-4 shadow-xl">
+            <h2 className="text-lg font-bold text-white flex items-center gap-2">
+              <Briefcase className="w-5 h-5 text-indigo-400" />
+              <span>About the Role</span>
+            </h2>
+            <div className="text-xs sm:text-sm text-slate-300 leading-relaxed whitespace-pre-line space-y-3">
+              {job.aboutRole}
+            </div>
+          </section>
+
+          {/* Key Responsibilities */}
+          {responsibilities.length > 0 && (
+            <section className="rounded-3xl bg-[#090b14]/90 border border-white/10 p-6 sm:p-8 space-y-4 shadow-xl">
+              <h2 className="text-lg font-bold text-white flex items-center gap-2">
+                <CheckCircle2 className="w-5 h-5 text-indigo-400" />
+                <span>Key Responsibilities</span>
+              </h2>
+              <ul className="space-y-2.5 text-xs sm:text-sm text-slate-300">
+                {responsibilities.map((r, idx) => (
+                  <li key={idx} className="flex items-start gap-2.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 mt-2 shrink-0" />
+                    <span className="leading-relaxed">{r}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {/* Required Qualifications & Eligibility */}
+          <section className="rounded-3xl bg-[#090b14]/90 border border-white/10 p-6 sm:p-8 space-y-4 shadow-xl">
+            <h2 className="text-lg font-bold text-white flex items-center gap-2">
+              <GraduationCap className="w-5 h-5 text-indigo-400" />
+              <span>Eligibility & Required Qualifications</span>
+            </h2>
+
+            {job.educationRequirement && (
+              <div className="p-3.5 rounded-xl bg-slate-900 border border-white/5 text-xs text-slate-300">
+                <span className="font-semibold text-white block mb-0.5">Education:</span>
+                <span>{job.educationRequirement}</span>
+              </div>
+            )}
+
+            {job.graduationYear && (
+              <div className="p-3.5 rounded-xl bg-slate-900 border border-white/5 text-xs text-slate-300">
+                <span className="font-semibold text-white block mb-0.5">Target Graduation Batches:</span>
+                <span className="text-amber-400 font-semibold">{job.graduationYear}</span>
+              </div>
+            )}
+
+            {requiredQuals.length > 0 && (
+              <ul className="space-y-2.5 text-xs sm:text-sm text-slate-300 pt-2">
+                {requiredQuals.map((q, idx) => (
+                  <li key={idx} className="flex items-start gap-2.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 mt-2 shrink-0" />
+                    <span className="leading-relaxed">{q}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          {/* Technical Skills & Competencies */}
+          {skills.length > 0 && (
+            <section className="rounded-3xl bg-[#090b14]/90 border border-white/10 p-6 sm:p-8 space-y-4 shadow-xl">
+              <h2 className="text-lg font-bold text-white flex items-center gap-2">
+                <Layers className="w-5 h-5 text-indigo-400" />
+                <span>Required Technical Skills & Tools</span>
+              </h2>
+              <div className="flex flex-wrap gap-2">
+                {skills.map((s, idx) => (
+                  <span
+                    key={idx}
+                    className="px-3 py-1.5 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-300 text-xs font-semibold"
+                  >
+                    {s}
+                  </span>
+                ))}
+                {tools.map((t, idx) => (
+                  <span
+                    key={`tool-${idx}`}
+                    className="px-3 py-1.5 rounded-xl bg-slate-900 border border-white/10 text-slate-300 text-xs font-medium"
+                  >
+                    {t}
+                  </span>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Preferred Qualifications */}
+          {preferredQuals.length > 0 && (
+            <section className="rounded-3xl bg-[#090b14]/90 border border-white/10 p-6 sm:p-8 space-y-4 shadow-xl">
+              <h2 className="text-lg font-bold text-white flex items-center gap-2">
+                <Award className="w-5 h-5 text-amber-400" />
+                <span>Preferred Qualifications</span>
+              </h2>
+              <ul className="space-y-2.5 text-xs sm:text-sm text-slate-300">
+                {preferredQuals.map((pq, idx) => (
+                  <li key={idx} className="flex items-start gap-2.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400 mt-2 shrink-0" />
+                    <span className="leading-relaxed">{pq}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {/* Benefits */}
+          {benefits.length > 0 && (
+            <section className="rounded-3xl bg-[#090b14]/90 border border-white/10 p-6 sm:p-8 space-y-4 shadow-xl">
+              <h2 className="text-lg font-bold text-white flex items-center gap-2">
+                <Sparkles className="w-5 h-5 text-indigo-400" />
+                <span>Benefits & Perks</span>
+              </h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {benefits.map((b, idx) => (
+                  <div
+                    key={idx}
+                    className="p-3 rounded-xl bg-slate-900/80 border border-white/5 text-xs text-slate-300 flex items-center gap-2"
+                  >
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span>{b}</span>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
+
+        {/* Right Column (4 cols): Company Info & Related Jobs */}
+        <div className="lg:col-span-4 space-y-6">
+          {/* Company Profile Card */}
+          <div className="rounded-3xl bg-[#090b14]/90 border border-white/10 p-6 space-y-4 shadow-xl">
+            <div className="flex items-center gap-3 pb-3 border-b border-white/10">
+              <div className="w-12 h-12 rounded-xl bg-slate-900 border border-white/10 flex items-center justify-center p-2 shrink-0">
+                {job.company.logoUrl ? (
+                  <Image
+                    src={job.company.logoUrl}
+                    alt={`${job.company.name} logo`}
+                    width={40}
+                    height={40}
+                    className="w-full h-full object-contain"
+                  />
+                ) : (
+                  <Building2 className="w-6 h-6 text-slate-400" />
+                )}
+              </div>
+              <div>
+                <h3 className="font-bold text-white text-base flex items-center gap-1.5">
+                  <span>{job.company.name}</span>
+                  {job.company.verified && (
+                    <CheckCircle2 className="w-3.5 h-3.5 text-indigo-400" />
+                  )}
+                </h3>
+                <span className="text-xs text-slate-400">{job.company.industry || "Technology"}</span>
+              </div>
+            </div>
+
+            <p className="text-xs text-slate-300 leading-relaxed">
+              {job.company.description || `${job.company.name} is a leading technology organization.`}
+            </p>
+
+            <div className="space-y-2 pt-2 border-t border-white/5 text-xs text-slate-400">
+              {job.company.headquarters && (
+                <div className="flex justify-between">
+                  <span>Headquarters:</span>
+                  <span className="text-slate-200 font-medium text-right">{job.company.headquarters}</span>
+                </div>
+              )}
+              {job.company.size && (
+                <div className="flex justify-between">
+                  <span>Company Size:</span>
+                  <span className="text-slate-200 font-medium">{job.company.size}</span>
+                </div>
+              )}
+            </div>
+
+            {job.company.careersUrl && (
+              <a
+                href={job.company.careersUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border border-white/10 font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors"
+              >
+                <span>Official Careers Page</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            )}
+          </div>
+
+          {/* AI Prep Promotional Card */}
+          <div className="rounded-3xl bg-gradient-to-br from-indigo-950/70 via-purple-950/40 to-slate-900 border border-indigo-500/30 p-6 space-y-4 shadow-xl">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-300 text-[10px] font-bold uppercase tracking-wider">
+              <Sparkles className="w-3 h-3 text-amber-400" />
+              <span>Interview Readiness</span>
+            </div>
+            <h3 className="text-base font-bold text-white">
+              Practice for {job.company.name} with Sub-200ms Voice AI
+            </h3>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Experience the actual verbal pressure of high-bar engineering interviews. Veyrai listens to your code explanations and interrogates system edge cases.
+            </p>
+            <button
+              onClick={() => setIsPrepOpen(true)}
+              className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-md shadow-indigo-600/30 transition-all flex items-center justify-center gap-1.5"
+            >
+              <span>Explore Preparation Roadmap</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {/* Related Job Opportunities */}
+          {relatedJobs?.length > 0 && (
+            <div className="rounded-3xl bg-[#090b14]/90 border border-white/10 p-6 space-y-4 shadow-xl">
+              <h3 className="text-sm font-bold text-white uppercase tracking-wider">
+                Related Opportunities
+              </h3>
+              <div className="space-y-3">
+                {relatedJobs.map((rj) => (
+                  <Link
+                    key={rj.id}
+                    href={`/jobs/${rj.slug}`}
+                    className="block p-3 rounded-2xl bg-slate-900/60 border border-white/5 hover:border-indigo-500/30 hover:bg-slate-900 transition-all group"
+                  >
+                    <span className="text-[11px] font-semibold text-slate-400 group-hover:text-indigo-400 transition-colors">
+                      {rj.company.name}
+                    </span>
+                    <h4 className="text-xs font-bold text-white group-hover:text-slate-200 line-clamp-1">
+                      {rj.title}
+                    </h4>
+                    <span className="text-[10px] text-slate-500 mt-1 block">
+                      {rj.location}
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Modals */}
+      <AiJobPrepModal
+        slug={job.slug}
+        isOpen={isPrepOpen}
+        onClose={() => setIsPrepOpen(false)}
+        onAuthRequired={(action, returnUrl) => {
+          setIsPrepOpen(false);
+          setAuthModal({
+            open: true,
+            title: action,
+            desc: "Create your free Veyrai account to launch full-length AI mock interviews with sub-200ms voice dialogue and live code execution.",
+            returnUrl,
+          });
+        }}
+        isAuthenticated={isAuthenticated}
+      />
+
+      <AuthActionModal
+        isOpen={authModal.open}
+        onClose={() => setAuthModal({ open: false })}
+        actionTitle={authModal.title}
+        actionDescription={authModal.desc}
+        returnUrl={authModal.returnUrl}
+      />
+
+      <ReportJobModal
+        slug={job.slug}
+        isOpen={isReportOpen}
+        onClose={() => setIsReportOpen(false)}
+      />
+    </div>
+  );
+}
