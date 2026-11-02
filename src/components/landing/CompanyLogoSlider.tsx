@@ -114,10 +114,10 @@ export function CompanyLogoSlider() {
         </div>
       </div>
 
-      {/* Modern, Clean Bottom Caption (No Clunky Monospace) */}
+      {/* Modern, Clean Bottom Caption (No Clunky Monospace, No Asterisk) */}
       <div className="max-w-3xl mx-auto px-4 mt-8 sm:mt-10 text-center">
         <p className="text-xs sm:text-[13px] text-slate-400 font-sans tracking-normal leading-relaxed">
-          * Company trademarks belong to their respective owners and illustrate target interview curricula. Veyrai is an independent practice platform and is not affiliated with, sponsored, or endorsed by these companies.
+          Company trademarks belong to their respective owners and illustrate target interview curricula. Veyrai is an independent practice platform and is not affiliated with, sponsored, or endorsed by these companies.
         </p>
       </div>
     </section>
