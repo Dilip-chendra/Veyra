@@ -176,7 +176,7 @@ export function StudentRewardsTab() {
       {/* Filter and Search Bar */}
       <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
         {/* Status Pills */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-2 md:pb-0">
+        <div className="flex items-center gap-2 overflow-x-auto w-full min-w-0 max-w-full pb-2 md:pb-0">
           {[
             { id: "ALL", label: `All (${counts.total})` },
             { id: "ISSUED", label: `Issued (${counts.issued})` },
@@ -226,7 +226,7 @@ export function StudentRewardsTab() {
             <p className="text-sm">No referral reward transactions found matching current filters.</p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto w-full min-w-0 max-w-full">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-950/80 text-slate-400 uppercase font-semibold text-[10px] border-b border-slate-800">
                 <tr>

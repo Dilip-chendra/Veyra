@@ -152,7 +152,7 @@ export default function AiInterviewerPage() {
             <p className="text-sm text-slate-400">Direct comparison against traditional mock interview chatbots.</p>
           </div>
 
-          <div className="overflow-x-auto rounded-3xl border border-white/10 bg-white/[0.02]">
+          <div className="overflow-x-auto w-full min-w-0 max-w-full rounded-3xl border border-white/10 bg-white/[0.02]">
             <table className="w-full text-left text-xs sm:text-sm">
               <thead>
                 <tr className="border-b border-white/10 text-slate-400 uppercase font-mono text-[11px] tracking-wider">

@@ -169,8 +169,8 @@ export default function DashboardPage() {
                 ? `Start Interview (${entitlements.activeSubscription.interviewsRemaining} Left)`
                 : entitlements.paidRemaining > 0
                 ? `Start Interview (${entitlements.paidRemaining} Credit${entitlements.paidRemaining > 1 ? "s" : ""} Available)`
-                : entitlements.canStartInterview && entitlements.freeRemaining > 0
-                ? "Start 1 Free Interview" /* Start Free Interview */
+                : entitlements.canStartInterview && (entitlements.referralRemaining > 0 || entitlements.freeRemaining > 0)
+                ? (entitlements.referralRemaining > 0 ? `Start AI Interview (${entitlements.referralRemaining} Free Credit${entitlements.referralRemaining > 1 ? "s" : ""})` : "Start 1 Free Interview")
                 : "Unlock Interview"}
             </span>
           </Link>
@@ -712,11 +712,21 @@ export default function DashboardPage() {
                         {entitlements ? `${entitlements.freeRemaining} / 1 remaining` : "..."}
                       </span>
                     </div>
+                    {entitlements?.referralRemaining > 0 && (
+                      <div className="flex justify-between items-center text-indigo-300">
+                        <span>Referral Credits:</span>
+                        <span className="font-mono font-semibold text-emerald-400">
+                          {entitlements.referralRemaining} Free Available
+                        </span>
+                      </div>
+                    )}
                     <div className="flex justify-between items-center">
                       <span>Tier Status:</span>
-                      <span className={`${entitlements?.paidRemaining > 0 ? "text-indigo-400" : entitlements?.freeRemaining > 0 ? "text-emerald-400" : "text-amber-400"} font-semibold`}>
+                      <span className={`${entitlements?.paidRemaining > 0 ? "text-indigo-400" : entitlements?.referralRemaining > 0 ? "text-emerald-400" : entitlements?.freeRemaining > 0 ? "text-emerald-400" : "text-amber-400"} font-semibold`}>
                         {entitlements?.paidRemaining > 0
                           ? "Paid Credits Active"
+                          : entitlements?.referralRemaining > 0
+                          ? `${entitlements.referralRemaining} Referral Free Active`
                           : entitlements?.freeRemaining > 0
                           ? "1 Free Session Active"
                           : "Free Trial Tier"}
@@ -762,19 +772,27 @@ export default function DashboardPage() {
                   Purchased One-Time Credits • Full Sandbox & Evaluation
                 </p>
               </div>
-            ) : entitlements.canStartInterview && entitlements.freeRemaining > 0 ? (
-              // CASE 3: Free calibration active
+            ) : entitlements.canStartInterview && (entitlements.referralRemaining > 0 || entitlements.freeRemaining > 0) ? (
+              // CASE 3: Free calibration or Earned Referral Credit active
               <div className="space-y-2">
                 <Link
                   href="/interviews/new"
                   className="w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/25 transition-all hover:scale-[1.02]"
                 >
                   <Play className="w-3.5 h-3.5 fill-white" />
-                  <span>Start 1 Free Interview</span>
+                  <span>
+                    {entitlements.referralRemaining > 0
+                      ? `Start AI Interview (${entitlements.referralRemaining} Free Credit${entitlements.referralRemaining > 1 ? "s" : ""})`
+                      : "Start 1 Free Interview"}
+                  </span>
                 </Link>
                 <p className="text-[10px] text-center text-slate-400 flex items-center justify-center gap-1.5">
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  <span>100% Free Lifetime Calibration • No Card Needed</span>
+                  <span>
+                    {entitlements.referralRemaining > 0
+                      ? "Refer & Earn Complimentary Credit Available"
+                      : "100% Free Lifetime Calibration • No Card Needed"}
+                  </span>
                 </p>
               </div>
             ) : (

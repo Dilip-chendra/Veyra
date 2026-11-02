@@ -344,7 +344,7 @@ export default function FounderReferralsDashboard() {
       </div>
 
       {/* Navigation Tabs */}
-      <div className="flex items-center gap-2 border-b border-slate-800/80 pb-3 overflow-x-auto">
+      <div className="flex items-center gap-2 border-b border-slate-800/80 pb-3 overflow-x-auto w-full min-w-0 max-w-full">
         {[
           { id: "overview", label: "Overview & Funnel", icon: TrendingUp },
           { id: "campaign", label: "Student Welcome Campaign", icon: Gift },
@@ -497,7 +497,7 @@ export default function FounderReferralsDashboard() {
                 No partners created yet. Click "Onboard Partner" above to register your first partner.
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto w-full min-w-0 max-w-full">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-950/60 text-slate-400 uppercase font-semibold text-[10px] border-b border-slate-800">
                     <tr>
@@ -586,7 +586,7 @@ export default function FounderReferralsDashboard() {
                 </button>
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto w-full min-w-0 max-w-full">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-950/80 text-slate-400 uppercase font-semibold text-[10px] border-b border-slate-800">
                     <tr>
@@ -716,7 +716,7 @@ export default function FounderReferralsDashboard() {
                 No conversions recorded yet. When a referred user completes a checkout, it will be listed here.
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto w-full min-w-0 max-w-full">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-950/80 text-slate-400 uppercase font-semibold text-[10px] border-b border-slate-800">
                     <tr>

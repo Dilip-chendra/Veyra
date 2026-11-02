@@ -184,7 +184,7 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
                 )}
               </div>
 
-              <h1 className="text-xl sm:text-2xl md:text-3xl font-black text-white tracking-tight leading-tight">
+              <h1 className="text-xl sm:text-2xl md:text-3xl font-black text-white tracking-tight leading-tight break-words">
                 {job.title}
               </h1>
 

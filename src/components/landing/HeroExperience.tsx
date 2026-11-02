@@ -321,7 +321,7 @@ export function HeroExperience() {
           <div className="lg:col-span-7 flex flex-col items-start text-left z-10">
             {/* Monolithic Kinetic Headline with Stable Fixed Container (Prevents Layout Jitter) */}
             <div className="w-full min-h-[160px] sm:min-h-[200px] md:min-h-[230px] flex flex-col justify-start">
-              <h1 className="text-4xl sm:text-6xl md:text-7xl font-black tracking-[-0.035em] leading-[1.04] text-white drop-shadow-[0_4px_30px_rgba(0,0,0,0.8)]">
+              <h1 className="text-3xl sm:text-5xl md:text-6xl lg:text-7xl font-black tracking-[-0.035em] leading-[1.04] text-white drop-shadow-[0_4px_30px_rgba(0,0,0,0.8)] break-words">
                 <span className="block text-sm sm:text-base font-mono tracking-widest uppercase text-indigo-400 mb-3 font-bold">
                   Veyrai — The Human AI Interviewer
                 </span>
@@ -347,7 +347,7 @@ export function HeroExperience() {
             {/* Persona Selector Buttons */}
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <span className="text-xs font-mono uppercase tracking-wider text-slate-400">Choose Evaluator:</span>
-              <div className="inline-flex p-1 rounded-2xl bg-white/[0.05] border border-white/10 backdrop-blur-sm">
+              <div className="flex flex-wrap sm:inline-flex p-1 rounded-2xl bg-white/[0.05] border border-white/10 backdrop-blur-sm max-w-full">
                 <button
                   onClick={() => handlePersonaChange("marcus")}
                   className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all ${

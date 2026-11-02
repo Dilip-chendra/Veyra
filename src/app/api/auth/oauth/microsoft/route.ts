@@ -17,7 +17,10 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  const state = crypto.randomUUID();
+  const refParam = req.nextUrl.searchParams.get("ref") || req.cookies.get("veyra_referral_attribution")?.value;
+  const rawState = crypto.randomUUID();
+  const state = refParam ? `${rawState}__ref_${encodeURIComponent(refParam.trim())}` : rawState;
+
   const authUrl = new URL("https://login.microsoftonline.com/common/oauth2/v2.0/authorize");
   authUrl.searchParams.set("client_id", clientId);
   authUrl.searchParams.set("redirect_uri", redirectUri);
@@ -27,13 +30,23 @@ export async function GET(req: NextRequest) {
   authUrl.searchParams.set("prompt", "select_account");
 
   const response = NextResponse.redirect(authUrl.toString());
-  response.cookies.set("veyra_oauth_microsoft_state", state, {
+  response.cookies.set("veyra_oauth_microsoft_state", rawState, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/",
     maxAge: 60 * 10,
   });
+
+  if (refParam) {
+    response.cookies.set("veyra_referral_attribution", refParam.trim(), {
+      path: "/",
+      maxAge: 90 * 24 * 60 * 60,
+      httpOnly: false,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+    });
+  }
 
   return response;
 }

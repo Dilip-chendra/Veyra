@@ -22,7 +22,7 @@ export function FinalCTA() {
         </div>
 
         {/* Heroic Statement */}
-        <h2 className="text-4xl sm:text-5xl md:text-6xl lg:text-7xl font-black tracking-tight leading-[1.05] max-w-4xl mx-auto uppercase">
+        <h2 className="text-2xl sm:text-4xl md:text-6xl lg:text-7xl font-black tracking-tight leading-[1.05] max-w-4xl mx-auto uppercase break-words">
           STOP REHEARSING SCRIPTS. <br />
           <span className="font-serif italic font-normal tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-[#FFE57F] via-amber-300 to-amber-100">
             START DEFENDING REAL DECISIONS.

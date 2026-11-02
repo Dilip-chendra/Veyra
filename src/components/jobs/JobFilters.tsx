@@ -82,7 +82,7 @@ export function JobFilters({
             <button
               key={sort.id}
               onClick={() => onChange({ sortBy: sort.id as any })}
-              className={`py-1.5 text-xs font-semibold rounded-lg transition-all ${
+              className={`py-1.5 px-1 text-[11px] sm:text-xs font-semibold rounded-lg transition-all truncate ${
                 values.sortBy === sort.id
                   ? "bg-indigo-600 text-white shadow-sm"
                   : "text-slate-400 hover:text-white"

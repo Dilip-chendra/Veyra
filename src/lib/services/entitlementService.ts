@@ -155,6 +155,7 @@ export type InterviewAccessStatusCode =
   | "FREE_TRIAL_EXHAUSTED"
   | "DEVICE_TRIAL_ALREADY_USED"
   | "PURCHASED_CREDITS_AVAILABLE"
+  | "REFERRAL_CREDITS_AVAILABLE"
   | "ACTIVE_SUBSCRIPTION"
   | "INTERVIEW_IN_PROGRESS"
   | "VERIFICATION_REQUIRED"
@@ -165,6 +166,7 @@ export interface InterviewAccessStatus {
   canStartInterview: boolean;
   accessType: "FREE" | "PURCHASE" | "SUBSCRIPTION" | "RESUME" | "NONE";
   freeRemaining: number;
+  referralRemaining?: number;
   paidRemaining: number;
   subscriptionRemaining: number;
   totalRemaining: number;
@@ -197,6 +199,7 @@ export interface InterviewAccessStatus {
 
 export interface UserEntitlementsSummary {
   freeRemaining: number;
+  referralRemaining?: number;
   paidRemaining: number;
   subscriptionRemaining: number;
   totalRemaining: number;
@@ -481,20 +484,42 @@ export class EntitlementService {
       },
     }).catch(() => []);
 
-    let freeRemaining = 0;
-    let freeReserved = 0;
+    let freeTrialRemaining = 0;
+    let freeTrialReserved = 0;
+    let freeTrialConsumed = 0;
+
+    let referralRemaining = 0;
+    let referralReserved = 0;
+    let referralConsumed = 0;
+
+    let promoRemaining = 0;
+    let promoConsumed = 0;
+
     let paidRemaining = 0;
-    let freeConsumed = 0;
     let paidConsumed = 0;
 
     for (const item of entitlements) {
-      if (item.source === "FREE" || item.source === "PROMO" || item.source === "REFERRAL") {
+      if (item.source === "FREE") {
         if (item.status === "AVAILABLE") {
-          freeRemaining++;
+          freeTrialRemaining++;
         } else if (item.status === "CONSUMED") {
-          freeConsumed++;
+          freeTrialConsumed++;
         } else if (item.status === "RESERVED") {
-          freeReserved++;
+          freeTrialReserved++;
+        }
+      } else if (item.source === "REFERRAL") {
+        if (item.status === "AVAILABLE") {
+          referralRemaining++;
+        } else if (item.status === "CONSUMED") {
+          referralConsumed++;
+        } else if (item.status === "RESERVED") {
+          referralReserved++;
+        }
+      } else if (item.source === "PROMO") {
+        if (item.status === "AVAILABLE") {
+          promoRemaining++;
+        } else if (item.status === "CONSUMED") {
+          promoConsumed++;
         }
       } else if (item.source === "PURCHASE") {
         if (item.status === "AVAILABLE") {
@@ -506,13 +531,15 @@ export class EntitlementService {
     }
 
     // 4. Check historical interview completion in Interview table
+    // Important: Historical interview count ONLY affects the one-time signup trial,
+    // NEVER legitimately earned referral credits or purchased credits!
     const completedInterviewsCount = await db.interview.count({
       where: { userId, status: "COMPLETED" },
     }).catch(() => 0);
 
-    const hasAccountUsedFreeTrial = freeConsumed > 0 || completedInterviewsCount > 0 || freeReserved > 0;
+    const hasAccountUsedFreeTrial = freeTrialConsumed > 0 || completedInterviewsCount > 0 || freeTrialReserved > 0;
     if (hasAccountUsedFreeTrial) {
-      freeRemaining = 0;
+      freeTrialRemaining = 0;
     }
 
     // 5. Check device-level trial consumption
@@ -524,13 +551,13 @@ export class EntitlementService {
         const { DeviceService } = await import("./deviceService.ts");
         const isDeviceConsumed = await DeviceService.isDeviceTrialConsumed(installationId);
         
-        // Fair device rule: Device signals serve as risk indicators, but NEVER deny an account
-        // that legitimately holds an AVAILABLE free, promo, or referral entitlement.
+        // Fair device rule: Device trial limit only consumes initial free trial.
+        // It NEVER denies or blocks earned referral credits or purchased credits!
         if (isDeviceConsumed) {
-          if (hasAccountUsedFreeTrial || freeRemaining === 0) {
+          if (hasAccountUsedFreeTrial || (freeTrialRemaining === 0 && referralRemaining === 0 && paidRemaining === 0)) {
             deviceTrialAlreadyUsed = true;
             deviceTrialMessage = "You've reached the free-trial limit on this account. Choose a plan or earn free interviews with Refer & Earn.";
-            freeRemaining = 0;
+            freeTrialRemaining = 0;
           }
         } else {
           // Check multi-account cluster linked to device
@@ -544,10 +571,10 @@ export class EntitlementService {
 
           if (device) {
             const hasConsumedOnDevice = device.hasConsumedTrial || (device.deviceTrials && device.deviceTrials.length > 0);
-            if (hasConsumedOnDevice && (hasAccountUsedFreeTrial || freeRemaining === 0)) {
+            if (hasConsumedOnDevice && (hasAccountUsedFreeTrial || (freeTrialRemaining === 0 && referralRemaining === 0 && paidRemaining === 0))) {
               deviceTrialAlreadyUsed = true;
               deviceTrialMessage = "You've reached the free-trial limit on this account. Choose a plan to continue using Veyrai.";
-              freeRemaining = 0;
+              freeTrialRemaining = 0;
             }
           }
         }
@@ -556,6 +583,9 @@ export class EntitlementService {
       }
     }
 
+    // Backward-compatible freeRemaining includes trial + referral + promo
+    const freeRemaining = freeTrialRemaining + referralRemaining + promoRemaining;
+    const freeConsumed = freeTrialConsumed + referralConsumed + promoConsumed;
     const totalRemaining = freeRemaining + paidRemaining + subscriptionRemaining;
 
     // Check active interview in progress or unstarted scheduled session (within last 24h)
@@ -615,6 +645,7 @@ export class EntitlementService {
         canStartInterview: true,
         accessType: "PURCHASE",
         freeRemaining,
+        referralRemaining,
         paidRemaining,
         subscriptionRemaining: 0,
         totalRemaining,
@@ -625,6 +656,37 @@ export class EntitlementService {
         subtext: "You can start your full-length adaptive interview with your purchased credits.",
         ctaLabel: `Start Interview (${paidRemaining} Available)`,
         ctaAction: "START_PAID",
+        isDeviceLimit: false,
+        deviceTrialAlreadyUsed: false,
+        activeSubscription: null,
+        activeInterviewId: activeInterview?.id || null,
+        pricePaise: PRICE_PER_INTERVIEW_PAISE,
+        priceInr: PRICE_PER_INTERVIEW_INR,
+        currency: PAYMENT_CURRENCY,
+      };
+    }
+
+    // -------------------------------------------------------------
+    // PRIORITY 2.5: Earned Student Referral & Partner Credits
+    // Invariant: Device limits & trial exhaustion NEVER block earned credits!
+    // -------------------------------------------------------------
+    if (referralRemaining > 0) {
+      return {
+        statusCode: "REFERRAL_CREDITS_AVAILABLE",
+        canStartInterview: true,
+        accessType: "FREE",
+        freeRemaining,
+        referralRemaining,
+        paidRemaining,
+        subscriptionRemaining: 0,
+        totalRemaining,
+        freeConsumed,
+        paidConsumed,
+        subscriptionConsumed,
+        headline: `${referralRemaining} Free Referral Interview${referralRemaining > 1 ? "s" : ""} Available`,
+        subtext: "Complimentary mock interview session earned through the Veyrai Refer & Earn program.",
+        ctaLabel: referralRemaining === 1 ? "Start 1 Free Interview" : `Start Interview (${referralRemaining} Available)`,
+        ctaAction: "START_FREE",
         isDeviceLimit: false,
         deviceTrialAlreadyUsed: false,
         activeSubscription: null,
@@ -760,6 +822,7 @@ export class EntitlementService {
 
     return {
       freeRemaining: accessStatus.freeRemaining,
+      referralRemaining: accessStatus.referralRemaining ?? 0,
       paidRemaining: accessStatus.paidRemaining,
       subscriptionRemaining: accessStatus.subscriptionRemaining,
       totalRemaining: accessStatus.totalRemaining,
@@ -874,13 +937,26 @@ export class EntitlementService {
         orderBy: { createdAt: "asc" },
       });
 
-      // 3. Fall back to FREE / PROMO / REFERRAL credits
+      // 3. Fall back to REFERRAL credits (Earned student referral credits)
+      // Invariant: Earned referral rewards are first-class entitlements!
       if (!candidate) {
         candidate = await tx.interviewEntitlement.findFirst({
           where: {
             userId,
             status: "AVAILABLE",
-            source: { in: ["FREE", "PROMO", "REFERRAL"] },
+            source: "REFERRAL",
+          },
+          orderBy: { createdAt: "asc" },
+        });
+      }
+
+      // 4. Fall back to PROMO / FREE trial credits
+      if (!candidate) {
+        candidate = await tx.interviewEntitlement.findFirst({
+          where: {
+            userId,
+            status: "AVAILABLE",
+            source: { in: ["PROMO", "FREE"] },
           },
           orderBy: { createdAt: "asc" },
         });

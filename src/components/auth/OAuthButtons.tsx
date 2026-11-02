@@ -12,7 +12,17 @@ export const OAuthButtons: React.FC<OAuthButtonsProps> = ({ mode = "login" }) =>
 
   const handleOAuthClick = (provider: "google" | "microsoft") => {
     setLoadingProvider(provider);
-    window.location.href = `/api/auth/oauth/${provider}`;
+    let refParam = "";
+    if (typeof window !== "undefined") {
+      try {
+        const urlParams = new URLSearchParams(window.location.search);
+        const ref = urlParams.get("ref") || localStorage.getItem("veyra_pending_ref") || sessionStorage.getItem("veyra_pending_ref");
+        if (ref) {
+          refParam = `?ref=${encodeURIComponent(ref.trim())}`;
+        }
+      } catch (e) {}
+    }
+    window.location.href = `/api/auth/oauth/${provider}${refParam}`;
   };
 
   const actionText = mode === "signup" ? "Sign up" : "Continue";

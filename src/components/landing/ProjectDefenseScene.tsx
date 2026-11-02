@@ -55,7 +55,7 @@ export function ProjectDefenseScene() {
         {/* Code + Overlaid Inquiries */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-0 relative">
           {/* Syntax Code Column */}
-          <div className="lg:col-span-7 p-6 font-mono text-xs text-slate-300 leading-relaxed overflow-x-auto bg-black/30 border-r border-white/[0.04]">
+          <div className="lg:col-span-7 p-4 sm:p-6 font-mono text-xs text-slate-300 leading-relaxed overflow-x-auto w-full min-w-0 max-w-full bg-black/30 border-r border-white/[0.04]">
             <pre className="space-y-1">
               <span className="text-slate-600">01</span>  <span className="text-indigo-400">from</span> kafka <span className="text-indigo-400">import</span> KafkaConsumer, TopicPartition<br />
               <span className="text-slate-600">02</span>  <span className="text-indigo-400">import</span> asyncio, json, logging<br />

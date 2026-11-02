@@ -428,20 +428,21 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
           )}
         </div>
 
-        {/* Mobile menu button */}
-        <div className="md:hidden flex items-center">
+        {/* Mobile & Tablet menu button */}
+        <div className="lg:hidden flex items-center">
           <button
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="p-2 text-slate-400 hover:text-slate-200 rounded-lg"
+            className="p-2 text-slate-400 hover:text-slate-200 rounded-lg touch-manipulation cursor-pointer"
+            aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
           >
             {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
         </div>
       </div>
 
-      {/* Mobile Menu Dropdown */}
+      {/* Mobile & Tablet Menu Dropdown */}
       {mobileMenuOpen && (
-        <div className="md:hidden bg-slate-900 border-b border-slate-800 px-4 py-3 space-y-2">
+        <div className="lg:hidden bg-slate-900 border-b border-slate-800 px-4 py-3 space-y-2 max-h-[85vh] overflow-y-auto">
           {session ? (
             <>
               <div className="space-y-1">

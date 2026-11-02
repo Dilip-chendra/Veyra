@@ -96,13 +96,13 @@ export function JobSearchBar({
           </select>
         </div>
 
-        {/* Category Dropdown */}
-        <div className="md:col-span-3 flex items-center gap-2">
+        {/* Category Dropdown & Submit */}
+        <div className="md:col-span-3 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
           {categories.length > 0 && (
             <select
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              className="w-full px-3 py-3 rounded-xl bg-slate-900/90 border border-white/10 text-white text-xs sm:text-sm focus:outline-none focus:border-indigo-500 transition-colors cursor-pointer appearance-none truncate"
+              className="w-full min-w-0 px-3 py-3 rounded-xl bg-slate-900/90 border border-white/10 text-white text-xs sm:text-sm focus:outline-none focus:border-indigo-500 transition-colors cursor-pointer appearance-none truncate"
             >
               <option value="">All Categories</option>
               {categories.map((c) => (
@@ -116,7 +116,7 @@ export function JobSearchBar({
           {/* Submit Button */}
           <button
             type="submit"
-            className="px-5 py-3 bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded-xl text-xs sm:text-sm shadow-md shadow-indigo-600/30 transition-all flex items-center justify-center gap-1.5 shrink-0"
+            className="w-full sm:w-auto px-5 py-3 bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded-xl text-xs sm:text-sm shadow-md shadow-indigo-600/30 transition-all flex items-center justify-center gap-1.5 shrink-0"
           >
             <span>Search</span>
             <ChevronRight className="w-4 h-4" />

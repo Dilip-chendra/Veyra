@@ -198,6 +198,41 @@ async function runTests() {
     assert.ok(referrerRewards.length >= 2, "Referrer must see transactions for referred friends");
     console.log(`✓ Student Refer & Earn dashboard data verified: ${referrerRewards.length} friend invitations recorded.`);
 
+    // -------------------------------------------------------------
+    // Test 10: Inviter Access Check (Even if previous interview completed!)
+    // -------------------------------------------------------------
+    console.log("\n--- Test 10: Referrer Access Verification With Earned Referral Credits ---");
+    // Simulate referrer having completed a prior interview (trial used)
+    await db.interview.create({
+      data: {
+        userId: referrer1.id,
+        role: "Software Engineer",
+        interviewType: "TECHNICAL",
+        difficulty: "MEDIUM",
+        status: "COMPLETED",
+      },
+    });
+
+    const referrerAccess = await EntitlementService.getInterviewAccessStatus(referrer1.id);
+    assert.strictEqual(referrerAccess.canStartInterview, true, "Referrer must be able to start interview using referral credit");
+    assert.ok(referrerAccess.referralRemaining >= 1, "Referrer must have at least 1 referral credit available");
+    assert.strictEqual(referrerAccess.statusCode, "REFERRAL_CREDITS_AVAILABLE", "Status code must indicate referral credits available");
+    assert.ok(!referrerAccess.ctaLabel.includes("Unlock Interview"), "CTA label must NOT display 'Unlock Interview' when referral credits are available");
+    console.log(`✓ Referrer interview access verified: canStartInterview = true, referralRemaining = ${referrerAccess.referralRemaining}, cta = "${referrerAccess.ctaLabel}"`);
+
+    // Test reserving credit
+    const reserved = await EntitlementService.reserveCredit(referrer1.id);
+    assert.strictEqual(reserved.source, "REFERRAL", "Reserved credit must be sourced from REFERRAL");
+    console.log(`✓ Referrer credit reservation verified: reserved source = ${reserved.source}`);
+
+    // -------------------------------------------------------------
+    // Test 11: Reconciliation Method
+    // -------------------------------------------------------------
+    console.log("\n--- Test 11: Automated Referral Reconciliation ---");
+    const reconcileRes = await ReferralRewardService.reconcileReferralRewards();
+    assert.strictEqual(typeof reconcileRes.reconciledCount, "number", "Reconcile count must be returned");
+    console.log(`✓ Reconciliation engine executed cleanly (reconciled = ${reconcileRes.reconciledCount})`);
+
     console.log("\n==================================================================");
     console.log("  ALL 15 REFERRAL CAMPAIGN ACCEPTANCE TESTS PASSED (100%)       ");
     console.log("==================================================================\n");

@@ -51,7 +51,7 @@ export default function CareersPage() {
             <span>CAREERS AT VEYRAI • AGENTIC AI INITIATIVE</span>
           </div>
 
-          <h1 className="text-4xl sm:text-6xl font-bold tracking-tight text-white leading-[1.1]">
+          <h1 className="text-3xl sm:text-5xl lg:text-6xl font-bold tracking-tight text-white leading-[1.1] break-words">
             Build the intelligence behind better interviews.
           </h1>
 
@@ -227,7 +227,7 @@ export default function CareersPage() {
                 </span>
               </div>
 
-              <div className="py-4 px-4 rounded-xl bg-slate-950/90 border border-indigo-500/20 font-mono text-xs text-indigo-200 overflow-x-auto whitespace-nowrap">
+              <div className="w-full min-w-0 max-w-full py-4 px-4 rounded-xl bg-slate-950/90 border border-indigo-500/20 font-mono text-xs text-indigo-200 overflow-x-auto whitespace-nowrap scrollbar-thin">
                 Observe → Reason → Decide → Use Tools → Act → Evaluate → Continue
               </div>
 

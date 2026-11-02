@@ -53,22 +53,22 @@ export function HumanCinematicMoment() {
             <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
             Authentic Human Rigor
           </div>
-          <h2 className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-black tracking-tight leading-[1.08] uppercase">
+          <h2 className="text-2xl sm:text-4xl md:text-5xl lg:text-6xl font-black tracking-tight leading-[1.08] uppercase break-words">
             THE DIFFERENCE HAPPENS <br className="hidden sm:inline" />
             <span className="font-serif italic font-normal tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-[#FFE57F] via-amber-300 to-amber-100">
               AFTER YOUR ANSWER.
             </span>
           </h2>
-          <p className="mt-4 text-base sm:text-lg text-slate-400 font-light leading-relaxed max-w-2xl mx-auto">
+          <p className="mt-4 text-sm sm:text-lg text-slate-400 font-light leading-relaxed max-w-2xl mx-auto">
             Generic interview tools accept your answer and move to the next scripted question on the rubric. 
             Veyrai pauses, examines the unspoken assumptions in your architecture, and asks why.
           </p>
 
           {/* Persona Switcher Buttons */}
-          <div className="mt-8 inline-flex items-center p-1.5 rounded-2xl bg-white/[0.04] border border-white/10 backdrop-blur-md">
+          <div className="mt-8 flex flex-col sm:inline-flex sm:flex-row items-stretch sm:items-center p-1.5 rounded-2xl bg-white/[0.04] border border-white/10 backdrop-blur-md max-w-full gap-1.5 sm:gap-0">
             <button
               onClick={() => setActivePersona("marcus")}
-              className={`flex items-center gap-3 px-5 py-2.5 rounded-xl text-xs font-semibold transition-all ${
+              className={`flex items-center justify-center sm:justify-start gap-2.5 px-3.5 sm:px-5 py-2.5 rounded-xl text-xs font-semibold transition-all w-full sm:w-auto ${
                 activePersona === "marcus"
                   ? "bg-indigo-600 text-white shadow-lg shadow-indigo-600/30"
                   : "text-slate-400 hover:text-white"
@@ -83,11 +83,11 @@ export function HumanCinematicMoment() {
                   className="w-full h-full object-cover" 
                 />
               </div>
-              <span>Marcus Vance · Engineering Director</span>
+              <span className="truncate">Marcus Vance · Engineering Director</span>
             </button>
             <button
               onClick={() => setActivePersona("elena")}
-              className={`flex items-center gap-3 px-5 py-2.5 rounded-xl text-xs font-semibold transition-all ${
+              className={`flex items-center justify-center sm:justify-start gap-2.5 px-3.5 sm:px-5 py-2.5 rounded-xl text-xs font-semibold transition-all w-full sm:w-auto ${
                 activePersona === "elena"
                   ? "bg-indigo-600 text-white shadow-lg shadow-indigo-600/30"
                   : "text-slate-400 hover:text-white"
@@ -102,7 +102,7 @@ export function HumanCinematicMoment() {
                   className="w-full h-full object-cover" 
                 />
               </div>
-              <span>Elena Rostova · Principal Architect</span>
+              <span className="truncate">Elena Rostova · Principal Architect</span>
             </button>
           </div>
         </div>

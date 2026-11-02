@@ -347,7 +347,7 @@ export default async function RootLayout({
           <ReferralTracker />
         </Suspense>
         <Navbar initialSession={session} />
-        <div className="flex-1 flex flex-col">{children}</div>
+        <div className="flex-1 flex flex-col min-w-0">{children}</div>
       </body>
     </html>
   );

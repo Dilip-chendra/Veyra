@@ -110,7 +110,7 @@ export function JobCard({
 
   return (
     <div
-      className={`group relative flex flex-col justify-between rounded-2xl bg-[#090b14]/90 border transition-all duration-300 hover:border-indigo-500/40 hover:shadow-xl hover:shadow-indigo-500/5 ${
+      className={`group relative flex flex-col justify-between rounded-2xl bg-[#090b14]/90 border transition-all duration-300 hover:border-indigo-500/40 hover:shadow-xl hover:shadow-indigo-500/5 min-w-0 max-w-full ${
         job.featured
           ? "border-amber-500/30 shadow-lg shadow-amber-500/5"
           : "border-white/10"
@@ -181,7 +181,7 @@ export function JobCard({
 
         {/* Title */}
         <Link href={`/jobs/${job.slug}`} className="block group/title">
-          <h3 className="text-base sm:text-lg font-bold text-white group-hover/title:text-indigo-300 transition-colors line-clamp-2 leading-snug">
+          <h3 className="text-base sm:text-lg font-bold text-white group-hover/title:text-indigo-300 transition-colors line-clamp-2 leading-snug break-words">
             {job.title}
           </h3>
         </Link>
@@ -231,9 +231,9 @@ export function JobCard({
       </div>
 
       {/* Card Footer: Deadline + Action CTAs */}
-      <div className="mt-5 pt-3.5 border-t border-white/5 flex items-center justify-between gap-3 text-xs">
+      <div className="mt-5 pt-3.5 border-t border-white/5 flex flex-wrap items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-1.5 text-slate-500 text-[11px]">
-          <Clock className="w-3.5 h-3.5 text-slate-400" />
+          <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
           {job.applicationDeadline ? (
             <span>Closes {new Date(job.applicationDeadline).toLocaleDateString()}</span>
           ) : (
@@ -241,7 +241,7 @@ export function JobCard({
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           {job.hasReferral && (
             <Link
               href={`/jobs/${job.slug}#referral`}

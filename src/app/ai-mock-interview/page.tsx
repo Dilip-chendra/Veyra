@@ -160,7 +160,7 @@ export default function AiMockInterviewPage() {
           <h2 className="text-2xl sm:text-3xl font-extrabold text-white">
             AI Mock Interviews vs. Human Peer Mocks
           </h2>
-          <div className="overflow-x-auto rounded-2xl border border-white/10">
+          <div className="overflow-x-auto w-full min-w-0 max-w-full rounded-2xl border border-white/10">
             <table className="w-full text-left text-xs sm:text-sm">
               <thead className="bg-white/5 border-b border-white/10 text-slate-300 font-mono text-[11px] uppercase">
                 <tr>

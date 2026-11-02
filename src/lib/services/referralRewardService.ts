@@ -33,16 +33,27 @@ export class ReferralRewardService {
       return { isValid: false, code: "", referrerName: "", isPartner: false, message: "No code provided." };
     }
 
-    const cleanCode = code.trim();
+    // Clean code: strip URL components, leading slash, query string, @ signs
+    let cleanCode = code
+      .trim()
+      .replace(/^https?:\/\/[^\/]+\/(?:referral|r)\//i, "")
+      .replace(/^[?&]ref=/i, "")
+      .replace(/^[?&]code=/i, "")
+      .replace(/^@/, "")
+      .trim();
 
-    // 1. Try matching User by custom referralCode
+    if (!cleanCode) {
+      return { isValid: false, code: "", referrerName: "", isPartner: false, message: "No code provided." };
+    }
+
+    // 1. Try matching User by custom referralCode (case-insensitive)
     const userByCode = await db.user.findFirst({
       where: { referralCode: { equals: cleanCode, mode: "insensitive" } },
       select: { id: true, name: true, referralCode: true },
     }).catch(() => null);
 
     if (userByCode) {
-      const firstName = userByCode.name.split(" ")[0];
+      const firstName = userByCode.name.split(" ")[0] || "Student";
       return {
         isValid: true,
         code: userByCode.referralCode || cleanCode,
@@ -59,7 +70,7 @@ export class ReferralRewardService {
     }).catch(() => null);
 
     if (userById) {
-      const firstName = userById.name.split(" ")[0];
+      const firstName = userById.name.split(" ")[0] || "Student";
       return {
         isValid: true,
         code: userById.referralCode || userById.id,
@@ -69,7 +80,26 @@ export class ReferralRewardService {
       };
     }
 
-    // 3. Try matching Partner affiliate by referralCode or promoCode
+    // 3. Try matching User by email (in case email was used as referral identity)
+    if (cleanCode.includes("@")) {
+      const userByEmail = await db.user.findUnique({
+        where: { email: cleanCode.toLowerCase() },
+        select: { id: true, name: true, referralCode: true },
+      }).catch(() => null);
+
+      if (userByEmail) {
+        const firstName = userByEmail.name.split(" ")[0] || "Student";
+        return {
+          isValid: true,
+          code: userByEmail.referralCode || userByEmail.id,
+          referrerName: `${firstName} (Veyrai Student)`,
+          referrerUserId: userByEmail.id,
+          isPartner: false,
+        };
+      }
+    }
+
+    // 4. Try matching Partner affiliate by referralCode or promoCode
     const partner = await db.partner.findFirst({
       where: {
         OR: [
@@ -371,16 +401,16 @@ export class ReferralRewardService {
         data: {
           userId: referredUserId,
           eventType: "REFERRAL_WELCOME_CREDIT",
-          source: "REFERRAL",
-          quantity: welcomeCredits,
-          idempotencyKey: `ref_rew_welcome_${referredUserId}`,
-          details: JSON.stringify({
-            referrerUserId: codeInfo.referrerUserId,
-            partnerId: codeInfo.partnerId,
-            referralCode,
-          }),
-        },
-      });
+        source: "REFERRAL",
+        quantity: welcomeCredits,
+        idempotencyKey: `ref_rew_welcome_${referredUserId}`,
+        details: JSON.stringify({
+          referrerUserId: codeInfo.referrerUserId,
+          partnerId: codeInfo.partnerId,
+          referralCode,
+        }),
+      },
+    });
 
       // Create or update ReferralAttribution record
       await tx.referralAttribution.upsert({
@@ -425,7 +455,7 @@ export class ReferralRewardService {
       });
 
       return transaction;
-    });
+    }, { timeout: 25000, maxWait: 15000 });
 
     return {
       success: true,
@@ -548,5 +578,142 @@ export class ReferralRewardService {
 
       return updated;
     });
+  }
+
+  /**
+   * Reconciles past referral reward transactions and attributions.
+   * Guarantees both inviter and invitee hold their promised AVAILABLE interview credit.
+   */
+  public static async reconcileReferralRewards(): Promise<{
+    reconciledCount: number;
+    fixedTransactions: string[];
+    errors: string[];
+  }> {
+    const fixedTransactions: string[] = [];
+    const errors: string[] = [];
+
+    try {
+      // 1. Scan all transactions where referrerUserId is present
+      const transactions = await db.referralRewardTransaction.findMany({
+        where: {
+          referrerUserId: { not: null },
+          status: "ISSUED",
+        },
+      });
+
+      for (const tx of transactions) {
+        if (!tx.referrerUserId) continue;
+
+        // Check if referrer has an active or consumed REFERRAL entitlement matching this reward
+        const existingReferrerEntitlement = await db.interviewEntitlement.findFirst({
+          where: {
+            userId: tx.referrerUserId,
+            source: "REFERRAL",
+            id: tx.referrerEntitlementId || undefined,
+          },
+        });
+
+        if (!existingReferrerEntitlement) {
+          // Check if any available REFERRAL entitlement exists for this referrer
+          const anyReferralEntitlement = await db.interviewEntitlement.findFirst({
+            where: {
+              userId: tx.referrerUserId,
+              source: "REFERRAL",
+              status: "AVAILABLE",
+            },
+          });
+
+          if (!anyReferralEntitlement) {
+            // Repair: Grant missing referrer entitlement
+            const created = await db.interviewEntitlement.create({
+              data: {
+                userId: tx.referrerUserId,
+                source: "REFERRAL",
+                status: "AVAILABLE",
+              },
+            });
+
+            await db.referralRewardTransaction.update({
+              where: { id: tx.id },
+              data: { referrerEntitlementId: created.id },
+            }).catch(() => {});
+
+            await db.interviewEntitlementEvent.create({
+              data: {
+                userId: tx.referrerUserId,
+                eventType: "REFERRAL_REWARD_RECONCILED",
+                source: "REFERRAL",
+                quantity: 1,
+                idempotencyKey: `reconcile_${tx.id}_${tx.referrerUserId}`,
+                details: JSON.stringify({ transactionId: tx.id, referredUserId: tx.referredUserId }),
+              },
+            }).catch(() => {});
+
+            fixedTransactions.push(tx.id);
+          }
+        }
+
+        // Also check if referred user has an available or consumed entitlement
+        const existingReferredEntitlement = await db.interviewEntitlement.findFirst({
+          where: {
+            userId: tx.referredUserId,
+            source: "REFERRAL",
+          },
+        });
+
+        if (!existingReferredEntitlement) {
+          const createdReferred = await db.interviewEntitlement.create({
+            data: {
+              userId: tx.referredUserId,
+              source: "REFERRAL",
+              status: "AVAILABLE",
+            },
+          });
+          await db.referralRewardTransaction.update({
+            where: { id: tx.id },
+            data: { referredEntitlementId: createdReferred.id },
+          }).catch(() => {});
+        }
+      }
+
+      // 2. Scan referralAttribution records that were qualified but missing transaction
+      const attributions = await db.referralAttribution.findMany({
+        where: {
+          referrerUserId: { not: null },
+          status: "QUALIFIED",
+        },
+      });
+
+      for (const attr of attributions) {
+        if (!attr.referrerUserId || !attr.referredUserId) continue;
+
+        const txExists = await db.referralRewardTransaction.findUnique({
+          where: { referredUserId: attr.referredUserId },
+        });
+
+        if (!txExists) {
+          // Process welcome reward retroactively
+          await this.processReferralWelcomeReward({
+            referredUserId: attr.referredUserId,
+            referralCode: attr.referrerUserId,
+          }).catch((err) => {
+            errors.push(`Failed to backfill attribution ${attr.id}: ${err?.message}`);
+          });
+        }
+      }
+
+      return {
+        reconciledCount: fixedTransactions.length,
+        fixedTransactions,
+        errors,
+      };
+    } catch (err: any) {
+      console.error("[ReferralRewardService] Reconciliation error:", err);
+      return {
+        reconciledCount: fixedTransactions.length,
+        fixedTransactions,
+        errors: [err.message || "Reconciliation failed"],
+      };
+    }
   }
 }

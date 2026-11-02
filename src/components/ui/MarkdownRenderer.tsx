@@ -212,7 +212,7 @@ function CodeBlock({ code, language }: { code: string; language: string }) {
           )}
         </button>
       </div>
-      <pre className="p-4 sm:p-5 text-xs sm:text-sm font-mono text-indigo-100 overflow-x-auto leading-relaxed">
+      <pre className="p-4 sm:p-5 text-xs sm:text-sm font-mono text-indigo-100 overflow-x-auto w-full min-w-0 max-w-full leading-relaxed">
         <code>{code}</code>
       </pre>
     </div>
@@ -280,7 +280,7 @@ export function MarkdownRenderer({
                 <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
                 <span>Mathematical Formulation</span>
               </div>
-              <div className="text-base sm:text-lg font-mono font-medium text-white tracking-wide overflow-x-auto py-1">
+              <div className="text-base sm:text-lg font-mono font-medium text-white tracking-wide overflow-x-auto w-full min-w-0 max-w-full py-1">
                 {formattedFormula}
               </div>
             </div>
@@ -387,7 +387,7 @@ export function MarkdownRenderer({
             return (
               <div
                 key={`table-${blockIdx}`}
-                className="overflow-x-auto my-8 rounded-2xl border border-white/10 bg-white/[0.01] shadow-xl"
+                className="overflow-x-auto w-full min-w-0 max-w-full my-8 rounded-2xl border border-white/10 bg-white/[0.01] shadow-xl"
               >
                 <table className="w-full text-left text-xs sm:text-sm">
                   <thead className="bg-white/5 border-b border-white/10 text-slate-200 font-mono text-[11px] sm:text-xs uppercase tracking-wider">

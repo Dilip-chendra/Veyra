@@ -72,7 +72,13 @@ export default function SignupPage() {
 
     try {
       const cleanEmail = email.trim().toLowerCase();
-      const refCode = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("ref") : null;
+      let refCode = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("ref") : null;
+      if (!refCode && typeof window !== "undefined") {
+        try {
+          refCode = localStorage.getItem("veyra_pending_ref") || sessionStorage.getItem("veyra_pending_ref") || null;
+        } catch (e) {}
+      }
+
       const res = await fetch("/api/auth/signup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

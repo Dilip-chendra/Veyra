@@ -1214,7 +1214,7 @@ Check it out if you're preparing for tech interviews: https://veyrai.world
                 <label className="text-xs font-mono uppercase tracking-wider text-slate-400 font-semibold">
                   Self-Rated Familiarity with AI &amp; Software Engineering
                 </label>
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
                   {(["BEGINNER", "INTERMEDIATE", "ADVANCED"] as const).map((lvl) => (
                     <button
                       type="button"

@@ -22,7 +22,10 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  const state = crypto.randomUUID();
+  const refParam = req.nextUrl.searchParams.get("ref") || req.cookies.get("veyra_referral_attribution")?.value;
+  const rawState = crypto.randomUUID();
+  const state = refParam ? `${rawState}__ref_${encodeURIComponent(refParam.trim())}` : rawState;
+
   const authUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
   authUrl.searchParams.set("client_id", clientId);
   authUrl.searchParams.set("redirect_uri", redirectUri);
@@ -32,13 +35,23 @@ export async function GET(req: NextRequest) {
   authUrl.searchParams.set("prompt", "select_account");
 
   const response = NextResponse.redirect(authUrl.toString());
-  response.cookies.set("veyra_oauth_google_state", state, {
+  response.cookies.set("veyra_oauth_google_state", rawState, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/",
     maxAge: 60 * 10,
   });
+
+  if (refParam) {
+    response.cookies.set("veyra_referral_attribution", refParam.trim(), {
+      path: "/",
+      maxAge: 90 * 24 * 60 * 60,
+      httpOnly: false,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+    });
+  }
 
   return response;
 }
@@ -79,6 +92,7 @@ export async function POST(req: NextRequest) {
     });
 
     let targetUser: any = null;
+    let isNewAccount = false;
 
     if (existingOAuth) {
       targetUser = existingOAuth.user;
@@ -100,6 +114,7 @@ export async function POST(req: NextRequest) {
         });
         targetUser = existingUser;
       } else {
+        isNewAccount = true;
         // Create new candidate account WITHOUT free credits (phone verification required!)
         targetUser = await db.$transaction(async (tx) => {
           const newUser = await tx.user.create({
@@ -142,6 +157,21 @@ export async function POST(req: NextRequest) {
           return newUser;
         });
       }
+    }
+
+    if (isNewAccount && targetUser) {
+      const refParam = req.nextUrl.searchParams.get("ref") || (body as any).ref || req.cookies.get("veyra_referral_attribution")?.value;
+      if (refParam) {
+        const { ReferralRewardService } = await import("@/lib/services/referralRewardService");
+        await ReferralRewardService.processReferralWelcomeReward({
+          referredUserId: targetUser.id,
+          referralCode: refParam,
+          ipAddress: clientIp,
+          userAgent,
+        }).catch(() => {});
+      }
+      const { ReferralRewardService } = await import("@/lib/services/referralRewardService");
+      await ReferralRewardService.ensureUserReferralCode(targetUser).catch(() => {});
     }
 
     // Generate session token and record active session

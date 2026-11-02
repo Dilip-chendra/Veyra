@@ -62,7 +62,7 @@ export function InterviewTypeExplorer() {
           <span className="w-1.5 h-1.5 rounded-full bg-indigo-400" />
           12 / Precision Calibration
         </div>
-        <h2 className="text-3xl sm:text-5xl font-black text-white tracking-tight leading-tight max-w-4xl mx-auto uppercase">
+        <h2 className="text-3xl sm:text-5xl font-black text-white tracking-tight leading-tight max-w-4xl mx-auto uppercase break-words">
           EVERY DISCIPLINE.{" "}
           <span className="font-serif italic font-normal tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-[#FFE57F] via-amber-300 to-amber-100">
             PRECISELY TUNED.
@@ -74,7 +74,7 @@ export function InterviewTypeExplorer() {
       </div>
 
       {/* Horizontal Category Selector */}
-      <div className="flex gap-2 pb-4 overflow-x-auto border-b border-white/[0.08] mb-10">
+      <div className="flex gap-2 pb-4 overflow-x-auto w-full min-w-0 max-w-full border-b border-white/[0.08] mb-10">
         {TYPES.map((t) => (
           <button
             key={t.id}
@@ -129,10 +129,10 @@ export function InterviewTypeExplorer() {
                 <span>WHITEBOARD CANVAS #SD-401</span>
                 <span className="text-emerald-400">REALTIME SYNC</span>
               </div>
-              <div className="grid grid-cols-3 gap-3 text-center text-[11px]">
-                <div className="p-4 rounded-xl bg-white/5 border border-white/10">DNS / Cloudflare</div>
-                <div className="p-4 rounded-xl bg-indigo-950/40 border border-indigo-500/40 text-indigo-200">API Gateway</div>
-                <div className="p-4 rounded-xl bg-purple-950/40 border border-purple-500/40 text-purple-200">Sharded Store</div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3 text-center text-[11px]">
+                <div className="p-3 sm:p-4 rounded-xl bg-white/5 border border-white/10">DNS / Cloudflare</div>
+                <div className="p-3 sm:p-4 rounded-xl bg-indigo-950/40 border border-indigo-500/40 text-indigo-200">API Gateway</div>
+                <div className="p-3 sm:p-4 rounded-xl bg-purple-950/40 border border-purple-500/40 text-purple-200">Sharded Store</div>
               </div>
               <div className="text-center text-[10px] text-indigo-400">
                 ↓ Auto-partitioned with Raft consensus leader election

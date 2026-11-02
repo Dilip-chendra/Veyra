@@ -131,15 +131,24 @@ export async function GET(req: NextRequest) {
     }
 
     if (isNewUser && user) {
+      const stateParam = req.nextUrl.searchParams.get("state") || "";
+      let stateRef: string | null = null;
+      if (stateParam.includes("__ref_")) {
+        try {
+          stateRef = decodeURIComponent(stateParam.split("__ref_")[1]);
+        } catch (e) {}
+      }
+
       const refCookie = req.cookies.get(REFERRAL_ATTRIBUTION_COOKIE)?.value;
+      const effectiveRef = stateRef || refCookie;
       const clientIp = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "";
       const userAgent = req.headers.get("user-agent") || "";
 
-      if (refCookie) {
+      if (effectiveRef) {
         const { ReferralRewardService } = await import("@/lib/services/referralRewardService");
         await ReferralRewardService.processReferralWelcomeReward({
           referredUserId: user.id,
-          referralCode: refCookie,
+          referralCode: effectiveRef,
           ipAddress: clientIp,
           userAgent,
         }).catch(() => {});
@@ -147,7 +156,7 @@ export async function GET(req: NextRequest) {
         await PartnerReferralService.attributeUserSignup({
           userId: user.id,
           userEmail: user.email,
-          tokenOrCode: refCookie,
+          tokenOrCode: effectiveRef,
           ipAddress: clientIp,
         }).catch(() => {});
       }

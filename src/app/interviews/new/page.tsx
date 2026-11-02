@@ -1009,13 +1009,13 @@ export default function NewInterviewPage() {
               <Gauge className="w-3.5 h-3.5 text-indigo-400" />
               <span>Difficulty</span>
             </label>
-            <div className="grid grid-cols-3 gap-1.5">
+            <div className="grid grid-cols-3 gap-1 sm:gap-1.5">
               {["MEDIUM", "HARD", "ADAPTIVE"].map((d) => (
                 <button
                   key={d}
                   type="button"
                   onClick={() => setDifficulty(d)}
-                  className={`py-2 rounded-xl text-xs font-bold transition-all border ${
+                  className={`py-2 px-1 rounded-xl text-[10px] sm:text-xs font-bold transition-all border truncate ${
                     difficulty === d
                       ? "bg-indigo-600 border-indigo-500 text-white"
                       : "bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700"
@@ -1070,8 +1070,8 @@ export default function NewInterviewPage() {
                   </p>
                   <p className="text-slate-400">
                     {isDeviceLimit || entitlements.deviceTrialAlreadyUsed || entitlements.statusCode === "DEVICE_TRIAL_ALREADY_USED"
-                      ? "You've reached the free-trial limit on this device. You can purchase additional interview credits or choose a subscription to continue."
-                      : "You've already used your free interview. You can purchase additional interview credits or choose a subscription to continue."}
+                      ? "You've reached the free-trial limit on this device. You can purchase additional interview credits or earn free interviews with Refer & Earn."
+                      : "You've already used your free interview. You can purchase additional interview credits or earn free interviews with Refer & Earn."}
                   </p>
                 </div>
               )}
@@ -1111,8 +1111,10 @@ export default function NewInterviewPage() {
                   <span>
                     {isSubmitting
                       ? "Synthesizing Blueprint..."
+                      : entitlements.referralRemaining > 0
+                      ? `Start AI Interview (${entitlements.referralRemaining} Free Available)`
                       : entitlements.freeRemaining > 0
-                      ? "Start 1 Free Interview" /* Start Free Interview (1 Available) */
+                      ? "Start 1 Free Interview"
                       : entitlements.paidRemaining > 0
                       ? `Start Interview (${entitlements.paidRemaining} Available)`
                       : entitlements.activeSubscription && entitlements.activeSubscription.interviewsRemaining > 0

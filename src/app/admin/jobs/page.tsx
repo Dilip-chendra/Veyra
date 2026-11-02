@@ -1256,7 +1256,7 @@ export default function FounderJobsDashboard() {
 
           {/* Jobs Table */}
           <div className="rounded-2xl bg-slate-900 border border-slate-800 overflow-hidden shadow-xl">
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto w-full min-w-0 max-w-full">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-950/70 border-b border-slate-800 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
                   <tr>
