@@ -29,7 +29,12 @@ import {
   Send,
   Flag,
   Bell,
+  Globe,
+  UploadCloud,
+  Sparkles,
+  Info,
 } from "lucide-react";
+import { CompanyLogo, getCompanyInitials } from "@/components/jobs/CompanyLogo";
 
 interface JobItem {
   id: string;
@@ -130,6 +135,22 @@ interface AnalyticsData {
   }>;
 }
 
+interface CompanyMetaItem {
+  id: string;
+  name: string;
+  slug: string;
+  logoUrl?: string | null;
+  logoSourceType?: string | null;
+  logoStatus?: string | null;
+  logoIsManuallyManaged?: boolean;
+  websiteUrl?: string | null;
+  domain?: string | null;
+  description?: string | null;
+  industry?: string | null;
+  headquarters?: string | null;
+  linkedinUrl?: string | null;
+}
+
 export default function FounderJobsDashboard() {
   const [tab, setTab] = useState<"jobs" | "submissions" | "reports" | "analytics">("jobs");
   const [loading, setLoading] = useState(true);
@@ -140,7 +161,7 @@ export default function FounderJobsDashboard() {
   const [analytics, setAnalytics] = useState<AnalyticsData | null>(null);
   const [submissions, setSubmissions] = useState<SubmissionItem[]>([]);
   const [reports, setReports] = useState<ReportItem[]>([]);
-  const [companies, setCompanies] = useState<Array<{ id: string; name: string; slug: string }>>([]);
+  const [companies, setCompanies] = useState<CompanyMetaItem[]>([]);
   const [categories, setCategories] = useState<Array<{ id: string; name: string; slug: string }>>([]);
 
   // Filter & Search states
@@ -154,6 +175,46 @@ export default function FounderJobsDashboard() {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editingJob, setEditingJob] = useState<JobItem | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+
+  // Company Branding & Discovery State
+  const [brandingState, setBrandingState] = useState<{
+    websiteUrl: string;
+    logoUrl: string | null;
+    logoSourceType: string | null;
+    logoStatus: "IDLE" | "LOADING" | "FOUND" | "NOT_FOUND" | "VERIFIED";
+    lastFetchedAt: string | null;
+    message: string | null;
+    isManuallyManaged: boolean;
+  }>({
+    websiteUrl: "",
+    logoUrl: null,
+    logoSourceType: null,
+    logoStatus: "IDLE",
+    lastFetchedAt: null,
+    message: null,
+    isManuallyManaged: false,
+  });
+
+  // Company Information Import Preview State
+  const [companyInfoPreview, setCompanyInfoPreview] = useState<{
+    isOpen: boolean;
+    loading: boolean;
+    data: {
+      name?: string;
+      websiteUrl?: string;
+      logoUrl?: string;
+      description?: string;
+      industry?: string;
+      headquarters?: string;
+      linkedinUrl?: string;
+    } | null;
+  }>({
+    isOpen: false,
+    loading: false,
+    data: null,
+  });
+
+  const logoFileInputRef = React.useRef<HTMLInputElement | null>(null);
 
   // Create Job Form
   const [createForm, setCreateForm] = useState({
@@ -225,12 +286,9 @@ export default function FounderJobsDashboard() {
         if (metaData.categories?.length > 0 && !createForm.categoryId) {
           setCreateForm((prev) => ({ ...prev, categoryId: metaData.categories[0].id }));
         }
-        if (metaData.companies?.length > 0 && !createForm.companyId) {
-          setCreateForm((prev) => ({ ...prev, companyId: metaData.companies[0].id }));
-        }
       }
     } catch (e) {}
-  }, [createForm.categoryId, createForm.companyId]);
+  }, [createForm.categoryId]);
 
   // Load submissions
   const loadSubmissions = useCallback(async () => {
@@ -262,6 +320,284 @@ export default function FounderJobsDashboard() {
     });
   }, [loadJobs, loadOverviewAndMeta, loadSubmissions, loadReports]);
 
+  const selectedCompany = companies.find((c) => c.id === createForm.companyId);
+
+  // Handle Company Selection
+  const handleSelectCompany = (companyId: string) => {
+    if (!companyId) {
+      setCreateForm((prev) => ({ ...prev, companyId: "", newCompanyName: "" }));
+      setBrandingState({
+        websiteUrl: "",
+        logoUrl: null,
+        logoSourceType: null,
+        logoStatus: "IDLE",
+        lastFetchedAt: null,
+        message: null,
+        isManuallyManaged: false,
+      });
+      return;
+    }
+
+    const comp = companies.find((c) => c.id === companyId);
+    setCreateForm((prev) => ({ ...prev, companyId, newCompanyName: "" }));
+
+    if (comp) {
+      setBrandingState({
+        websiteUrl: comp.websiteUrl || "",
+        logoUrl: comp.logoUrl || null,
+        logoSourceType: comp.logoSourceType || null,
+        logoStatus: comp.logoUrl ? "FOUND" : "NOT_FOUND",
+        lastFetchedAt: null,
+        message: comp.logoUrl
+          ? `Saved verified logo for ${comp.name}.`
+          : `Company logo not found for ${comp.name}. Please upload or fetch logo.`,
+        isManuallyManaged: Boolean(comp.logoIsManuallyManaged),
+      });
+
+      if (!comp.logoUrl && createForm.applicationUrl.trim()) {
+        triggerLogoDiscovery(createForm.applicationUrl, comp.websiteUrl || undefined, comp.name, comp.id);
+      }
+    }
+  };
+
+  // Handle New Company Name
+  const handleNewCompanyNameChange = (val: string) => {
+    setCreateForm((prev) => ({ ...prev, newCompanyName: val, companyId: "" }));
+    setBrandingState((prev) => ({
+      ...prev,
+      logoUrl: null,
+      logoStatus: "IDLE",
+      message: val.trim() ? `New company "${val}". Enter application URL or website to discover branding.` : null,
+      isManuallyManaged: false,
+    }));
+
+    if (val.trim() && createForm.applicationUrl.trim()) {
+      triggerLogoDiscovery(createForm.applicationUrl, undefined, val);
+    }
+  };
+
+  // Trigger Logo Discovery from backend
+  const triggerLogoDiscovery = async (
+    targetJobUrl?: string,
+    targetWebsiteUrl?: string,
+    targetCompanyName?: string,
+    targetCompanyId?: string
+  ) => {
+    const jobUrlToUse = targetJobUrl || createForm.applicationUrl;
+    const currentComp = companies.find((c) => c.id === (targetCompanyId || createForm.companyId));
+    const compNameToUse = targetCompanyName || currentComp?.name || createForm.newCompanyName;
+    const websiteToUse = targetWebsiteUrl || brandingState.websiteUrl;
+    const compIdToUse = targetCompanyId || createForm.companyId;
+
+    if (!jobUrlToUse && !websiteToUse && !compNameToUse) {
+      return;
+    }
+
+    setBrandingState((prev) => ({ ...prev, logoStatus: "LOADING", message: "Discovering company logo and branding..." }));
+
+    try {
+      const res = await fetch("/api/admin/jobs/discover-company-branding", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jobUrl: jobUrlToUse || undefined,
+          companyName: compNameToUse || undefined,
+          companyId: compIdToUse || undefined,
+          websiteUrl: websiteToUse || undefined,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to discover logo");
+
+      if (data.company) {
+        setBrandingState((prev) => ({
+          ...prev,
+          websiteUrl: prev.websiteUrl || data.company.websiteUrl || "",
+          logoUrl: data.company.logoUrl || null,
+          logoSourceType: data.company.logoSourceType || null,
+          logoStatus: data.company.logoStatus || (data.company.logoUrl ? "FOUND" : "NOT_FOUND"),
+          lastFetchedAt: new Date().toLocaleTimeString(),
+          message: data.message || "Discovery complete.",
+          isManuallyManaged: Boolean(data.company.logoIsManuallyManaged),
+        }));
+
+        if (data.company.name && !createForm.companyId && !createForm.newCompanyName) {
+          setCreateForm((prev) => ({ ...prev, newCompanyName: data.company.name }));
+        }
+      }
+    } catch (err: any) {
+      setBrandingState((prev) => ({
+        ...prev,
+        logoStatus: "NOT_FOUND",
+        message: err.message || "Logo discovery failed. Please upload logo manually.",
+      }));
+    }
+  };
+
+  // Debounced auto-discovery when application URL changes
+  useEffect(() => {
+    const trimmed = createForm.applicationUrl.trim();
+    if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) return;
+    if (brandingState.logoStatus === "LOADING") return;
+
+    const timer = setTimeout(() => {
+      triggerLogoDiscovery(trimmed);
+    }, 750);
+
+    return () => clearTimeout(timer);
+  }, [createForm.applicationUrl]);
+
+  // Manual Fetch Logo Button
+  const handleManualFetchLogo = () => {
+    triggerLogoDiscovery();
+  };
+
+  // Manual Logo File Upload
+  const handleManualLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const currentComp = companies.find((c) => c.id === createForm.companyId);
+    const compName = currentComp?.name || createForm.newCompanyName || "company";
+
+    setBrandingState((prev) => ({ ...prev, logoStatus: "LOADING", message: "Uploading logo asset..." }));
+
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("companyName", compName);
+      if (createForm.companyId) fd.append("companyId", createForm.companyId);
+
+      const res = await fetch("/api/admin/jobs/upload-company-logo", {
+        method: "POST",
+        body: fd,
+      });
+
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to upload logo");
+
+      setBrandingState((prev) => ({
+        ...prev,
+        logoUrl: data.logoUrl,
+        logoSourceType: "manual",
+        logoStatus: "VERIFIED",
+        isManuallyManaged: true,
+        lastFetchedAt: new Date().toLocaleTimeString(),
+        message: "Official company logo uploaded and saved.",
+      }));
+
+      if (createForm.companyId) {
+        setCompanies((prev) =>
+          prev.map((c) => (c.id === createForm.companyId ? { ...c, logoUrl: data.logoUrl, logoIsManuallyManaged: true } : c))
+        );
+      }
+    } catch (err: any) {
+      setBrandingState((prev) => ({
+        ...prev,
+        logoStatus: "NOT_FOUND",
+        message: err.message || "Upload failed. Please try a different image file.",
+      }));
+    } finally {
+      if (logoFileInputRef.current) logoFileInputRef.current.value = "";
+    }
+  };
+
+  // Fetch Company Information (for Preview)
+  const handleFetchCompanyInfo = async () => {
+    const currentComp = companies.find((c) => c.id === createForm.companyId);
+    const compName = currentComp?.name || createForm.newCompanyName;
+    const website = brandingState.websiteUrl || currentComp?.websiteUrl;
+
+    setCompanyInfoPreview({ isOpen: true, loading: true, data: null });
+
+    try {
+      const res = await fetch("/api/admin/jobs/discover-company-branding", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jobUrl: createForm.applicationUrl || undefined,
+          companyName: compName || undefined,
+          companyId: createForm.companyId || undefined,
+          websiteUrl: website || undefined,
+          mode: "info",
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to fetch company info");
+
+      setCompanyInfoPreview({
+        isOpen: true,
+        loading: false,
+        data: data.company || null,
+      });
+    } catch (err: any) {
+      setCompanyInfoPreview({
+        isOpen: true,
+        loading: false,
+        data: null,
+      });
+    }
+  };
+
+  // Apply Confirmed Company Info
+  const handleApplyCompanyInfo = async (info: any) => {
+    if (!info) return;
+
+    if (info.logoUrl) {
+      setBrandingState((prev) => ({
+        ...prev,
+        logoUrl: info.logoUrl,
+        logoSourceType: info.logoSourceType || "official_website",
+        logoStatus: "FOUND",
+        websiteUrl: info.websiteUrl || prev.websiteUrl,
+        lastFetchedAt: new Date().toLocaleTimeString(),
+        message: "Imported company information and verified logo.",
+      }));
+    }
+
+    if (info.name && !createForm.companyId && !createForm.newCompanyName) {
+      setCreateForm((prev) => ({ ...prev, newCompanyName: info.name }));
+    }
+
+    if (createForm.companyId) {
+      try {
+        await fetch("/api/admin/jobs/metadata", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            companyId: createForm.companyId,
+            description: info.description || undefined,
+            websiteUrl: info.websiteUrl || undefined,
+            logoUrl: info.logoUrl || undefined,
+            logoSourceType: info.logoSourceType || undefined,
+            domain: info.domain || undefined,
+            industry: info.industry || undefined,
+            headquarters: info.headquarters || undefined,
+            linkedinUrl: info.linkedinUrl || undefined,
+          }),
+        });
+
+        setCompanies((prev) =>
+          prev.map((c) =>
+            c.id === createForm.companyId
+              ? {
+                  ...c,
+                  description: info.description || c.description,
+                  websiteUrl: info.websiteUrl || c.websiteUrl,
+                  logoUrl: info.logoUrl || c.logoUrl,
+                }
+              : c
+          )
+        );
+      } catch (e) {}
+    }
+
+    setCompanyInfoPreview({ isOpen: false, loading: false, data: null });
+    setActionSuccess("Company information imported into company profile successfully!");
+  };
+
   // Handle Create Job Submission
   const handleCreateJob = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -276,12 +612,31 @@ export default function FounderJobsDashboard() {
         const compRes = await fetch("/api/admin/jobs/metadata", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name: createForm.newCompanyName.trim() }),
+          body: JSON.stringify({
+            name: createForm.newCompanyName.trim(),
+            websiteUrl: brandingState.websiteUrl || undefined,
+            logoUrl: brandingState.logoUrl || undefined,
+            logoSourceType: brandingState.logoSourceType || undefined,
+            logoStatus: brandingState.logoStatus,
+          }),
         });
         const compData = await compRes.json();
         if (!compRes.ok) throw new Error(compData.error || "Failed to create company");
         finalCompanyId = compData.company.id;
         setCompanies((prev) => [...prev, compData.company]);
+      } else if (createForm.companyId && brandingState.logoUrl) {
+        // Sync any updated branding to company
+        await fetch("/api/admin/jobs/metadata", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            companyId: createForm.companyId,
+            websiteUrl: brandingState.websiteUrl || undefined,
+            logoUrl: brandingState.logoUrl || undefined,
+            logoSourceType: brandingState.logoSourceType || undefined,
+            logoStatus: brandingState.logoStatus,
+          }),
+        }).catch(() => {});
       }
 
       if (!finalCompanyId) {
@@ -329,10 +684,20 @@ export default function FounderJobsDashboard() {
       setCreateForm((prev) => ({
         ...prev,
         title: "",
+        companyId: "",
         newCompanyName: "",
         aboutRole: "",
         applicationUrl: "",
       }));
+      setBrandingState({
+        websiteUrl: "",
+        logoUrl: null,
+        logoSourceType: null,
+        logoStatus: "IDLE",
+        lastFetchedAt: null,
+        message: null,
+        isManuallyManaged: false,
+      });
       loadJobs();
       loadOverviewAndMeta();
       setTimeout(() => setActionSuccess(null), 4000);
@@ -698,29 +1063,32 @@ export default function FounderJobsDashboard() {
                     jobs.map((job) => (
                       <tr key={job.id} className="hover:bg-slate-850/50 transition">
                         <td className="p-4">
-                          <div className="flex items-center gap-2">
-                            <button
-                              onClick={() => handleToggleFeatured(job)}
-                              title={job.featured ? "Featured Job (Click to unfeature)" : "Make Featured"}
-                              className={`p-1.5 rounded-lg transition ${
-                                job.featured
-                                  ? "text-amber-400 bg-amber-950/60"
-                                  : "text-slate-600 hover:text-slate-400"
-                              }`}
-                            >
-                              <Star className={`w-3.5 h-3.5 ${job.featured ? "fill-amber-400" : ""}`} />
-                            </button>
-                            <button
-                              onClick={() => handleToggleReferral(job)}
-                              title={job.hasReferral ? "Referral Active (Click to disable)" : "Enable Referral Pass"}
-                              className={`p-1.5 rounded-lg transition ${
-                                job.hasReferral
-                                  ? "text-emerald-400 bg-emerald-950/60 shadow-[0_0_10px_rgba(16,185,129,0.3)]"
-                                  : "text-slate-600 hover:text-slate-400"
-                              }`}
-                            >
-                              <Bell className={`w-3.5 h-3.5 ${job.hasReferral ? "fill-emerald-400 animate-pulse" : ""}`} />
-                            </button>
+                          <div className="flex items-center gap-3">
+                            <CompanyLogo company={job.company} size="sm" />
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                onClick={() => handleToggleFeatured(job)}
+                                title={job.featured ? "Featured Job (Click to unfeature)" : "Make Featured"}
+                                className={`p-1.5 rounded-lg transition ${
+                                  job.featured
+                                    ? "text-amber-400 bg-amber-950/60"
+                                    : "text-slate-600 hover:text-slate-400"
+                                }`}
+                              >
+                                <Star className={`w-3.5 h-3.5 ${job.featured ? "fill-amber-400" : ""}`} />
+                              </button>
+                              <button
+                                onClick={() => handleToggleReferral(job)}
+                                title={job.hasReferral ? "Referral Active (Click to disable)" : "Enable Referral Pass"}
+                                className={`p-1.5 rounded-lg transition ${
+                                  job.hasReferral
+                                    ? "text-emerald-400 bg-emerald-950/60 shadow-[0_0_10px_rgba(16,185,129,0.3)]"
+                                    : "text-slate-600 hover:text-slate-400"
+                                }`}
+                              >
+                                <Bell className={`w-3.5 h-3.5 ${job.hasReferral ? "fill-emerald-400 animate-pulse" : ""}`} />
+                              </button>
+                            </div>
                             <div>
                               <div className="font-semibold text-white hover:text-indigo-300 transition flex items-center gap-2">
                                 <Link href={`/jobs/${job.slug}`} target="_blank" className="flex items-center gap-1">
@@ -1114,9 +1482,10 @@ export default function FounderJobsDashboard() {
                   <label className="text-slate-300 font-semibold">Company *</label>
                   <select
                     value={createForm.companyId}
-                    onChange={(e) => setCreateForm({ ...createForm, companyId: e.target.value })}
+                    onChange={(e) => handleSelectCompany(e.target.value)}
                     className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white"
                   >
+                    <option value="">-- Select an Existing Company or Type New Below --</option>
                     {companies.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name}
@@ -1127,10 +1496,150 @@ export default function FounderJobsDashboard() {
                     type="text"
                     placeholder="Or enter new company name..."
                     value={createForm.newCompanyName}
-                    onChange={(e) => setCreateForm({ ...createForm, newCompanyName: e.target.value })}
+                    onChange={(e) => handleNewCompanyNameChange(e.target.value)}
                     className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-1.5 text-xs text-slate-300 placeholder-slate-600 mt-1"
                   />
                 </div>
+              </div>
+
+              {/* Dedicated Company Branding & Logo Discovery Section */}
+              <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-slate-900/90 via-slate-900/60 to-slate-950 border border-indigo-500/20 space-y-4 shadow-inner">
+                <div className="flex items-center justify-between pb-3 border-b border-white/10">
+                  <div className="flex items-center gap-2.5">
+                    <div className="p-1.5 rounded-lg bg-indigo-500/10 border border-indigo-500/20 text-indigo-400">
+                      <Building2 className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h4 className="text-sm font-bold text-white tracking-tight">Company Branding & Logo</h4>
+                      <p className="text-[11px] text-slate-400">
+                        Automatic logo discovery from official website or JobPosting structured data.
+                      </p>
+                    </div>
+                  </div>
+
+                  {brandingState.logoStatus === "LOADING" && (
+                    <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-300 text-[10px] font-medium animate-pulse">
+                      <RefreshCw className="w-3 h-3 animate-spin text-indigo-400" />
+                      <span>Discovering...</span>
+                    </span>
+                  )}
+                </div>
+
+                {/* Company Website URL Input */}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-slate-300 flex items-center justify-between">
+                    <span className="flex items-center gap-1.5">
+                      <Globe className="w-3.5 h-3.5 text-slate-400" />
+                      <span>Company Website URL (Optional)</span>
+                    </span>
+                    <span className="text-[10px] text-slate-500 font-normal">e.g. https://www.adobe.com</span>
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      type="url"
+                      placeholder="https://company.com"
+                      value={brandingState.websiteUrl}
+                      onChange={(e) => setBrandingState((prev) => ({ ...prev, websiteUrl: e.target.value }))}
+                      className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-white placeholder-slate-600 focus:border-indigo-500 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleManualFetchLogo}
+                      disabled={brandingState.logoStatus === "LOADING"}
+                      className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-white/10 text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${brandingState.logoStatus === "LOADING" ? "animate-spin text-indigo-400" : ""}`} />
+                      <span>Fetch Logo</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Logo Preview & Status Panel */}
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center p-3.5 rounded-xl bg-black/40 border border-white/5">
+                  {/* Logo Preview Box */}
+                  <div className="sm:col-span-5 flex items-center gap-3">
+                    <div className="relative w-16 h-16 rounded-2xl bg-slate-950 border border-white/10 flex items-center justify-center p-2 shrink-0 overflow-hidden shadow-md">
+                      {brandingState.logoUrl ? (
+                        <img
+                          src={brandingState.logoUrl}
+                          alt="Discovered company logo"
+                          className="w-full h-full object-contain"
+                        />
+                      ) : (
+                        <span className="font-mono font-black text-sm text-slate-400">
+                          {getCompanyInitials(selectedCompany?.name || createForm.newCompanyName || "CO")}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="space-y-0.5">
+                      <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                        {brandingState.logoStatus === "FOUND" || brandingState.logoStatus === "VERIFIED" ? (
+                          <span className="flex items-center gap-1 text-emerald-400 text-[11px]">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Logo Ready</span>
+                          </span>
+                        ) : brandingState.logoStatus === "LOADING" ? (
+                          <span className="text-indigo-400 text-[11px]">Searching web...</span>
+                        ) : (
+                          <span className="text-slate-400 text-[11px]">Neutral Initials</span>
+                        )}
+                      </div>
+                      <div className="text-[10px] text-slate-400 line-clamp-1">
+                        {brandingState.logoSourceType ? `Source: ${brandingState.logoSourceType.replace(/_/g, " ")}` : "Initials fallback"}
+                      </div>
+                      {brandingState.lastFetchedAt && (
+                        <div className="text-[9px] text-slate-500 font-mono">
+                          Last fetched: {brandingState.lastFetchedAt}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Actions: Upload & Fetch Info */}
+                  <div className="sm:col-span-7 flex flex-wrap items-center justify-start sm:justify-end gap-2">
+                    <input
+                      type="file"
+                      ref={logoFileInputRef}
+                      onChange={handleManualLogoUpload}
+                      accept="image/png,image/jpeg,image/svg+xml,image/webp"
+                      className="hidden"
+                    />
+
+                    <button
+                      type="button"
+                      onClick={() => logoFileInputRef.current?.click()}
+                      className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-white/10 text-xs font-medium flex items-center gap-1.5 transition-colors"
+                    >
+                      <UploadCloud className="w-3.5 h-3.5 text-slate-400" />
+                      <span>Upload Logo</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleFetchCompanyInfo}
+                      disabled={companyInfoPreview.loading}
+                      className="px-3 py-1.5 rounded-xl bg-indigo-950/40 hover:bg-indigo-900/50 text-indigo-300 border border-indigo-500/30 text-xs font-medium flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
+                      <span>Fetch Company Info</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Status / Guidance Message */}
+                {brandingState.message && (
+                  <div className={`p-2.5 rounded-xl text-[11px] leading-relaxed flex items-center gap-2 ${
+                    brandingState.logoStatus === "FOUND" || brandingState.logoStatus === "VERIFIED"
+                      ? "bg-emerald-950/40 border border-emerald-500/20 text-emerald-300"
+                      : brandingState.logoStatus === "NOT_FOUND"
+                      ? "bg-amber-950/40 border border-amber-500/20 text-amber-300"
+                      : "bg-slate-950 border border-white/5 text-slate-400"
+                  }`}>
+                    <Info className="w-3.5 h-3.5 shrink-0" />
+                    <span>{brandingState.message}</span>
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -1201,14 +1710,20 @@ export default function FounderJobsDashboard() {
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-slate-300 font-semibold">Official Application URL *</label>
+                <label className="text-slate-300 font-semibold flex items-center justify-between">
+                  <span>Official Application URL *</span>
+                  <span className="text-[10px] text-indigo-400 font-normal">
+                    ⚡ Auto-detects company logo on paste
+                  </span>
+                </label>
                 <input
                   type="url"
                   required
-                  placeholder="https://careers.google.com/jobs/..."
+                  placeholder="https://company.com/careers/job/..."
                   value={createForm.applicationUrl}
                   onChange={(e) => setCreateForm({ ...createForm, applicationUrl: e.target.value })}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white"
+                  onBlur={() => triggerLogoDiscovery()}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white placeholder-slate-600 focus:border-indigo-500 focus:outline-none"
                 />
               </div>
 
@@ -1294,6 +1809,128 @@ export default function FounderJobsDashboard() {
                 </div>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Company Information Confirmation Modal */}
+      {companyInfoPreview.isOpen && (
+        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-700 rounded-3xl max-w-lg w-full p-6 space-y-5 shadow-2xl relative">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400">
+                  <Sparkles className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-white">Import Company Information</h3>
+                  <p className="text-xs text-slate-400">Review publicly extracted information from official metadata.</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCompanyInfoPreview({ isOpen: false, loading: false, data: null })}
+                className="text-slate-400 hover:text-white p-1"
+              >
+                ✕
+              </button>
+            </div>
+
+            {companyInfoPreview.loading ? (
+              <div className="py-12 text-center space-y-3">
+                <RefreshCw className="w-8 h-8 text-indigo-400 animate-spin mx-auto" />
+                <p className="text-xs text-slate-300">Scanning official website and structured metadata...</p>
+              </div>
+            ) : companyInfoPreview.data ? (
+              <div className="space-y-4 text-xs">
+                {/* Logo & Name Header */}
+                <div className="flex items-center gap-3 p-3 rounded-2xl bg-slate-950 border border-white/5">
+                  <div className="w-14 h-14 rounded-xl bg-slate-900 border border-white/10 flex items-center justify-center p-2 shrink-0 overflow-hidden">
+                    {companyInfoPreview.data.logoUrl ? (
+                      <img
+                        src={companyInfoPreview.data.logoUrl}
+                        alt="Discovered logo"
+                        className="w-full h-full object-contain"
+                      />
+                    ) : (
+                      <span className="font-mono font-bold text-slate-400">
+                        {getCompanyInitials(companyInfoPreview.data.name || "Company")}
+                      </span>
+                    )}
+                  </div>
+                  <div>
+                    <h4 className="font-bold text-white text-sm">{companyInfoPreview.data.name || "Unknown Company"}</h4>
+                    <p className="text-[11px] text-slate-400">{companyInfoPreview.data.websiteUrl || "No website detected"}</p>
+                  </div>
+                </div>
+
+                {/* Details list */}
+                <div className="space-y-2 p-3 rounded-2xl bg-slate-950/60 border border-white/5 text-slate-300">
+                  {companyInfoPreview.data.description && (
+                    <div>
+                      <span className="font-semibold text-slate-400 block mb-0.5">Description:</span>
+                      <p className="text-slate-300 text-[11px] leading-relaxed line-clamp-3">
+                        {companyInfoPreview.data.description}
+                      </p>
+                    </div>
+                  )}
+                  {companyInfoPreview.data.industry && (
+                    <div className="flex justify-between text-[11px]">
+                      <span className="text-slate-400">Industry:</span>
+                      <span className="text-slate-200 font-medium">{companyInfoPreview.data.industry}</span>
+                    </div>
+                  )}
+                  {companyInfoPreview.data.headquarters && (
+                    <div className="flex justify-between text-[11px]">
+                      <span className="text-slate-400">Headquarters:</span>
+                      <span className="text-slate-200 font-medium">{companyInfoPreview.data.headquarters}</span>
+                    </div>
+                  )}
+                  {companyInfoPreview.data.linkedinUrl && (
+                    <div className="flex justify-between text-[11px]">
+                      <span className="text-slate-400">LinkedIn:</span>
+                      <span className="text-indigo-400 truncate max-w-xs">{companyInfoPreview.data.linkedinUrl}</span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="p-3 rounded-xl bg-indigo-950/20 border border-indigo-500/20 text-[11px] text-indigo-300 flex items-start gap-2">
+                  <Info className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>
+                    Note: Applying this information only updates the company profile. It will never modify your job description, role requirements, or salary.
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => setCompanyInfoPreview({ isOpen: false, loading: false, data: null })}
+                    className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs"
+                  >
+                    Dismiss
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleApplyCompanyInfo(companyInfoPreview.data)}
+                    className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-md shadow-indigo-600/30"
+                  >
+                    Apply to Company Record
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="py-6 text-center space-y-2">
+                <AlertCircle className="w-8 h-8 text-amber-400 mx-auto" />
+                <p className="text-xs text-slate-300">No public company profile metadata could be discovered.</p>
+                <button
+                  type="button"
+                  onClick={() => setCompanyInfoPreview({ isOpen: false, loading: false, data: null })}
+                  className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs"
+                >
+                  Close
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

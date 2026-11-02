@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import { CompanyLogo } from "./CompanyLogo";
 import {
   MapPin,
   Briefcase,
@@ -128,19 +129,9 @@ export function JobCard({
           <div className="flex items-center gap-3">
             <Link
               href={`/jobs/company/${job.company.slug}`}
-              className="w-12 h-12 rounded-xl bg-slate-900 border border-white/10 flex items-center justify-center p-2 shrink-0 group-hover:border-indigo-500/30 transition-colors"
+              className="shrink-0 group-hover:border-indigo-500/30 transition-colors"
             >
-              {job.company.logoUrl ? (
-                <Image
-                  src={job.company.logoUrl}
-                  alt={`${job.company.name} logo`}
-                  width={40}
-                  height={40}
-                  className="w-full h-full object-contain"
-                />
-              ) : (
-                <Building2 className="w-6 h-6 text-slate-400" />
-              )}
+              <CompanyLogo company={job.company} size="md" />
             </Link>
 
             <div>

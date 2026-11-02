@@ -29,6 +29,7 @@ import {
 import { AiJobPrepModal } from "./AiJobPrepModal";
 import { AuthActionModal } from "./AuthActionModal";
 import { ReportJobModal } from "./ReportJobModal";
+import { CompanyLogo } from "./CompanyLogo";
 
 export interface JobDetailViewProps {
   initialData: {
@@ -158,19 +159,9 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
           <div className="flex items-start gap-4 sm:gap-5">
             <Link
               href={`/jobs/company/${job.company.slug}`}
-              className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-slate-900 border border-white/10 flex items-center justify-center p-3 shrink-0 shadow-md hover:border-indigo-500/40 transition-colors"
+              className="shrink-0 hover:opacity-90 transition-opacity"
             >
-              {job.company.logoUrl ? (
-                <Image
-                  src={job.company.logoUrl}
-                  alt={`${job.company.name} logo`}
-                  width={64}
-                  height={64}
-                  className="w-full h-full object-contain"
-                />
-              ) : (
-                <Building2 className="w-8 h-8 text-slate-400" />
-              )}
+              <CompanyLogo company={job.company} size="lg" priority />
             </Link>
 
             <div className="space-y-1.5">
@@ -542,19 +533,7 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
           {/* Company Profile Card */}
           <div className="rounded-3xl bg-[#090b14]/90 border border-white/10 p-6 space-y-4 shadow-xl">
             <div className="flex items-center gap-3 pb-3 border-b border-white/10">
-              <div className="w-12 h-12 rounded-xl bg-slate-900 border border-white/10 flex items-center justify-center p-2 shrink-0">
-                {job.company.logoUrl ? (
-                  <Image
-                    src={job.company.logoUrl}
-                    alt={`${job.company.name} logo`}
-                    width={40}
-                    height={40}
-                    className="w-full h-full object-contain"
-                  />
-                ) : (
-                  <Building2 className="w-6 h-6 text-slate-400" />
-                )}
-              </div>
+              <CompanyLogo company={job.company} size="md" />
               <div>
                 <h3 className="font-bold text-white text-base flex items-center gap-1.5">
                   <span>{job.company.name}</span>

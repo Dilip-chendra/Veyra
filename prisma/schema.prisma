@@ -1065,24 +1065,33 @@ model AdminAuditLog {
 // ==========================================
 
 model Company {
-  id            String    @id @default(cuid())
-  name          String
-  slug          String    @unique
-  logoUrl       String?
-  websiteUrl    String?
-  careersUrl    String?
-  description   String?
-  headquarters  String?
-  industry      String?   @default("Technology")
-  size          String?   @default("1,000+ employees")
-  verified      Boolean   @default(true)
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  id                    String    @id @default(cuid())
+  name                  String
+  slug                  String    @unique
+  logoUrl               String?
+  logoSourceUrl         String?
+  logoSourceType        String?   // official_website, job_structured_data, favicon, manual
+  domain                String?
+  logoStatus            String?   @default("DISCOVERED") // DISCOVERED, VERIFIED, MANUAL, NOT_FOUND
+  logoLastFetchedAt     DateTime?
+  logoVerifiedAt        DateTime?
+  logoIsManuallyManaged Boolean   @default(false)
+  linkedinUrl           String?
+  websiteUrl            String?
+  careersUrl            String?
+  description           String?
+  headquarters          String?
+  industry              String?   @default("Technology")
+  size                  String?   @default("1,000+ employees")
+  verified              Boolean   @default(true)
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
 
-  jobs          Job[]
+  jobs                  Job[]
 
   @@index([slug])
   @@index([name])
+  @@index([domain])
 }
 
 model JobCategory {

@@ -416,6 +416,15 @@ const DDL_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS "Job_hasReferral_idx" ON "Job"("hasReferral")`,
   `ALTER TABLE "JobSubmission" ADD COLUMN IF NOT EXISTS "hasReferral" BOOLEAN NOT NULL DEFAULT false`,
   `ALTER TABLE "JobSubmission" ADD COLUMN IF NOT EXISTS "referralNote" TEXT`,
+  `ALTER TABLE "Company" ADD COLUMN IF NOT EXISTS "logoSourceUrl" TEXT`,
+  `ALTER TABLE "Company" ADD COLUMN IF NOT EXISTS "logoSourceType" TEXT`,
+  `ALTER TABLE "Company" ADD COLUMN IF NOT EXISTS "domain" TEXT`,
+  `ALTER TABLE "Company" ADD COLUMN IF NOT EXISTS "logoStatus" TEXT DEFAULT 'DISCOVERED'`,
+  `ALTER TABLE "Company" ADD COLUMN IF NOT EXISTS "logoLastFetchedAt" TIMESTAMP(3)`,
+  `ALTER TABLE "Company" ADD COLUMN IF NOT EXISTS "logoVerifiedAt" TIMESTAMP(3)`,
+  `ALTER TABLE "Company" ADD COLUMN IF NOT EXISTS "logoIsManuallyManaged" BOOLEAN NOT NULL DEFAULT false`,
+  `ALTER TABLE "Company" ADD COLUMN IF NOT EXISTS "linkedinUrl" TEXT`,
+  `CREATE INDEX IF NOT EXISTS "Company_domain_idx" ON "Company"("domain")`,
 ];
 
 /**
