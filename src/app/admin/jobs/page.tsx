@@ -215,6 +215,7 @@ export default function FounderJobsDashboard() {
   });
 
   const logoFileInputRef = React.useRef<HTMLInputElement | null>(null);
+  const [logoImgError, setLogoImgError] = useState(false);
 
   // Create Job Form
   const [createForm, setCreateForm] = useState({
@@ -411,6 +412,7 @@ export default function FounderJobsDashboard() {
       if (!res.ok) throw new Error(data.error || "Failed to discover logo");
 
       if (data.company) {
+        setLogoImgError(false);
         setBrandingState((prev) => ({
           ...prev,
           websiteUrl: prev.websiteUrl || data.company.websiteUrl || "",
@@ -427,6 +429,7 @@ export default function FounderJobsDashboard() {
         }
       }
     } catch (err: any) {
+      setLogoImgError(false);
       setBrandingState((prev) => ({
         ...prev,
         logoStatus: "NOT_FOUND",
@@ -477,6 +480,7 @@ export default function FounderJobsDashboard() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to upload logo");
 
+      setLogoImgError(false);
       setBrandingState((prev) => ({
         ...prev,
         logoUrl: data.logoUrl,
@@ -493,6 +497,7 @@ export default function FounderJobsDashboard() {
         );
       }
     } catch (err: any) {
+      setLogoImgError(false);
       setBrandingState((prev) => ({
         ...prev,
         logoStatus: "NOT_FOUND",
@@ -546,6 +551,7 @@ export default function FounderJobsDashboard() {
     if (!info) return;
 
     if (info.logoUrl) {
+      setLogoImgError(false);
       setBrandingState((prev) => ({
         ...prev,
         logoUrl: info.logoUrl,
@@ -1566,10 +1572,11 @@ export default function FounderJobsDashboard() {
                   {/* Logo Preview Box */}
                   <div className="sm:col-span-5 flex items-center gap-3">
                     <div className="relative w-16 h-16 rounded-2xl bg-slate-950 border border-white/10 flex items-center justify-center p-2 shrink-0 overflow-hidden shadow-md">
-                      {brandingState.logoUrl ? (
+                      {brandingState.logoUrl && !logoImgError ? (
                         <img
                           src={brandingState.logoUrl}
                           alt="Discovered company logo"
+                          onError={() => setLogoImgError(true)}
                           className="w-full h-full object-contain"
                         />
                       ) : (

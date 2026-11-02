@@ -1,9 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { FounderAuthorizationService } from "@/lib/auth/founderAuthorization";
 import { db } from "@/lib/db";
-import fs from "fs/promises";
-import path from "path";
-import crypto from "crypto";
 
 export const runtime = "nodejs";
 
@@ -25,12 +22,26 @@ export async function POST(req: NextRequest) {
     }
 
     const mime = file.type.toLowerCase();
+    const fileNameLower = file.name.toLowerCase();
     let ext = "png";
-    if (mime.includes("svg") || file.name.toLowerCase().endsWith(".svg")) ext = "svg";
-    else if (mime.includes("webp") || file.name.toLowerCase().endsWith(".webp")) ext = "webp";
-    else if (mime.includes("jpeg") || mime.includes("jpg") || file.name.toLowerCase().endsWith(".jpg")) ext = "jpg";
-    else if (mime.includes("png") || file.name.toLowerCase().endsWith(".png")) ext = "png";
-    else {
+    let finalMime = "image/png";
+
+    if (mime.includes("svg") || fileNameLower.endsWith(".svg")) {
+      ext = "svg";
+      finalMime = "image/svg+xml";
+    } else if (mime.includes("webp") || fileNameLower.endsWith(".webp")) {
+      ext = "webp";
+      finalMime = "image/webp";
+    } else if (mime.includes("jpeg") || mime.includes("jpg") || fileNameLower.endsWith(".jpg") || fileNameLower.endsWith(".jpeg")) {
+      ext = "jpg";
+      finalMime = "image/jpeg";
+    } else if (mime.includes("png") || fileNameLower.endsWith(".png")) {
+      ext = "png";
+      finalMime = "image/png";
+    } else if (mime.includes("ico") || fileNameLower.endsWith(".ico")) {
+      ext = "ico";
+      finalMime = "image/x-icon";
+    } else {
       return NextResponse.json(
         { error: "Unsupported image format. Please upload PNG, SVG, WebP, or JPG." },
         { status: 400 }
@@ -47,16 +58,11 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const uploadDir = path.join(process.cwd(), "public", "logos", "uploads");
-    await fs.mkdir(uploadDir, { recursive: true });
-
-    const safeSlug = companyName.toLowerCase().replace(/[^a-z0-9]+/g, "-");
-    const hash = crypto.createHash("md5").update(buffer).digest("hex").slice(0, 8);
-    const filename = `${safeSlug}-${hash}.${ext}`;
-    const filePath = path.join(uploadDir, filename);
-
-    await fs.writeFile(filePath, buffer);
-    const logoUrl = `/logos/uploads/${filename}`;
+    // Convert to a self-contained Base64 Data URL.
+    // This runs 100% reliably in Vercel serverless functions without read-only filesystem errors (ENOENT/EROFS),
+    // and stores permanently in PostgreSQL.
+    const base64Data = buffer.toString("base64");
+    const logoUrl = `data:${finalMime};base64,${base64Data}`;
 
     // If companyId was provided, update the Company record in DB
     if (companyId) {

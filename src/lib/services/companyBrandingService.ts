@@ -205,8 +205,38 @@ export class CompanyBrandingService {
   }
 
   /**
-   * Downloads and caches an external image asset to the local public directory
-   * so it is reliably served without external hotlink blocking or latency.
+   * Cleans and unescapes URLs from HTML attributes, unwraps image proxies
+   * (e.g. Next.js /_next/image?url=...), and resolves relative URLs against the base URL.
+   */
+  public static cleanAndResolveUrl(rawUrl: string, baseUrl: string): string {
+    if (!rawUrl) return "";
+    let cleaned = rawUrl.trim().replace(/&amp;/gi, "&").replace(/&#x2F;/gi, "/").replace(/&quot;/gi, '"');
+
+    // Extract underlying source image if wrapped in Next.js / Nuxt / Cloudinary image proxy
+    if (cleaned.includes("/_next/image") || cleaned.includes("/image?url=")) {
+      try {
+        const match = cleaned.match(/[?&]url=([^&]+)/);
+        if (match && match[1]) {
+          const decoded = decodeURIComponent(match[1]);
+          if (decoded.startsWith("http") || decoded.startsWith("/")) {
+            cleaned = decoded;
+          }
+        }
+      } catch {}
+    }
+
+    try {
+      return new URL(cleaned, baseUrl).toString();
+    } catch {
+      return cleaned;
+    }
+  }
+
+  /**
+   * Downloads and validates an external image asset.
+   * If under 400KB, converts it to a Base64 data URL so it works 100% reliably in Vercel
+   * serverless functions without read-only filesystem errors (ENOENT/EROFS),
+   * and renders immune to third-party hotlinking blocking or CORS issues.
    */
   public static async cacheImageAsset(imageUrl: string, companySlug: string): Promise<string | null> {
     try {
@@ -229,10 +259,21 @@ export class CompanyBrandingService {
 
       const contentType = res.headers.get("content-type") || "";
       let ext = "png";
-      if (contentType.includes("svg") || imageUrl.toLowerCase().endsWith(".svg")) ext = "svg";
-      else if (contentType.includes("webp") || imageUrl.toLowerCase().endsWith(".webp")) ext = "webp";
-      else if (contentType.includes("jpeg") || contentType.includes("jpg") || imageUrl.toLowerCase().endsWith(".jpg")) ext = "jpg";
-      else if (contentType.includes("png") || imageUrl.toLowerCase().endsWith(".png")) ext = "png";
+      let mime = "image/png";
+
+      if (contentType.includes("svg") || imageUrl.toLowerCase().endsWith(".svg")) {
+        ext = "svg";
+        mime = "image/svg+xml";
+      } else if (contentType.includes("webp") || imageUrl.toLowerCase().endsWith(".webp")) {
+        ext = "webp";
+        mime = "image/webp";
+      } else if (contentType.includes("jpeg") || contentType.includes("jpg") || imageUrl.toLowerCase().endsWith(".jpg") || imageUrl.toLowerCase().endsWith(".jpeg")) {
+        ext = "jpg";
+        mime = "image/jpeg";
+      } else if (contentType.includes("ico") || imageUrl.toLowerCase().endsWith(".ico")) {
+        ext = "ico";
+        mime = "image/x-icon";
+      }
 
       const arrayBuffer = await res.arrayBuffer();
       const buffer = Buffer.from(arrayBuffer);
@@ -248,17 +289,13 @@ export class CompanyBrandingService {
         }
       }
 
-      // Write to public/logos/discovered/
-      const uploadDir = path.join(process.cwd(), "public", "logos", "discovered");
-      await fs.mkdir(uploadDir, { recursive: true });
+      // If buffer is under 400KB, convert to self-contained Base64 data URL:
+      // Works 100% on Vercel read-only serverless filesystem, eliminates CORS and hotlink blocks!
+      if (buffer.length <= 400 * 1024) {
+        return `data:${mime};base64,${buffer.toString("base64")}`;
+      }
 
-      const hash = crypto.createHash("md5").update(buffer).digest("hex").slice(0, 8);
-      const safeSlug = companySlug.toLowerCase().replace(/[^a-z0-9]+/g, "-");
-      const filename = `${safeSlug}-${hash}.${ext}`;
-      const filePath = path.join(uploadDir, filename);
-
-      await fs.writeFile(filePath, buffer);
-      return `/logos/discovered/${filename}`;
+      return imageUrl;
     } catch (e: any) {
       console.warn(`[cacheImageAsset] Error caching image ${imageUrl}:`, e.message);
       return null;
@@ -300,10 +337,10 @@ export class CompanyBrandingService {
             if (Array.isArray(orgUrl)) orgUrl = orgUrl[0];
 
             if (orgLogo) {
-              try { orgLogo = new URL(orgLogo, baseUrl).toString(); } catch {}
+              orgLogo = this.cleanAndResolveUrl(orgLogo, baseUrl);
             }
             if (orgUrl) {
-              try { orgUrl = new URL(orgUrl, baseUrl).toString(); } catch {}
+              orgUrl = this.cleanAndResolveUrl(orgUrl, baseUrl);
             }
 
             return {
@@ -421,11 +458,9 @@ export class CompanyBrandingService {
       }
     }
 
-    // Resolve relative URL
+    // Resolve relative URL & unescape entities
     if (logoUrl) {
-      try {
-        logoUrl = new URL(logoUrl, baseUrl).toString();
-      } catch {}
+      logoUrl = this.cleanAndResolveUrl(logoUrl, baseUrl);
     }
 
     return {
@@ -549,7 +584,28 @@ export class CompanyBrandingService {
       }
     }
 
-    // STEP 3: Cache / validate the discovered logo locally if present
+    // Determine domain from website or company name
+    let domain: string | undefined = undefined;
+    if (candidateWebsite) {
+      try {
+        domain = new URL(candidateWebsite).hostname.replace(/^www\./, "");
+      } catch {}
+    } else if (candidateName) {
+      domain = `${candidateName.toLowerCase().replace(/[^a-z0-9]/g, "")}.com`;
+    }
+
+    // STEP 2.5: High-resolution Domain Fallback if scraping yielded no direct image
+    if (!candidateLogoUrl && domain && !this.isAtsDomain(domain)) {
+      const fallbackLogo = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128`;
+      const cachedFallback = await this.cacheImageAsset(fallbackLogo, candidateName || domain);
+      if (cachedFallback) {
+        candidateLogoUrl = cachedFallback;
+        candidateSourceType = "favicon";
+        candidateSourceUrl = `https://${domain}`;
+      }
+    }
+
+    // STEP 3: Cache / convert the discovered logo to self-contained Base64 Data URL
     let finalLogoUrl = candidateLogoUrl;
     let logoStatus: "FOUND" | "NOT_FOUND" = candidateLogoUrl ? "FOUND" : "NOT_FOUND";
 
@@ -557,15 +613,8 @@ export class CompanyBrandingService {
       const cached = await this.cacheImageAsset(candidateLogoUrl, candidateName);
       if (cached) {
         finalLogoUrl = cached;
+        logoStatus = "FOUND";
       }
-    }
-
-    // Determine domain from website
-    let domain: string | undefined = undefined;
-    if (candidateWebsite) {
-      try {
-        domain = new URL(candidateWebsite).hostname.replace(/^www\./, "");
-      } catch {}
     }
 
     const confidence: "HIGH" | "MEDIUM" | "LOW" | "NONE" =
