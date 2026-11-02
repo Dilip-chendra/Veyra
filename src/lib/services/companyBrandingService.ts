@@ -594,8 +594,9 @@ export class CompanyBrandingService {
       domain = `${candidateName.toLowerCase().replace(/[^a-z0-9]/g, "")}.com`;
     }
 
-    // STEP 2.5: High-resolution Domain Fallback if scraping yielded no direct image
-    if (!candidateLogoUrl && domain && !this.isAtsDomain(domain)) {
+    // STEP 2.5: High-resolution Domain Fallback if scraping yielded no direct image or only a brittle .ico
+    const isBrittleIco = Boolean(candidateLogoUrl && (candidateLogoUrl.toLowerCase().includes(".ico") || candidateLogoUrl.includes("image/x-icon")));
+    if ((!candidateLogoUrl || isBrittleIco) && domain && !this.isAtsDomain(domain)) {
       const fallbackLogo = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128`;
       const cachedFallback = await this.cacheImageAsset(fallbackLogo, candidateName || domain);
       if (cachedFallback) {

@@ -40,6 +40,7 @@ import {
 } from "lucide-react";
 import { CompanyLogo, getCompanyInitials } from "@/components/jobs/CompanyLogo";
 import { EditJobModal } from "@/components/admin/EditJobModal";
+import { ReferralPassRequestsTab } from "@/components/admin/ReferralPassRequestsTab";
 
 interface JobItem {
   id: string;
@@ -157,7 +158,7 @@ interface CompanyMetaItem {
 }
 
 export default function FounderJobsDashboard() {
-  const [tab, setTab] = useState<"jobs" | "submissions" | "reports" | "analytics">("jobs");
+  const [tab, setTab] = useState<"jobs" | "referral-passes" | "submissions" | "reports" | "analytics">("jobs");
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState<{ status: number; message: string } | null>(null);
 
@@ -1084,6 +1085,18 @@ export default function FounderJobsDashboard() {
         </button>
 
         <button
+          onClick={() => setTab("referral-passes")}
+          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition ${
+            tab === "referral-passes"
+              ? "bg-emerald-600 text-white shadow-md shadow-emerald-600/20"
+              : "text-slate-400 hover:text-white hover:bg-slate-900"
+          }`}
+        >
+          <Bell className="w-3.5 h-3.5" />
+          <span>Referral Passes</span>
+        </button>
+
+        <button
           onClick={() => setTab("submissions")}
           className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition ${
             tab === "submissions"
@@ -1744,10 +1757,15 @@ export default function FounderJobsDashboard() {
         </div>
       )}
 
+      {/* TAB: REFERRAL PASS REQUESTS */}
+      {tab === "referral-passes" && (
+        <ReferralPassRequestsTab />
+      )}
+
       {/* CREATE JOB MODAL */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/85 backdrop-blur-md flex items-start sm:items-center justify-center p-3 sm:p-6">
-          <div className="max-w-3xl w-full my-auto max-h-[92vh] bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+        <div className="fixed inset-0 z-[100] overflow-y-auto bg-black/90 backdrop-blur-md flex justify-center p-3 sm:p-6 pt-16 sm:pt-20 pb-12">
+          <div className="max-w-3xl w-full my-auto max-h-[calc(100vh-6rem)] bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
             {/* Sticky Modal Header */}
             <div className="flex items-center justify-between px-6 py-4 border-b border-slate-800 bg-slate-900 shrink-0">
               <div>
@@ -1885,13 +1903,15 @@ export default function FounderJobsDashboard() {
 
                     <div className="space-y-0.5">
                       <div className="text-xs font-bold text-white flex items-center gap-1.5">
-                        {brandingState.logoStatus === "FOUND" || brandingState.logoStatus === "VERIFIED" ? (
+                        {!logoImgError && (brandingState.logoStatus === "FOUND" || brandingState.logoStatus === "VERIFIED") ? (
                           <span className="flex items-center gap-1 text-emerald-400 text-[11px]">
                             <CheckCircle2 className="w-3.5 h-3.5" />
                             <span>Logo Ready</span>
                           </span>
                         ) : brandingState.logoStatus === "LOADING" ? (
                           <span className="text-indigo-400 text-[11px]">Searching web...</span>
+                        ) : logoImgError ? (
+                          <span className="text-amber-400 text-[11px]">Initials Fallback</span>
                         ) : (
                           <span className="text-slate-400 text-[11px]">Neutral Initials</span>
                         )}
@@ -2130,7 +2150,7 @@ export default function FounderJobsDashboard() {
 
       {/* Company Information Confirmation Modal */}
       {companyInfoPreview.isOpen && (
-        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[100] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-slate-900 border border-slate-700 rounded-3xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-2xl relative">
             <div className="flex items-center justify-between pb-3 border-b border-slate-800">
               <div className="flex items-center gap-2.5">
@@ -2267,7 +2287,7 @@ export default function FounderJobsDashboard() {
 
       {/* PERMANENT DELETE CONFIRMATION MODAL */}
       {permanentDeleteTarget && (
-        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[100] bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
           <div className="bg-slate-900 border border-rose-900/80 rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl animate-in fade-in zoom-in-95 duration-150">
             <div className="w-12 h-12 rounded-2xl bg-rose-950 border border-rose-800 text-rose-400 flex items-center justify-center mx-auto">
               <Trash2 className="w-6 h-6" />

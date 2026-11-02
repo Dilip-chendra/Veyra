@@ -26,7 +26,6 @@ import {
 import { JobSearchBar } from "@/components/jobs/JobSearchBar";
 import { JobFilters, JobFilterValues } from "@/components/jobs/JobFilters";
 import { JobCard } from "@/components/jobs/JobCard";
-import { SubmitJobModal } from "@/components/jobs/SubmitJobModal";
 import { AuthActionModal } from "@/components/jobs/AuthActionModal";
 
 export interface JobsPortalClientProps {
@@ -53,7 +52,6 @@ export function JobsPortalClient({
 
   const [data, setData] = useState(initialData);
   const [filters, setFilters] = useState(initialFilters);
-  const [isSubmitOpen, setIsSubmitOpen] = useState(false);
   const [isMobileFilterOpen, setIsMobileFilterOpen] = useState(false);
   const [authModal, setAuthModal] = useState<{ open: boolean; title?: string; desc?: string; returnUrl?: string }>({
     open: false,
@@ -116,18 +114,11 @@ export function JobsPortalClient({
           Discover verified internships, fresher openings, and high-impact engineering opportunities with employee referral access. Zero forced login required.
         </p>
 
-        {/* Quick Submit & Browse Banner */}
-        <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 sm:gap-3 pt-2 w-full max-w-md mx-auto">
-          <button
-            onClick={() => setIsSubmitOpen(true)}
-            className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-white/10 text-xs font-semibold text-slate-300 hover:text-white flex items-center justify-center gap-1.5 transition-colors"
-          >
-            <PlusCircle className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
-            <span>Post an Opportunity (Free)</span>
-          </button>
+        {/* Quick Refer & Earn Action */}
+        <div className="flex items-center justify-center pt-2 w-full max-w-md mx-auto">
           <Link
             href="/refer-and-earn"
-            className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/20 text-xs font-semibold text-amber-300 flex items-center justify-center gap-1.5 transition-colors"
+            className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/20 text-xs font-semibold text-amber-300 flex items-center justify-center gap-1.5 transition-colors"
           >
             <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
             <span>Refer &amp; Earn Free Interviews</span>
@@ -314,11 +305,6 @@ export function JobsPortalClient({
       </section>
 
       {/* Modals */}
-      <SubmitJobModal
-        isOpen={isSubmitOpen}
-        onClose={() => setIsSubmitOpen(false)}
-      />
-
       <AuthActionModal
         isOpen={authModal.open}
         onClose={() => setAuthModal({ open: false })}

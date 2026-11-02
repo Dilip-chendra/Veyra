@@ -728,15 +728,21 @@ To unsubscribe: ${unsubscribeUrl}
     const eligible = audit.eligibleRecipients;
     let sentCount = campaign.sentCount;
     let failedCount = campaign.failedCount;
+    let quotaHit = false;
+    let quotaErrorMessage: string | null = null;
 
     console.log(`[EmailCampaignService] Beginning bulk send for ${eligible.length} eligible recipients...`);
 
-    const CHUNK_SIZE = 5;
+    const CHUNK_SIZE = 2; // Strict 2 req/batch to stay within Resend's rate limits
     for (let c = 0; c < eligible.length; c += CHUNK_SIZE) {
+      if (quotaHit) break;
+
       const chunk = eligible.slice(c, c + CHUNK_SIZE);
 
       await Promise.all(
         chunk.map(async (recipient) => {
+          if (quotaHit) return;
+
           // Check existing message ledger entry for idempotency
           const existingMessage = await db.emailCampaignMessage.findUnique({
             where: {
@@ -794,6 +800,14 @@ To unsubscribe: ${unsubscribeUrl}
             });
           } else {
             failedCount++;
+            const isQuota = result.status === 429 ||
+              (result.error && (result.error.includes("daily_quota_exceeded") || result.error.includes("daily email sending quota")));
+
+            if (isQuota) {
+              quotaHit = true;
+              quotaErrorMessage = result.error || "Resend daily email sending quota reached.";
+            }
+
             await db.emailCampaignMessage.update({
               where: { id: ledgerEntry.id },
               data: {
@@ -812,30 +826,38 @@ To unsubscribe: ${unsubscribeUrl}
         data: { sentCount, failedCount },
       }).catch(() => {});
 
-      // Rate limit delay between concurrent batches
+      if (quotaHit) {
+        console.warn(`[EmailCampaignService] Quota hit detected. Halting bulk dispatch gracefully.`);
+        break;
+      }
+
+      // Rate limit delay between concurrent batches (600ms = ~3.3 req/sec max with chunk 2)
       if (c + CHUNK_SIZE < eligible.length) {
-        await new Promise((resolve) => setTimeout(resolve, batchDelayMs));
+        await new Promise((resolve) => setTimeout(resolve, Math.max(batchDelayMs, 600)));
       }
     }
 
-    // Mark completed
+    // Mark campaign state
+    const finalStatus = quotaHit ? "PAUSED_QUOTA_EXCEEDED" : "COMPLETED";
     const finalCampaign = await db.emailCampaign.update({
       where: { id: campaign.id },
       data: {
-        status: "COMPLETED",
-        completedAt: new Date(),
+        status: finalStatus,
+        completedAt: quotaHit ? null : new Date(),
         sentCount,
         failedCount,
       },
     });
 
-    console.log(`[EmailCampaignService] Bulk campaign finished. Sent: ${sentCount}, Failed: ${failedCount}`);
+    console.log(`[EmailCampaignService] Bulk campaign finished (${finalStatus}). Sent: ${sentCount}, Failed: ${failedCount}`);
 
     return {
       campaign: finalCampaign,
       sentCount,
       failedCount,
       totalEligible: eligible.length,
+      quotaExceeded: quotaHit,
+      errorMessage: quotaErrorMessage,
     };
   }
 

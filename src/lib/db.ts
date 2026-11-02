@@ -497,6 +497,34 @@ const DDL_STATEMENTS = [
   )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "DeletedJobSlug_slug_key" ON "DeletedJobSlug"("slug")`,
   `CREATE INDEX IF NOT EXISTS "DeletedJobSlug_slug_idx" ON "DeletedJobSlug"("slug")`,
+
+  // Premium Internal Employee Referral Pass Requests
+  `CREATE TABLE IF NOT EXISTS "ReferralPassRequest" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "userId" TEXT NOT NULL,
+    "jobId" TEXT,
+    "companyName" TEXT NOT NULL,
+    "targetRole" TEXT NOT NULL,
+    "fullName" TEXT NOT NULL,
+    "email" TEXT NOT NULL,
+    "experienceLevel" TEXT NOT NULL,
+    "resumeUrl" TEXT NOT NULL,
+    "portfolioUrl" TEXT,
+    "skills" TEXT NOT NULL DEFAULT '[]',
+    "additionalNotes" TEXT,
+    "status" TEXT NOT NULL DEFAULT 'PENDING',
+    "adminNotes" TEXT,
+    "qualifyingOrderId" TEXT,
+    "reviewedAt" TIMESTAMP(3),
+    "reviewedByEmail" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "ReferralPassRequest_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT "ReferralPassRequest_jobId_fkey" FOREIGN KEY ("jobId") REFERENCES "Job"("id") ON DELETE SET NULL ON UPDATE CASCADE
+  )`,
+  `CREATE INDEX IF NOT EXISTS "ReferralPassRequest_userId_status_idx" ON "ReferralPassRequest"("userId", "status")`,
+  `CREATE INDEX IF NOT EXISTS "ReferralPassRequest_status_idx" ON "ReferralPassRequest"("status")`,
+  `CREATE INDEX IF NOT EXISTS "ReferralPassRequest_jobId_idx" ON "ReferralPassRequest"("jobId")`,
 ];
 
 /**

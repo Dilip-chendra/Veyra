@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { JobService } from "@/lib/services/jobService";
 import { RateLimitService } from "@/lib/services/rateLimitService";
+import { FounderAuthorizationService } from "@/lib/auth/founderAuthorization";
 
 export const runtime = "nodejs";
 
@@ -42,6 +43,9 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
+    // Strictly restrict all job creation & posting to the verified platform founder (dilip.madagari@gmail.com)
+    await FounderAuthorizationService.assertFounder(req);
+
     const clientIp = RateLimitService.getClientIp(req);
     const isAllowed = await RateLimitService.checkRateLimit(`job_submit_${clientIp}`, 10, 3600);
     if (!isAllowed) {
@@ -74,7 +78,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ success: true, submissionId: submission.id });
   } catch (error: any) {
-    console.error("[API Job Submit Error]:", error);
-    return NextResponse.json({ error: error.message || "Failed to submit job" }, { status: 500 });
+    const status = error.statusCode || 500;
+    return NextResponse.json({ error: error.message || "Failed to submit job" }, { status });
   }
 }

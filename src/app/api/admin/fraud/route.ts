@@ -1,23 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSessionFromRequest } from "@/lib/auth";
+import { FounderAuthorizationService } from "@/lib/auth/founderAuthorization";
 import { db } from "@/lib/db";
 import { RiskService } from "@/lib/services/riskService";
 
 export const runtime = "nodejs";
 
 export async function GET(req: NextRequest) {
-  const session = await getSessionFromRequest(req);
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  const isFounderOrAdmin =
-    session.role === "ADMIN" ||
-    (session.email && session.email.toLowerCase() === "dilip.madagari@gmail.com");
-
-  if (!isFounderOrAdmin) {
-    return NextResponse.json({ error: "Forbidden: Admin access required" }, { status: 403 });
-  }
+  try {
+    await FounderAuthorizationService.assertFounder(req);
 
   // 1. Fetch High Risk Profiles
   const highRiskProfiles = await db.identityRiskProfile.findMany({
@@ -80,23 +70,15 @@ export async function GET(req: NextRequest) {
     recentAbuseEvents,
     pendingAppeals,
   });
+  } catch (error: any) {
+    const status = error.statusCode || 500;
+    return NextResponse.json({ error: error.message || "Admin authorization failed" }, { status });
+  }
 }
 
 export async function POST(req: NextRequest) {
-  const session = await getSessionFromRequest(req);
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  const isFounderOrAdmin =
-    session.role === "ADMIN" ||
-    (session.email && session.email.toLowerCase() === "dilip.madagari@gmail.com");
-
-  if (!isFounderOrAdmin) {
-    return NextResponse.json({ error: "Forbidden: Admin access required" }, { status: 403 });
-  }
-
   try {
+    const founder = await FounderAuthorizationService.assertFounder(req);
     const body = await req.json();
     const { action, targetUserId, appealId, adminNotes = "" } = body;
 
@@ -110,7 +92,7 @@ export async function POST(req: NextRequest) {
         data: {
           userId: targetUserId,
           action: "ADMIN_RESTRICTED_USER",
-          details: JSON.stringify({ adminUserId: session.userId, adminNotes }),
+          details: JSON.stringify({ adminUserId: founder.userId, adminNotes }),
         },
       });
 
@@ -127,7 +109,7 @@ export async function POST(req: NextRequest) {
         data: {
           userId: targetUserId,
           action: "ADMIN_UNRESTRICTED_USER",
-          details: JSON.stringify({ adminUserId: session.userId, adminNotes }),
+          details: JSON.stringify({ adminUserId: founder.userId, adminNotes }),
         },
       });
 
@@ -140,7 +122,7 @@ export async function POST(req: NextRequest) {
         where: { id: appealId },
         data: {
           status: appealStatus,
-          reviewerId: session.userId,
+          reviewerId: founder.userId,
           adminNotes,
           resolvedAt: new Date(),
         },

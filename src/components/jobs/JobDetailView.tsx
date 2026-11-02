@@ -25,11 +25,16 @@ import {
   GraduationCap,
   Users,
   Bell,
+  Info,
+  Lock,
+  ShieldCheck,
+  XCircle,
 } from "lucide-react";
 import { AiJobPrepModal } from "./AiJobPrepModal";
 import { AuthActionModal } from "./AuthActionModal";
 import { ReportJobModal } from "./ReportJobModal";
 import { CompanyLogo } from "./CompanyLogo";
+import { RequestReferralPassModal } from "./RequestReferralPassModal";
 
 export interface JobDetailViewProps {
   initialData: {
@@ -52,6 +57,48 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
   });
   const [copied, setCopied] = useState(false);
   const [markingApplied, setMarkingApplied] = useState(false);
+  const [isPassModalOpen, setIsPassModalOpen] = useState(false);
+  const [passData, setPassData] = useState<{
+    loaded: boolean;
+    isEligible: boolean;
+    reason: string;
+    userMessage: string;
+    existingRequest: any | null;
+    referralNote: string | null;
+  }>({
+    loaded: false,
+    isEligible: false,
+    reason: "LOADING",
+    userMessage: "",
+    existingRequest: null,
+    referralNote: null,
+  });
+
+  React.useEffect(() => {
+    if (!job.hasReferral) return;
+    let isMounted = true;
+    fetch(`/api/jobs/${job.slug}/referral-pass`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (!isMounted) return;
+        setPassData({
+          loaded: true,
+          isEligible: Boolean(data.isEligible),
+          reason: data.reason || "NO_PAID_PURCHASE",
+          userMessage: data.userMessage || "",
+          existingRequest: data.existingRequest || null,
+          referralNote: data.referralNote || null,
+        });
+      })
+      .catch(() => {
+        if (!isMounted) return;
+        setPassData((prev) => ({ ...prev, loaded: true }));
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [job.hasReferral, job.slug]);
 
   let responsibilities: string[] = [];
   let requiredQuals: string[] = [];
@@ -330,58 +377,199 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
         <div className="lg:col-span-8 space-y-8">
           {/* Employee Referral Spotlight */}
           {job.hasReferral && (
-            <section id="referral" className="rounded-3xl bg-gradient-to-br from-emerald-950/40 via-teal-950/20 to-[#090b14] border border-emerald-500/30 p-6 sm:p-8 space-y-5 shadow-2xl relative overflow-hidden">
+            <section
+              id="referral"
+              className={`rounded-3xl border p-6 sm:p-8 space-y-5 shadow-2xl relative overflow-hidden transition-all duration-300 ${
+                passData.existingRequest
+                  ? "bg-gradient-to-br from-indigo-950/40 via-slate-900/50 to-[#090b14] border-indigo-500/30"
+                  : passData.isEligible
+                  ? "bg-gradient-to-br from-emerald-950/40 via-teal-950/20 to-[#090b14] border-emerald-500/40"
+                  : "bg-gradient-to-br from-slate-900/90 via-slate-950 to-[#090b14] border-amber-500/30"
+              }`}
+            >
               <div className="absolute top-0 right-0 w-64 h-64 bg-emerald-500/5 rounded-full blur-3xl pointer-events-none" />
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="flex items-start sm:items-center gap-3.5">
-                  <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0 shadow-[0_0_20px_rgba(16,185,129,0.25)]">
-                    <Bell className="w-6 h-6 animate-pulse" />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-[10px] font-mono uppercase font-black tracking-widest text-emerald-400">
-                        Veyrai Alumni & Employee Network
-                      </span>
-                      <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
-                        REFERRAL PASS
-                      </span>
+
+              {/* STATE C: User has already requested access */}
+              {passData.existingRequest ? (
+                <div className="space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="flex items-start sm:items-center gap-3.5">
+                      <div className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 ${
+                        passData.existingRequest.status === "APPROVED"
+                          ? "bg-emerald-500/20 border border-emerald-500/40 text-emerald-400"
+                          : passData.existingRequest.status === "MORE_INFO_REQUIRED"
+                          ? "bg-cyan-500/20 border border-cyan-500/40 text-cyan-400"
+                          : passData.existingRequest.status === "REJECTED"
+                          ? "bg-rose-500/20 border border-rose-500/40 text-rose-400"
+                          : "bg-amber-500/20 border border-amber-500/40 text-amber-400"
+                      }`}>
+                        {passData.existingRequest.status === "APPROVED" && <CheckCircle2 className="w-6 h-6" />}
+                        {passData.existingRequest.status === "MORE_INFO_REQUIRED" && <AlertCircle className="w-6 h-6" />}
+                        {passData.existingRequest.status === "REJECTED" && <XCircle className="w-6 h-6" />}
+                        {passData.existingRequest.status === "PENDING" && <Clock className="w-6 h-6 animate-pulse" />}
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10px] font-mono uppercase font-black tracking-widest text-slate-400">
+                            Internal Referral Status
+                          </span>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider ${
+                            passData.existingRequest.status === "APPROVED"
+                              ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
+                              : passData.existingRequest.status === "MORE_INFO_REQUIRED"
+                              ? "bg-cyan-500/20 text-cyan-300 border border-cyan-500/30"
+                              : passData.existingRequest.status === "REJECTED"
+                              ? "bg-rose-500/20 text-rose-300 border border-rose-500/30"
+                              : "bg-amber-500/20 text-amber-300 border border-amber-500/30"
+                          }`}>
+                            {passData.existingRequest.status.replace(/_/g, " ")}
+                          </span>
+                        </div>
+                        <h3 className="text-lg sm:text-xl font-black text-white tracking-tight mt-0.5">
+                          {passData.existingRequest.status === "APPROVED" && "Referral Pass Approved! ✓"}
+                          {passData.existingRequest.status === "MORE_INFO_REQUIRED" && "Additional Information Required"}
+                          {passData.existingRequest.status === "REJECTED" && "Referral Request Concluded"}
+                          {passData.existingRequest.status === "PENDING" && "Referral Request Under Review"}
+                        </h3>
+                      </div>
                     </div>
-                    <h3 className="text-lg sm:text-xl font-black text-white tracking-tight">
-                      Internal Employee Referral Available
-                    </h3>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-slate-900/90 border border-white/10 text-xs sm:text-sm text-slate-300 leading-relaxed space-y-2">
+                    {passData.existingRequest.status === "PENDING" && (
+                      <p>
+                        Your referral request for <strong className="text-white">{job.company.name}</strong> was submitted on {new Date(passData.existingRequest.createdAt).toLocaleDateString()}. The engineering referral team is evaluating your profile and interview signals. You will receive an update here once reviewed.
+                      </p>
+                    )}
+                    {passData.existingRequest.status === "APPROVED" && (
+                      <div className="space-y-2">
+                        <p className="text-emerald-300 font-semibold">
+                          Congratulations! Your internal employee referral request has been verified and approved.
+                        </p>
+                        {passData.referralNote && (
+                          <div className="pt-2 border-t border-white/5">
+                            <span className="font-semibold text-white block mb-1">Referral Instructions &amp; Note:</span>
+                            <span className="text-slate-300">{passData.referralNote}</span>
+                          </div>
+                        )}
+                        {passData.existingRequest.adminNotes && (
+                          <div className="pt-1 text-slate-300 text-xs">
+                            <strong className="text-white">Reviewer Note:</strong> {passData.existingRequest.adminNotes}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    {passData.existingRequest.status === "MORE_INFO_REQUIRED" && (
+                      <div className="space-y-1.5">
+                        <p>The engineering reviewer requested additional details:</p>
+                        <blockquote className="p-2.5 rounded-xl bg-cyan-950/30 border border-cyan-500/30 text-cyan-200 font-mono text-xs">
+                          {passData.existingRequest.adminNotes || "Please ensure your resume link is publicly accessible."}
+                        </blockquote>
+                      </div>
+                    )}
+                    {passData.existingRequest.status === "REJECTED" && (
+                      <p>
+                        This specific referral request was not approved at this time. We encourage you to continue calibrating your algorithms, system design, and AI interview readiness scores.
+                      </p>
+                    )}
                   </div>
                 </div>
-                <button
-                  onClick={() => {
-                    if (!isAuthenticated) {
-                      setAuthModal({
-                        open: true,
-                        title: "Request Employee Referral",
-                        desc: `Sign in or create your Veyrai account to request an internal employee referral for ${job.company.name} and share your benchmarked interview score with engineering referrers.`,
-                        returnUrl: `/jobs/${job.slug}#referral`,
-                      });
-                    } else {
-                      window.location.href = `mailto:referrals@veyrai.world?subject=${encodeURIComponent(`Referral Request: ${job.title} at ${job.company.name}`)}&body=${encodeURIComponent(`Hi Veyrai Team,\n\nI would like to request an internal referral for the ${job.title} role at ${job.company.name} (${typeof window !== 'undefined' ? window.location.href : ''}).\n\nPlease find my resume and profile details attached.\n\nThank you!`)}`;
-                    }
-                  }}
-                  className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs shadow-lg shadow-emerald-500/25 transition-all flex items-center justify-center gap-2 shrink-0 self-start sm:self-auto"
-                >
-                  <Bell className="w-4 h-4 fill-current" />
-                  <span>Request Referral Pass</span>
-                </button>
-              </div>
+              ) : passData.isEligible ? (
+                /* STATE B: User is eligible (has paid credit) and has not yet submitted */
+                <div className="space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="flex items-start sm:items-center gap-3.5">
+                      <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0 shadow-[0_0_20px_rgba(16,185,129,0.25)]">
+                        <Bell className="w-6 h-6 animate-pulse" />
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10px] font-mono uppercase font-black tracking-widest text-emerald-400">
+                            Veyrai Alumni &amp; Employee Network
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
+                            PURCHASE VERIFIED ✓
+                          </span>
+                        </div>
+                        <h3 className="text-lg sm:text-xl font-black text-white tracking-tight">
+                          You&apos;re Eligible for the Internal Referral Pass!
+                        </h3>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => setIsPassModalOpen(true)}
+                      className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs shadow-lg shadow-emerald-500/25 transition-all flex items-center justify-center gap-2 shrink-0 self-start sm:self-auto cursor-pointer"
+                    >
+                      <Bell className="w-4 h-4 fill-current" />
+                      <span>Request Referral Pass</span>
+                    </button>
+                  </div>
 
-              {job.referralNote && (
-                <div className="p-4 rounded-2xl bg-slate-900/90 border border-emerald-500/20 text-xs sm:text-sm text-slate-200 leading-relaxed flex items-start gap-3">
-                  <Sparkles className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                  <div>
-                    <span className="font-semibold text-emerald-300 block mb-1">Referral Instructions & Note:</span>
-                    <span className="text-slate-300">{job.referralNote}</span>
+                  <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                    Your verified interview credit purchase makes you eligible to request access to selected internal employee referral opportunities with {job.company.name}.
+                  </p>
+
+                  {passData.referralNote && (
+                    <div className="p-4 rounded-2xl bg-slate-900/90 border border-emerald-500/20 text-xs sm:text-sm text-slate-200 leading-relaxed flex items-start gap-3">
+                      <Sparkles className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                      <div>
+                        <span className="font-semibold text-emerald-300 block mb-1">Referral Instructions &amp; Note:</span>
+                        <span className="text-slate-300">{passData.referralNote}</span>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="text-[11px] text-slate-400">
+                    * Referral pass eligibility grants access to request an internal referral review. Approval does not constitute a guaranteed job interview or employment offer.
+                  </div>
+                </div>
+              ) : (
+                /* STATE A: User has not purchased an interview credit */
+                <div className="space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="flex items-start sm:items-center gap-3.5">
+                      <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0 shadow-[0_0_20px_rgba(245,158,11,0.15)]">
+                        <Lock className="w-6 h-6" />
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10px] font-mono uppercase font-black tracking-widest text-amber-400">
+                            Premium Career Opportunity
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-300 text-[10px] font-bold">
+                            PAID PURCHASE REQUIRED
+                          </span>
+                        </div>
+                        <h3 className="text-lg sm:text-xl font-black text-white tracking-tight">
+                          Unlock Exclusive Employee Referral Opportunities
+                        </h3>
+                      </div>
+                    </div>
+
+                    <Link
+                      href={isAuthenticated ? "/pricing" : `/login?returnUrl=${encodeURIComponent(`/jobs/${job.slug}#referral`)}`}
+                      className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-black text-xs shadow-lg shadow-amber-500/20 transition-all flex items-center justify-center gap-2 shrink-0 self-start sm:self-auto cursor-pointer"
+                    >
+                      <Sparkles className="w-4 h-4 fill-current" />
+                      <span>Buy Interview Credit to Unlock</span>
+                    </Link>
+                  </div>
+
+                  <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                    Purchase an AI interview credit to become eligible to request access to selected internal employee referral opportunities with {job.company.name}.
+                  </p>
+
+                  <div className="p-3.5 rounded-2xl bg-amber-950/20 border border-amber-500/20 text-xs text-amber-200/90 flex items-start gap-2.5">
+                    <Info className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                    <span>
+                      Free credits received through Refer &amp; Earn, promotional campaigns or rewards do not qualify for Referral Pass access.
+                    </span>
                   </div>
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1 text-xs text-slate-400">
+              {/* Perks Strip */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 text-xs text-slate-400 border-t border-white/5">
                 <div className="flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
                   <span>Direct internal queue pass</span>
@@ -657,6 +845,25 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
         slug={job.slug}
         isOpen={isReportOpen}
         onClose={() => setIsReportOpen(false)}
+      />
+
+      <RequestReferralPassModal
+        isOpen={isPassModalOpen}
+        onClose={() => setIsPassModalOpen(false)}
+        job={{
+          id: job.id,
+          title: job.title,
+          slug: job.slug,
+          location: job.location,
+          experienceLevel: job.experienceLevel,
+          company: { name: job.company?.name || "Company" },
+        }}
+        onRequestSubmitted={(newRequest) => {
+          setPassData((prev) => ({
+            ...prev,
+            existingRequest: newRequest,
+          }));
+        }}
       />
     </div>
   );

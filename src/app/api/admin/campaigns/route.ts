@@ -22,6 +22,12 @@ export async function GET(req: NextRequest) {
         sampleFailedMessage.error.includes("testing emails to your own email address") ||
         sampleFailedMessage.error.includes("403"));
 
+    const isQuotaExceededError =
+      !!sampleFailedMessage?.error &&
+      (sampleFailedMessage.error.includes("daily_quota_exceeded") ||
+        sampleFailedMessage.error.includes("daily email sending quota") ||
+        sampleFailedMessage.error.includes("429"));
+
     const sampleFirstName = "Alex";
     const sampleEmail = "alex.member@example.com";
     const htmlPreview = EmailCampaignService.renderHtml({
@@ -55,6 +61,7 @@ export async function GET(req: NextRequest) {
       deliveryStatus: {
         lastError: sampleFailedMessage?.error || null,
         isDomainVerificationError,
+        isQuotaExceededError,
       },
       previews: {
         subject: EmailCampaignService.CAMPAIGN_SUBJECT,

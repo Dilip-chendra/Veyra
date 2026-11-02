@@ -66,6 +66,7 @@ model User {
   jobApplications       JobApplication[]
   referralRewardsGiven  ReferralRewardTransaction[] @relation("ReferrerRewards")
   referralRewardsReceived ReferralRewardTransaction? @relation("ReferredRewards")
+  referralPassRequests  ReferralPassRequest[]
 }
 
 model Organization {
@@ -1154,6 +1155,7 @@ model Job {
   savedBy                 SavedJob[]
   views                   JobView[]
   reports                 JobReport[]
+  referralPassRequests    ReferralPassRequest[]
 
   @@index([slug])
   @@index([status, createdAt])
@@ -1389,6 +1391,34 @@ model DeletedJobSlug {
   deletedAt DateTime @default(now())
 
   @@index([slug])
+}
+
+model ReferralPassRequest {
+  id                  String   @id @default(cuid())
+  userId              String
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobId               String?
+  job                 Job?     @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  companyName         String
+  targetRole          String
+  fullName            String
+  email               String
+  experienceLevel     String
+  resumeUrl           String
+  portfolioUrl        String?
+  skills              String   @default("[]") // JSON string of skills
+  additionalNotes     String?
+  status              String   @default("PENDING") // PENDING, APPROVED, REJECTED, MORE_INFO_REQUIRED
+  adminNotes          String?
+  qualifyingOrderId   String?
+  reviewedAt          DateTime?
+  reviewedByEmail     String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  @@index([userId, status])
+  @@index([status])
+  @@index([jobId])
 }
 
 

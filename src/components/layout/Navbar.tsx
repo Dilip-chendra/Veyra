@@ -134,9 +134,9 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
     pathname.startsWith(p)
   );
 
-  const isFounderOrAdmin =
-    session?.role === "ADMIN" ||
-    (typeof session?.email === "string" && session.email.toLowerCase() === "dilip.madagari@gmail.com");
+  const isAuthorizedFounder =
+    typeof session?.email === "string" &&
+    session.email.trim().toLowerCase() === "dilip.madagari@gmail.com";
 
   return (
     <nav
@@ -246,7 +246,7 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
               </Link>
 
               {/* Founder & Admin Hub Dropdown */}
-              {isFounderOrAdmin && (
+              {isAuthorizedFounder && (
                 <div
                   className="relative ml-1 pl-2 border-l border-slate-800"
                   onMouseEnter={() => setAdminMenuOpen(true)}
@@ -491,7 +491,7 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
                 </Link>
               </div>
 
-              {isFounderOrAdmin && (
+              {isAuthorizedFounder && (
                 <div className="pt-2 border-t border-slate-800 space-y-1">
                   <div className="text-[10px] uppercase font-bold text-slate-500 px-3 tracking-wider">
                     Founder & Admin
