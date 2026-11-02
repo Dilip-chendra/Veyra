@@ -3,8 +3,8 @@ import { db } from "@/lib/db";
 import { createSessionToken, setSessionCookie, normalizeEmail } from "@/lib/auth";
 import { SessionSecurityService } from "@/lib/services/sessionSecurityService";
 import { RateLimitService } from "@/lib/services/rateLimitService";
-
-import crypto from "crypto";
+import { OAuthStateService } from "@/lib/services/oauthStateService";
+import { REFERRAL_ATTRIBUTION_COOKIE, DEFAULT_ATTRIBUTION_WINDOW_DAYS } from "@/lib/services/partnerReferralService";
 
 export const runtime = "nodejs";
 
@@ -22,9 +22,21 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  const refParam = req.nextUrl.searchParams.get("ref") || req.cookies.get("veyra_referral_attribution")?.value;
-  const rawState = crypto.randomUUID();
-  const state = refParam ? `${rawState}__ref_${encodeURIComponent(refParam.trim())}` : rawState;
+  const refParam =
+    req.nextUrl.searchParams.get("ref") ||
+    req.cookies.get(REFERRAL_ATTRIBUTION_COOKIE)?.value ||
+    req.cookies.get("veyra_referral_attribution")?.value ||
+    null;
+
+  const returnUrlParam =
+    req.nextUrl.searchParams.get("returnUrl") ||
+    req.nextUrl.searchParams.get("redirect") ||
+    null;
+
+  const { state, nonce } = OAuthStateService.encodeState({
+    ref: refParam,
+    returnUrl: returnUrlParam,
+  });
 
   const authUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
   authUrl.searchParams.set("client_id", clientId);
@@ -35,18 +47,29 @@ export async function GET(req: NextRequest) {
   authUrl.searchParams.set("prompt", "select_account");
 
   const response = NextResponse.redirect(authUrl.toString());
-  response.cookies.set("veyra_oauth_google_state", rawState, {
+
+  // Store CSRF nonce in HttpOnly secure cookie
+  response.cookies.set("veyra_oauth_google_state", nonce, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/",
-    maxAge: 60 * 10,
+    maxAge: 60 * 15, // 15 minutes window
   });
 
+  // Preserve referral attribution across redirect
   if (refParam) {
+    const maxAgeSeconds = DEFAULT_ATTRIBUTION_WINDOW_DAYS * 24 * 60 * 60;
+    response.cookies.set(REFERRAL_ATTRIBUTION_COOKIE, refParam.trim(), {
+      path: "/",
+      maxAge: maxAgeSeconds,
+      httpOnly: false,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+    });
     response.cookies.set("veyra_referral_attribution", refParam.trim(), {
       path: "/",
-      maxAge: 90 * 24 * 60 * 60,
+      maxAge: maxAgeSeconds,
       httpOnly: false,
       sameSite: "lax",
       secure: process.env.NODE_ENV === "production",
@@ -111,11 +134,10 @@ export async function POST(req: NextRequest) {
             providerAccountId: googleId,
             email,
           },
-        });
+        }).catch(() => {});
         targetUser = existingUser;
       } else {
         isNewAccount = true;
-        // Create new candidate account WITHOUT free credits (phone verification required!)
         targetUser = await db.$transaction(async (tx) => {
           const newUser = await tx.user.create({
             data: {
@@ -123,7 +145,7 @@ export async function POST(req: NextRequest) {
               email,
               passwordHash: "oauth_google_managed",
               role: "CANDIDATE",
-              emailVerified: new Date(), // Google email is verified
+              emailVerified: new Date(),
               trustState: "EMAIL_VERIFIED",
             },
           });
@@ -160,18 +182,31 @@ export async function POST(req: NextRequest) {
     }
 
     if (isNewAccount && targetUser) {
-      const refParam = req.nextUrl.searchParams.get("ref") || (body as any).ref || req.cookies.get("veyra_referral_attribution")?.value;
+      const refParam =
+        req.nextUrl.searchParams.get("ref") ||
+        (body as any).ref ||
+        req.cookies.get(REFERRAL_ATTRIBUTION_COOKIE)?.value ||
+        req.cookies.get("veyra_referral_attribution")?.value ||
+        null;
+
       if (refParam) {
-        const { ReferralRewardService } = await import("@/lib/services/referralRewardService");
-        await ReferralRewardService.processReferralWelcomeReward({
-          referredUserId: targetUser.id,
-          referralCode: refParam,
-          ipAddress: clientIp,
-          userAgent,
-        }).catch(() => {});
+        try {
+          const { ReferralRewardService } = await import("@/lib/services/referralRewardService");
+          await ReferralRewardService.processReferralWelcomeReward({
+            referredUserId: targetUser.id,
+            referralCode: refParam,
+            ipAddress: clientIp,
+            userAgent,
+          }).catch(() => {});
+        } catch (refErr) {
+          console.warn("[Google OAuth POST] Non-fatal referral welcome reward warning:", refErr);
+        }
       }
-      const { ReferralRewardService } = await import("@/lib/services/referralRewardService");
-      await ReferralRewardService.ensureUserReferralCode(targetUser).catch(() => {});
+
+      try {
+        const { ReferralRewardService } = await import("@/lib/services/referralRewardService");
+        await ReferralRewardService.ensureUserReferralCode(targetUser).catch(() => {});
+      } catch {}
     }
 
     // Generate session token and record active session
@@ -187,7 +222,7 @@ export async function POST(req: NextRequest) {
       token,
       ipAddress: clientIp,
       userAgent,
-    });
+    }).catch(() => {});
 
     const res = NextResponse.json({
       success: true,

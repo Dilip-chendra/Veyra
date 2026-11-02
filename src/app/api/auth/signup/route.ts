@@ -145,42 +145,52 @@ export async function POST(req: NextRequest) {
       console.warn("[Signup] Failed to seed initial entitlement:", err);
     });
 
-    // Handle Referral Welcome Reward & Partner Affiliate Attribution
-    const refCookie = req.cookies.get(REFERRAL_ATTRIBUTION_COOKIE)?.value;
+    // Handle Referral Welcome Reward & Partner Affiliate Attribution (Decoupled & Non-blocking)
+    const refCookie =
+      req.cookies.get(REFERRAL_ATTRIBUTION_COOKIE)?.value ||
+      req.cookies.get("veyra_referral_attribution")?.value;
     const effectiveRef = referralCode || refCookie;
 
     if (effectiveRef) {
-      const { ReferralRewardService } = await import("@/lib/services/referralRewardService");
-      await ReferralRewardService.processReferralWelcomeReward({
-        referredUserId: user.id,
-        referralCode: effectiveRef,
-        ipAddress: clientIp,
-        userAgent,
-      }).catch((err) => {
-        console.warn("[Signup] Failed to process referral welcome reward:", err?.message);
-      });
+      try {
+        const { ReferralRewardService } = await import("@/lib/services/referralRewardService");
+        await ReferralRewardService.processReferralWelcomeReward({
+          referredUserId: user.id,
+          referralCode: effectiveRef,
+          ipAddress: clientIp,
+          userAgent,
+        }).catch((err) => {
+          console.warn("[Signup] Failed to process referral welcome reward:", err?.message);
+        });
 
-      // Also attribute to Partner tracking if code belongs to an affiliate partner
-      await PartnerReferralService.attributeUserSignup({
-        userId: user.id,
-        userEmail: user.email,
-        tokenOrCode: effectiveRef,
-        ipAddress: clientIp,
-      }).catch(() => null);
+        // Also attribute to Partner tracking if code belongs to an affiliate partner
+        await PartnerReferralService.attributeUserSignup({
+          userId: user.id,
+          userEmail: user.email,
+          tokenOrCode: effectiveRef,
+          ipAddress: clientIp,
+        }).catch((err) => {
+          console.warn("[Signup] Partner referral attribution warning:", err?.message);
+        });
+      } catch (refErr) {
+        console.warn("[Signup] Non-fatal referral processing error:", refErr);
+      }
     }
 
     // Ensure newly registered user has a clean, readable referral code
-    const { ReferralRewardService } = await import("@/lib/services/referralRewardService");
-    await ReferralRewardService.ensureUserReferralCode(user).catch(() => {});
+    try {
+      const { ReferralRewardService } = await import("@/lib/services/referralRewardService");
+      await ReferralRewardService.ensureUserReferralCode(user).catch(() => {});
+    } catch {}
 
-    // Register Device & Cluster Graph
-    await DeviceService.registerDevice(installationId, userAgent, clientIp);
-    await DeviceService.associateAccount(installationId, user.id);
+    // Register Device & Cluster Graph (Defensively isolated to protect signup success)
+    await DeviceService.registerDevice(installationId, userAgent, clientIp).catch(() => {});
+    await DeviceService.associateAccount(installationId, user.id).catch(() => {});
     await IdentityClusterService.resolveCluster({
       userId: user.id,
       installationId,
       phoneNumber: normalizedPhone || undefined,
-    });
+    }).catch(() => {});
 
     // Run multi-signal risk evaluation
     await RiskEngine.evaluateIdentity({

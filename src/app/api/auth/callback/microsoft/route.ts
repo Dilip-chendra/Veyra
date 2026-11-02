@@ -3,7 +3,8 @@ import { db } from "@/lib/db";
 import { createSessionToken, setSessionCookie, normalizeEmail } from "@/lib/auth";
 import { SessionSecurityService } from "@/lib/services/sessionSecurityService";
 import { EntitlementService } from "@/lib/services/entitlementService";
-import { PartnerReferralService, REFERRAL_ATTRIBUTION_COOKIE } from "@/lib/services/partnerReferralService";
+import { PartnerReferralService, REFERRAL_ATTRIBUTION_COOKIE, DEFAULT_ATTRIBUTION_WINDOW_DAYS } from "@/lib/services/partnerReferralService";
+import { OAuthStateService } from "@/lib/services/oauthStateService";
 
 export const runtime = "nodejs";
 
@@ -15,13 +16,25 @@ export async function GET(req: NextRequest) {
   const error = searchParams.get("error");
 
   if (error) {
+    console.warn(`[Microsoft OAuth Callback] Provider returned error: ${error}`);
     return NextResponse.redirect(new URL(`/login?error=${encodeURIComponent(error)}`, origin));
   }
 
   const savedState = req.cookies.get("veyra_oauth_microsoft_state")?.value;
-  if (!state || !savedState || state !== savedState) {
+  const validation = OAuthStateService.validateState(state, savedState);
+
+  if (!validation.isValid) {
+    console.warn(`[Microsoft OAuth Callback] State verification failed: reason=${validation.reason}`);
     return NextResponse.redirect(new URL("/login?error=invalid_oauth_state", origin));
   }
+
+  const effectiveRef =
+    validation.ref ||
+    req.cookies.get(REFERRAL_ATTRIBUTION_COOKIE)?.value ||
+    req.cookies.get("veyra_referral_attribution")?.value ||
+    null;
+
+  const safeReturnUrl = OAuthStateService.sanitizeReturnUrl(validation.returnUrl);
 
   const clientId = process.env.MICROSOFT_CLIENT_ID || "a16cd1af-4b6c-464c-8577-de4997025c43";
   const clientSecret = process.env.MICROSOFT_CLIENT_SECRET || "t~F8Q~TyhJG4xecVYNVgGK7OR5.wi~J.tjgWQcLj";
@@ -76,8 +89,8 @@ export async function GET(req: NextRequest) {
     const isNewUser = !user;
 
     if (user) {
-      const hasMs = user.oauthAccounts.some((oa: any) => oa.provider === "microsoft");
-      if (!hasMs) {
+      const hasMicrosoft = user.oauthAccounts.some((oa: any) => oa.provider === "microsoft");
+      if (!hasMicrosoft) {
         await db.oAuthAccount.create({
           data: {
             userId: user.id,
@@ -130,50 +143,49 @@ export async function GET(req: NextRequest) {
       });
     }
 
+    const clientIp = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "";
+    const userAgent = req.headers.get("user-agent") || "";
+
+    // Decoupled Referral Attribution: Must NEVER fail user authentication
     if (isNewUser && user) {
-      const stateParam = req.nextUrl.searchParams.get("state") || "";
-      let stateRef: string | null = null;
-      if (stateParam.includes("__ref_")) {
-        try {
-          stateRef = decodeURIComponent(stateParam.split("__ref_")[1]);
-        } catch (e) {}
-      }
-
-      const refCookie = req.cookies.get(REFERRAL_ATTRIBUTION_COOKIE)?.value;
-      const effectiveRef = stateRef || refCookie;
-      const clientIp = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "";
-      const userAgent = req.headers.get("user-agent") || "";
-
       if (effectiveRef) {
-        const { ReferralRewardService } = await import("@/lib/services/referralRewardService");
-        await ReferralRewardService.processReferralWelcomeReward({
-          referredUserId: user.id,
-          referralCode: effectiveRef,
-          ipAddress: clientIp,
-          userAgent,
-        }).catch(() => {});
+        try {
+          const { ReferralRewardService } = await import("@/lib/services/referralRewardService");
+          await ReferralRewardService.processReferralWelcomeReward({
+            referredUserId: user.id,
+            referralCode: effectiveRef,
+            ipAddress: clientIp,
+            userAgent,
+          }).catch((err) => {
+            console.warn("[Microsoft OAuth Callback] Welcome reward processing warning:", err?.message);
+          });
 
-        await PartnerReferralService.attributeUserSignup({
-          userId: user.id,
-          userEmail: user.email,
-          tokenOrCode: effectiveRef,
-          ipAddress: clientIp,
-        }).catch(() => {});
+          await PartnerReferralService.attributeUserSignup({
+            userId: user.id,
+            userEmail: user.email,
+            tokenOrCode: effectiveRef,
+            ipAddress: clientIp,
+          }).catch((err) => {
+            console.warn("[Microsoft OAuth Callback] Partner referral attribution warning:", err?.message);
+          });
+        } catch (refError) {
+          console.warn("[Microsoft OAuth Callback] Non-fatal referral processing error:", refError);
+        }
       }
 
-      const { ReferralRewardService } = await import("@/lib/services/referralRewardService");
-      await ReferralRewardService.ensureUserReferralCode(user).catch(() => {});
+      try {
+        const { ReferralRewardService } = await import("@/lib/services/referralRewardService");
+        await ReferralRewardService.ensureUserReferralCode(user).catch(() => {});
+      } catch {}
     }
 
-    // 4. Device Registration and Identity Clustering
+    // 4. Device Registration and Identity Clustering (Isolated)
     const { DeviceService } = await import("@/lib/services/deviceService");
     const { IdentityClusterService } = await import("@/lib/services/identityClusterService");
     const deviceContext = DeviceService.extractDeviceContext(req);
-    const clientIp = req.headers.get("x-forwarded-for")?.split(",")[0].trim() || "";
-    const userAgent = req.headers.get("user-agent") || "";
 
-    await DeviceService.registerDevice(deviceContext.installationId, userAgent, clientIp);
-    await DeviceService.associateAccount(deviceContext.installationId, user.id);
+    await DeviceService.registerDevice(deviceContext.installationId, userAgent, clientIp).catch(() => {});
+    await DeviceService.associateAccount(deviceContext.installationId, user.id).catch(() => {});
     await IdentityClusterService.resolveCluster({
       userId: user.id,
       installationId: deviceContext.installationId,
@@ -181,6 +193,11 @@ export async function GET(req: NextRequest) {
 
     // Ensure 1 free lifetime interview entitlement is seeded (only if device has not consumed a trial)
     await EntitlementService.ensureInitialEntitlements(user.id, null, deviceContext.installationId).catch(() => {});
+
+    try {
+      const { ReviewerAccessService } = await import("@/lib/services/reviewerAccessService");
+      await ReviewerAccessService.ensureReviewerAccess(user.id);
+    } catch {}
 
     // 5. Issue session token and cookie
     const token = await createSessionToken({
@@ -196,12 +213,31 @@ export async function GET(req: NextRequest) {
       ipAddress: clientIp,
       userAgent,
       deviceFingerprint: deviceContext.installationId,
-    });
+    }).catch(() => {});
 
-    const response = NextResponse.redirect(new URL("/dashboard", origin));
+    const response = NextResponse.redirect(new URL(safeReturnUrl, origin));
     const cookie = setSessionCookie(token);
     response.cookies.set(cookie.name, cookie.value, cookie);
     response.cookies.delete("veyra_oauth_microsoft_state");
+
+    // Persist attribution cookie on response
+    if (effectiveRef) {
+      const maxAgeSeconds = DEFAULT_ATTRIBUTION_WINDOW_DAYS * 24 * 60 * 60;
+      response.cookies.set(REFERRAL_ATTRIBUTION_COOKIE, effectiveRef, {
+        path: "/",
+        maxAge: maxAgeSeconds,
+        httpOnly: false,
+        sameSite: "lax",
+        secure: process.env.NODE_ENV === "production",
+      });
+      response.cookies.set("veyra_referral_attribution", effectiveRef, {
+        path: "/",
+        maxAge: maxAgeSeconds,
+        httpOnly: false,
+        sameSite: "lax",
+        secure: process.env.NODE_ENV === "production",
+      });
+    }
 
     DeviceService.setDeviceCookies(response, deviceContext.signedToken, deviceContext.installationId);
 

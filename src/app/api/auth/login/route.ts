@@ -66,13 +66,13 @@ export async function POST(req: NextRequest) {
     const deviceContext = DeviceService.extractDeviceContext(req);
     const installationId = deviceContext.installationId;
 
-    await DeviceService.registerDevice(installationId, userAgent, clientIp);
-    await DeviceService.associateAccount(installationId, user.id);
+    await DeviceService.registerDevice(installationId, userAgent, clientIp).catch(() => {});
+    await DeviceService.associateAccount(installationId, user.id).catch(() => {});
     await IdentityClusterService.resolveCluster({
       userId: user.id,
       installationId,
       phoneNumber: user.phone || undefined,
-    });
+    }).catch(() => {});
 
     // Register active session in PostgreSQL SessionRecord
     await SessionSecurityService.registerSession({

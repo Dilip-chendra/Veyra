@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import crypto from "crypto";
+import { OAuthStateService } from "@/lib/services/oauthStateService";
+import { REFERRAL_ATTRIBUTION_COOKIE, DEFAULT_ATTRIBUTION_WINDOW_DAYS } from "@/lib/services/partnerReferralService";
 
 export const runtime = "nodejs";
 
@@ -17,9 +18,21 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  const refParam = req.nextUrl.searchParams.get("ref") || req.cookies.get("veyra_referral_attribution")?.value;
-  const rawState = crypto.randomUUID();
-  const state = refParam ? `${rawState}__ref_${encodeURIComponent(refParam.trim())}` : rawState;
+  const refParam =
+    req.nextUrl.searchParams.get("ref") ||
+    req.cookies.get(REFERRAL_ATTRIBUTION_COOKIE)?.value ||
+    req.cookies.get("veyra_referral_attribution")?.value ||
+    null;
+
+  const returnUrlParam =
+    req.nextUrl.searchParams.get("returnUrl") ||
+    req.nextUrl.searchParams.get("redirect") ||
+    null;
+
+  const { state, nonce } = OAuthStateService.encodeState({
+    ref: refParam,
+    returnUrl: returnUrlParam,
+  });
 
   const authUrl = new URL("https://login.microsoftonline.com/common/oauth2/v2.0/authorize");
   authUrl.searchParams.set("client_id", clientId);
@@ -30,18 +43,29 @@ export async function GET(req: NextRequest) {
   authUrl.searchParams.set("prompt", "select_account");
 
   const response = NextResponse.redirect(authUrl.toString());
-  response.cookies.set("veyra_oauth_microsoft_state", rawState, {
+
+  // Store CSRF nonce in HttpOnly secure cookie
+  response.cookies.set("veyra_oauth_microsoft_state", nonce, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/",
-    maxAge: 60 * 10,
+    maxAge: 60 * 15, // 15 minutes window
   });
 
+  // Preserve referral attribution across redirect
   if (refParam) {
+    const maxAgeSeconds = DEFAULT_ATTRIBUTION_WINDOW_DAYS * 24 * 60 * 60;
+    response.cookies.set(REFERRAL_ATTRIBUTION_COOKIE, refParam.trim(), {
+      path: "/",
+      maxAge: maxAgeSeconds,
+      httpOnly: false,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+    });
     response.cookies.set("veyra_referral_attribution", refParam.trim(), {
       path: "/",
-      maxAge: 90 * 24 * 60 * 60,
+      maxAge: maxAgeSeconds,
       httpOnly: false,
       sameSite: "lax",
       secure: process.env.NODE_ENV === "production",

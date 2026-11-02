@@ -12,17 +12,30 @@ export const OAuthButtons: React.FC<OAuthButtonsProps> = ({ mode = "login" }) =>
 
   const handleOAuthClick = (provider: "google" | "microsoft") => {
     setLoadingProvider(provider);
-    let refParam = "";
+    const params = new URLSearchParams();
+
     if (typeof window !== "undefined") {
       try {
         const urlParams = new URLSearchParams(window.location.search);
-        const ref = urlParams.get("ref") || localStorage.getItem("veyra_pending_ref") || sessionStorage.getItem("veyra_pending_ref");
-        if (ref) {
-          refParam = `?ref=${encodeURIComponent(ref.trim())}`;
+        const ref =
+          urlParams.get("ref") ||
+          localStorage.getItem("veyra_pending_ref") ||
+          sessionStorage.getItem("veyra_pending_ref");
+
+        const returnUrl = urlParams.get("returnUrl") || urlParams.get("redirect");
+
+        if (ref && typeof ref === "string" && ref.trim()) {
+          params.set("ref", ref.trim());
+        }
+
+        if (returnUrl && returnUrl.startsWith("/") && !returnUrl.startsWith("//")) {
+          params.set("returnUrl", returnUrl);
         }
       } catch (e) {}
     }
-    window.location.href = `/api/auth/oauth/${provider}${refParam}`;
+
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    window.location.href = `/api/auth/oauth/${provider}${qs}`;
   };
 
   const actionText = mode === "signup" ? "Sign up" : "Continue";
@@ -58,9 +71,7 @@ export const OAuthButtons: React.FC<OAuthButtonsProps> = ({ mode = "login" }) =>
             />
           </svg>
         )}
-        <span className="group-hover:text-white transition-colors">
-          {actionText} with Google
-        </span>
+        <span>{actionText} with Google</span>
       </button>
 
       {/* Microsoft Button */}
@@ -73,25 +84,15 @@ export const OAuthButtons: React.FC<OAuthButtonsProps> = ({ mode = "login" }) =>
         {loadingProvider === "microsoft" ? (
           <Loader2 className="w-4 h-4 animate-spin text-slate-400" />
         ) : (
-          <svg className="w-4 h-4 shrink-0" viewBox="0 0 23 23">
-            <path fill="#f35325" d="M1 1h10v10H1z" />
-            <path fill="#81bc06" d="M12 1h10v10H12z" />
-            <path fill="#05a6f0" d="M1 12h10v10H1z" />
-            <path fill="#ffba08" d="M12 12h10v10H12z" />
+          <svg className="w-4 h-4 shrink-0" viewBox="0 0 21 21">
+            <rect x="1" y="1" width="9" height="9" fill="#f25022" />
+            <rect x="11" y="1" width="9" height="9" fill="#7fba00" />
+            <rect x="1" y="11" width="9" height="9" fill="#00a4ef" />
+            <rect x="11" y="11" width="9" height="9" fill="#ffb900" />
           </svg>
         )}
-        <span className="group-hover:text-white transition-colors">
-          {actionText} with Microsoft
-        </span>
+        <span>{actionText} with Microsoft</span>
       </button>
-
-      {/* Divider */}
-      <div className="relative flex items-center justify-center py-2">
-        <div className="border-t border-slate-800 w-full" />
-        <span className="bg-slate-900 px-3 text-[11px] font-medium text-slate-500 uppercase tracking-wider absolute">
-          or continue with email
-        </span>
-      </div>
     </div>
   );
 };

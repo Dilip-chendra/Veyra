@@ -3,7 +3,8 @@ import { db } from "@/lib/db";
 import { createSessionToken, setSessionCookie, normalizeEmail } from "@/lib/auth";
 import { SessionSecurityService } from "@/lib/services/sessionSecurityService";
 import { EntitlementService } from "@/lib/services/entitlementService";
-import { PartnerReferralService, REFERRAL_ATTRIBUTION_COOKIE } from "@/lib/services/partnerReferralService";
+import { PartnerReferralService, REFERRAL_ATTRIBUTION_COOKIE, DEFAULT_ATTRIBUTION_WINDOW_DAYS } from "@/lib/services/partnerReferralService";
+import { OAuthStateService } from "@/lib/services/oauthStateService";
 
 export const runtime = "nodejs";
 
@@ -15,13 +16,25 @@ export async function GET(req: NextRequest) {
   const error = searchParams.get("error");
 
   if (error) {
+    console.warn(`[Google OAuth Callback] Provider returned error: ${error}`);
     return NextResponse.redirect(new URL(`/login?error=${encodeURIComponent(error)}`, origin));
   }
 
   const savedState = req.cookies.get("veyra_oauth_google_state")?.value;
-  if (!state || !savedState || state !== savedState) {
+  const validation = OAuthStateService.validateState(state, savedState);
+
+  if (!validation.isValid) {
+    console.warn(`[Google OAuth Callback] State verification failed: reason=${validation.reason}`);
     return NextResponse.redirect(new URL("/login?error=invalid_oauth_state", origin));
   }
+
+  const effectiveRef =
+    validation.ref ||
+    req.cookies.get(REFERRAL_ATTRIBUTION_COOKIE)?.value ||
+    req.cookies.get("veyra_referral_attribution")?.value ||
+    null;
+
+  const safeReturnUrl = OAuthStateService.sanitizeReturnUrl(validation.returnUrl);
 
   const clientId = process.env.GOOGLE_CLIENT_ID || "442727387583-39bkdoagtkkhhqmo23fmsrb0et65d2v5.apps.googleusercontent.com";
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET || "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";
@@ -32,7 +45,7 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    // 1. Exchange code for access token
+    // 1. Exchange authorization code for access token
     const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -51,7 +64,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.redirect(new URL("/login?error=token_exchange_failed", origin));
     }
 
-    // 2. Fetch user profile from Google
+    // 2. Fetch user profile from Google UserInfo
     const userRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
       headers: { Authorization: `Bearer ${tokenData.access_token}` },
     });
@@ -131,50 +144,49 @@ export async function GET(req: NextRequest) {
       });
     }
 
+    const clientIp = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "";
+    const userAgent = req.headers.get("user-agent") || "";
+
+    // Decoupled Referral Attribution: Must NEVER fail user authentication
     if (isNewUser && user) {
-      const stateParam = req.nextUrl.searchParams.get("state") || "";
-      let stateRef: string | null = null;
-      if (stateParam.includes("__ref_")) {
-        try {
-          stateRef = decodeURIComponent(stateParam.split("__ref_")[1]);
-        } catch (e) {}
-      }
-
-      const refCookie = req.cookies.get(REFERRAL_ATTRIBUTION_COOKIE)?.value;
-      const effectiveRef = stateRef || refCookie;
-      const clientIp = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "";
-      const userAgent = req.headers.get("user-agent") || "";
-
       if (effectiveRef) {
-        const { ReferralRewardService } = await import("@/lib/services/referralRewardService");
-        await ReferralRewardService.processReferralWelcomeReward({
-          referredUserId: user.id,
-          referralCode: effectiveRef,
-          ipAddress: clientIp,
-          userAgent,
-        }).catch(() => {});
+        try {
+          const { ReferralRewardService } = await import("@/lib/services/referralRewardService");
+          await ReferralRewardService.processReferralWelcomeReward({
+            referredUserId: user.id,
+            referralCode: effectiveRef,
+            ipAddress: clientIp,
+            userAgent,
+          }).catch((err) => {
+            console.warn("[Google OAuth Callback] Welcome reward processing warning:", err?.message);
+          });
 
-        await PartnerReferralService.attributeUserSignup({
-          userId: user.id,
-          userEmail: user.email,
-          tokenOrCode: effectiveRef,
-          ipAddress: clientIp,
-        }).catch(() => {});
+          await PartnerReferralService.attributeUserSignup({
+            userId: user.id,
+            userEmail: user.email,
+            tokenOrCode: effectiveRef,
+            ipAddress: clientIp,
+          }).catch((err) => {
+            console.warn("[Google OAuth Callback] Partner referral attribution warning:", err?.message);
+          });
+        } catch (refError) {
+          console.warn("[Google OAuth Callback] Non-fatal referral processing error:", refError);
+        }
       }
 
-      const { ReferralRewardService } = await import("@/lib/services/referralRewardService");
-      await ReferralRewardService.ensureUserReferralCode(user).catch(() => {});
+      try {
+        const { ReferralRewardService } = await import("@/lib/services/referralRewardService");
+        await ReferralRewardService.ensureUserReferralCode(user).catch(() => {});
+      } catch {}
     }
 
-    // 4. Device Registration and Identity Clustering
+    // 4. Device Registration and Identity Clustering (Isolated)
     const { DeviceService } = await import("@/lib/services/deviceService");
     const { IdentityClusterService } = await import("@/lib/services/identityClusterService");
     const deviceContext = DeviceService.extractDeviceContext(req);
-    const clientIp = req.headers.get("x-forwarded-for")?.split(",")[0].trim() || "";
-    const userAgent = req.headers.get("user-agent") || "";
 
-    await DeviceService.registerDevice(deviceContext.installationId, userAgent, clientIp);
-    await DeviceService.associateAccount(deviceContext.installationId, user.id);
+    await DeviceService.registerDevice(deviceContext.installationId, userAgent, clientIp).catch(() => {});
+    await DeviceService.associateAccount(deviceContext.installationId, user.id).catch(() => {});
     await IdentityClusterService.resolveCluster({
       userId: user.id,
       installationId: deviceContext.installationId,
@@ -202,12 +214,31 @@ export async function GET(req: NextRequest) {
       ipAddress: clientIp,
       userAgent,
       deviceFingerprint: deviceContext.installationId,
-    });
+    }).catch(() => {});
 
-    const response = NextResponse.redirect(new URL("/dashboard", origin));
+    const response = NextResponse.redirect(new URL(safeReturnUrl, origin));
     const cookie = setSessionCookie(token);
     response.cookies.set(cookie.name, cookie.value, cookie);
     response.cookies.delete("veyra_oauth_google_state");
+
+    // Persist attribution cookie on response
+    if (effectiveRef) {
+      const maxAgeSeconds = DEFAULT_ATTRIBUTION_WINDOW_DAYS * 24 * 60 * 60;
+      response.cookies.set(REFERRAL_ATTRIBUTION_COOKIE, effectiveRef, {
+        path: "/",
+        maxAge: maxAgeSeconds,
+        httpOnly: false,
+        sameSite: "lax",
+        secure: process.env.NODE_ENV === "production",
+      });
+      response.cookies.set("veyra_referral_attribution", effectiveRef, {
+        path: "/",
+        maxAge: maxAgeSeconds,
+        httpOnly: false,
+        sameSite: "lax",
+        secure: process.env.NODE_ENV === "production",
+      });
+    }
 
     DeviceService.setDeviceCookies(response, deviceContext.signedToken, deviceContext.installationId);
 

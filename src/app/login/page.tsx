@@ -127,9 +127,19 @@ export default function LoginPage() {
 
         {error && (
           <div className="flex flex-col gap-1.5 p-3 bg-rose-950/70 border border-rose-800 rounded-xl text-xs text-rose-200">
-            <div className="flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
-              <span>{error}</span>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
+                <span>{error}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setError(null)}
+                className="text-rose-400 hover:text-rose-200 text-xs px-1"
+                aria-label="Dismiss error"
+              >
+                ✕
+              </button>
             </div>
             {error.toLowerCase().includes("invalid email or password") && (
               <div className="pl-6 text-[11px] text-slate-300">

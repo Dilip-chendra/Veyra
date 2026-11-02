@@ -1,161 +1,17 @@
 "use client";
 
-import React, { useState, useRef, useEffect, useCallback } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {
   ArrowRight,
-  Volume2,
   Sparkles,
   Shield,
   Cpu,
-  Square,
-  Play,
-  Pause,
-  Loader2,
   Zap,
   Radio,
   CheckCircle2,
 } from "lucide-react";
-
-interface VoicePlayerHandle {
-  stop: () => void;
-  onended?: () => void;
-}
-
-// Real Cartesia PCM Audio Streaming Player with Web Speech fallback
-async function playCartesiaVoice(
-  gender: "male" | "female",
-  text: string
-): Promise<VoicePlayerHandle | null> {
-  const AudioContextClass = typeof window !== "undefined"
-    ? (window.AudioContext || (window as any).webkitAudioContext)
-    : null;
-
-  if (AudioContextClass) {
-    try {
-      const audioCtx = new AudioContextClass({ sampleRate: 44100 });
-      if (audioCtx.state === "suspended") {
-        await audioCtx.resume();
-      }
-
-      const res = await fetch("/api/cartesia/tts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, gender, isPreview: true }),
-      });
-
-      if (res.ok && res.body) {
-        const reader = res.body.getReader();
-        const chunks: Float32Array[] = [];
-        let totalSamples = 0;
-        const decoder = new TextDecoder();
-        let buffer = "";
-
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split("\n");
-          buffer = lines.pop() || "";
-
-          for (const line of lines) {
-            if (line.startsWith("data: ")) {
-              const raw = line.slice(6).trim();
-              if (raw === "[DONE]") break;
-              try {
-                const parsed = JSON.parse(raw);
-                const b64 = parsed.data || parsed.audio;
-                if (b64) {
-                  const binary = atob(b64);
-                  const numFloats = Math.floor(binary.length / 4);
-                  if (numFloats > 0) {
-                    const u8 = new Uint8Array(binary.length);
-                    for (let i = 0; i < binary.length; i++) u8[i] = binary.charCodeAt(i);
-                    const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
-                    const f32Chunk = new Float32Array(numFloats);
-                    for (let i = 0; i < numFloats; i++) {
-                      f32Chunk[i] = dv.getFloat32(i * 4, true); // little-endian
-                    }
-                    chunks.push(f32Chunk);
-                    totalSamples += numFloats;
-                  }
-                }
-              } catch {}
-            }
-          }
-        }
-
-        if (totalSamples > 0) {
-          const audioBuffer = audioCtx.createBuffer(1, totalSamples, 44100);
-          const channelData = audioBuffer.getChannelData(0);
-          let offset = 0;
-          for (const chunk of chunks) {
-            channelData.set(chunk, offset);
-            offset += chunk.length;
-          }
-
-          const source = audioCtx.createBufferSource();
-          source.buffer = audioBuffer;
-          source.connect(audioCtx.destination);
-
-          const handle: VoicePlayerHandle = {
-            stop: () => {
-              try { source.stop(); } catch {}
-              try { audioCtx.close(); } catch {}
-            },
-            onended: undefined,
-          };
-          source.onended = () => {
-            try { audioCtx.close(); } catch {}
-            if (handle.onended) handle.onended();
-          };
-          source.start(0);
-          return handle;
-        }
-      }
-    } catch (e) {
-      console.warn("Cartesia stream encountered error, falling back to speech synthesis:", e);
-    }
-  }
-
-  // Graceful browser SpeechSynthesis fallback
-  if (typeof window !== "undefined" && "speechSynthesis" in window) {
-    const synth = window.speechSynthesis;
-    synth.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.rate = 0.98;
-    utter.pitch = gender === "male" ? 0.92 : 1.05;
-
-    const voices = synth.getVoices();
-    if (gender === "male") {
-      const maleVoice = voices.find(v => /david|mark|alex|male|george|james/i.test(v.name));
-      if (maleVoice) utter.voice = maleVoice;
-    } else {
-      const femaleVoice = voices.find(v => /zira|samantha|victoria|female|elena|karen/i.test(v.name));
-      if (femaleVoice) utter.voice = femaleVoice;
-    }
-
-    const handle: VoicePlayerHandle = {
-      stop: () => {
-        synth.cancel();
-      },
-      onended: undefined,
-    };
-
-    utter.onend = () => {
-      if (handle.onended) handle.onended();
-    };
-    utter.onerror = () => {
-      if (handle.onended) handle.onended();
-    };
-
-    synth.speak(utter);
-    return handle;
-  }
-
-  return null;
-}
 
 const TYPEWRITER_PHRASES = [
   "YOUR SYSTEM ARCHITECTURE.",
@@ -166,8 +22,6 @@ const TYPEWRITER_PHRASES = [
 
 export function HeroExperience() {
   const [selectedPersona, setSelectedPersona] = useState<"marcus" | "elena">("marcus");
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [isLoadingVoice, setIsLoadingVoice] = useState(false);
 
   // Typewriter effect state for headline - initialized with first phrase to prevent CLS
   const [headlineIndex, setHeadlineIndex] = useState(0);
@@ -180,27 +34,25 @@ export function HeroExperience() {
   );
   const hasMountedProbeRef = useRef(false);
 
-  const currentSourceRef = useRef<VoicePlayerHandle | null>(null);
-
   const personas = {
     marcus: {
       name: "Marcus Vance",
-      role: "Senior Engineering Director",
+      role: "VP of Engineering",
       experience: "Ex-Staff Distributed Systems",
+      domainTag: "System Architecture & Scale",
       photo: "/avatars/interviewer_male.jpg",
-      voiceSampleText: "Hello. I've reviewed your background and projects. Before we dive into the code, walk me through how your system handles scaling and the most critical architectural trade-off you faced.",
       activeProbe: "Walk me through how your system handles high-scale load and the most critical architectural trade-off you faced.",
-      contextTag: "System Architecture · Scalability & Trade-offs",
+      contextTag: "System Architecture · Scalability",
       turnNumber: "Turn 03"
     },
     elena: {
       name: "Elena Rostova",
-      role: "VP of Engineering & Principal Technical Architect",
-      experience: "Cloud Platforms & Core Infrastructure",
+      role: "Principal Architect",
+      experience: "Cloud Platforms & Infrastructure",
+      domainTag: "Resilience & Cloud Platforms",
       photo: "/avatars/interviewer_female.jpg",
-      voiceSampleText: "Welcome. Let's dig into your architecture and data flow. When traffic spikes rapidly during peak usage, how does your system protect database connection pools and prevent downstream cascading failures?",
       activeProbe: "When traffic surges rapidly during peak hours, what backpressure strategy prevents database exhaustion and cascading failures?",
-      contextTag: "System Resilience · Backpressure & Fault Tolerance",
+      contextTag: "System Resilience · Fault Tolerance",
       turnNumber: "Turn 04"
     }
   };
@@ -218,7 +70,6 @@ export function HeroExperience() {
         if (headlineText.length < fullPhrase.length) {
           setHeadlineText(fullPhrase.slice(0, headlineText.length + 1));
         } else {
-          // Generous dwell time so user can comfortably finish reading
           dwellTimer = setTimeout(() => setIsDeleting(true), 4800);
         }
       } else {
@@ -259,64 +110,6 @@ export function HeroExperience() {
     return () => clearInterval(interval);
   }, [selectedPersona, current.activeProbe]);
 
-  // Stop any active audio when switching persona or unmounting
-  const stopAudio = useCallback(() => {
-    if (currentSourceRef.current) {
-      try {
-        currentSourceRef.current.stop();
-      } catch {}
-      currentSourceRef.current = null;
-    }
-    setIsPlaying(false);
-    setIsLoadingVoice(false);
-  }, []);
-
-  useEffect(() => {
-    return () => stopAudio();
-  }, [stopAudio]);
-
-  const handlePersonaChange = (p: "marcus" | "elena") => {
-    if (p === selectedPersona) return;
-    stopAudio();
-    setSelectedPersona(p);
-  };
-
-  const handleVoiceToggle = async (targetPersona?: "marcus" | "elena") => {
-    const personaToPlay = targetPersona || selectedPersona;
-    if (isPlaying) {
-      stopAudio();
-      if (!targetPersona || targetPersona === selectedPersona) {
-        return;
-      }
-    }
-
-    if (targetPersona && targetPersona !== selectedPersona) {
-      setSelectedPersona(targetPersona);
-    }
-
-    try {
-      setIsLoadingVoice(true);
-      const personaObj = personas[personaToPlay];
-      const handle = await playCartesiaVoice(
-        personaToPlay === "marcus" ? "male" : "female",
-        personaObj.voiceSampleText
-      );
-      setIsLoadingVoice(false);
-
-      if (handle) {
-        currentSourceRef.current = handle;
-        setIsPlaying(true);
-        handle.onended = () => {
-          setIsPlaying(false);
-          currentSourceRef.current = null;
-        };
-      }
-    } catch {
-      setIsLoadingVoice(false);
-      setIsPlaying(false);
-    }
-  };
-
   return (
     <section 
       className="relative z-10 min-h-[92vh] flex flex-col justify-center pt-28 pb-20 px-4 sm:px-6 lg:px-8 bg-transparent text-white overflow-hidden"
@@ -340,7 +133,7 @@ export function HeroExperience() {
           
           {/* Left Column: Hero Narrative & Controls */}
           <div className="lg:col-span-7 flex flex-col items-start text-left z-10">
-            {/* Monolithic Kinetic Headline with Stable Fixed Container (Prevents Layout Jitter) */}
+            {/* Monolithic Kinetic Headline with Stable Fixed Container */}
             <div className="w-full min-h-[160px] sm:min-h-[200px] md:min-h-[230px] flex flex-col justify-start">
               <h1 className="text-3xl sm:text-5xl md:text-6xl lg:text-7xl font-black tracking-[-0.035em] leading-[1.04] text-white drop-shadow-[0_4px_30px_rgba(0,0,0,0.8)] break-words">
                 <span className="block text-sm sm:text-base font-mono tracking-widest uppercase text-indigo-400 mb-3 font-bold">
@@ -365,7 +158,7 @@ export function HeroExperience() {
               and interrogates edge cases in real time with sub-200ms voice turn latency.
             </p>
 
-            {/* Persona Selector Deck: Trend-setting 2-Column Responsive Twin Cards */}
+            {/* Persona Selector Deck: World-Class Trending Twin Cards */}
             <div className="mt-8 w-full max-w-2xl space-y-3">
               <div className="flex items-center justify-between w-full">
                 <div className="flex items-center gap-2">
@@ -374,33 +167,37 @@ export function HeroExperience() {
                     Choose Your Evaluator
                   </span>
                 </div>
-                <span className="text-[10px] font-mono text-slate-400 hidden sm:inline">
+                <span className="text-[10px] sm:text-[11px] font-mono text-slate-400">
                   Sub-200ms Neural Turn Latency
                 </span>
               </div>
 
-              {/* Twin Persona Interactive Cards */}
-              <div className="grid grid-cols-2 gap-2.5 sm:gap-4 w-full">
+              {/* Twin Evaluator Interactive Cards */}
+              <div className="grid grid-cols-2 gap-3 sm:gap-4 w-full">
+                
                 {/* Marcus Vance Card */}
                 <div
-                  onClick={() => handlePersonaChange("marcus")}
-                  className={`group relative text-left p-3 sm:p-4 rounded-2xl border transition-all duration-300 flex flex-col justify-between overflow-hidden cursor-pointer select-none ${
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setSelectedPersona("marcus")}
+                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") setSelectedPersona("marcus"); }}
+                  className={`group relative text-left p-3 sm:p-4 rounded-2xl border transition-all duration-300 flex flex-col justify-between overflow-hidden cursor-pointer select-none active:scale-[0.98] ${
                     selectedPersona === "marcus"
-                      ? "bg-gradient-to-b from-indigo-950/80 via-slate-900/95 to-slate-950 border-indigo-500/80 shadow-[0_0_30px_rgba(99,102,241,0.28)] ring-1 ring-indigo-400/50"
+                      ? "bg-gradient-to-b from-indigo-950/80 via-slate-900/95 to-slate-950 border-indigo-500/90 shadow-[0_0_35px_rgba(99,102,241,0.32)] ring-1 ring-indigo-400/50"
                       : "bg-slate-900/40 hover:bg-slate-900/75 border-white/10 hover:border-white/20"
                   }`}
                 >
-                  {/* Subtle active background spotlight */}
+                  {/* Subtle active spotlight */}
                   {selectedPersona === "marcus" && (
-                    <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-500/15 rounded-full blur-2xl pointer-events-none" />
+                    <div className="absolute top-0 right-0 w-36 h-36 bg-indigo-500/15 rounded-full blur-2xl pointer-events-none" />
                   )}
 
-                  {/* Top Row: Avatar + Status Badge */}
-                  <div className="flex items-center justify-between gap-2 w-full mb-2.5">
+                  {/* Top Row: Avatar + Selection Pill */}
+                  <div className="flex items-center justify-between gap-2 w-full mb-3">
                     <div className="relative">
                       <div className={`w-11 h-11 sm:w-14 sm:h-14 rounded-2xl overflow-hidden border-2 transition-all duration-300 ${
                         selectedPersona === "marcus"
-                          ? "border-indigo-400 shadow-[0_0_15px_rgba(99,102,241,0.6)] scale-105"
+                          ? "border-indigo-400 shadow-[0_0_16px_rgba(99,102,241,0.6)] scale-105"
                           : "border-white/20 group-hover:border-white/40"
                       }`}>
                         <Image
@@ -418,17 +215,24 @@ export function HeroExperience() {
                       )}
                     </div>
 
-                    <span className={`px-2 py-0.5 rounded-full text-[9px] font-mono font-bold uppercase tracking-wider border transition-all ${
+                    <span className={`px-2.5 py-0.5 rounded-full text-[9px] sm:text-[10px] font-mono font-bold uppercase tracking-wider border transition-all flex items-center gap-1 ${
                       selectedPersona === "marcus"
-                        ? "bg-indigo-500/25 text-indigo-200 border-indigo-400/50 shadow-sm"
-                        : "bg-white/5 text-slate-500 border-white/5 group-hover:text-slate-400"
+                        ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40 shadow-sm"
+                        : "bg-white/5 text-slate-400 border-white/10 group-hover:text-slate-200 group-hover:border-white/20"
                     }`}>
-                      {selectedPersona === "marcus" ? "Active" : "Select"}
+                      {selectedPersona === "marcus" ? (
+                        <>
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                          <span>Active</span>
+                        </>
+                      ) : (
+                        <span>Select</span>
+                      )}
                     </span>
                   </div>
 
-                  {/* Identity Info */}
-                  <div className="space-y-0.5 mb-2.5">
+                  {/* Identity Details */}
+                  <div className="space-y-0.5 mb-3">
                     <h4 className="text-sm sm:text-base font-extrabold text-white tracking-tight leading-tight">
                       Marcus Vance
                     </h4>
@@ -440,35 +244,38 @@ export function HeroExperience() {
                     </p>
                   </div>
 
-                  {/* Evaluator Style Pill */}
+                  {/* Focus Badge */}
                   <div className="pt-2 border-t border-white/5">
-                    <div className="inline-flex items-center gap-1.5 text-[10px] text-slate-300 font-medium bg-white/[0.04] px-2.5 py-1 rounded-lg border border-white/5 w-full">
-                      <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 shrink-0" />
-                      <span className="truncate">Pragmatic Tradeoffs</span>
+                    <div className="inline-flex items-center gap-1.5 text-[10px] sm:text-[11px] text-slate-200 font-medium bg-white/[0.04] px-2.5 py-1 rounded-lg border border-white/5 w-full">
+                      <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 shrink-0" />
+                      <span className="truncate">System Architecture</span>
                     </div>
                   </div>
                 </div>
 
                 {/* Elena Rostova Card */}
                 <div
-                  onClick={() => handlePersonaChange("elena")}
-                  className={`group relative text-left p-3 sm:p-4 rounded-2xl border transition-all duration-300 flex flex-col justify-between overflow-hidden cursor-pointer select-none ${
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setSelectedPersona("elena")}
+                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") setSelectedPersona("elena"); }}
+                  className={`group relative text-left p-3 sm:p-4 rounded-2xl border transition-all duration-300 flex flex-col justify-between overflow-hidden cursor-pointer select-none active:scale-[0.98] ${
                     selectedPersona === "elena"
-                      ? "bg-gradient-to-b from-purple-950/80 via-slate-900/95 to-slate-950 border-purple-500/80 shadow-[0_0_30px_rgba(168,85,247,0.28)] ring-1 ring-purple-400/50"
+                      ? "bg-gradient-to-b from-purple-950/80 via-slate-900/95 to-slate-950 border-purple-500/90 shadow-[0_0_35px_rgba(168,85,247,0.32)] ring-1 ring-purple-400/50"
                       : "bg-slate-900/40 hover:bg-slate-900/75 border-white/10 hover:border-white/20"
                   }`}
                 >
-                  {/* Subtle active background spotlight */}
+                  {/* Subtle active spotlight */}
                   {selectedPersona === "elena" && (
-                    <div className="absolute top-0 right-0 w-32 h-32 bg-purple-500/15 rounded-full blur-2xl pointer-events-none" />
+                    <div className="absolute top-0 right-0 w-36 h-36 bg-purple-500/15 rounded-full blur-2xl pointer-events-none" />
                   )}
 
-                  {/* Top Row: Avatar + Status Badge */}
-                  <div className="flex items-center justify-between gap-2 w-full mb-2.5">
+                  {/* Top Row: Avatar + Selection Pill */}
+                  <div className="flex items-center justify-between gap-2 w-full mb-3">
                     <div className="relative">
                       <div className={`w-11 h-11 sm:w-14 sm:h-14 rounded-2xl overflow-hidden border-2 transition-all duration-300 ${
                         selectedPersona === "elena"
-                          ? "border-purple-400 shadow-[0_0_15px_rgba(168,85,247,0.6)] scale-105"
+                          ? "border-purple-400 shadow-[0_0_16px_rgba(168,85,247,0.6)] scale-105"
                           : "border-white/20 group-hover:border-white/40"
                       }`}>
                         <Image
@@ -486,17 +293,24 @@ export function HeroExperience() {
                       )}
                     </div>
 
-                    <span className={`px-2 py-0.5 rounded-full text-[9px] font-mono font-bold uppercase tracking-wider border transition-all ${
+                    <span className={`px-2.5 py-0.5 rounded-full text-[9px] sm:text-[10px] font-mono font-bold uppercase tracking-wider border transition-all flex items-center gap-1 ${
                       selectedPersona === "elena"
-                        ? "bg-purple-500/25 text-purple-200 border-purple-400/50 shadow-sm"
-                        : "bg-white/5 text-slate-500 border-white/5 group-hover:text-slate-400"
+                        ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40 shadow-sm"
+                        : "bg-white/5 text-slate-400 border-white/10 group-hover:text-slate-200 group-hover:border-white/20"
                     }`}>
-                      {selectedPersona === "elena" ? "Active" : "Select"}
+                      {selectedPersona === "elena" ? (
+                        <>
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                          <span>Active</span>
+                        </>
+                      ) : (
+                        <span>Select</span>
+                      )}
                     </span>
                   </div>
 
-                  {/* Identity Info */}
-                  <div className="space-y-0.5 mb-2.5">
+                  {/* Identity Details */}
+                  <div className="space-y-0.5 mb-3">
                     <h4 className="text-sm sm:text-base font-extrabold text-white tracking-tight leading-tight">
                       Elena Rostova
                     </h4>
@@ -508,26 +322,27 @@ export function HeroExperience() {
                     </p>
                   </div>
 
-                  {/* Evaluator Style Pill */}
+                  {/* Focus Badge */}
                   <div className="pt-2 border-t border-white/5">
-                    <div className="inline-flex items-center gap-1.5 text-[10px] text-slate-300 font-medium bg-white/[0.04] px-2.5 py-1 rounded-lg border border-white/5 w-full">
+                    <div className="inline-flex items-center gap-1.5 text-[10px] sm:text-[11px] text-slate-200 font-medium bg-white/[0.04] px-2.5 py-1 rounded-lg border border-white/5 w-full">
                       <span className="w-1.5 h-1.5 rounded-full bg-purple-400 shrink-0" />
-                      <span className="truncate">Deep Concurrency</span>
+                      <span className="truncate">Cloud Platforms</span>
                     </div>
                   </div>
                 </div>
+
               </div>
 
-              {/* Mobile Live Inquiry Probe Preview (Shows candidate the actual question) */}
+              {/* Mobile Live Inquiry Probe Preview */}
               <div className="p-3 sm:p-3.5 rounded-2xl bg-gradient-to-r from-slate-900/90 via-indigo-950/40 to-slate-900/90 border border-white/10 backdrop-blur-md shadow-lg">
                 <div className="flex items-center justify-between text-[10px] font-mono mb-1.5">
                   <div className="flex items-center gap-1.5 text-indigo-300 font-bold">
                     <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-ping" />
                     <span>{current.name.toUpperCase()} · OPENING INQUIRY</span>
                   </div>
-                  <span className="text-emerald-400 font-mono text-[9px] flex items-center gap-1">
+                  <span className="text-emerald-400 font-mono text-[9px] sm:text-[10px] flex items-center gap-1">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                    Real-time Voice
+                    Sub-200ms Voice Turn
                   </span>
                 </div>
                 <p className="text-xs sm:text-[13px] text-slate-200 italic font-serif leading-relaxed line-clamp-2">
@@ -584,19 +399,20 @@ export function HeroExperience() {
 
           </div>
 
-          {/* Right Column: Completely Static Focal Interviewer Stage (No Mouse Tilt / No Layout Shift) */}
+          {/* Right Column: Static Focal Interviewer Stage */}
           <div 
             className="lg:col-span-5 flex flex-col items-center justify-center w-full"
           >
-            {/* Top context badge (fully visible, aligned) */}
-            <div className="w-full max-w-[420px] mb-3 flex items-center justify-end text-xs font-mono text-slate-400 px-1">
+            {/* Top context badge */}
+            <div className="w-full max-w-[420px] mb-3 flex items-center justify-between text-xs font-mono text-slate-400 px-1">
+              <span className="text-slate-400">Autonomous Director</span>
               <div className="flex items-center gap-1.5 text-emerald-400 text-[11px]">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                <span>Live Audio 44.1kHz</span>
+                <span>Active Cognition</span>
               </div>
             </div>
 
-            {/* Focal Portrait Card: Completely Static */}
+            {/* Focal Portrait Card */}
             <div 
               className="relative w-full max-w-[420px] rounded-3xl border border-white/20 bg-gradient-to-b from-white/[0.12] to-white/[0.02] p-2.5 shadow-2xl shadow-black/80"
             >
@@ -618,18 +434,7 @@ export function HeroExperience() {
                 {/* Top Status Overlay */}
                 <div className="absolute top-3 left-3 inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-black/75 backdrop-blur-md border border-white/15 text-[11px] font-mono text-white shadow-lg">
                   <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                  <span>{current.turnNumber} · ACTIVE COGNITION</span>
-                </div>
-
-                {/* Top Audio Stream Equalizer */}
-                <div className="absolute top-3 right-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/75 backdrop-blur-md border border-white/15 text-[11px] font-mono text-indigo-300 shadow-lg">
-                  <Volume2 className="w-3.5 h-3.5" />
-                  <span>{isPlaying ? "STREAMING" : "READY"}</span>
-                  <div className="flex items-center gap-0.5 ml-1">
-                    <span className={`w-0.5 h-2 bg-indigo-400 rounded-full ${isPlaying ? "animate-pulse" : ""}`} />
-                    <span className={`w-0.5 h-3 bg-indigo-400 rounded-full ${isPlaying ? "animate-pulse delay-75" : ""}`} />
-                    <span className={`w-0.5 h-1.5 bg-indigo-400 rounded-full ${isPlaying ? "animate-pulse delay-150" : ""}`} />
-                  </div>
+                  <span>{current.turnNumber} · ACTIVE EVALUATOR</span>
                 </div>
 
                 {/* Sleek Live Typing Probe Overlay at bottom of portrait */}
@@ -657,7 +462,7 @@ export function HeroExperience() {
 
             </div>
 
-            {/* Bottom feature pill (fully visible, aligned) */}
+            {/* Bottom feature pill */}
             <div className="w-full max-w-[420px] mt-3 flex items-center justify-between text-xs font-mono text-slate-400 px-1">
               <span className="text-slate-400">Sub-200ms Turn-Taking</span>
               <span className="text-indigo-400">Zero Scripting Engine</span>
