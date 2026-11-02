@@ -638,6 +638,48 @@ To unsubscribe: ${unsubscribeUrl}
   }
 
   /**
+   * Resets the campaign so that failed messages can be retried once domain verification is complete.
+   */
+  public static async resetCampaignState(params: { retryOnlyFailed?: boolean } = {}) {
+    const { retryOnlyFailed = true } = params;
+    const { campaign } = await this.getOrCreateCampaign();
+
+    if (retryOnlyFailed) {
+      await db.emailCampaignMessage.updateMany({
+        where: {
+          campaignId: campaign.id,
+          status: "FAILED",
+        },
+        data: {
+          status: "PENDING",
+          error: null,
+        },
+      });
+
+      return db.emailCampaign.update({
+        where: { id: campaign.id },
+        data: {
+          status: "APPROVED",
+          failedCount: 0,
+        },
+      });
+    } else {
+      await db.emailCampaignMessage.deleteMany({
+        where: { campaignId: campaign.id },
+      });
+
+      return db.emailCampaign.update({
+        where: { id: campaign.id },
+        data: {
+          status: "APPROVED",
+          sentCount: 0,
+          failedCount: 0,
+        },
+      });
+    }
+  }
+
+  /**
    * Approves the campaign. Only approved campaigns can be executed in bulk.
    */
   public static async approveCampaign(adminUserId: string) {
