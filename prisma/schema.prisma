@@ -1310,6 +1310,69 @@ model ReferralRewardTransaction {
   @@index([createdAt])
 }
 
+model EmailCampaign {
+  id               String                 @id @default(cuid())
+  campaignKey      String                 @unique
+  title            String
+  subject          String
+  status           String                 @default("DRAFT") // DRAFT, APPROVED, SENDING, COMPLETED, PAUSED
+  totalMembers     Int                    @default(0)
+  eligibleCount    Int                    @default(0)
+  suppressedCount  Int                    @default(0)
+  sentCount        Int                    @default(0)
+  failedCount      Int                    @default(0)
+  deliveredCount   Int                    @default(0)
+  openedCount      Int                    @default(0)
+  referralClicks   Int                    @default(0)
+  jobsClicks       Int                    @default(0)
+  partnerClicks    Int                    @default(0)
+  approvedByUserId String?
+  approvedAt       DateTime?
+  startedAt        DateTime?
+  completedAt      DateTime?
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+
+  messages         EmailCampaignMessage[]
+
+  @@index([campaignKey])
+  @@index([status])
+}
+
+model EmailCampaignMessage {
+  id              String        @id @default(cuid())
+  campaignId      String
+  userId          String
+  recipientEmail  String
+  recipientName   String?
+  resendMessageId String?
+  status          String        @default("PENDING") // PENDING, ACCEPTED, DELIVERED, BOUNCED, COMPLAINED, FAILED, UNSUBSCRIBED
+  error           String?
+  attempts        Int           @default(0)
+  sentAt          DateTime?
+  deliveredAt     DateTime?
+  openedAt        DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  campaign        EmailCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, userId])
+  @@index([campaignId, status])
+  @@index([recipientEmail])
+}
+
+model EmailUnsubscribe {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  reason    String?
+  campaign  String?
+  createdAt DateTime @default(now())
+
+  @@index([email])
+}
+
+
 
 
 

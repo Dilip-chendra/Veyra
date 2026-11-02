@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { ShieldAlert, Activity, Server, Clock, Cpu, CheckCircle2, Share2, ArrowRight } from "lucide-react";
+import { ShieldAlert, Activity, Server, Clock, Cpu, CheckCircle2, Share2, ArrowRight, Mail, Briefcase } from "lucide-react";
 
 export default function AdminDashboardPage() {
   const [metrics, setMetrics] = useState<any>(null);
@@ -73,31 +73,88 @@ export default function AdminDashboardPage() {
         </p>
       </div>
 
-      {/* Referral & Affiliate Management Portal Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 rounded-2xl bg-indigo-950/70 border border-indigo-700/80 shadow-lg shadow-indigo-950/30">
-        <div className="flex items-center gap-3">
-          <div className="p-3 rounded-xl bg-indigo-900/80 text-indigo-300">
-            <Share2 className="w-5 h-5 text-indigo-400" />
-          </div>
-          <div>
-            <div className="text-sm font-bold text-white flex items-center gap-2">
-              <span>Referral & Affiliate Tracking System</span>
-              <span className="px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-300 text-[10px] font-bold border border-emerald-800">
-                Active
-              </span>
+      {/* Founder Portals Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        {/* Email Campaign Console */}
+        <div className="flex flex-col justify-between p-5 rounded-2xl bg-indigo-950/70 border border-indigo-700/80 shadow-lg shadow-indigo-950/30 space-y-4">
+          <div className="flex items-start gap-3">
+            <div className="p-3 rounded-xl bg-indigo-900/80 text-indigo-300 shrink-0">
+              <Mail className="w-5 h-5 text-indigo-400" />
             </div>
-            <div className="text-xs text-indigo-300">
-              Onboard creators, manage partner links, lifetime attribution, revenue commissions, and payouts.
+            <div>
+              <div className="text-sm font-bold text-white flex items-center gap-2">
+                <span>Member Announcement</span>
+                <span className="px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-300 text-[10px] font-bold border border-emerald-800">
+                  Ready
+                </span>
+              </div>
+              <div className="text-xs text-indigo-300/90 mt-1">
+                Announce Refer &amp; Earn, Jobs Portal, and Partnerships to registered members via Resend.
+              </div>
             </div>
           </div>
+          <Link
+            href="/admin/campaigns"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition shadow-md shadow-indigo-600/25"
+          >
+            <span>Open Campaign Console</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
         </div>
-        <Link
-          href="/admin/referrals"
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition shrink-0 shadow-md shadow-indigo-600/25"
-        >
-          <span>Open Referral Console</span>
-          <ArrowRight className="w-3.5 h-3.5" />
-        </Link>
+
+        {/* Referral System */}
+        <div className="flex flex-col justify-between p-5 rounded-2xl bg-[#0d121f] border border-slate-800 shadow-lg space-y-4">
+          <div className="flex items-start gap-3">
+            <div className="p-3 rounded-xl bg-slate-800 text-slate-300 shrink-0">
+              <Share2 className="w-5 h-5 text-indigo-400" />
+            </div>
+            <div>
+              <div className="text-sm font-bold text-white flex items-center gap-2">
+                <span>Referral &amp; Affiliate Console</span>
+                <span className="px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 text-[10px] font-bold border border-slate-700">
+                  Active
+                </span>
+              </div>
+              <div className="text-xs text-slate-400 mt-1">
+                Manage partner links, lifetime attribution, revenue commissions, and welcome reward grants.
+              </div>
+            </div>
+          </div>
+          <Link
+            href="/admin/referrals"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold transition"
+          >
+            <span>Open Referral Console</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+
+        {/* Jobs & Internships Admin */}
+        <div className="flex flex-col justify-between p-5 rounded-2xl bg-[#0d121f] border border-slate-800 shadow-lg space-y-4">
+          <div className="flex items-start gap-3">
+            <div className="p-3 rounded-xl bg-slate-800 text-slate-300 shrink-0">
+              <Briefcase className="w-5 h-5 text-emerald-400" />
+            </div>
+            <div>
+              <div className="text-sm font-bold text-white flex items-center gap-2">
+                <span>Jobs &amp; Internships Admin</span>
+                <span className="px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-300 text-[10px] font-bold border border-emerald-800">
+                  Live
+                </span>
+              </div>
+              <div className="text-xs text-slate-400 mt-1">
+                Post verified openings, auto-discover company logos, and manage listings.
+              </div>
+            </div>
+          </div>
+          <Link
+            href="/admin/jobs"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition shadow-md shadow-emerald-600/25"
+          >
+            <span>Open Jobs Admin</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
       </div>
 
       {/* Stats Overview */}
