@@ -440,46 +440,12 @@ export function HeroExperience() {
                     </p>
                   </div>
 
-                  {/* Evaluator Style Pill & Voice Preview Button */}
-                  <div className="pt-2 border-t border-white/5 space-y-2">
-                    <div className="inline-flex items-center gap-1.5 text-[10px] text-slate-300 font-medium bg-white/[0.04] px-2 py-0.5 rounded-md border border-white/5 w-full">
+                  {/* Evaluator Style Pill */}
+                  <div className="pt-2 border-t border-white/5">
+                    <div className="inline-flex items-center gap-1.5 text-[10px] text-slate-300 font-medium bg-white/[0.04] px-2.5 py-1 rounded-lg border border-white/5 w-full">
                       <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 shrink-0" />
                       <span className="truncate">Pragmatic Tradeoffs</span>
                     </div>
-
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleVoiceToggle("marcus");
-                      }}
-                      className={`w-full py-1.5 px-2 rounded-xl flex items-center justify-center gap-1.5 text-[10px] font-mono font-bold transition-all ${
-                        selectedPersona === "marcus" && isPlaying
-                          ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/40 ring-1 ring-indigo-400"
-                          : "bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white border border-white/10"
-                      }`}
-                    >
-                      {selectedPersona === "marcus" && isPlaying ? (
-                        <>
-                          <div className="flex items-center gap-0.5">
-                            <span className="w-0.5 h-2 bg-white rounded-full animate-pulse" />
-                            <span className="w-0.5 h-3 bg-white rounded-full animate-pulse delay-75" />
-                            <span className="w-0.5 h-1.5 bg-white rounded-full animate-pulse delay-150" />
-                          </div>
-                          <span>Playing Voice...</span>
-                        </>
-                      ) : isLoadingVoice && selectedPersona === "marcus" ? (
-                        <>
-                          <Loader2 className="w-3 h-3 text-indigo-400 animate-spin shrink-0" />
-                          <span>Streaming Audio...</span>
-                        </>
-                      ) : (
-                        <>
-                          <Volume2 className="w-3 h-3 text-indigo-400 shrink-0" />
-                          <span>Voice Preview (0:04)</span>
-                        </>
-                      )}
-                    </button>
                   </div>
                 </div>
 
@@ -542,46 +508,12 @@ export function HeroExperience() {
                     </p>
                   </div>
 
-                  {/* Evaluator Style Pill & Voice Preview Button */}
-                  <div className="pt-2 border-t border-white/5 space-y-2">
-                    <div className="inline-flex items-center gap-1.5 text-[10px] text-slate-300 font-medium bg-white/[0.04] px-2 py-0.5 rounded-md border border-white/5 w-full">
+                  {/* Evaluator Style Pill */}
+                  <div className="pt-2 border-t border-white/5">
+                    <div className="inline-flex items-center gap-1.5 text-[10px] text-slate-300 font-medium bg-white/[0.04] px-2.5 py-1 rounded-lg border border-white/5 w-full">
                       <span className="w-1.5 h-1.5 rounded-full bg-purple-400 shrink-0" />
                       <span className="truncate">Deep Concurrency</span>
                     </div>
-
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleVoiceToggle("elena");
-                      }}
-                      className={`w-full py-1.5 px-2 rounded-xl flex items-center justify-center gap-1.5 text-[10px] font-mono font-bold transition-all ${
-                        selectedPersona === "elena" && isPlaying
-                          ? "bg-purple-600 text-white shadow-md shadow-purple-600/40 ring-1 ring-purple-400"
-                          : "bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white border border-white/10"
-                      }`}
-                    >
-                      {selectedPersona === "elena" && isPlaying ? (
-                        <>
-                          <div className="flex items-center gap-0.5">
-                            <span className="w-0.5 h-2 bg-white rounded-full animate-pulse" />
-                            <span className="w-0.5 h-3 bg-white rounded-full animate-pulse delay-75" />
-                            <span className="w-0.5 h-1.5 bg-white rounded-full animate-pulse delay-150" />
-                          </div>
-                          <span>Playing Voice...</span>
-                        </>
-                      ) : isLoadingVoice && selectedPersona === "elena" ? (
-                        <>
-                          <Loader2 className="w-3 h-3 text-purple-400 animate-spin shrink-0" />
-                          <span>Streaming Audio...</span>
-                        </>
-                      ) : (
-                        <>
-                          <Volume2 className="w-3 h-3 text-purple-400 shrink-0" />
-                          <span>Voice Preview (0:04)</span>
-                        </>
-                      )}
-                    </button>
                   </div>
                 </div>
               </div>
