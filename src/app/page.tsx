@@ -37,6 +37,8 @@ export const metadata: Metadata = {
   },
 };
 import { HeroExperience } from "@/components/landing/HeroExperience";
+import { SocialProofSection } from "@/components/landing/SocialProofSection";
+import { CompanyLogoSlider } from "@/components/landing/CompanyLogoSlider";
 import { CinematicVideoSection } from "@/components/landing/CinematicVideoSection";
 import { KineticHeadline } from "@/components/landing/KineticHeadline";
 import { InterviewFlowVisualization } from "@/components/landing/InterviewFlowVisualization";
@@ -66,6 +68,12 @@ export default async function LandingPage() {
 
       {/* 01. Cinematic Hero Section with Live Typing Animations & Balanced Portrait HUD */}
       <HeroExperience />
+
+      {/* 01b. Social Proof Trust Metrics: Members, Completed Interviews, Rating */}
+      <SocialProofSection />
+
+      {/* 01c. Target Company Logo Slider: Leading Tech Benchmark Opportunities */}
+      <CompanyLogoSlider />
 
       {/* 02. Authentic Cinematic Product Video Frame (Placed 2nd) */}
       <CinematicVideoSection />
