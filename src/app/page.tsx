@@ -20,7 +20,7 @@ export const metadata: Metadata = {
     type: "website",
     images: [
       {
-        url: "https://veyrai.world/veyrai-preview.png",
+        url: "https://veyrai.world/veyrai-og-2026.png",
         width: 1200,
         height: 630,
         alt: "Veyrai — AI Mock Interview Platform",
@@ -32,7 +32,7 @@ export const metadata: Metadata = {
     title: "Veyrai — AI Mock Interview & Technical Practice Hub",
     description:
       "Master technical and coding interviews with Veyrai — the voice AI interviewer with sub-200ms spoken dialogue, live code execution, and adaptive follow-ups.",
-    images: ["https://veyrai.world/veyrai-preview.png"],
+    images: ["https://veyrai.world/veyrai-og-2026.png"],
     creator: "@Dilipchendra369",
   },
 };

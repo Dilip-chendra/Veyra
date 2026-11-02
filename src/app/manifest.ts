@@ -28,7 +28,7 @@ export default function manifest(): MetadataRoute.Manifest {
     ],
     screenshots: [
       {
-        src: "/veyrai-preview.png",
+        src: "/veyrai-og-2026.png",
         sizes: "1200x630",
         type: "image/png",
         form_factor: "wide",
