@@ -65,44 +65,50 @@ export function HumanCinematicMoment() {
           </p>
 
           {/* Persona Switcher Buttons */}
-          <div className="mt-8 flex flex-col sm:inline-flex sm:flex-row items-stretch sm:items-center p-1.5 rounded-2xl bg-white/[0.04] border border-white/10 backdrop-blur-md max-w-full gap-1.5 sm:gap-0">
+          <div className="mt-8 grid grid-cols-2 gap-2 sm:gap-3 max-w-xl mx-auto w-full">
             <button
               onClick={() => setActivePersona("marcus")}
-              className={`flex items-center justify-center sm:justify-start gap-2.5 px-3.5 sm:px-5 py-2.5 rounded-xl text-xs font-semibold transition-all w-full sm:w-auto ${
+              className={`flex items-center gap-2.5 p-2.5 sm:px-4 sm:py-3 rounded-2xl text-xs font-semibold transition-all text-left border cursor-pointer ${
                 activePersona === "marcus"
-                  ? "bg-indigo-600 text-white shadow-lg shadow-indigo-600/30"
-                  : "text-slate-400 hover:text-white"
+                  ? "bg-gradient-to-r from-indigo-950/80 to-slate-900 border-indigo-500/80 text-white shadow-lg shadow-indigo-600/25 ring-1 ring-indigo-400/40"
+                  : "bg-slate-900/40 hover:bg-slate-900/70 border-white/10 text-slate-400 hover:text-white"
               }`}
             >
-              <div className="w-6 h-6 rounded-full overflow-hidden border border-white/20 shrink-0">
+              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl overflow-hidden border border-white/20 shrink-0">
                 <Image 
                   src="/avatars/interviewer_male.jpg" 
                   alt="Marcus Vance" 
-                  width={24} 
-                  height={24} 
+                  width={36} 
+                  height={36} 
                   className="w-full h-full object-cover" 
                 />
               </div>
-              <span className="truncate">Marcus Vance · Engineering Director</span>
+              <div className="min-w-0">
+                <span className="font-bold text-white block truncate">Marcus Vance</span>
+                <span className="text-[10px] text-indigo-300 block truncate font-mono">Engineering Director</span>
+              </div>
             </button>
             <button
               onClick={() => setActivePersona("elena")}
-              className={`flex items-center justify-center sm:justify-start gap-2.5 px-3.5 sm:px-5 py-2.5 rounded-xl text-xs font-semibold transition-all w-full sm:w-auto ${
+              className={`flex items-center gap-2.5 p-2.5 sm:px-4 sm:py-3 rounded-2xl text-xs font-semibold transition-all text-left border cursor-pointer ${
                 activePersona === "elena"
-                  ? "bg-indigo-600 text-white shadow-lg shadow-indigo-600/30"
-                  : "text-slate-400 hover:text-white"
+                  ? "bg-gradient-to-r from-purple-950/80 to-slate-900 border-purple-500/80 text-white shadow-lg shadow-purple-600/25 ring-1 ring-purple-400/40"
+                  : "bg-slate-900/40 hover:bg-slate-900/70 border-white/10 text-slate-400 hover:text-white"
               }`}
             >
-              <div className="w-6 h-6 rounded-full overflow-hidden border border-white/20 shrink-0">
+              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl overflow-hidden border border-white/20 shrink-0">
                 <Image 
                   src="/avatars/interviewer_female.jpg" 
                   alt="Elena Rostova" 
-                  width={24} 
-                  height={24} 
+                  width={36} 
+                  height={36} 
                   className="w-full h-full object-cover" 
                 />
               </div>
-              <span className="truncate">Elena Rostova · Principal Architect</span>
+              <div className="min-w-0">
+                <span className="font-bold text-white block truncate">Elena Rostova</span>
+                <span className="text-[10px] text-purple-300 block truncate font-mono">Principal Architect</span>
+              </div>
             </button>
           </div>
         </div>

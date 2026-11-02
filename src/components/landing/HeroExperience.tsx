@@ -3,7 +3,20 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, Volume2, Sparkles, Shield, Cpu, Square } from "lucide-react";
+import {
+  ArrowRight,
+  Volume2,
+  Sparkles,
+  Shield,
+  Cpu,
+  Square,
+  Play,
+  Pause,
+  Loader2,
+  Zap,
+  Radio,
+  CheckCircle2,
+} from "lucide-react";
 
 interface VoicePlayerHandle {
   stop: () => void;
@@ -268,17 +281,25 @@ export function HeroExperience() {
     setSelectedPersona(p);
   };
 
-  const handleVoiceToggle = async () => {
+  const handleVoiceToggle = async (targetPersona?: "marcus" | "elena") => {
+    const personaToPlay = targetPersona || selectedPersona;
     if (isPlaying) {
       stopAudio();
-      return;
+      if (!targetPersona || targetPersona === selectedPersona) {
+        return;
+      }
+    }
+
+    if (targetPersona && targetPersona !== selectedPersona) {
+      setSelectedPersona(targetPersona);
     }
 
     try {
       setIsLoadingVoice(true);
+      const personaObj = personas[personaToPlay];
       const handle = await playCartesiaVoice(
-        selectedPersona === "marcus" ? "male" : "female",
-        current.voiceSampleText
+        personaToPlay === "marcus" ? "male" : "female",
+        personaObj.voiceSampleText
       );
       setIsLoadingVoice(false);
 
@@ -344,63 +365,288 @@ export function HeroExperience() {
               and interrogates edge cases in real time with sub-200ms voice turn latency.
             </p>
 
-            {/* Persona Selector Buttons */}
-            <div className="mt-8 flex flex-wrap items-center gap-3">
-              <span className="text-xs font-mono uppercase tracking-wider text-slate-400">Choose Evaluator:</span>
-              <div className="flex flex-wrap sm:inline-flex p-1 rounded-2xl bg-white/[0.05] border border-white/10 backdrop-blur-sm max-w-full">
-                <button
+            {/* Persona Selector Deck: Trend-setting 2-Column Responsive Twin Cards */}
+            <div className="mt-8 w-full max-w-2xl space-y-3">
+              <div className="flex items-center justify-between w-full">
+                <div className="flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-indigo-400 animate-pulse" />
+                  <span className="text-[11px] sm:text-xs font-mono font-bold uppercase tracking-widest text-indigo-300">
+                    Choose Your Evaluator
+                  </span>
+                </div>
+                <span className="text-[10px] font-mono text-slate-400 hidden sm:inline">
+                  Sub-200ms Neural Turn Latency
+                </span>
+              </div>
+
+              {/* Twin Persona Interactive Cards */}
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-4 w-full">
+                {/* Marcus Vance Card */}
+                <div
                   onClick={() => handlePersonaChange("marcus")}
-                  className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all ${
+                  className={`group relative text-left p-3 sm:p-4 rounded-2xl border transition-all duration-300 flex flex-col justify-between overflow-hidden cursor-pointer select-none ${
                     selectedPersona === "marcus"
-                      ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/30"
-                      : "text-slate-400 hover:text-white"
+                      ? "bg-gradient-to-b from-indigo-950/80 via-slate-900/95 to-slate-950 border-indigo-500/80 shadow-[0_0_30px_rgba(99,102,241,0.28)] ring-1 ring-indigo-400/50"
+                      : "bg-slate-900/40 hover:bg-slate-900/75 border-white/10 hover:border-white/20"
                   }`}
                 >
-                  <div className="w-5 h-5 rounded-full overflow-hidden border border-white/20 shrink-0">
-                    <Image src="/avatars/interviewer_male.jpg" alt="Marcus" width={20} height={20} className="w-full h-full object-cover" />
+                  {/* Subtle active background spotlight */}
+                  {selectedPersona === "marcus" && (
+                    <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-500/15 rounded-full blur-2xl pointer-events-none" />
+                  )}
+
+                  {/* Top Row: Avatar + Status Badge */}
+                  <div className="flex items-center justify-between gap-2 w-full mb-2.5">
+                    <div className="relative">
+                      <div className={`w-11 h-11 sm:w-14 sm:h-14 rounded-2xl overflow-hidden border-2 transition-all duration-300 ${
+                        selectedPersona === "marcus"
+                          ? "border-indigo-400 shadow-[0_0_15px_rgba(99,102,241,0.6)] scale-105"
+                          : "border-white/20 group-hover:border-white/40"
+                      }`}>
+                        <Image
+                          src="/avatars/interviewer_male.jpg"
+                          alt="Marcus Vance"
+                          width={56}
+                          height={56}
+                          className="w-full h-full object-cover object-top"
+                        />
+                      </div>
+                      {selectedPersona === "marcus" && (
+                        <span className="absolute -bottom-1 -right-1 w-3.5 h-3.5 rounded-full bg-emerald-500 border-2 border-slate-950 flex items-center justify-center">
+                          <span className="w-1.5 h-1.5 rounded-full bg-white" />
+                        </span>
+                      )}
+                    </div>
+
+                    <span className={`px-2 py-0.5 rounded-full text-[9px] font-mono font-bold uppercase tracking-wider border transition-all ${
+                      selectedPersona === "marcus"
+                        ? "bg-indigo-500/25 text-indigo-200 border-indigo-400/50 shadow-sm"
+                        : "bg-white/5 text-slate-500 border-white/5 group-hover:text-slate-400"
+                    }`}>
+                      {selectedPersona === "marcus" ? "Active" : "Select"}
+                    </span>
                   </div>
-                  <span>Marcus Vance (Director)</span>
-                </button>
-                <button
+
+                  {/* Identity Info */}
+                  <div className="space-y-0.5 mb-2.5">
+                    <h4 className="text-sm sm:text-base font-extrabold text-white tracking-tight leading-tight">
+                      Marcus Vance
+                    </h4>
+                    <p className="text-[11px] sm:text-xs font-semibold text-indigo-300 line-clamp-1">
+                      VP of Engineering
+                    </p>
+                    <p className="text-[10px] text-slate-400 line-clamp-1 font-mono">
+                      Ex-Staff Distributed Systems
+                    </p>
+                  </div>
+
+                  {/* Evaluator Style Pill & Voice Preview Button */}
+                  <div className="pt-2 border-t border-white/5 space-y-2">
+                    <div className="inline-flex items-center gap-1.5 text-[10px] text-slate-300 font-medium bg-white/[0.04] px-2 py-0.5 rounded-md border border-white/5 w-full">
+                      <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 shrink-0" />
+                      <span className="truncate">Pragmatic Tradeoffs</span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleVoiceToggle("marcus");
+                      }}
+                      className={`w-full py-1.5 px-2 rounded-xl flex items-center justify-center gap-1.5 text-[10px] font-mono font-bold transition-all ${
+                        selectedPersona === "marcus" && isPlaying
+                          ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/40 ring-1 ring-indigo-400"
+                          : "bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white border border-white/10"
+                      }`}
+                    >
+                      {selectedPersona === "marcus" && isPlaying ? (
+                        <>
+                          <div className="flex items-center gap-0.5">
+                            <span className="w-0.5 h-2 bg-white rounded-full animate-pulse" />
+                            <span className="w-0.5 h-3 bg-white rounded-full animate-pulse delay-75" />
+                            <span className="w-0.5 h-1.5 bg-white rounded-full animate-pulse delay-150" />
+                          </div>
+                          <span>Playing Voice...</span>
+                        </>
+                      ) : isLoadingVoice && selectedPersona === "marcus" ? (
+                        <>
+                          <Loader2 className="w-3 h-3 text-indigo-400 animate-spin shrink-0" />
+                          <span>Streaming Audio...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Volume2 className="w-3 h-3 text-indigo-400 shrink-0" />
+                          <span>Voice Preview (0:04)</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Elena Rostova Card */}
+                <div
                   onClick={() => handlePersonaChange("elena")}
-                  className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all ${
+                  className={`group relative text-left p-3 sm:p-4 rounded-2xl border transition-all duration-300 flex flex-col justify-between overflow-hidden cursor-pointer select-none ${
                     selectedPersona === "elena"
-                      ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/30"
-                      : "text-slate-400 hover:text-white"
+                      ? "bg-gradient-to-b from-purple-950/80 via-slate-900/95 to-slate-950 border-purple-500/80 shadow-[0_0_30px_rgba(168,85,247,0.28)] ring-1 ring-purple-400/50"
+                      : "bg-slate-900/40 hover:bg-slate-900/75 border-white/10 hover:border-white/20"
                   }`}
                 >
-                  <div className="w-5 h-5 rounded-full overflow-hidden border border-white/20 shrink-0">
-                    <Image src="/avatars/interviewer_female.jpg" alt="Elena" width={20} height={20} className="w-full h-full object-cover" />
+                  {/* Subtle active background spotlight */}
+                  {selectedPersona === "elena" && (
+                    <div className="absolute top-0 right-0 w-32 h-32 bg-purple-500/15 rounded-full blur-2xl pointer-events-none" />
+                  )}
+
+                  {/* Top Row: Avatar + Status Badge */}
+                  <div className="flex items-center justify-between gap-2 w-full mb-2.5">
+                    <div className="relative">
+                      <div className={`w-11 h-11 sm:w-14 sm:h-14 rounded-2xl overflow-hidden border-2 transition-all duration-300 ${
+                        selectedPersona === "elena"
+                          ? "border-purple-400 shadow-[0_0_15px_rgba(168,85,247,0.6)] scale-105"
+                          : "border-white/20 group-hover:border-white/40"
+                      }`}>
+                        <Image
+                          src="/avatars/interviewer_female.jpg"
+                          alt="Elena Rostova"
+                          width={56}
+                          height={56}
+                          className="w-full h-full object-cover object-top"
+                        />
+                      </div>
+                      {selectedPersona === "elena" && (
+                        <span className="absolute -bottom-1 -right-1 w-3.5 h-3.5 rounded-full bg-emerald-500 border-2 border-slate-950 flex items-center justify-center">
+                          <span className="w-1.5 h-1.5 rounded-full bg-white" />
+                        </span>
+                      )}
+                    </div>
+
+                    <span className={`px-2 py-0.5 rounded-full text-[9px] font-mono font-bold uppercase tracking-wider border transition-all ${
+                      selectedPersona === "elena"
+                        ? "bg-purple-500/25 text-purple-200 border-purple-400/50 shadow-sm"
+                        : "bg-white/5 text-slate-500 border-white/5 group-hover:text-slate-400"
+                    }`}>
+                      {selectedPersona === "elena" ? "Active" : "Select"}
+                    </span>
                   </div>
-                  <span>Elena Rostova (Architect)</span>
-                </button>
+
+                  {/* Identity Info */}
+                  <div className="space-y-0.5 mb-2.5">
+                    <h4 className="text-sm sm:text-base font-extrabold text-white tracking-tight leading-tight">
+                      Elena Rostova
+                    </h4>
+                    <p className="text-[11px] sm:text-xs font-semibold text-purple-300 line-clamp-1">
+                      Principal Architect
+                    </p>
+                    <p className="text-[10px] text-slate-400 line-clamp-1 font-mono">
+                      Cloud Platforms & Resilience
+                    </p>
+                  </div>
+
+                  {/* Evaluator Style Pill & Voice Preview Button */}
+                  <div className="pt-2 border-t border-white/5 space-y-2">
+                    <div className="inline-flex items-center gap-1.5 text-[10px] text-slate-300 font-medium bg-white/[0.04] px-2 py-0.5 rounded-md border border-white/5 w-full">
+                      <span className="w-1.5 h-1.5 rounded-full bg-purple-400 shrink-0" />
+                      <span className="truncate">Deep Concurrency</span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleVoiceToggle("elena");
+                      }}
+                      className={`w-full py-1.5 px-2 rounded-xl flex items-center justify-center gap-1.5 text-[10px] font-mono font-bold transition-all ${
+                        selectedPersona === "elena" && isPlaying
+                          ? "bg-purple-600 text-white shadow-md shadow-purple-600/40 ring-1 ring-purple-400"
+                          : "bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white border border-white/10"
+                      }`}
+                    >
+                      {selectedPersona === "elena" && isPlaying ? (
+                        <>
+                          <div className="flex items-center gap-0.5">
+                            <span className="w-0.5 h-2 bg-white rounded-full animate-pulse" />
+                            <span className="w-0.5 h-3 bg-white rounded-full animate-pulse delay-75" />
+                            <span className="w-0.5 h-1.5 bg-white rounded-full animate-pulse delay-150" />
+                          </div>
+                          <span>Playing Voice...</span>
+                        </>
+                      ) : isLoadingVoice && selectedPersona === "elena" ? (
+                        <>
+                          <Loader2 className="w-3 h-3 text-purple-400 animate-spin shrink-0" />
+                          <span>Streaming Audio...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Volume2 className="w-3 h-3 text-purple-400 shrink-0" />
+                          <span>Voice Preview (0:04)</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Mobile Live Inquiry Probe Preview (Shows candidate the actual question) */}
+              <div className="p-3 sm:p-3.5 rounded-2xl bg-gradient-to-r from-slate-900/90 via-indigo-950/40 to-slate-900/90 border border-white/10 backdrop-blur-md shadow-lg">
+                <div className="flex items-center justify-between text-[10px] font-mono mb-1.5">
+                  <div className="flex items-center gap-1.5 text-indigo-300 font-bold">
+                    <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-ping" />
+                    <span>{current.name.toUpperCase()} · OPENING INQUIRY</span>
+                  </div>
+                  <span className="text-emerald-400 font-mono text-[9px] flex items-center gap-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                    Real-time Voice
+                  </span>
+                </div>
+                <p className="text-xs sm:text-[13px] text-slate-200 italic font-serif leading-relaxed line-clamp-2">
+                  &ldquo;{probeText}&rdquo;
+                  <span className="inline-block w-1 h-3 bg-amber-400 animate-pulse ml-0.5 align-middle" />
+                </p>
               </div>
             </div>
 
-            {/* Primary CTA Row */}
-            <div className="mt-8 flex flex-wrap items-center gap-4 w-full sm:w-auto">
+            {/* Primary Action Button Suite: Trending Luminous Shimmer CTA */}
+            <div className="mt-6 sm:mt-8 flex flex-col sm:flex-row items-stretch sm:items-center gap-3.5 w-full max-w-2xl">
               <Link
                 href="/signup"
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-3 px-8 py-4 rounded-xl font-bold text-sm bg-gradient-to-r from-indigo-600 via-indigo-500 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white shadow-xl shadow-indigo-600/30 transition-all hover:scale-[1.02] active:scale-[0.98]"
+                className="group relative w-full sm:w-auto inline-flex items-center justify-center gap-3 px-8 py-4 rounded-2xl font-black text-sm sm:text-base text-white overflow-hidden transition-all duration-300 hover:scale-[1.02] active:scale-[0.98] shadow-[0_0_35px_rgba(99,102,241,0.45)] border border-white/20 bg-gradient-to-r from-indigo-600 via-indigo-500 to-purple-600 hover:from-indigo-500 hover:to-purple-500 cursor-pointer"
               >
-                <span>Launch Live Interview</span>
-                <ArrowRight className="w-4 h-4" />
+                {/* Subtle shimmer effect */}
+                <div className="absolute inset-0 -translate-x-full group-hover:translate-x-full duration-1000 bg-gradient-to-r from-transparent via-white/20 to-transparent transition-transform pointer-events-none" />
+
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0 shadow-[0_0_8px_rgba(52,211,153,0.8)]" />
+                <span className="font-extrabold tracking-tight">
+                  Launch Live Interview with {selectedPersona === "marcus" ? "Marcus" : "Elena"}
+                </span>
+                <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
+              </Link>
+
+              <Link
+                href="/pricing"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-4 rounded-2xl font-bold text-xs sm:text-sm text-slate-300 hover:text-white bg-slate-900/80 hover:bg-slate-800/80 border border-white/10 transition-colors"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                <span>Free Trial Included</span>
               </Link>
             </div>
 
-            {/* Bottom Proof Strip */}
-            <div className="mt-10 flex flex-wrap items-center gap-6 text-xs font-mono text-slate-400 border-t border-white/[0.08] pt-6 w-full">
-              <div className="flex items-center gap-2">
-                <Cpu className="w-3.5 h-3.5 text-indigo-400" />
-                <span>Sonic-3.6 TTS · Ink-2 STT</span>
+            {/* High-Tech Spec Pills Bar: Ultra-Clean Responsive Glass Grid */}
+            <div className="mt-6 sm:mt-8 grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-4 text-[10px] sm:text-xs font-mono text-slate-400 pt-5 border-t border-white/10 w-full max-w-2xl">
+              <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/[0.03] border border-white/5">
+                <Cpu className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+                <span className="truncate">Sonic-3.6 Neural Voice</span>
               </div>
-              <div className="flex items-center gap-2">
-                <Shield className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Zero Hallucination Protocol</span>
+              <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/[0.03] border border-white/5">
+                <Shield className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span className="truncate">Zero Hallucination</span>
               </div>
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-3.5 h-3.5 text-purple-400" />
-                <span>Dynamic Branching Reasoning</span>
+              <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/[0.03] border border-white/5">
+                <Zap className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+                <span className="truncate">Sub-200ms Turn Latency</span>
+              </div>
+              <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/[0.03] border border-white/5">
+                <Radio className="w-3.5 h-3.5 text-cyan-400 animate-pulse shrink-0" />
+                <span className="truncate">AST Code Scrutiny</span>
               </div>
             </div>
 
