@@ -8,32 +8,12 @@ export const runtime = "nodejs";
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
-    const search = searchParams.get("search") || undefined;
-    const category = searchParams.get("category") || undefined;
-    const workMode = searchParams.get("workMode") || undefined;
-    const employmentType = searchParams.get("employmentType") || undefined;
-    const experienceLevel = searchParams.get("experienceLevel") || undefined;
-    const location = searchParams.get("location") || undefined;
-    const companySlug = searchParams.get("company") || undefined;
-    const hasReferral = searchParams.get("hasReferral") === "true" || searchParams.get("referral") === "true" ? true : undefined;
-    const sortBy = (searchParams.get("sortBy") as any) || "newest";
-    const page = Number(searchParams.get("page")) || 1;
-    const limit = Number(searchParams.get("limit")) || 12;
-
-    const data = await JobService.getPublishedJobs({
-      search,
-      category,
-      workMode,
-      employmentType,
-      experienceLevel,
-      location,
-      companySlug,
-      hasReferral,
-      sortBy,
-      page,
-      limit,
+    const paramsObj: Record<string, string> = {};
+    searchParams.forEach((val, key) => {
+      paramsObj[key] = val;
     });
 
+    const data = await JobService.getPublishedJobs(paramsObj);
     return NextResponse.json(data);
   } catch (error: any) {
     console.error("[API Jobs GET Error]:", error);

@@ -1,128 +1,208 @@
 import { db } from "../db.ts";
 import { Prisma } from "@prisma/client";
+import {
+  normalizeJobFilters,
+  buildSearchCondition,
+  buildLocationCondition,
+  buildExperienceCondition,
+  buildCategoryCondition,
+  buildEmploymentTypeCondition,
+  calculateJobRelevance,
+} from "./jobSearchHelpers.ts";
 
 export interface JobFilters {
   search?: string;
+  q?: string;
   category?: string;
   workMode?: string;
   employmentType?: string;
+  type?: string;
   experienceLevel?: string;
+  experience?: string;
+  exp?: string;
   location?: string;
+  loc?: string;
   companySlug?: string;
-  hasReferral?: boolean;
+  company?: string;
+  hasReferral?: boolean | string;
+  referral?: boolean | string;
   sortBy?: "newest" | "deadline" | "popular";
-  page?: number;
-  limit?: number;
+  sort?: "newest" | "deadline" | "popular";
+  page?: number | string;
+  limit?: number | string;
 }
 
 export class JobService {
   /**
-   * Search and filter published jobs with server-side pagination
+   * Search and filter published jobs with server-side pagination, relevance ranking,
+   * range-overlap experience matching, and dynamic database category counts.
    */
-  public static async getPublishedJobs(filters: JobFilters = {}) {
-    const page = Math.max(1, Number(filters.page) || 1);
-    const limit = Math.min(50, Math.max(1, Number(filters.limit) || 12));
+  public static async getPublishedJobs(rawFilters: JobFilters = {}) {
+    const filters = normalizeJobFilters(rawFilters);
+    const page = filters.page;
+    const limit = filters.limit;
     const skip = (page - 1) * limit;
+    const now = new Date();
 
-    const where: Prisma.JobWhereInput = {
-      status: "PUBLISHED",
-    };
+    const conditions: Prisma.JobWhereInput[] = [
+      { status: "PUBLISHED" },
+      {
+        OR: [
+          { applicationDeadline: null },
+          { applicationDeadline: { gte: now } },
+        ],
+      },
+    ];
 
-    if (filters.search && filters.search.trim()) {
-      const q = filters.search.trim();
-      where.OR = [
-        { title: { contains: q, mode: "insensitive" } },
-        { aboutRole: { contains: q, mode: "insensitive" } },
-        { location: { contains: q, mode: "insensitive" } },
-        { company: { name: { contains: q, mode: "insensitive" } } },
-        { requiredSkills: { contains: q, mode: "insensitive" } },
-      ];
+    let searchTokens: string[] = [];
+    let searchRaw = "";
+
+    if (filters.search) {
+      const searchRes = buildSearchCondition(filters.search);
+      conditions.push(searchRes.where);
+      searchTokens = searchRes.tokens;
+      searchRaw = searchRes.raw;
+    }
+
+    if (filters.location) {
+      conditions.push(buildLocationCondition(filters.location));
     }
 
     if (filters.category) {
-      where.category = {
-        slug: filters.category,
-      };
+      conditions.push(buildCategoryCondition(filters.category));
     }
 
     if (filters.companySlug) {
-      where.company = {
-        slug: filters.companySlug,
-      };
+      conditions.push({ company: { slug: filters.companySlug } });
     }
 
     if (filters.workMode && filters.workMode !== "ALL") {
-      where.workMode = filters.workMode;
+      conditions.push({ workMode: filters.workMode });
     }
 
     if (filters.employmentType && filters.employmentType !== "ALL") {
-      where.employmentType = filters.employmentType;
+      conditions.push(buildEmploymentTypeCondition(filters.employmentType));
     }
 
     if (filters.experienceLevel && filters.experienceLevel !== "ALL") {
-      if (filters.experienceLevel === "FRESHER") {
-        where.experienceLevel = { in: ["FRESHER", "ZERO_TO_ONE", "ZERO_TO_FIVE"] };
-      } else {
-        where.experienceLevel = filters.experienceLevel;
-      }
-    }
-
-    if (filters.location && filters.location.trim()) {
-      where.location = { contains: filters.location.trim(), mode: "insensitive" };
+      conditions.push(buildExperienceCondition(filters.experienceLevel));
     }
 
     if (filters.hasReferral) {
-      where.hasReferral = true;
+      conditions.push({ hasReferral: true });
     }
 
-    let orderBy: Prisma.JobOrderByWithRelationInput = { createdAt: "desc" };
-    if (filters.sortBy === "deadline") {
-      orderBy = { applicationDeadline: "asc" };
-    } else if (filters.sortBy === "popular") {
-      orderBy = { viewCount: "desc" };
-    }
+    const where: Prisma.JobWhereInput = conditions.length === 1 ? conditions[0] : { AND: conditions };
 
-    const [total, jobs, categories, totalCompanies] = await Promise.all([
-      db.job.count({ where }),
-      db.job.findMany({
+    // Relations to select
+    const include = {
+      company: {
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          logoUrl: true,
+          verified: true,
+          headquarters: true,
+        },
+      },
+      category: {
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          icon: true,
+        },
+      },
+    };
+
+    let total = 0;
+    let paginatedJobs: any[] = [];
+
+    // When text search is active with default sort ("newest"), rank by multi-keyword relevance score
+    if (filters.search && filters.sortBy === "newest") {
+      const allMatches = await db.job.findMany({
         where,
-        skip,
-        take: limit,
-        orderBy,
-        include: {
-          company: {
-            select: {
-              id: true,
-              name: true,
-              slug: true,
-              logoUrl: true,
-              verified: true,
-              headquarters: true,
+        include,
+      });
+
+      total = allMatches.length;
+
+      const scored = allMatches.map((j) => ({
+        job: j,
+        score: calculateJobRelevance(j, searchRaw, searchTokens),
+      }));
+
+      scored.sort((a, b) => {
+        if (b.score !== a.score) {
+          return b.score - a.score;
+        }
+        return new Date(b.job.createdAt).getTime() - new Date(a.job.createdAt).getTime();
+      });
+
+      paginatedJobs = scored.slice(skip, skip + limit).map((s) => s.job);
+    } else {
+      let orderBy: Prisma.JobOrderByWithRelationInput[] = [{ createdAt: "desc" }];
+      if (filters.sortBy === "deadline") {
+        orderBy = [
+          { applicationDeadline: { sort: "asc", nulls: "last" } },
+          { createdAt: "desc" },
+        ];
+      } else if (filters.sortBy === "popular") {
+        orderBy = [
+          { viewCount: "desc" },
+          { applyClickCount: "desc" },
+          { createdAt: "desc" },
+        ];
+      }
+
+      const [count, dbJobs] = await Promise.all([
+        db.job.count({ where }),
+        db.job.findMany({
+          where,
+          skip,
+          take: limit,
+          orderBy,
+          include,
+        }),
+      ]);
+
+      total = count;
+      paginatedJobs = dbJobs;
+    }
+
+    // Calculate dynamic, live category facet counts directly from database
+    const rawCategories = await db.jobCategory.findMany({
+      orderBy: { order: "asc" },
+    });
+
+    const [categories, totalCompanies] = await Promise.all([
+      Promise.all(
+        rawCategories.map(async (c) => {
+          const catCount = await db.job.count({
+            where: {
+              AND: [
+                { status: "PUBLISHED" },
+                { OR: [{ applicationDeadline: null }, { applicationDeadline: { gte: now } }] },
+                buildCategoryCondition(c.slug),
+              ],
             },
-          },
-          category: {
-            select: {
-              id: true,
-              name: true,
-              slug: true,
-              icon: true,
-            },
-          },
-        },
-      }),
-      db.jobCategory.findMany({
-        orderBy: { order: "asc" },
-        include: {
-          _count: {
-            select: { jobs: { where: { status: "PUBLISHED" } } },
-          },
-        },
-      }),
+          });
+          return {
+            id: c.id,
+            name: c.name,
+            slug: c.slug,
+            icon: c.icon,
+            order: c.order,
+            _count: { jobs: catCount },
+          };
+        })
+      ),
       db.company.count({ where: { verified: true } }),
     ]);
 
     return {
-      jobs,
+      jobs: paginatedJobs,
       total,
       page,
       limit,

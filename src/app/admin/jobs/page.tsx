@@ -2025,7 +2025,7 @@ export default function FounderJobsDashboard() {
                 )}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="space-y-1.5">
                   <label className="text-slate-300 font-semibold">Category *</label>
                   <select
@@ -2038,6 +2038,20 @@ export default function FounderJobsDashboard() {
                         {c.name}
                       </option>
                     ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-slate-300 font-semibold">Employment Type</label>
+                  <select
+                    value={createForm.employmentType}
+                    onChange={(e) => setCreateForm({ ...createForm, employmentType: e.target.value })}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white"
+                  >
+                    <option value="FULL_TIME">Full-Time</option>
+                    <option value="INTERNSHIP">Internship</option>
+                    <option value="CONTRACT">Contract</option>
+                    <option value="PART_TIME">Part-Time</option>
                   </select>
                 </div>
 

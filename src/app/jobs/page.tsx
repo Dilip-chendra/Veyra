@@ -1,6 +1,7 @@
 import React from "react";
 import type { Metadata } from "next";
 import { JobService } from "@/lib/services/jobService";
+import { normalizeJobFilters } from "@/lib/services/jobSearchHelpers";
 import { getSession } from "@/lib/auth";
 import { JobsPortalClient } from "./JobsPortalClient";
 
@@ -43,27 +44,10 @@ export default async function JobsPage(props: {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
   const searchParams = await props.searchParams;
-  const search = typeof searchParams.search === "string" ? searchParams.search : undefined;
-  const category = typeof searchParams.category === "string" ? searchParams.category : undefined;
-  const workMode = typeof searchParams.workMode === "string" ? searchParams.workMode : undefined;
-  const employmentType = typeof searchParams.employmentType === "string" ? searchParams.employmentType : undefined;
-  const experienceLevel = typeof searchParams.experienceLevel === "string" ? searchParams.experienceLevel : undefined;
-  const location = typeof searchParams.location === "string" ? searchParams.location : undefined;
-  const sortBy = (typeof searchParams.sortBy === "string" ? searchParams.sortBy : "newest") as any;
-  const page = typeof searchParams.page === "string" ? Number(searchParams.page) : 1;
+  const normalized = normalizeJobFilters(searchParams);
 
   const [initialData, session] = await Promise.all([
-    JobService.getPublishedJobs({
-      search,
-      category,
-      workMode,
-      employmentType,
-      experienceLevel,
-      location,
-      sortBy,
-      page,
-      limit: 12,
-    }),
+    JobService.getPublishedJobs(normalized),
     getSession(),
   ]);
 
@@ -118,13 +102,14 @@ export default async function JobsPage(props: {
       <JobsPortalClient
         initialData={initialData}
         initialFilters={{
-          search,
-          category,
-          workMode,
-          employmentType,
-          experienceLevel,
-          location,
-          sortBy,
+          search: normalized.search,
+          category: normalized.category,
+          workMode: normalized.workMode,
+          employmentType: normalized.employmentType,
+          experienceLevel: normalized.experienceLevel,
+          location: normalized.location,
+          hasReferral: normalized.hasReferral,
+          sortBy: normalized.sortBy,
         }}
         isAuthenticated={Boolean(session?.userId)}
       />

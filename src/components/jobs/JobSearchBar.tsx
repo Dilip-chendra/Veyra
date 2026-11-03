@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { Search, MapPin, Briefcase, ChevronRight, X } from "lucide-react";
 
 export interface JobSearchBarProps {
@@ -15,6 +15,7 @@ export interface JobSearchBarProps {
     experienceLevel?: string;
     category?: string;
   }) => void;
+  onClear?: () => void;
 }
 
 export function JobSearchBar({
@@ -24,18 +25,36 @@ export function JobSearchBar({
   initialCategory = "",
   categories = [],
   onSearch,
+  onClear,
 }: JobSearchBarProps) {
   const [search, setSearch] = useState(initialSearch);
   const [location, setLocation] = useState(initialLocation);
   const [experienceLevel, setExperienceLevel] = useState(initialExperience);
   const [category, setCategory] = useState(initialCategory);
 
+  // Synchronize internal state whenever incoming props change (e.g. from sidebar, pills, reset, or back/forward)
+  useEffect(() => {
+    setSearch(initialSearch || "");
+  }, [initialSearch]);
+
+  useEffect(() => {
+    setLocation(initialLocation || "");
+  }, [initialLocation]);
+
+  useEffect(() => {
+    setExperienceLevel(initialExperience || "ALL");
+  }, [initialExperience]);
+
+  useEffect(() => {
+    setCategory(initialCategory || "");
+  }, [initialCategory]);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     onSearch({
       search: search.trim() || undefined,
       location: location.trim() || undefined,
-      experienceLevel: experienceLevel !== "ALL" ? experienceLevel : undefined,
+      experienceLevel: experienceLevel && experienceLevel !== "ALL" ? experienceLevel : undefined,
       category: category || undefined,
     });
   };
@@ -45,10 +64,24 @@ export function JobSearchBar({
     setLocation("");
     setExperienceLevel("ALL");
     setCategory("");
-    onSearch({});
+    if (onClear) {
+      onClear();
+    } else {
+      onSearch({
+        search: undefined,
+        location: undefined,
+        experienceLevel: undefined,
+        category: undefined,
+      });
+    }
   };
 
-  const hasActiveFilters = Boolean(search || location || (experienceLevel && experienceLevel !== "ALL") || category);
+  const hasActiveFilters = Boolean(
+    search.trim() ||
+    location.trim() ||
+    (experienceLevel && experienceLevel !== "ALL") ||
+    category
+  );
 
   return (
     <form
@@ -63,9 +96,18 @@ export function JobSearchBar({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Role, skills (e.g. SDE, Python, React)..."
+            placeholder="Role, skills (e.g. Full Stack, Python, SDE)..."
             className="w-full pl-10 pr-3.5 py-3 rounded-xl bg-slate-900/90 border border-white/10 text-white placeholder-slate-400 text-xs sm:text-sm focus:outline-none focus:border-indigo-500 transition-colors"
           />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch("")}
+              className="absolute right-3 p-1 rounded-full text-slate-500 hover:text-white"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
 
         {/* Location Input */}
@@ -75,9 +117,18 @@ export function JobSearchBar({
             type="text"
             value={location}
             onChange={(e) => setLocation(e.target.value)}
-            placeholder="Location (e.g. Bengaluru, Remote)..."
+            placeholder="Location (e.g. Hyderabad, Remote)..."
             className="w-full pl-10 pr-3.5 py-3 rounded-xl bg-slate-900/90 border border-white/10 text-white placeholder-slate-400 text-xs sm:text-sm focus:outline-none focus:border-indigo-500 transition-colors"
           />
+          {location && (
+            <button
+              type="button"
+              onClick={() => setLocation("")}
+              className="absolute right-3 p-1 rounded-full text-slate-500 hover:text-white"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
 
         {/* Experience Dropdown */}
@@ -88,11 +139,11 @@ export function JobSearchBar({
             className="w-full px-3 py-3 rounded-xl bg-slate-900/90 border border-white/10 text-white text-xs sm:text-sm focus:outline-none focus:border-indigo-500 transition-colors cursor-pointer appearance-none"
           >
             <option value="ALL">All Experience</option>
-            <option value="FRESHER">Fresher / 2025</option>
-            <option value="ZERO_TO_ONE">0 - 1 Years</option>
-            <option value="ONE_TO_THREE">1 - 3 Years</option>
-            <option value="THREE_TO_FIVE">3 - 5 Years</option>
-            <option value="ZERO_TO_FIVE">0 - 5 Years</option>
+            <option value="FRESHER">Fresher / 2025/2026 Batch</option>
+            <option value="ZERO_TO_ONE">0 – 1 Years</option>
+            <option value="ONE_TO_THREE">1 – 3 Years</option>
+            <option value="THREE_TO_FIVE">3 – 5 Years</option>
+            <option value="ZERO_TO_FIVE">0 – 5 Years</option>
             <option value="FIVE_PLUS">5+ Years</option>
           </select>
         </div>
@@ -128,7 +179,8 @@ export function JobSearchBar({
       {hasActiveFilters && (
         <div className="flex items-center justify-between px-2 pt-2.5 mt-1 border-t border-white/5 text-xs text-slate-400">
           <span className="flex items-center gap-1.5">
-            <span>Filtering opportunities</span>
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+            <span>Active search filters applied</span>
           </span>
           <button
             type="button"
@@ -136,7 +188,7 @@ export function JobSearchBar({
             className="text-indigo-400 hover:text-indigo-300 font-semibold flex items-center gap-1 transition-colors"
           >
             <X className="w-3.5 h-3.5" />
-            <span>Clear filters</span>
+            <span>Clear search filters</span>
           </button>
         </div>
       )}
