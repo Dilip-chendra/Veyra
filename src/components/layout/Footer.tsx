@@ -109,29 +109,31 @@ export const Footer: React.FC = () => {
             </ul>
           </div>
 
-          {/* Candidate Tracks */}
+          {/* Online Compilers & Sandbox */}
           <div className="space-y-3">
-            <div className="text-[11px] font-bold uppercase tracking-widest text-slate-300">Target Tracks</div>
+            <div className="text-[11px] font-bold uppercase tracking-widest text-slate-300">Online Compilers</div>
             <ul className="space-y-2">
-              <li><Link href="/interview-readiness-checklist" className="text-indigo-300 hover:text-white font-medium transition-colors">Readiness Checklist Tool</Link></li>
-              <li><Link href="/ai-interview-for-students" className="hover:text-white transition-colors">For Students &amp; Freshers</Link></li>
-              <li><Link href="/ai-interview-for-developers" className="hover:text-white transition-colors">For Software Developers</Link></li>
-              <li><Link href="/ai-interview-for-ai-ml-engineers" className="hover:text-white transition-colors">For AI &amp; ML Engineers</Link></li>
-              <li><Link href="/coding-interview" className="hover:text-white transition-colors">Coding Interviews</Link></li>
-              <li><Link href="/system-design-interview" className="hover:text-white transition-colors">System Design Interviews</Link></li>
+              <li><Link href="/tools" className="text-emerald-400 hover:text-white font-medium transition-colors">Developer Tools Hub</Link></li>
+              <li><Link href="/tools/online-java-compiler" className="hover:text-white transition-colors">Java 22 Compiler</Link></li>
+              <li><Link href="/tools/online-python-compiler" className="hover:text-white transition-colors">Python 3 Compiler</Link></li>
+              <li><Link href="/tools/online-c-compiler" className="hover:text-white transition-colors">C (GCC 13.2) Compiler</Link></li>
+              <li><Link href="/tools/online-cpp-compiler" className="hover:text-white transition-colors">C++20 Compiler</Link></li>
+              <li><Link href="/tools/online-javascript-compiler" className="hover:text-white transition-colors">JavaScript Runner</Link></li>
+              <li><Link href="/coding" className="text-indigo-300 hover:text-white font-medium transition-colors">Live Coding Arena</Link></li>
             </ul>
           </div>
 
-          {/* Insights & Blog */}
+          {/* Insights & Interview Prep */}
           <div className="space-y-3">
-            <div className="text-[11px] font-bold uppercase tracking-widest text-slate-300">Insights &amp; Blog</div>
+            <div className="text-[11px] font-bold uppercase tracking-widest text-slate-300">Interview Guides</div>
             <ul className="space-y-2">
               <li><Link href="/blog" className="text-indigo-300 hover:text-white font-medium transition-colors">Engineering Blog</Link></li>
-              <li><Link href="/blog/what-is-an-ai-interview" className="hover:text-white transition-colors">What is an AI Interview</Link></li>
-              <li><Link href="/blog/ai-interview-vs-mock-interview" className="hover:text-white transition-colors">AI vs Human Mock</Link></li>
-              <li><Link href="/blog/how-to-prepare-for-an-ai-ml-interview" className="hover:text-white transition-colors">AI/ML Prep Guide</Link></li>
-              <li><Link href="/blog/ai-interview-questions" className="hover:text-white transition-colors">Top 25 AI Questions</Link></li>
-              <li><Link href="/blog/common-ai-interview-mistakes" className="hover:text-white transition-colors">10 Common Mistakes</Link></li>
+              <li><Link href="/blog/java-interview-questions" className="hover:text-white transition-colors">Java Interview Q&amp;A</Link></li>
+              <li><Link href="/blog/python-interview-questions" className="hover:text-white transition-colors">Python Interview Q&amp;A</Link></li>
+              <li><Link href="/blog/javascript-interview-questions" className="hover:text-white transition-colors">JavaScript Interview Q&amp;A</Link></li>
+              <li><Link href="/blog/sql-interview-questions" className="hover:text-white transition-colors">SQL &amp; DB Questions</Link></li>
+              <li><Link href="/interview-readiness-checklist" className="text-amber-300 hover:text-white font-medium transition-colors">Readiness Checklist</Link></li>
+              <li><Link href="/coding-interview" className="hover:text-white transition-colors">Coding Interviews</Link></li>
             </ul>
           </div>
 

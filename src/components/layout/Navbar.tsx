@@ -25,6 +25,7 @@ import {
   Gift,
   ChevronDown,
   Mail,
+  Terminal,
 } from "lucide-react";
 import { UserSession } from "@/types";
 import { BrandLogo } from "@/components/ui/BrandLogo";
@@ -125,6 +126,7 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
   const prepLinks = [
     { href: "/sessions", label: "Mock Sessions", desc: "Past & active interview sessions", icon: History },
     { href: "/coding", label: "Live Coding IDE", desc: "Algorithms & data structures", icon: Code },
+    { href: "/tools", label: "Online Compilers", desc: "Fast browser sandbox (Java, C, Python, JS, C++)", icon: Terminal },
     { href: "/system-design", label: "System Design", desc: "Interactive architectural whiteboard", icon: Layers },
     { href: "/panel", label: "Interview Panel", desc: "Behavioral & HR rounds", icon: Users },
     { href: "/progress", label: "Readiness Tracker", desc: "Skill benchmark radar", icon: TrendingUp },
@@ -361,6 +363,9 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
               <Link href="/coding-interview" className="hover:text-white transition-colors whitespace-nowrap hidden xl:inline-block">
                 Coding
               </Link>
+              <Link href="/tools" className="hover:text-white transition-colors whitespace-nowrap hidden lg:inline-block">
+                Compilers
+              </Link>
               <Link href="/system-design-interview" className="hover:text-white transition-colors whitespace-nowrap hidden 2xl:inline-block">
                 System Design
               </Link>
@@ -568,6 +573,10 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
               <Link href="/ai-interview-practice" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-200 hover:bg-slate-800 rounded-lg">Interview Practice</Link>
               <Link href="/technical-ai-interview" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-200 hover:bg-slate-800 rounded-lg">Technical Interview</Link>
               <Link href="/coding-interview" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-200 hover:bg-slate-800 rounded-lg">Coding Interview</Link>
+              <Link href="/tools" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-cyan-300 font-medium hover:bg-slate-800 rounded-lg flex items-center justify-between">
+                <span>Online Compilers</span>
+                <span className="px-1.5 py-0.5 text-[9px] bg-cyan-500/20 text-cyan-300 rounded font-mono font-bold tracking-wider">NEW</span>
+              </Link>
               <Link href="/system-design-interview" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-200 hover:bg-slate-800 rounded-lg">System Design Interview</Link>
               <Link href="/pricing" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-200 hover:bg-slate-800 rounded-lg">Pricing</Link>
               <Link href="/blog" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 rounded-lg">Blog</Link>

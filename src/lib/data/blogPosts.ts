@@ -1035,4 +1035,712 @@ Experience the future of interview preparation firsthand with [Veyrai's Autonomo
       "how-ai-interviewers-evaluate-candidates",
     ],
   },
+  {
+    slug: "java-interview-questions",
+    title: "Java Interview Questions & Answers: Core Concepts, Concurrency & JVM Internals",
+    metaTitle: "Java Interview Questions & Answers (Core, JVM & Concurrency) | Veyrai",
+    description: "Master the top Java interview questions asked by product MNCs and startups. In-depth explanations, code snippets, memory model, HashMap internals, and follow-ups.",
+    category: "Technical",
+    readTime: "14 min read",
+    publishedDate: "2026-04-02",
+    author: {
+      name: "Marcus Vance",
+      role: "Engineering Director",
+      avatar: "/personas/marcus-vance.png",
+    },
+    keywords: [
+      "Java interview questions",
+      "core Java interview questions",
+      "Java concurrency interview",
+      "JVM internals interview",
+      "Java HashMap interview questions",
+      "online Java compiler",
+    ],
+    excerpt: "From HashMap collision treeification to JVM garbage collection and virtual threads, master the technical Java interview questions evaluated by senior hiring panels.",
+    tableOfContents: [
+      { id: "jvm-memory-model", title: "1. The Java Memory Model & JVM Architecture" },
+      { id: "hashmap-internals", title: "2. Deep Dive: HashMap Internals & Collision Resolution" },
+      { id: "concurrency-and-threads", title: "3. Concurrency: Synchronized, Volatile & Virtual Threads" },
+      { id: "lru-cache-implementation", title: "4. Coding Problem: LRU Cache in Modern Java" },
+      { id: "garbage-collection-tuning", title: "5. Garbage Collection Algorithms (G1 vs ZGC)" },
+      { id: "practice-java-with-ai", title: "6. How to Test and Defend Your Java Code on Veyrai" },
+    ],
+    content: `
+Java remains the dominant enterprise language across financial institutions, high-scale distributed backends, and cloud microservices. In senior and mid-level engineering interviews, interviewers rarely test basic syntax like 'for loops' or 'if statements'. Instead, they probe **JVM memory layout, concurrency primitives, data structure internals, and lock-free algorithmic design**.
+
+Below is a curated set of deep-dive questions, code implementations, time/space complexity analyses, and follow-up probes frequently asked in top tech company interview loops.
+
+---
+
+### 1. The Java Memory Model & JVM Architecture
+
+#### Q1: "Explain how memory is partitioned in the JVM, and what leads to an OutOfMemoryError vs a StackOverflowError."
+
+**The Comprehensive Answer**:
+The JVM divides runtime data areas into thread-isolated areas and heap-shared areas:
+
+1. **Thread-Specific Areas (Created per thread, freed on thread termination)**:
+   - **JVM Stack**: Stores stack frames for each method call. A frame contains local variables, operand stacks, and method return references.
+   - **Program Counter (PC) Register**: Points to the JVM bytecode instruction currently being executed.
+   - **Native Method Stack**: For C/C++ JNI (Java Native Interface) invocations.
+2. **Shared Areas (Accessible across all application threads)**:
+   - **Heap**: Stores all instantiated objects, arrays, and their instance fields. Managed by the Garbage Collector. Divided into Young Generation (Eden, Survivor spaces S0 and S1) and Old (Tenured) Generation.
+   - **Metaspace (Java 8+)**: Replaced PermGen. Allocated from off-heap native memory to store class metadata, method bytecode, runtime constant pools, and static variables.
+
+**Failure Modes**:
+- **StackOverflowError**: Occurs when thread execution consumes more stack depth than configured (e.g. infinite recursion without a base case). Configured via \`-Xss\`.
+- **OutOfMemoryError (OOM)**:
+  - \`java.lang.OutOfMemoryError: Java heap space\`: Objects on the heap can no longer be collected by GC to satisfy new allocations (configured via \`-Xmx\`).
+  - \`java.lang.OutOfMemoryError: Metaspace\`: Dynamic class loading (e.g., CGLIB, excessive reflection, leaky class loaders) fills native metaspace memory.
+
+---
+
+### 2. Deep Dive: HashMap Internals & Collision Resolution
+
+#### Q2: "How does Java's \`java.util.HashMap\` work internally under high load, and why was it updated in Java 8?"
+
+**The Comprehensive Answer**:
+In Java, a \`HashMap\` is fundamentally an array of hash buckets (nodes). When you call \`map.put(key, value)\`:
+1. **Hash Computation**: Java computes \`hash = key.hashCode() ^ (key.hashCode() >>> 16)\`. This XOR bit-shift spreads higher bits into lower bits to reduce collisions against power-of-two table sizes.
+2. **Bucket Indexing**: The bucket index is calculated via bitwise AND: \`index = (table.length - 1) & hash\`.
+3. **Collision Handling**:
+   - Prior to Java 8, hash collisions were stored exclusively as a singly linked list. Under adversarial inputs or poor hash distributions, looking up a key degraded from $O(1)$ to $O(N)$.
+   - In Java 8+, once a single bucket's collision chain reaches **TREEIFY_THRESHOLD = 8** AND the overall table capacity is at least **64**, the bucket transforms from a linked list into a self-balancing **Red-Black Tree** (\`TreeNode\`).
+   - If removals or resizing cause the tree node count to drop to **UNTREEIFY_THRESHOLD = 6**, the tree is converted back into a linked list.
+4. **Time Complexity**:
+   - Average Case: $O(1)$ for \`get()\` and \`put()\`.
+   - Worst Case (All keys in one bucket): $O(\\log N)$ due to the Red-Black tree structure.
+
+---
+
+### 3. Concurrency: Synchronized, Volatile & Virtual Threads
+
+#### Q3: "What is the difference between \`volatile\`, \`synchronized\`, and Java 21's Virtual Threads?"
+
+| Feature | \`volatile\` | \`synchronized\` | Virtual Threads (Project Loom) |
+| :--- | :--- | :--- | :--- |
+| **Mechanism** | Memory barrier instruction (CPU cache flush) | Monitor lock on object header | M:N user-mode thread scheduling |
+| **Atomicity** | Guarantees visibility, NOT atomicity (e.g., \`count++\` is unsafe) | Guarantees mutual exclusion AND visibility | Lightweight threads managed by JVM runtime |
+| **Blocking Overhead** | Zero locking overhead; non-blocking | Thread descheduled by OS kernel | Thread unmounts from carrier thread on blocking I/O |
+| **Use Case** | Status flags, single-writer state indicators | Atomic multi-step invariants | High-concurrency network servers ($100k+$ concurrent connections) |
+
+**Virtual Threads Key Insight**:
+In Java 21+, virtual threads do not map 1:1 to OS kernel threads. When a virtual thread performs blocking I/O (like a database query or HTTP call), the JVM unmounts the virtual thread from its underlying OS carrier thread (\`ForkJoinPool\`), freeing the OS thread to execute other tasks.
+
+---
+
+### 4. Coding Problem: LRU Cache in Modern Java
+
+A classic FAANG/Tier-1 interview challenge. Below is a production-grade LRU Cache using a Doubly Linked List and a HashMap:
+
+\`\`\`java
+import java.util.HashMap;
+import java.util.Map;
+
+public class Main {
+    static class Node {
+        int key;
+        int value;
+        Node prev;
+        Node next;
+        Node(int k, int v) { this.key = k; this.value = v; }
+    }
+
+    private final int capacity;
+    private final Map<Integer, Node> map;
+    private final Node head;
+    private final Node tail;
+
+    public Main(int capacity) {
+        this.capacity = capacity;
+        this.map = new HashMap<>();
+        this.head = new Node(0, 0);
+        this.tail = new Node(0, 0);
+        head.next = tail;
+        tail.prev = head;
+    }
+
+    private void remove(Node node) {
+        node.prev.next = node.next;
+        node.next.prev = node.prev;
+    }
+
+    private void insertToHead(Node node) {
+        node.next = head.next;
+        node.next.prev = node;
+        node.prev = head;
+        head.next = node;
+    }
+
+    public int get(int key) {
+        if (!map.containsKey(key)) return -1;
+        Node node = map.get(key);
+        remove(node);
+        insertToHead(node);
+        return node.value;
+    }
+
+    public void put(int key, int value) {
+        if (map.containsKey(key)) {
+            remove(map.get(key));
+        }
+        if (map.size() >= capacity) {
+            // Evict least recently used (node before tail)
+            Node lru = tail.prev;
+            remove(lru);
+            map.remove(lru.key);
+        }
+        Node newNode = new Node(key, value);
+        insertToHead(newNode);
+        map.put(key, newNode);
+    }
+
+    public static void main(String[] args) {
+        Main lru = new Main(2);
+        lru.put(1, 100);
+        lru.put(2, 200);
+        System.out.println("Get 1: " + lru.get(1)); // returns 100, moves 1 to head
+        lru.put(3, 300); // evicts key 2
+        System.out.println("Get 2 (evicted): " + lru.get(2)); // returns -1
+        System.out.println("Get 3: " + lru.get(3)); // returns 300
+    }
+}
+\`\`\`
+
+- **Time Complexity**: $O(1)$ for both \`get()\` and \`put()\` operations.
+- **Space Complexity**: $O(C)$ where $C$ is the maximum cache capacity.
+
+You can test and run this exact Java implementation directly in our [Online Java Compiler](/tools/online-java-compiler).
+
+---
+
+### 5. Garbage Collection Algorithms (G1 vs ZGC)
+
+In modern enterprise deployments:
+- **G1 (Garbage-First)**: Divides the heap into equal-sized regional blocks (1MB to 32MB). Collects regions with the lowest live data first to maximize throughput while respecting user-configured pause-time goals (\`-XX:MaxGCPauseMillis\`).
+- **ZGC (Z Garbage Collector)**: A concurrent, low-latency collector designed for multi-gigabyte/terabyte heaps. Performs almost all phases concurrently with application threads using colored pointers and load barriers, keeping pause times **under 1 millisecond**.
+
+---
+
+### 6. How to Test and Defend Your Java Code on Veyrai
+
+Memorizing code answers is only step one. When interviewing at top companies, interviewers will ask:
+- *"What happens if multiple threads invoke \`put()\` concurrently on this LRU cache?"*
+- *"How does your lock granularity affect read throughput?"*
+- *"How would you replace the HashMap with a ConcurrentHashMap and Striped Locks?"*
+
+Practice verbalizing these trade-offs in [Veyrai's AI Technical Interview](/technical-ai-interview). You will receive real-time voice feedback on your reasoning, acoustic clarity, and architectural depth.
+    `,
+    relatedSlugs: [
+      "what-is-an-ai-interview",
+      "how-to-practice-technical-interviews-with-ai",
+      "ai-interview-questions",
+    ],
+  },
+  {
+    slug: "python-interview-questions",
+    title: "Python Interview Questions & Answers: GIL, Asyncio, Decorators & Algorithmic Design",
+    metaTitle: "Python Interview Questions & Answers (GIL, Asyncio & Algorithms) | Veyrai",
+    description: "Comprehensive Python interview questions for backend and AI/ML engineers. Understand the GIL, decorators, asyncio event loops, generators, and complexity analysis.",
+    category: "Technical",
+    readTime: "13 min read",
+    publishedDate: "2026-04-02",
+    author: {
+      name: "Marcus Vance",
+      role: "Engineering Director",
+      avatar: "/personas/marcus-vance.png",
+    },
+    keywords: [
+      "Python interview questions",
+      "Python coding interview",
+      "Python GIL interview questions",
+      "asyncio interview questions",
+      "Python decorators interview",
+      "online Python compiler",
+    ],
+    excerpt: "Explore deep Python mechanics: the Global Interpreter Lock, asyncio co-routines, memory interning, decorators, and high-performance heap algorithms.",
+    tableOfContents: [
+      { id: "gil-and-threading", title: "1. The Global Interpreter Lock (GIL) & Concurrency" },
+      { id: "asyncio-event-loop", title: "2. Asyncio Co-routines vs. OS Threads" },
+      { id: "python-memory-model", title: "3. Memory Management: Reference Counting & Cyclic GC" },
+      { id: "decorators-and-closures", title: "4. Closures & Production-Grade Decorators" },
+      { id: "top-k-frequent-problem", title: "5. Algorithmic Challenge: Top K Frequent Elements" },
+      { id: "practice-python-with-ai", title: "6. Practice and Defend Python Code on Veyrai" },
+    ],
+    content: `
+Python is the undisputed lingua franca of machine learning, data engineering, and rapid API prototyping. However, senior engineering interviews at top tier tech firms frequently test whether candidates understand **what happens beneath Python's dynamic abstractions**.
+
+Here is a comprehensive breakdown of essential Python interview questions, mechanical explanations, and verified algorithmic patterns.
+
+---
+
+### 1. The Global Interpreter Lock (GIL) & Concurrency
+
+#### Q1: "What is the Global Interpreter Lock (GIL) in CPython, and how do you design scalable applications around it?"
+
+**The Comprehensive Answer**:
+The **GIL** is a mutual-exclusion lock used by the default CPython interpreter implementation to prevent multiple native OS threads from executing Python bytecode simultaneously.
+
+**Why does the GIL exist?**
+CPython's memory management relies heavily on **reference counting**. Every Python object maintains an internal counter of how many references point to it. Without the GIL, concurrent threads modifying object references would trigger race conditions, causing memory leaks or premature deallocations.
+
+**Implications for Developers**:
+- **CPU-Bound Workloads** (e.g., matrix multiplication, image processing, cryptography): Python multi-threading does **not** speed up execution across multiple CPU cores because threads fight over the single GIL. Solution: Use the \`multiprocessing\` module, offload computation to C/C++/Rust extensions (like NumPy, which releases the GIL during heavy numerical routines), or use process-based worker pools (Celery, Ray).
+- **I/O-Bound Workloads** (e.g., querying databases, fetching HTTP endpoints, disk access): Python threads release the GIL whenever they wait on network sockets or disk I/O. Therefore, \`asyncio\` or \`threading\` works exceptionally well for concurrent web services.
+
+---
+
+### 2. Asyncio Co-routines vs. OS Threads
+
+#### Q2: "How does Python's \`asyncio\` work without OS threads, and when should you choose it over multiprocessing?"
+
+**The Comprehensive Answer**:
+\`asyncio\` implements **cooperative multitasking** driven by a single-threaded **Event Loop**:
+
+1. When you define an \`async def\` function, Python returns a **co-routine object**.
+2. When the co-routine executes \`await async_operation()\`, it yields control back to the event loop.
+3. The event loop registers the underlying socket with the OS kernel (via \`epoll\` on Linux, \`kqueue\` on macOS, or \`IOCP\` on Windows).
+4. While the socket waits for data, the event loop runs other tasks on the same CPU thread. When data arrives, the OS notifies the loop, which resumes the waiting co-routine.
+
+**Comparison**:
+- **Asyncio**: Millions of lightweight concurrent tasks with minimal memory footprint (~2KB per task). Best for high-concurrency microservices, WebSocket gateways, and bot runners.
+- **Multiprocessing**: Spawns separate OS processes with independent memory spaces and separate Python interpreters. Best for parallel CPU-intensive calculations.
+
+---
+
+### 3. Memory Management: Reference Counting & Cyclic GC
+
+#### Q3: "How does Python garbage collection work, and how does it detect circular references?"
+
+**The Comprehensive Answer**:
+Python uses a two-tier memory reclamation strategy:
+1. **Primary Mechanism: Reference Counting**: Every object contains an \`ob_refcnt\` field in its \`PyObject\` struct. When an object is assigned or passed to a function, its counter increments; when references leave scope, it decrements. When \`ob_refcnt == 0\`, memory is deallocated immediately.
+2. **Secondary Mechanism: Generational Garbage Collector**: Reference counting fails when two objects reference each other (\`a.next = b; b.prev = a\`). Even if the variables \`a\` and \`b\` are deleted, their internal counters remain at 1, causing a memory leak.
+   - Python's GC runs periodically, categorizing objects into three **generations (Gen 0, Gen 1, Gen 2)** based on survival age.
+   - It tracks container objects (lists, dictionaries, classes) and builds a directed reference graph, subtracting internal pointer counts. Objects with no external pointers entering the cycle are identified and collected.
+
+---
+
+### 4. Closures & Production-Grade Decorators
+
+#### Q4: "Write a production-ready retry decorator with exponential backoff and explain how it preserves metadata."
+
+\`\`\`python
+import time
+import functools
+
+def retry_with_backoff(max_retries=3, initial_delay=0.1, backoff_factor=2.0):
+    def decorator(func):
+        @functools.wraps(func)  # Crucial: Preserves __name__, __doc__, and type hints
+        def wrapper(*args, **kwargs):
+            delay = initial_delay
+            last_exception = None
+            
+            for attempt in range(1, max_retries + 1):
+                try:
+                    return func(*args, **kwargs)
+                except Exception as err:
+                    last_exception = err
+                    if attempt == max_retries:
+                        raise last_exception
+                    time.sleep(delay)
+                    delay *= backoff_factor
+            return None
+        return wrapper
+    return decorator
+
+@retry_with_backoff(max_retries=3)
+def fetch_user_data(user_id):
+    """Fetches user record from internal microservice."""
+    return f"User Record: {user_id}"
+
+print("Function Name:", fetch_user_data.__name__)
+print("Documentation:", fetch_user_data.__doc__)
+print("Execution:    ", fetch_user_data(101))
+\`\`\`
+
+**Why \`functools.wraps\` matters**: Without it, the decorated function's \`__name__\` and \`__doc__\` become \`"wrapper"\`, breaking logging systems, documentation generators, and debugging tools.
+
+---
+
+### 5. Algorithmic Challenge: Top K Frequent Elements
+
+One of the most frequently asked Python algorithmic questions at tier-1 technology companies.
+
+\`\`\`python
+import heapq
+from collections import Counter
+
+def top_k_frequent(nums: list[int], k: int) -> list[int]:
+    # Step 1: Compute frequencies in O(N) time
+    count = Counter(nums)
+    
+    # Step 2: Maintain a min-heap of size K in O(N log K) time
+    # Heap elements are tuples: (frequency, num)
+    min_heap = []
+    
+    for num, freq in count.items():
+        heapq.heappush(min_heap, (freq, num))
+        if len(min_heap) > k:
+            heapq.heappop(min_heap)
+            
+    # Step 3: Extract the top K elements
+    return [num for freq, num in min_heap]
+
+test_data = [1, 1, 1, 2, 2, 3, 4, 4, 4, 4, 5]
+k = 2
+result = top_k_frequent(test_data, k)
+print("Input Array: ", test_data)
+print(f"Top {k} Elements:", result)
+\`\`\`
+
+- **Time Complexity**: $O(N \\log K)$ using a min-heap, which is significantly faster than sorting all unique keys in $O(U \\log U)$ when $K \\ll N$.
+- **Space Complexity**: $O(N)$ for the frequency map and $O(K)$ for the heap.
+
+Try running and experimenting with this code directly in the [Online Python Compiler](/tools/online-python-compiler).
+
+---
+
+### 6. Practice and Defend Python Code on Veyrai
+
+In a senior coding interview, the interviewer won't stop once your code compiles. They will probe:
+- *"Why did you choose a min-heap over Quickselect or Bucket Sort?"*
+- *"What happens if this input stream is infinite and cannot fit in RAM?"*
+- *"How does Python's \`heapq\` handle tie-breaking when two elements have the same frequency?"*
+
+Sharpen your ability to defend these answers verbally with [Veyrai's AI Interviewer for Developers](/ai-interview-for-developers).
+    `,
+    relatedSlugs: [
+      "what-is-an-ai-interview",
+      "how-to-practice-technical-interviews-with-ai",
+      "ai-interview-questions",
+    ],
+  },
+  {
+    slug: "javascript-interview-questions",
+    title: "JavaScript Interview Questions & Answers: Event Loop, Closures & Modern ES2026",
+    metaTitle: "JavaScript Interview Questions & Answers (Event Loop & Closures) | Veyrai",
+    description: "Essential JavaScript interview questions for frontend and full-stack developers. Event loop phases, microtask queue, prototypes, async patterns, and code challenges.",
+    category: "Technical",
+    readTime: "13 min read",
+    publishedDate: "2026-04-02",
+    author: {
+      name: "Elena Rostova",
+      role: "Principal Systems Architect",
+      avatar: "/personas/elena-rostova.png",
+    },
+    keywords: [
+      "JavaScript interview questions",
+      "JS interview questions",
+      "Event Loop interview questions",
+      "closures JavaScript interview",
+      "Promise interview questions",
+      "online JavaScript compiler",
+    ],
+    excerpt: "Master the V8 Event Loop, microtasks vs macrotasks, prototypal inheritance, memory leaks, and debounce/throttle implementations for frontend technical screenings.",
+    tableOfContents: [
+      { id: "event-loop-architecture", title: "1. The V8 Event Loop & Execution Architecture" },
+      { id: "closures-and-scope", title: "2. Closures, Lexical Environment & Memory Leaks" },
+      { id: "prototypes-vs-classes", title: "3. Prototypal Inheritance vs. ES6 Classes" },
+      { id: "debounce-throttle-coding", title: "4. Coding Problem: Debounce and Throttle Implementation" },
+      { id: "promises-and-concurrency", title: "5. Promise Combinators: all, allSettled, race & any" },
+      { id: "practice-javascript-with-ai", title: "6. Test and Defend Your Code on Veyrai" },
+    ],
+    content: `
+Modern frontend and full-stack engineering interviews demand far more than copying React hooks. Elite engineering organizations evaluate candidates on their foundational mastery of **JavaScript's single-threaded runtime mechanics, event loop execution order, asynchronous coordination, and DOM memory lifecycle**.
+
+Below is a detailed technical guide to the most important JavaScript interview concepts with executable code implementations.
+
+---
+
+### 1. The V8 Event Loop & Execution Architecture
+
+#### Q1: "What is the exact execution order of synchronous code, microtasks, and macrotasks in the V8 runtime?"
+
+**The Comprehensive Answer**:
+JavaScript is single-threaded, but the host environment (browser or Node.js) provides web APIs and I/O worker threads. Execution proceeds in cycles:
+
+1. **Call Stack**: Executes synchronous JavaScript instructions one by one until empty.
+2. **Microtask Queue (High Priority)**:
+   - Includes: \`Promise.then()\`, \`catch()\`, \`finally()\`, \`queueMicrotask()\`, and Node's \`process.nextTick()\`.
+   - **Crucial Rule**: The engine completely drains the entire microtask queue before yielding to any macrotask or browser rendering step. If microtasks enqueue additional microtasks, the event loop remains locked.
+3. **Rendering Opportunities (Browser only)**: Style calculations, layout, and repaint steps occur after the microtask queue is drained.
+4. **Macrotask Queue (Task Queue)**:
+   - Includes: \`setTimeout()\`, \`setInterval()\`, \`setImmediate()\` (Node), UI events, and network I/O callbacks.
+   - The event loop takes **one** macrotask from the queue, executes it on the call stack, and immediately checks the microtask queue again.
+
+**Classic Interview Puzzle**:
+\`\`\`javascript
+console.log("1");
+setTimeout(() => console.log("2"), 0);
+Promise.resolve().then(() => console.log("3"));
+queueMicrotask(() => console.log("4"));
+console.log("5");
+\`\`\`
+**Output**: \`1, 5, 3, 4, 2\`. Synchronous (\`1, 5\`) runs first, followed by drained microtasks (\`3, 4\`), followed by the scheduled macrotask (\`2\`).
+
+---
+
+### 2. Closures, Lexical Environment & Memory Leaks
+
+#### Q2: "What is a closure, and how can careless closures cause memory leaks in single-page applications?"
+
+**The Comprehensive Answer**:
+A **closure** is the combination of a function bundled together with references to its surrounding lexical state (\`LexicalEnvironment\`). A closure gives an inner function access to an outer function's scope even after the outer function has finished executing.
+
+**Memory Leak Mechanism**:
+A closure retains references to variables in its outer scope. If an inner function is retained globally (e.g., registered as a window event listener, attached to a long-lived singleton, or passed to a recurring \`setInterval\`), every variable captured in that lexical environment is retained on the heap and cannot be collected by the garbage collector.
+
+---
+
+### 3. Prototypal Inheritance vs. ES6 Classes
+
+#### Q3: "Is the \`class\` keyword in JavaScript true object-oriented inheritance, or syntactic sugar?"
+
+**The Comprehensive Answer**:
+It is primarily **syntactic sugar over prototypal inheritance**. In classical OOP languages like Java or C++, classes are blueprints that instantiate distinct memory layouts. In JavaScript:
+- Objects inherit directly from other objects via an internal hidden link called \`[[Prototype]]\` (accessible via \`Object.getPrototypeOf(obj)\` or \`__proto__\`).
+- When a property is queried on an object, the V8 engine looks at the object's own properties. If not found, it walks up the prototype chain until it finds the property or reaches \`null\`.
+- Under the hood, \`class Dog extends Animal\` assigns \`Dog.prototype.__proto__ = Animal.prototype\`.
+
+---
+
+### 4. Coding Problem: Debounce and Throttle Implementation
+
+A mandatory coding exercise across frontend engineering interview loops:
+
+\`\`\`javascript
+/**
+ * Debounce: Delays execution until 'delayMs' has elapsed since the last invocation.
+ * Useful for: Auto-saving, search autocomplete suggestions.
+ */
+function debounce(func, delayMs) {
+  let timerId = null;
+
+  return function (...args) {
+    const context = this;
+    if (timerId) clearTimeout(timerId);
+
+    timerId = setTimeout(() => {
+      func.apply(context, args);
+      timerId = null;
+    }, delayMs);
+  };
+}
+
+/**
+ * Throttle: Guarantees execution at most once every 'limitMs'.
+ * Useful for: Infinite scrolling, window resizing, game loops.
+ */
+function throttle(func, limitMs) {
+  let inThrottle = false;
+
+  return function (...args) {
+    const context = this;
+    if (!inThrottle) {
+      func.apply(context, args);
+      inThrottle = true;
+      setTimeout(() => {
+        inThrottle = false;
+      }, limitMs);
+    }
+  };
+}
+
+// Verification simulation
+const logSearch = (query) => console.log("Search dispatched for:", query);
+const debouncedSearch = debounce(logSearch, 300);
+
+console.log("Simulating rapid keystrokes...");
+debouncedSearch("Re");
+debouncedSearch("React");
+debouncedSearch("React 19"); // Only this final invocation will execute after 300ms
+\`\`\`
+
+- **Time Complexity**: $O(1)$ overhead per call.
+- **Space Complexity**: $O(1)$ memory closure footprint.
+
+Test this debounce implementation in our [Online JavaScript Compiler](/tools/online-javascript-compiler).
+
+---
+
+### 5. Promise Combinators: all, allSettled, race & any
+
+| Method | Resolution Trigger | Rejection Trigger | Common Production Use Case |
+| :--- | :--- | :--- | :--- |
+| \`Promise.all()\` | All promises resolve | **First** promise rejects (fail-fast) | Dependent concurrent data fetches |
+| \`Promise.allSettled()\` | All promises settle (resolve OR reject) | Never rejects | Independent batch tasks, analytics reporting |
+| \`Promise.race()\` | **First** promise to settle (resolve OR reject) | **First** promise to settle | Setting API timeouts on network requests |
+| \`Promise.any()\` | **First** promise to resolve successfully | Rejects if **all** promises fail (\`AggregateError\`) | Fallback mirror downloads, redundant CDN pings |
+
+---
+
+### 6. Test and Defend Your Code on Veyrai
+
+Top technology companies assess whether you can design accessible, robust web applications under real pressure. Prepare by testing your algorithms in our [Online JavaScript Compiler](/tools/online-javascript-compiler), and then practice answering real-time interviewer inquiries out loud in [Veyrai's Voice AI Interviewer](/ai-interview).
+    `,
+    relatedSlugs: [
+      "what-is-an-ai-interview",
+      "how-to-practice-technical-interviews-with-ai",
+      "ai-interview-questions",
+    ],
+  },
+  {
+    slug: "sql-interview-questions",
+    title: "SQL & Database Interview Questions: Indexing, ACID Transactions & Query Optimization",
+    metaTitle: "SQL Interview Questions & Query Optimization | Veyrai Guide",
+    description: "Top SQL and relational database interview questions. Master B-Tree indexes, ACID isolation levels, window functions, CTEs, and query optimization.",
+    category: "Technical",
+    readTime: "12 min read",
+    publishedDate: "2026-04-02",
+    author: {
+      name: "Elena Rostova",
+      role: "Principal Systems Architect",
+      avatar: "/personas/elena-rostova.png",
+    },
+    keywords: [
+      "SQL interview questions",
+      "database interview questions",
+      "SQL indexing interview",
+      "ACID transaction isolation",
+      "SQL query optimization",
+      "PostgreSQL interview",
+    ],
+    excerpt: "Demystify database performance: B-Tree index traversal, composite index ordering, ACID isolation levels, window functions, and query explain plan optimization.",
+    tableOfContents: [
+      { id: "indexing-mechanics", title: "1. B-Tree Indexes & Composite Index Rules" },
+      { id: "acid-isolation-levels", title: "2. ACID Transactions & Concurrency Anomalies" },
+      { id: "window-functions", title: "3. Complex Query Writing: Advanced Window Functions" },
+      { id: "ctes-and-recursive-queries", title: "4. Common Table Expressions (CTEs) & Recursive Hierarchies" },
+      { id: "query-plan-optimization", title: "5. How to Read and Optimize EXPLAIN ANALYZE" },
+      { id: "practice-database-design", title: "6. Practice System Design & SQL on Veyrai" },
+    ],
+    content: `
+Every production application depends on reliable data persistence. Regardless of whether you are interviewing for a Backend Engineer, Full-Stack Developer, or Data Science role, senior interviewers will test your understanding of **database indexes, transaction isolation levels, window aggregations, and query optimization**.
+
+Below are the most critical SQL and relational database interview questions asked in top technology engineering loops.
+
+---
+
+### 1. B-Tree Indexes & Composite Index Rules
+
+#### Q1: "How does a B-Tree index work under the hood, and why does column ordering matter in composite indexes?"
+
+**The Comprehensive Answer**:
+A **B-Tree (Balanced Tree)** is a multi-way self-balancing search tree optimized for systems that read and write large blocks of memory. Unlike binary trees, each B-Tree node can contain hundreds of keys and child pointers, keeping tree depth shallow (typically 3 to 4 levels even for millions of rows), which minimizes disk I/O.
+
+**The Leftmost Prefix Rule for Composite Indexes**:
+Suppose you create a composite index on \`(tenant_id, status, created_at)\`:
+- **Query 1**: \`WHERE tenant_id = 42 AND status = 'ACTIVE'\` -> **Index Used (Optimal)**.
+- **Query 2**: \`WHERE tenant_id = 42\` -> **Index Used**.
+- **Query 3**: \`WHERE status = 'ACTIVE'\` -> **Index NOT Used (Full Table Scan)**. Because the index is sorted primarily by \`tenant_id\`, searching by \`status\` alone is like trying to find people named "John" in a phonebook organized alphabetically by last name.
+
+**Covering Index**: An index that contains all columns requested in the query's \`SELECT\` and \`WHERE\` clauses. The database engine satisfies the query entirely from index leaf nodes without fetching the underlying table heap pages (Index-Only Scan).
+
+---
+
+### 2. ACID Transactions & Concurrency Anomalies
+
+#### Q2: "Explain the four standard SQL Transaction Isolation Levels and the anomalies they prevent."
+
+| Isolation Level | Dirty Read | Non-Repeatable Read | Phantom Read | Serialization Anomaly |
+| :--- | :---: | :---: | :---: | :---: |
+| **Read Uncommitted** | Possible | Possible | Possible | Possible |
+| **Read Committed** (Default in PostgreSQL) | **Prevented** | Possible | Possible | Possible |
+| **Repeatable Read** | **Prevented** | **Prevented** | **Prevented** (in Postgres MVCC) | Possible |
+| **Serializable** | **Prevented** | **Prevented** | **Prevented** | **Prevented** |
+
+**Anomalies Defined**:
+- **Dirty Read**: Transaction A reads uncommitted modifications made by Transaction B. If Transaction B rolls back, Transaction A acted on phantom data.
+- **Non-Repeatable Read**: Transaction A reads a row, Transaction B modifies or deletes that row and commits, Transaction A re-reads the row and gets different data.
+- **Phantom Read**: Transaction A queries rows matching a range condition; Transaction B inserts a new row matching that range; Transaction A re-queries and sees "phantom" rows.
+
+---
+
+### 3. Complex Query Writing: Advanced Window Functions
+
+#### Q3: "Find the top 2 highest-paid engineers in every department without using correlated subqueries."
+
+\`\`\`sql
+-- Schema: Employees (id, name, department_id, salary)
+WITH RankedSalaries AS (
+    SELECT 
+        id,
+        name,
+        department_id,
+        salary,
+        DENSE_RANK() OVER (
+            PARTITION BY department_id 
+            ORDER BY salary DESC
+        ) AS salary_rank
+    FROM Employees
+)
+SELECT 
+    department_id,
+    name,
+    salary,
+    salary_rank
+FROM RankedSalaries
+WHERE salary_rank <= 2
+ORDER BY department_id, salary_rank;
+\`\`\`
+
+**Why \`DENSE_RANK()\` over \`ROW_NUMBER()\` or \`RANK()\`?**
+- \`ROW_NUMBER()\` assigns sequential numbers, arbitrarily breaking ties.
+- \`RANK()\` skips numbers after a tie (1, 1, 3).
+- \`DENSE_RANK()\` does not skip numbers after ties (1, 1, 2), guaranteeing both employees tied for 1st place are included without skipping 2nd place.
+
+---
+
+### 4. Common Table Expressions (CTEs) & Recursive Hierarchies
+
+#### Q4: "How do you query an organizational hierarchy (Manager -> Employee tree) of unknown depth in SQL?"
+
+\`\`\`sql
+-- Recursive Common Table Expression
+WITH RECURSIVE OrgChart AS (
+    -- Anchor member: Start with top executive (manager_id is NULL)
+    SELECT 
+        id, 
+        name, 
+        manager_id, 
+        1 AS org_level
+    FROM Employees
+    WHERE manager_id IS NULL
+
+    UNION ALL
+
+    -- Recursive member: Find all direct reports
+    SELECT 
+        e.id, 
+        e.name, 
+        e.manager_id, 
+        o.org_level + 1
+    FROM Employees e
+    INNER JOIN OrgChart o ON e.manager_id = o.id
+)
+SELECT * FROM OrgChart ORDER BY org_level, manager_id;
+\`\`\`
+
+---
+
+### 5. How to Read and Optimize EXPLAIN ANALYZE
+
+When diagnosing slow database performance in production:
+1. **Look for \`Seq Scan\` (Sequential Scan)**: If a sequential scan occurs on a large table with selective filtering, a missing index or data type mismatch is preventing index usage.
+2. **Examine \`Rows Removed by Filter\`**: High numbers indicate the database read thousands of rows from disk only to discard them. Add an index on the filter column.
+3. **Check \`Buffers: shared hit vs read\`**: \`read\` represents physical disk I/O; \`hit\` represents memory cache. Optimizing buffer hits is critical for sub-millisecond query response.
+
+---
+
+### 6. Practice Database Design & System Architecture on Veyrai
+
+Database indexing and data modeling decisions are core components of senior system design interviews. Test your query strategies in our [Live Coding Arena](/coding), and practice designing high-throughput distributed database architectures with [Veyrai's System Design Interviewer](/system-design-interview).
+    `,
+    relatedSlugs: [
+      "what-is-an-ai-interview",
+      "how-to-practice-technical-interviews-with-ai",
+      "ai-interview-questions",
+    ],
+  },
 ];

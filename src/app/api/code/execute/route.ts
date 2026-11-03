@@ -6,26 +6,47 @@ import { RateLimitService } from "@/lib/services/rateLimitService";
 
 export async function POST(req: NextRequest) {
   const session = await getSessionFromRequest(req);
-  if (!session) {
-    return NextResponse.json(
-      { error: "Authentication required to execute code in sandbox." },
-      { status: 401 }
-    );
-  }
+  const clientIp = RateLimitService.getClientIp(req);
+  const isGuest = !session;
 
-  // Durable Rate Limit: max 15 code executions per user per minute across instances
-  try {
-    await RateLimitService.assertRateLimit(
-      `code_exec:${session.userId}`,
-      15,
-      60,
-      "Code execution rate limit exceeded (max 15 executions per minute)."
-    );
-  } catch (rateErr: any) {
-    return NextResponse.json(
-      { error: rateErr.message },
-      { status: 429 }
-    );
+  // Rate Limiting Policy
+  if (session) {
+    // Authenticated user: 15 executions per minute across instances
+    try {
+      await RateLimitService.assertRateLimit(
+        `code_exec:${session.userId}`,
+        15,
+        60,
+        "Code execution rate limit exceeded (max 15 executions per minute)."
+      );
+    } catch (rateErr: any) {
+      return NextResponse.json(
+        { error: rateErr.message, isGuest: false },
+        { status: 429 }
+      );
+    }
+  } else {
+    // Guest execution: safe public access for online compiler landing pages
+    // 6 executions per minute, 30 executions per hour per client IP
+    try {
+      await RateLimitService.assertRateLimit(
+        `code_exec_guest_min:${clientIp}`,
+        6,
+        60,
+        "Guest execution rate limit reached (6 runs per minute). Sign up for a free Veyrai account for higher limits and AI code analysis."
+      );
+      await RateLimitService.assertRateLimit(
+        `code_exec_guest_hr:${clientIp}`,
+        30,
+        3600,
+        "Hourly guest execution limit reached. Create a free account to continue running code and practicing interviews."
+      );
+    } catch (rateErr: any) {
+      return NextResponse.json(
+        { error: rateErr.message, isGuest: true, requiresAuth: true },
+        { status: 429 }
+      );
+    }
   }
 
   try {
@@ -39,23 +60,25 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Source code cannot be empty" }, { status: 400 });
     }
 
-    // Maximum source size: 64 KB (Phase 2 Requirement)
-    if (code.length > 65536) {
+    // Resource limits: 32 KB for guests, 64 KB for authenticated users
+    const maxCodeSize = isGuest ? 32768 : 65536;
+    if (code.length > maxCodeSize) {
       return NextResponse.json(
-        { error: "Source code exceeds maximum allowed size (64 KB)." },
+        { error: `Source code exceeds maximum allowed size (${isGuest ? "32 KB for guests" : "64 KB"}).` },
         { status: 400 }
       );
     }
 
-    // Maximum stdin size: 16 KB (Phase 2 Requirement)
-    if (stdin.length > 16384) {
+    // Maximum stdin size: 4 KB for guests, 16 KB for authenticated users
+    const maxStdinSize = isGuest ? 4096 : 16384;
+    if (stdin.length > maxStdinSize) {
       return NextResponse.json(
-        { error: "Standard input exceeds maximum allowed size (16 KB)." },
+        { error: `Standard input exceeds maximum allowed size (${isGuest ? "4 KB for guests" : "16 KB"}).` },
         { status: 400 }
       );
     }
 
-    // Language allowlist check (Phase 2 Requirement)
+    // Language allowlist check
     if (!CodeExecutionService.ALLOWED_LANGUAGES.has(language)) {
       return NextResponse.json(
         {
@@ -70,50 +93,53 @@ export async function POST(req: NextRequest) {
     const executionResult = await CodeExecutionService.executeCode(language, code, stdin, testCases);
     const complexityAnalysis = CodeExecutionService.analyzeComplexity(code);
 
-    // Record server-side audit event (Phase 2 Requirement)
-    try {
-      await db.auditEvent.create({
-        data: {
-          userId: session.userId,
-          action: "CODE_EXECUTED",
-          details: JSON.stringify({
-            language,
-            exitCode: executionResult.exitCode,
-            executionTimeMs: executionResult.executionTimeMs,
-            codeLength: code.length,
-          }),
-        },
-      });
-
-      if (body.interviewId) {
-        await db.interviewEvent.create({
+    // Record server-side audit events for authenticated users
+    if (session) {
+      try {
+        await db.auditEvent.create({
           data: {
-            interviewId: body.interviewId,
-            eventType: "CODE_EXECUTED",
-            payload: JSON.stringify({
+            userId: session.userId,
+            action: "CODE_EXECUTED",
+            details: JSON.stringify({
               language,
-              code: code.slice(0, 10000), // bounded size
               exitCode: executionResult.exitCode,
               executionTimeMs: executionResult.executionTimeMs,
-              testResults: executionResult.testResults || [],
+              codeLength: code.length,
             }),
           },
         });
-      }
 
-      // Track partner activity
-      const { PartnerReferralService } = await import("@/lib/services/partnerReferralService");
-      await PartnerReferralService.trackProductActivity({
-        userId: session.userId,
-        eventType: "CODING_PRACTICE",
-        eventReference: body.interviewId || "SANDBOX",
-        metadata: { language },
-      }).catch(() => {});
-    } catch {}
+        if (body.interviewId) {
+          await db.interviewEvent.create({
+            data: {
+              interviewId: body.interviewId,
+              eventType: "CODE_EXECUTED",
+              payload: JSON.stringify({
+                language,
+                code: code.slice(0, 10000),
+                exitCode: executionResult.exitCode,
+                executionTimeMs: executionResult.executionTimeMs,
+                testResults: executionResult.testResults || [],
+              }),
+            },
+          });
+        }
+
+        // Track partner activity
+        const { PartnerReferralService } = await import("@/lib/services/partnerReferralService");
+        await PartnerReferralService.trackProductActivity({
+          userId: session.userId,
+          eventType: "CODING_PRACTICE",
+          eventReference: body.interviewId || "SANDBOX",
+          metadata: { language },
+        }).catch(() => {});
+      } catch {}
+    }
 
     return NextResponse.json({
       ...executionResult,
       complexityAnalysis,
+      isGuest,
     });
   } catch (err: any) {
     return NextResponse.json({ error: err.message || "Failed to execute code" }, { status: 500 });

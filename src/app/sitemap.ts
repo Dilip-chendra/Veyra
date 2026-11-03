@@ -40,6 +40,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { path: "/interview-readiness-checklist", changeFrequency: "weekly" as const, priority: 0.9 },
     { path: "/jobs", changeFrequency: "daily" as const, priority: 1.0 },
     { path: "/refer-and-earn", changeFrequency: "weekly" as const, priority: 0.9 },
+    { path: "/tools", changeFrequency: "daily" as const, priority: 1.0 },
+    { path: "/tools/online-java-compiler", changeFrequency: "daily" as const, priority: 0.9 },
+    { path: "/tools/online-c-compiler", changeFrequency: "daily" as const, priority: 0.9 },
+    { path: "/tools/online-python-compiler", changeFrequency: "daily" as const, priority: 0.9 },
+    { path: "/tools/online-javascript-compiler", changeFrequency: "daily" as const, priority: 0.9 },
+    { path: "/tools/online-cpp-compiler", changeFrequency: "daily" as const, priority: 0.9 },
   ];
 
   const standardRoutes: MetadataRoute.Sitemap = publicRoutes.map((route) => ({
