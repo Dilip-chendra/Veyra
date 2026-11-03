@@ -41,6 +41,11 @@ import {
   formatJobEmploymentType,
   isValidExternalUrl,
 } from "@/lib/data/jobFormatters";
+import {
+  parseJobSections,
+  getJobSectionIcon,
+  JobSectionConfig,
+} from "@/lib/data/jobSections";
 
 export interface JobDetailViewProps {
   initialData: {
@@ -106,19 +111,7 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
     };
   }, [job.hasReferral, job.slug]);
 
-  let responsibilities: string[] = [];
-  let requiredQuals: string[] = [];
-  let preferredQuals: string[] = [];
-  let skills: string[] = [];
-  let tools: string[] = [];
-  let benefits: string[] = [];
-
-  try { responsibilities = JSON.parse(job.responsibilities || "[]"); } catch {}
-  try { requiredQuals = JSON.parse(job.requiredQualifications || "[]"); } catch {}
-  try { preferredQuals = JSON.parse(job.preferredQualifications || "[]"); } catch {}
-  try { skills = JSON.parse(job.requiredSkills || "[]"); } catch {}
-  try { tools = JSON.parse(job.toolsAndTechnologies || "[]"); } catch {}
-  try { benefits = JSON.parse(job.benefits || "[]"); } catch {}
+  const sections = parseJobSections(job);
 
   const handleSaveToggle = async () => {
     if (!isAuthenticated) {
@@ -620,123 +613,93 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
             </div>
           </section>
 
-          {/* Key Responsibilities */}
-          {responsibilities.length > 0 && (
-            <section className="rounded-3xl bg-[#090b14]/90 border border-white/10 p-6 sm:p-8 space-y-4 shadow-xl">
-              <h2 className="text-lg font-bold text-white flex items-center gap-2">
-                <CheckCircle2 className="w-5 h-5 text-indigo-400" />
-                <span>Key Responsibilities</span>
-              </h2>
-              <ul className="space-y-2.5 text-xs sm:text-sm text-slate-300">
-                {responsibilities.map((r, idx) => (
-                  <li key={idx} className="flex items-start gap-2.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 mt-2 shrink-0" />
-                    <span className="leading-relaxed">{r}</span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
+          {/* Dynamic Job Sections in Saved Order */}
+          {sections.map((sec: JobSectionConfig) => {
+            const IconComp = getJobSectionIcon(sec.icon);
+            const isQualSection = sec.id === "requiredQualifications";
 
-          {/* Required Qualifications & Eligibility */}
-          <section className="rounded-3xl bg-[#090b14]/90 border border-white/10 p-6 sm:p-8 space-y-4 shadow-xl">
-            <h2 className="text-lg font-bold text-white flex items-center gap-2">
-              <GraduationCap className="w-5 h-5 text-indigo-400" />
-              <span>Eligibility & Required Qualifications</span>
-            </h2>
+            return (
+              <section
+                key={sec.id}
+                className="rounded-3xl bg-[#090b14]/90 border border-white/10 p-6 sm:p-8 space-y-4 shadow-xl"
+              >
+                <h2 className="text-lg font-bold text-white flex items-center gap-2">
+                  <IconComp className="w-5 h-5 text-indigo-400" />
+                  <span>{sec.title}</span>
+                </h2>
 
-            {job.educationRequirement && (
-              <div className="p-3.5 rounded-xl bg-slate-900 border border-white/5 text-xs text-slate-300">
-                <span className="font-semibold text-white block mb-0.5">Education:</span>
-                <span>{job.educationRequirement}</span>
-              </div>
-            )}
-
-            {job.graduationYear && (
-              <div className="p-3.5 rounded-xl bg-slate-900 border border-white/5 text-xs text-slate-300">
-                <span className="font-semibold text-white block mb-0.5">Target Graduation Batches:</span>
-                <span className="text-amber-400 font-semibold">{job.graduationYear}</span>
-              </div>
-            )}
-
-            {requiredQuals.length > 0 && (
-              <ul className="space-y-2.5 text-xs sm:text-sm text-slate-300 pt-2">
-                {requiredQuals.map((q, idx) => (
-                  <li key={idx} className="flex items-start gap-2.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 mt-2 shrink-0" />
-                    <span className="leading-relaxed">{q}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-
-          {/* Technical Skills & Competencies */}
-          {skills.length > 0 && (
-            <section className="rounded-3xl bg-[#090b14]/90 border border-white/10 p-6 sm:p-8 space-y-4 shadow-xl">
-              <h2 className="text-lg font-bold text-white flex items-center gap-2">
-                <Layers className="w-5 h-5 text-indigo-400" />
-                <span>Required Technical Skills & Tools</span>
-              </h2>
-              <div className="flex flex-wrap gap-2">
-                {skills.map((s, idx) => (
-                  <span
-                    key={idx}
-                    className="px-3 py-1.5 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-300 text-xs font-semibold"
-                  >
-                    {s}
-                  </span>
-                ))}
-                {tools.map((t, idx) => (
-                  <span
-                    key={`tool-${idx}`}
-                    className="px-3 py-1.5 rounded-xl bg-slate-900 border border-white/10 text-slate-300 text-xs font-medium"
-                  >
-                    {t}
-                  </span>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* Preferred Qualifications */}
-          {preferredQuals.length > 0 && (
-            <section className="rounded-3xl bg-[#090b14]/90 border border-white/10 p-6 sm:p-8 space-y-4 shadow-xl">
-              <h2 className="text-lg font-bold text-white flex items-center gap-2">
-                <Award className="w-5 h-5 text-amber-400" />
-                <span>Preferred Qualifications</span>
-              </h2>
-              <ul className="space-y-2.5 text-xs sm:text-sm text-slate-300">
-                {preferredQuals.map((pq, idx) => (
-                  <li key={idx} className="flex items-start gap-2.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400 mt-2 shrink-0" />
-                    <span className="leading-relaxed">{pq}</span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-
-          {/* Benefits */}
-          {benefits.length > 0 && (
-            <section className="rounded-3xl bg-[#090b14]/90 border border-white/10 p-6 sm:p-8 space-y-4 shadow-xl">
-              <h2 className="text-lg font-bold text-white flex items-center gap-2">
-                <Sparkles className="w-5 h-5 text-indigo-400" />
-                <span>Benefits & Perks</span>
-              </h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {benefits.map((b, idx) => (
-                  <div
-                    key={idx}
-                    className="p-3 rounded-xl bg-slate-900/80 border border-white/5 text-xs text-slate-300 flex items-center gap-2"
-                  >
-                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                    <span>{b}</span>
+                {isQualSection && job.educationRequirement && (
+                  <div className="p-3.5 rounded-xl bg-slate-900 border border-white/5 text-xs text-slate-300">
+                    <span className="font-semibold text-white block mb-0.5">Education:</span>
+                    <span>{job.educationRequirement}</span>
                   </div>
-                ))}
-              </div>
-            </section>
-          )}
+                )}
+
+                {isQualSection && job.graduationYear && (
+                  <div className="p-3.5 rounded-xl bg-slate-900 border border-white/5 text-xs text-slate-300">
+                    <span className="font-semibold text-white block mb-0.5">Target Graduation Batches:</span>
+                    <span className="text-amber-400 font-semibold">{job.graduationYear}</span>
+                  </div>
+                )}
+
+                {/* List type items */}
+                {sec.contentType === "list" && sec.items.length > 0 && (
+                  <ul className="space-y-2.5 text-xs sm:text-sm text-slate-300">
+                    {sec.items.map((item, idx) => (
+                      <li key={idx} className="flex items-start gap-2.5">
+                        <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 mt-2 shrink-0" />
+                        <span className="leading-relaxed">{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                {/* Tags type items (Skills / Tools) */}
+                {sec.contentType === "tags" && sec.items.length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {sec.items.map((tag, idx) => (
+                      <span
+                        key={idx}
+                        className="px-3 py-1.5 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-300 text-xs font-semibold"
+                      >
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {/* Text type content */}
+                {sec.contentType === "text" && sec.content && (
+                  <div className="text-xs sm:text-sm text-slate-300 leading-relaxed whitespace-pre-line space-y-2">
+                    {sec.content}
+                  </div>
+                )}
+              </section>
+            );
+          })}
+
+          {/* Standalone Education & Graduation Batch Card if not covered in a qualifications section */}
+          {!sections.some((s) => s.id === "requiredQualifications") &&
+            (job.educationRequirement || job.graduationYear) && (
+              <section className="rounded-3xl bg-[#090b14]/90 border border-white/10 p-6 sm:p-8 space-y-4 shadow-xl">
+                <h2 className="text-lg font-bold text-white flex items-center gap-2">
+                  <GraduationCap className="w-5 h-5 text-indigo-400" />
+                  <span>Eligibility & Education Requirements</span>
+                </h2>
+                {job.educationRequirement && (
+                  <div className="p-3.5 rounded-xl bg-slate-900 border border-white/5 text-xs text-slate-300">
+                    <span className="font-semibold text-white block mb-0.5">Education:</span>
+                    <span>{job.educationRequirement}</span>
+                  </div>
+                )}
+                {job.graduationYear && (
+                  <div className="p-3.5 rounded-xl bg-slate-900 border border-white/5 text-xs text-slate-300">
+                    <span className="font-semibold text-white block mb-0.5">Target Graduation Batches:</span>
+                    <span className="text-amber-400 font-semibold">{job.graduationYear}</span>
+                  </div>
+                )}
+              </section>
+            )}
         </div>
 
         {/* Right Column (4 cols): Company Info & Related Jobs */}

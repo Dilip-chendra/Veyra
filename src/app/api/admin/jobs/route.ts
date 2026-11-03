@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { FounderAuthorizationService } from "@/lib/auth/founderAuthorization";
 import { JobService } from "@/lib/services/jobService";
 import { GoogleIndexingService } from "@/lib/services/googleIndexingService";
+import { syncSectionsToJobData } from "@/lib/data/jobSections";
 import { db } from "@/lib/db";
 
 export const runtime = "nodejs";
@@ -46,6 +47,30 @@ export async function POST(req: NextRequest) {
       uniqueSlug = `${baseSlug}-${counter++}`;
     }
 
+    let customSectionsStr = "[]";
+    let responsibilitiesStr = JSON.stringify(body.responsibilities || []);
+    let requiredQualificationsStr = JSON.stringify(body.requiredQualifications || []);
+    let preferredQualificationsStr = JSON.stringify(body.preferredQualifications || []);
+    let requiredSkillsStr = JSON.stringify(body.requiredSkills || []);
+    let benefitsStr = JSON.stringify(body.benefits || []);
+
+    if (body.customSections) {
+      try {
+        const sectionsArray = Array.isArray(body.customSections)
+          ? body.customSections
+          : (typeof body.customSections === "string" ? JSON.parse(body.customSections) : []);
+        if (Array.isArray(sectionsArray) && sectionsArray.length > 0) {
+          const synced = syncSectionsToJobData(sectionsArray);
+          customSectionsStr = synced.customSections;
+          if (!body.responsibilities || body.responsibilities.length === 0) responsibilitiesStr = synced.responsibilities;
+          if (!body.requiredQualifications || body.requiredQualifications.length === 0) requiredQualificationsStr = synced.requiredQualifications;
+          if (!body.preferredQualifications || body.preferredQualifications.length === 0) preferredQualificationsStr = synced.preferredQualifications;
+          if (!body.requiredSkills || body.requiredSkills.length === 0) requiredSkillsStr = synced.requiredSkills;
+          if (!body.benefits || body.benefits.length === 0) benefitsStr = synced.benefits;
+        }
+      } catch {}
+    }
+
     const job = await db.job.create({
       data: {
         title: body.title.trim(),
@@ -64,12 +89,13 @@ export async function POST(req: NextRequest) {
         openingsCount: body.openingsCount ? Number(body.openingsCount) : null,
         aboutRole: body.aboutRole,
         aboutCompany: body.aboutCompany || company.description,
-        responsibilities: JSON.stringify(body.responsibilities || []),
-        requiredQualifications: JSON.stringify(body.requiredQualifications || []),
-        preferredQualifications: JSON.stringify(body.preferredQualifications || []),
-        requiredSkills: JSON.stringify(body.requiredSkills || []),
+        responsibilities: responsibilitiesStr,
+        requiredQualifications: requiredQualificationsStr,
+        preferredQualifications: preferredQualificationsStr,
+        requiredSkills: requiredSkillsStr,
         toolsAndTechnologies: JSON.stringify(body.toolsAndTechnologies || []),
-        benefits: JSON.stringify(body.benefits || []),
+        benefits: benefitsStr,
+        customSections: customSectionsStr,
         applicationType: body.applicationType || "EXTERNAL",
         applicationUrl: body.applicationUrl || null,
         applicationInstructions: body.applicationInstructions || null,

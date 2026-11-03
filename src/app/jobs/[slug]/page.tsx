@@ -6,6 +6,7 @@ import { getSession } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { JobDetailView } from "@/components/jobs/JobDetailView";
 import { JobTombstoneView } from "@/components/jobs/JobTombstoneView";
+import { parseJobSections } from "@/lib/data/jobSections";
 
 export const revalidate = 60; // Revalidate every minute
 
@@ -205,11 +206,24 @@ export default async function JobDetailPage(props: { params: Promise<{ slug: str
     // directApply: only true if application flow happens on-platform
     const directApply = job.applicationType === "DIRECT_VEYRAI";
 
+    // Build role-specific description matching rendered page content
+    const parsedSections = parseJobSections(job);
+    let fullDescriptionHtml = `<p>${(job.aboutRole || "").replace(/\n/g, "<br/>")}</p>`;
+    for (const sec of parsedSections) {
+      if (sec.contentType === "list" && sec.items.length > 0) {
+        fullDescriptionHtml += `<h3>${sec.title}</h3><ul>${sec.items.map((it: string) => `<li>${it}</li>`).join("")}</ul>`;
+      } else if (sec.contentType === "tags" && sec.items.length > 0) {
+        fullDescriptionHtml += `<h3>${sec.title}</h3><p>${sec.items.join(", ")}</p>`;
+      } else if (sec.contentType === "text" && sec.content) {
+        fullDescriptionHtml += `<h3>${sec.title}</h3><p>${sec.content.replace(/\n/g, "<br/>")}</p>`;
+      }
+    }
+
     jobPostingJsonLd = {
       "@context": "https://schema.org",
       "@type": "JobPosting",
       title: job.title,
-      description: job.aboutRole || `${job.title} opening at ${job.company.name}`,
+      description: fullDescriptionHtml,
       datePosted: datePosted.toISOString(),
       ...(validThrough ? { validThrough } : {}),
       employmentType: schemaEmploymentType,

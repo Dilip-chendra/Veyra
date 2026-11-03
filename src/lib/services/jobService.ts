@@ -1,4 +1,4 @@
-import { db } from "../db";
+import { db } from "../db.ts";
 import { Prisma } from "@prisma/client";
 
 export interface JobFilters {

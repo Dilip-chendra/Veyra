@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { FounderAuthorizationService } from "@/lib/auth/founderAuthorization";
 import { db } from "@/lib/db";
 import { GoogleIndexingService } from "@/lib/services/googleIndexingService";
+import { syncSectionsToJobData } from "@/lib/data/jobSections";
 
 export const runtime = "nodejs";
 
@@ -36,6 +37,22 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (body.applicationType !== undefined) updateData.applicationType = body.applicationType;
     if (body.applicationUrl !== undefined) updateData.applicationUrl = body.applicationUrl;
     if (body.aboutRole !== undefined) updateData.aboutRole = body.aboutRole;
+    if (body.customSections !== undefined) {
+      try {
+        const sectionsArray = Array.isArray(body.customSections)
+          ? body.customSections
+          : (typeof body.customSections === "string" ? JSON.parse(body.customSections) : []);
+        if (Array.isArray(sectionsArray)) {
+          const synced = syncSectionsToJobData(sectionsArray);
+          updateData.customSections = synced.customSections;
+          if (body.responsibilities === undefined) updateData.responsibilities = synced.responsibilities;
+          if (body.requiredQualifications === undefined) updateData.requiredQualifications = synced.requiredQualifications;
+          if (body.preferredQualifications === undefined) updateData.preferredQualifications = synced.preferredQualifications;
+          if (body.requiredSkills === undefined) updateData.requiredSkills = synced.requiredSkills;
+          if (body.benefits === undefined) updateData.benefits = synced.benefits;
+        }
+      } catch {}
+    }
     if (body.responsibilities !== undefined) {
       updateData.responsibilities = Array.isArray(body.responsibilities)
         ? JSON.stringify(body.responsibilities)

@@ -38,6 +38,13 @@ import {
   CheckSquare,
   Square,
 } from "lucide-react";
+import {
+  JobSectionConfig,
+  getDefaultEmptySections,
+  syncSectionsToJobData,
+} from "@/lib/data/jobSections";
+import { JobSectionBuilder } from "@/components/admin/JobSectionBuilder";
+import { JobDetailLivePreviewModal } from "@/components/admin/JobDetailLivePreviewModal";
 import { CompanyLogo, getCompanyInitials } from "@/components/jobs/CompanyLogo";
 import { EditJobModal } from "@/components/admin/EditJobModal";
 import { ReferralPassRequestsTab } from "@/components/admin/ReferralPassRequestsTab";
@@ -229,6 +236,10 @@ export default function FounderJobsDashboard() {
   const [logoImgError, setLogoImgError] = useState(false);
 
   // Create Job Form
+  const [createSections, setCreateSections] = useState<JobSectionConfig[]>(() =>
+    getDefaultEmptySections()
+  );
+  const [showCreatePreview, setShowCreatePreview] = useState(false);
   const [createForm, setCreateForm] = useState({
     title: "",
     companyId: "",
@@ -241,9 +252,6 @@ export default function FounderJobsDashboard() {
     salaryRange: "₹8,00,000 - ₹14,00,000 / year",
     applicationUrl: "",
     aboutRole: "",
-    responsibilitiesText: "Write clean, performant, and testable code\nCollaborate across engineering teams\nParticipate in code and architectural reviews",
-    qualificationsText: "B.Tech/B.E in Computer Science, IT or related disciplines (2024-2026 batch)\nSolid foundation in Data Structures, Algorithms and OOP\nStrong proficiency in at least one modern language",
-    skillsText: "Data Structures, Algorithms, TypeScript, React, Python, PostgreSQL",
     featured: false,
     hasReferral: false,
     referralNote: "",
@@ -680,6 +688,8 @@ export default function FounderJobsDashboard() {
         throw new Error("Please select or enter a company");
       }
 
+      const synced = syncSectionsToJobData(createSections);
+
       const res = await fetch("/api/admin/jobs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -694,18 +704,12 @@ export default function FounderJobsDashboard() {
           salaryRange: createForm.salaryRange.trim() || undefined,
           applicationUrl: createForm.applicationUrl.trim() || undefined,
           aboutRole: createForm.aboutRole.trim(),
-          responsibilities: createForm.responsibilitiesText
-            .split("\n")
-            .map((s) => s.trim())
-            .filter(Boolean),
-          requiredQualifications: createForm.qualificationsText
-            .split("\n")
-            .map((s) => s.trim())
-            .filter(Boolean),
-          requiredSkills: createForm.skillsText
-            .split(",")
-            .map((s) => s.trim())
-            .filter(Boolean),
+          customSections: createSections,
+          responsibilities: JSON.parse(synced.responsibilities),
+          requiredQualifications: JSON.parse(synced.requiredQualifications),
+          preferredQualifications: JSON.parse(synced.preferredQualifications),
+          requiredSkills: JSON.parse(synced.requiredSkills),
+          benefits: JSON.parse(synced.benefits),
           featured: createForm.featured,
           hasReferral: createForm.hasReferral,
           referralNote: createForm.referralNote?.trim() || null,
@@ -718,6 +722,7 @@ export default function FounderJobsDashboard() {
 
       setActionSuccess(`Job "${createForm.title}" published successfully!`);
       setShowCreateModal(false);
+      setCreateSections(getDefaultEmptySections());
       setCreateForm((prev) => ({
         ...prev,
         title: "",
@@ -2088,14 +2093,34 @@ export default function FounderJobsDashboard() {
                 />
               </div>
 
-              <div className="space-y-1.5">
-                <label className="text-slate-300 font-semibold">Required Skills (Comma separated)</label>
-                <input
-                  type="text"
-                  placeholder="Python, Algorithms, React, PostgreSQL"
-                  value={createForm.skillsText}
-                  onChange={(e) => setCreateForm({ ...createForm, skillsText: e.target.value })}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white"
+              {/* Dynamic Job Description Builder & Custom Sections */}
+              <div className="pt-4 border-t border-slate-800 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                      <span>Job Description Sections &amp; Custom Icons</span>
+                      <span className="px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 text-[10px] font-mono">
+                        {createSections.length} Sections
+                      </span>
+                    </h4>
+                    <p className="text-[11px] text-slate-400">
+                      Author responsibilities, qualifications, custom sections, and icons specifically for this opportunity.
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowCreatePreview(true)}
+                    className="px-3.5 py-1.5 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>Live Preview</span>
+                  </button>
+                </div>
+
+                <JobSectionBuilder
+                  sections={createSections}
+                  onChange={setCreateSections}
                 />
               </div>
 
@@ -2148,15 +2173,23 @@ export default function FounderJobsDashboard() {
                 <button
                   type="button"
                   onClick={() => setShowCreateModal(false)}
-                  className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition"
+                  className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition cursor-pointer"
                 >
                   Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowCreatePreview(true)}
+                  className="px-4 py-2 rounded-xl bg-indigo-950 hover:bg-indigo-900 text-indigo-300 border border-indigo-700/50 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  <span>Preview</span>
                 </button>
                 <button
                   type="submit"
                   form="create-job-form"
                   disabled={submitting}
-                  className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-md shadow-indigo-600/30 disabled:opacity-50 transition"
+                  className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-md shadow-indigo-600/30 disabled:opacity-50 transition cursor-pointer"
                 >
                   {submitting ? "Publishing..." : "Publish Job Listing"}
                 </button>
@@ -2164,6 +2197,32 @@ export default function FounderJobsDashboard() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Create Job Live Preview Modal */}
+      {showCreatePreview && (
+        <JobDetailLivePreviewModal
+          isOpen={true}
+          onClose={() => setShowCreatePreview(false)}
+          jobData={{
+            title: createForm.title || "Job Title",
+            companyName:
+              createForm.newCompanyName ||
+              companies.find((c) => c.id === createForm.companyId)?.name ||
+              "Company",
+            location: createForm.location,
+            workMode: createForm.workMode,
+            employmentType: createForm.employmentType,
+            experienceLevel: createForm.experienceLevel,
+            salaryRange: createForm.salaryRange,
+            aboutRole: createForm.aboutRole,
+            hasReferral: createForm.hasReferral,
+            referralNote: createForm.referralNote,
+            applicationType: "EXTERNAL",
+            applicationUrl: createForm.applicationUrl,
+            sections: createSections,
+          }}
+        />
       )}
 
       {/* Company Information Confirmation Modal */}

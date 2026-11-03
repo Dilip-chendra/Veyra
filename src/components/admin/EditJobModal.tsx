@@ -15,7 +15,15 @@ import {
   CheckCircle2,
   Globe,
   Loader2,
+  Eye,
 } from "lucide-react";
+import {
+  parseJobSections,
+  syncSectionsToJobData,
+  JobSectionConfig,
+} from "@/lib/data/jobSections";
+import { JobSectionBuilder } from "./JobSectionBuilder";
+import { JobDetailLivePreviewModal } from "./JobDetailLivePreviewModal";
 
 export interface EditJobModalProps {
   job: any;
@@ -67,20 +75,13 @@ export function EditJobModal({
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [sections, setSections] = useState<JobSectionConfig[]>(() =>
+    parseJobSections(job, { includeEmpty: true })
+  );
+  const [isPreviewOpen, setIsPreviewOpen] = useState(false);
 
   useEffect(() => {
-    let resp: string[] = [];
-    let skills: string[] = [];
-    let quals: string[] = [];
-    let pref: string[] = [];
-    let ben: string[] = [];
-
-    try { resp = JSON.parse(job.responsibilities || "[]"); } catch {}
-    try { skills = JSON.parse(job.requiredSkills || "[]"); } catch {}
-    try { quals = JSON.parse(job.requiredQualifications || "[]"); } catch {}
-    try { pref = JSON.parse(job.preferredQualifications || "[]"); } catch {}
-    try { ben = JSON.parse(job.benefits || "[]"); } catch {}
-
+    setSections(parseJobSections(job, { includeEmpty: true }));
     setForm({
       title: job.title || "",
       slug: job.slug || "",
@@ -99,11 +100,11 @@ export function EditJobModal({
         ? new Date(job.applicationDeadline).toISOString().split("T")[0]
         : "",
       aboutRole: job.aboutRole || "",
-      responsibilitiesText: resp.join("\n"),
-      skillsText: skills.join(", "),
-      qualificationsText: quals.join("\n"),
-      preferredQualsText: pref.join("\n"),
-      benefitsText: ben.join("\n"),
+      responsibilitiesText: "",
+      skillsText: "",
+      qualificationsText: "",
+      preferredQualsText: "",
+      benefitsText: "",
       status: job.status || "PUBLISHED",
       featured: Boolean(job.featured),
       hasReferral: Boolean(job.hasReferral),
@@ -123,6 +124,8 @@ export function EditJobModal({
     setError(null);
 
     try {
+      const synced = syncSectionsToJobData(sections);
+
       const payload: any = {
         title: form.title.trim(),
         slug: form.slug.trim(),
@@ -139,26 +142,12 @@ export function EditJobModal({
         applicationUrl: form.applicationUrl.trim() || null,
         applicationDeadline: form.applicationDeadline ? form.applicationDeadline : null,
         aboutRole: form.aboutRole.trim(),
-        responsibilities: form.responsibilitiesText
-          .split("\n")
-          .map((s) => s.trim())
-          .filter(Boolean),
-        requiredSkills: form.skillsText
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean),
-        requiredQualifications: form.qualificationsText
-          .split("\n")
-          .map((s) => s.trim())
-          .filter(Boolean),
-        preferredQualifications: form.preferredQualsText
-          .split("\n")
-          .map((s) => s.trim())
-          .filter(Boolean),
-        benefits: form.benefitsText
-          .split("\n")
-          .map((s) => s.trim())
-          .filter(Boolean),
+        customSections: sections,
+        responsibilities: JSON.parse(synced.responsibilities),
+        requiredQualifications: JSON.parse(synced.requiredQualifications),
+        preferredQualifications: JSON.parse(synced.preferredQualifications),
+        requiredSkills: JSON.parse(synced.requiredSkills),
+        benefits: JSON.parse(synced.benefits),
         status: form.status,
         featured: form.featured,
         hasReferral: form.hasReferral,
@@ -423,26 +412,32 @@ export function EditJobModal({
             />
           </div>
 
-          {/* Row 8: Key Responsibilities */}
-          <div className="space-y-1.5">
-            <label className="text-slate-300 font-semibold">Responsibilities (One item per line)</label>
-            <textarea
-              rows={3}
-              value={form.responsibilitiesText}
-              onChange={(e) => setForm({ ...form, responsibilitiesText: e.target.value })}
-              className="w-full bg-slate-950 border border-slate-700 rounded-xl p-3 text-white text-xs"
-            />
-          </div>
+          {/* Dynamic Job Description Builder & Custom Sections */}
+          <div className="pt-4 border-t border-slate-800 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                  <span>Job Description Sections &amp; Custom Icons</span>
+                  <span className="px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 text-[10px] font-mono">
+                    {sections.length} Sections
+                  </span>
+                </h4>
+                <p className="text-[11px] text-slate-400">
+                  Configure responsibilities, qualifications, custom sections, and custom icons specifically for this role.
+                </p>
+              </div>
 
-          {/* Row 9: Required Skills */}
-          <div className="space-y-1.5">
-            <label className="text-slate-300 font-semibold">Required Skills (Comma separated)</label>
-            <input
-              type="text"
-              value={form.skillsText}
-              onChange={(e) => setForm({ ...form, skillsText: e.target.value })}
-              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white text-xs"
-            />
+              <button
+                type="button"
+                onClick={() => setIsPreviewOpen(true)}
+                className="px-3.5 py-1.5 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Eye className="w-3.5 h-3.5" />
+                <span>Live Preview</span>
+              </button>
+            </div>
+
+            <JobSectionBuilder sections={sections} onChange={setSections} />
           </div>
 
           {/* Row 10: Referral & Featured Controls */}
@@ -494,18 +489,29 @@ export function EditJobModal({
 
         {/* Sticky Footer */}
         <div className="px-6 py-4 border-t border-slate-800 bg-slate-950 flex items-center justify-between shrink-0">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition"
-          >
-            Cancel
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsPreviewOpen(true)}
+              className="px-4 py-2 rounded-xl bg-indigo-950 hover:bg-indigo-900 text-indigo-300 border border-indigo-700/50 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <Eye className="w-3.5 h-3.5" />
+              <span>Preview</span>
+            </button>
+          </div>
+
           <button
             type="submit"
             form="edit-job-form"
             disabled={loading}
-            className="px-6 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-md shadow-indigo-600/30 flex items-center gap-1.5 disabled:opacity-50 transition"
+            className="px-6 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-md shadow-indigo-600/30 flex items-center gap-1.5 disabled:opacity-50 transition cursor-pointer"
           >
             {loading ? (
               <>
@@ -521,6 +527,30 @@ export function EditJobModal({
           </button>
         </div>
       </div>
+
+      {/* Live Preview Modal */}
+      {isPreviewOpen && (
+        <JobDetailLivePreviewModal
+          isOpen={true}
+          onClose={() => setIsPreviewOpen(false)}
+          jobData={{
+            title: form.title,
+            companyName: job.company?.name || "Company",
+            location: form.location,
+            workMode: form.workMode,
+            employmentType: form.employmentType,
+            experienceLevel: form.experienceLevel,
+            experienceRequirement: form.experienceRequirement,
+            salaryRange: form.salaryRange,
+            aboutRole: form.aboutRole,
+            hasReferral: form.hasReferral,
+            referralNote: form.referralNote,
+            applicationType: form.applicationType,
+            applicationUrl: form.applicationUrl,
+            sections,
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -1136,6 +1136,7 @@ model Job {
   requiredSkills          String          @default("[]") // JSON string array
   toolsAndTechnologies    String          @default("[]") // JSON string array
   benefits                String          @default("[]") // JSON string array
+  customSections          String          @default("[]") // JSON string array of JobSectionConfig
   applicationType         String          @default("EXTERNAL") // EXTERNAL, DIRECT_VEYRAI
   applicationUrl          String?
   applicationInstructions String?
