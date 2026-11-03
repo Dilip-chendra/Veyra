@@ -41,6 +41,7 @@ import {
 import { CompanyLogo, getCompanyInitials } from "@/components/jobs/CompanyLogo";
 import { EditJobModal } from "@/components/admin/EditJobModal";
 import { ReferralPassRequestsTab } from "@/components/admin/ReferralPassRequestsTab";
+import { JobIndexingTab } from "@/components/admin/JobIndexingTab";
 
 interface JobItem {
   id: string;
@@ -158,7 +159,7 @@ interface CompanyMetaItem {
 }
 
 export default function FounderJobsDashboard() {
-  const [tab, setTab] = useState<"jobs" | "referral-passes" | "submissions" | "reports" | "analytics">("jobs");
+  const [tab, setTab] = useState<"jobs" | "referral-passes" | "submissions" | "reports" | "analytics" | "indexing">("jobs");
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState<{ status: number; message: string } | null>(null);
 
@@ -1141,6 +1142,18 @@ export default function FounderJobsDashboard() {
           <TrendingUp className="w-3.5 h-3.5" />
           <span>Analytics & Top Roles</span>
         </button>
+
+        <button
+          onClick={() => setTab("indexing")}
+          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition ${
+            tab === "indexing"
+              ? "bg-emerald-600 text-white shadow-md shadow-emerald-600/20"
+              : "text-slate-400 hover:text-white hover:bg-slate-900"
+          }`}
+        >
+          <Globe className="w-3.5 h-3.5" />
+          <span>Search Indexing &amp; SEO</span>
+        </button>
       </div>
 
       {/* TAB 1: ALL JOBS */}
@@ -1760,6 +1773,11 @@ export default function FounderJobsDashboard() {
       {/* TAB: REFERRAL PASS REQUESTS */}
       {tab === "referral-passes" && (
         <ReferralPassRequestsTab />
+      )}
+
+      {/* TAB: SEARCH INDEXING & SEO */}
+      {tab === "indexing" && (
+        <JobIndexingTab />
       )}
 
       {/* CREATE JOB MODAL */}

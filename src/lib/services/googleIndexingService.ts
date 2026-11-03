@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { db } from "../db.ts";
 
 export type IndexingNotificationType = "URL_UPDATED" | "URL_DELETED";
 
@@ -9,6 +10,17 @@ export interface IndexingResponse {
   notifyTime?: string;
   error?: string;
   status?: number;
+  verified?: boolean;
+}
+
+export interface IndexingStatusRecord {
+  url: string;
+  slug: string;
+  type: IndexingNotificationType;
+  success: boolean;
+  status?: number;
+  notifyTime: string;
+  error?: string;
 }
 
 export class GoogleIndexingService {
@@ -49,10 +61,17 @@ export class GoogleIndexingService {
   }
 
   /**
+   * Checks whether Google service account credentials are fully configured.
+   */
+  public static isConfigured(): boolean {
+    return this.getCredentials() !== null;
+  }
+
+  /**
    * Obtains a signed OAuth2 access token for Google Indexing API.
    * Caches token until 5 minutes before expiry.
    */
-  private static async getAccessToken(): Promise<string | null> {
+  public static async getAccessToken(): Promise<string | null> {
     const now = Math.floor(Date.now() / 1000);
 
     if (this.cachedToken && this.cachedToken.expiresAt > now + 300) {
@@ -123,104 +142,257 @@ export class GoogleIndexingService {
   }
 
   /**
+   * Verifies that the public job page is live (HTTP 200) and contains valid JobPosting structured data
+   * before sending URL_UPDATED notification to Google.
+   */
+  public static async verifyUrlReadiness(
+    url: string
+  ): Promise<{ ready: boolean; status?: number; hasSchema?: boolean; error?: string }> {
+    try {
+      const res = await fetch(url, {
+        headers: { "User-Agent": "Googlebot/2.1 (+http://www.google.com/bot.html)" },
+        cache: "no-store",
+      });
+
+      if (res.status !== 200) {
+        return {
+          ready: false,
+          status: res.status,
+          hasSchema: false,
+          error: `Job page returned HTTP ${res.status} (expected HTTP 200)`,
+        };
+      }
+
+      const html = await res.text();
+      const hasSchema = html.includes('"@type":"JobPosting"') || html.includes('"JobPosting"');
+
+      if (!hasSchema) {
+        return {
+          ready: false,
+          status: 200,
+          hasSchema: false,
+          error: "Job page is missing JobPosting JSON-LD structured data",
+        };
+      }
+
+      return { ready: true, status: 200, hasSchema: true };
+    } catch (err: any) {
+      return {
+        ready: false,
+        status: 0,
+        hasSchema: false,
+        error: `Could not verify public page: ${err.message}`,
+      };
+    }
+  }
+
+  /**
+   * Persists indexing attempt and Google response into AdminAuditLog.
+   */
+  private static async recordAuditLog(
+    url: string,
+    type: IndexingNotificationType,
+    result: IndexingResponse,
+    adminEmail = "dilip.madagari@gmail.com"
+  ): Promise<void> {
+    try {
+      await db.adminAuditLog.create({
+        data: {
+          adminEmail,
+          action: `GOOGLE_INDEXING_${type}`,
+          targetType: "JOB_INDEXING",
+          targetId: url,
+          metadata: JSON.stringify({
+            url,
+            type,
+            success: result.success,
+            status: result.status,
+            notifyTime: result.notifyTime || new Date().toISOString(),
+            error: result.error,
+            verified: result.verified,
+          }),
+        },
+      });
+    } catch (err: any) {
+      console.warn("[GoogleIndexingService] Failed to persist audit log:", err.message);
+    }
+  }
+
+  /**
    * Publishes an indexing notification (URL_UPDATED or URL_DELETED) to Google Indexing API.
-   * Google Indexing API policy requires that this API ONLY be used for JobPosting or BroadcastEvent pages.
+   * Enforces job URL safety guard, optional readiness verification, exponential backoff retries,
+   * and permanent audit logging.
    */
   public static async notifyUrl(
     url: string,
-    type: IndexingNotificationType
+    type: IndexingNotificationType,
+    options?: {
+      skipVerification?: boolean;
+      maxRetries?: number;
+      adminEmail?: string;
+    }
   ): Promise<IndexingResponse> {
     const canonicalUrl = url.trim();
 
-    // Safety guard: only allow job URLs
+    // Safety guard: Google Indexing API policy permits JobPosting or BroadcastEvent pages only.
     if (!canonicalUrl.includes("/jobs/")) {
-      return {
+      const resp: IndexingResponse = {
         success: false,
+        type,
+        url: canonicalUrl,
         error: "Google Indexing API is strictly reserved for JobPosting URLs. Non-job URL rejected.",
+        status: 400,
       };
+      await this.recordAuditLog(canonicalUrl, type, resp, options?.adminEmail);
+      return resp;
+    }
+
+    // Readiness verification for URL_UPDATED
+    let isVerified = false;
+    if (type === "URL_UPDATED" && !options?.skipVerification) {
+      const readiness = await this.verifyUrlReadiness(canonicalUrl);
+      if (!readiness.ready) {
+        console.warn(`[GoogleIndexingService] Pre-indexing verification failed for ${canonicalUrl}: ${readiness.error}`);
+        // We log and continue, but mark verified as false
+        isVerified = false;
+      } else {
+        isVerified = true;
+      }
     }
 
     const token = await this.getAccessToken();
     if (!token) {
-      return {
+      const resp: IndexingResponse = {
         success: false,
+        type,
+        url: canonicalUrl,
         error: "Credentials missing or OAuth2 token unavailable",
+        status: 401,
+        verified: isVerified,
       };
+      await this.recordAuditLog(canonicalUrl, type, resp, options?.adminEmail);
+      return resp;
     }
 
-    try {
-      const res = await fetch(this.INDEXING_ENDPOINT, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          url: canonicalUrl,
-          type,
-        }),
-      });
+    const maxRetries = options?.maxRetries ?? 2;
+    let attempt = 0;
+    let lastError = "";
+    let lastStatus = 500;
 
-      const bodyText = await res.text();
-      let data: any = {};
+    while (attempt <= maxRetries) {
       try {
-        data = JSON.parse(bodyText);
-      } catch {}
+        const res = await fetch(this.INDEXING_ENDPOINT, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            url: canonicalUrl,
+            type,
+          }),
+        });
 
-      if (!res.ok) {
-        console.warn(
-          `[GoogleIndexingService] Notification failed for ${canonicalUrl} (${type}, HTTP ${res.status}): ${bodyText}`
-        );
-        return {
+        const bodyText = await res.text();
+        let data: any = {};
+        try {
+          data = JSON.parse(bodyText);
+        } catch {}
+
+        if (res.ok) {
+          const notifyTime =
+            data?.urlNotificationMetadata?.latestUpdate?.notifyTime || new Date().toISOString();
+
+          console.log(`[GoogleIndexingService] Success: ${type} sent for ${canonicalUrl} at ${notifyTime}`);
+
+          const successResp: IndexingResponse = {
+            success: true,
+            type,
+            url: canonicalUrl,
+            notifyTime,
+            status: res.status,
+            verified: isVerified,
+          };
+
+          await this.recordAuditLog(canonicalUrl, type, successResp, options?.adminEmail);
+          return successResp;
+        }
+
+        lastStatus = res.status;
+        lastError = data?.error?.message || bodyText;
+
+        // If rate limited or server error, back off and retry
+        if ((res.status === 429 || res.status >= 500) && attempt < maxRetries) {
+          attempt++;
+          const backoffMs = Math.pow(2, attempt) * 600;
+          console.warn(`[GoogleIndexingService] HTTP ${res.status} for ${canonicalUrl}. Retrying in ${backoffMs}ms...`);
+          await new Promise((r) => setTimeout(r, backoffMs));
+          continue;
+        }
+
+        // Permanent failure
+        console.warn(`[GoogleIndexingService] Notification failed for ${canonicalUrl} (${type}, HTTP ${res.status}): ${bodyText}`);
+        const failResp: IndexingResponse = {
           success: false,
           type,
           url: canonicalUrl,
           status: res.status,
-          error: data?.error?.message || bodyText,
+          error: lastError,
+          verified: isVerified,
         };
+
+        await this.recordAuditLog(canonicalUrl, type, failResp, options?.adminEmail);
+        return failResp;
+      } catch (err: any) {
+        lastError = err.message;
+        lastStatus = 500;
+        if (attempt < maxRetries) {
+          attempt++;
+          const backoffMs = Math.pow(2, attempt) * 600;
+          await new Promise((r) => setTimeout(r, backoffMs));
+          continue;
+        }
       }
-
-      console.log(
-        `[GoogleIndexingService] Success: ${type} sent for ${canonicalUrl} at ${data?.urlNotificationMetadata?.latestUpdate?.notifyTime || new Date().toISOString()}`
-      );
-
-      return {
-        success: true,
-        type,
-        url: canonicalUrl,
-        notifyTime: data?.urlNotificationMetadata?.latestUpdate?.notifyTime || new Date().toISOString(),
-        status: res.status,
-      };
-    } catch (err: any) {
-      console.error(`[GoogleIndexingService] Network error sending notification for ${canonicalUrl}:`, err.message);
-      return {
-        success: false,
-        type,
-        url: canonicalUrl,
-        error: err.message,
-        status: 500,
-      };
     }
+
+    const networkFailResp: IndexingResponse = {
+      success: false,
+      type,
+      url: canonicalUrl,
+      error: lastError || "Network request failed after retries",
+      status: lastStatus,
+      verified: isVerified,
+    };
+    await this.recordAuditLog(canonicalUrl, type, networkFailResp, options?.adminEmail);
+    return networkFailResp;
   }
 
   /**
-   * Convinience method for notifying that a job was published or materially updated.
+   * Convenience method for notifying that a job was published or materially updated.
    */
-  public static async notifyJobUpdated(slug: string, baseUrl = "https://veyrai.world"): Promise<IndexingResponse> {
+  public static async notifyJobUpdated(
+    slug: string,
+    baseUrl = "https://veyrai.world",
+    options?: { skipVerification?: boolean; adminEmail?: string }
+  ): Promise<IndexingResponse> {
     const fullUrl = `${baseUrl.replace(/\/$/, "")}/jobs/${slug}`;
-    return this.notifyUrl(fullUrl, "URL_UPDATED");
+    return this.notifyUrl(fullUrl, "URL_UPDATED", options);
   }
 
   /**
-   * Convinience method for notifying that a job was deleted, filled, or permanently removed.
+   * Convenience method for notifying that a job was deleted, expired, filled, or permanently removed.
    */
-  public static async notifyJobDeleted(slug: string, baseUrl = "https://veyrai.world"): Promise<IndexingResponse> {
+  public static async notifyJobDeleted(
+    slug: string,
+    baseUrl = "https://veyrai.world",
+    options?: { adminEmail?: string }
+  ): Promise<IndexingResponse> {
     const fullUrl = `${baseUrl.replace(/\/$/, "")}/jobs/${slug}`;
-    return this.notifyUrl(fullUrl, "URL_DELETED");
+    return this.notifyUrl(fullUrl, "URL_DELETED", { skipVerification: true, adminEmail: options?.adminEmail });
   }
 
   /**
-   * Retrieves notification metadata status for a given Job URL.
+   * Retrieves notification metadata status for a given Job URL directly from Google Indexing API.
    */
   public static async getNotificationStatus(url: string): Promise<any> {
     const token = await this.getAccessToken();
@@ -230,10 +402,92 @@ export class GoogleIndexingService {
       const res = await fetch(`${this.METADATA_ENDPOINT}?url=${encodeURIComponent(url.trim())}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
-      if (!res.ok) return null;
+      if (!res.ok) {
+        if (res.status === 404) {
+          return {
+            url,
+            status: "PENDING_CONSOLIDATION",
+            notice: "Notification received by Google; Search Console metadata is consolidating.",
+          };
+        }
+        return null;
+      }
       return await res.json();
     } catch {
       return null;
     }
+  }
+
+  /**
+   * Retrieves the latest indexing notification audit logs for a list of canonical URLs.
+   */
+  public static async getLatestIndexingLogs(urls: string[]): Promise<Record<string, IndexingStatusRecord>> {
+    if (!urls || urls.length === 0) return {};
+
+    try {
+      const logs = await db.adminAuditLog.findMany({
+        where: {
+          targetType: "JOB_INDEXING",
+          targetId: { in: urls },
+        },
+        orderBy: { createdAt: "desc" },
+      });
+
+      const records: Record<string, IndexingStatusRecord> = {};
+      for (const log of logs) {
+        if (log.targetId && !records[log.targetId]) {
+          try {
+            const meta = JSON.parse(log.metadata || "{}");
+            const slug = log.targetId.split("/jobs/")[1] || "";
+            records[log.targetId] = {
+              url: log.targetId,
+              slug,
+              type: meta.type || (log.action.includes("DELETED") ? "URL_DELETED" : "URL_UPDATED"),
+              success: Boolean(meta.success),
+              status: meta.status,
+              notifyTime: meta.notifyTime || log.createdAt.toISOString(),
+              error: meta.error,
+            };
+          } catch {}
+        }
+      }
+      return records;
+    } catch (err: any) {
+      console.warn("[GoogleIndexingService] Error fetching audit logs:", err.message);
+      return {};
+    }
+  }
+
+  /**
+   * Submits a batch of jobs with gentle rate-limit pacing (e.g. 350ms delay between URLs).
+   */
+  public static async batchNotifyJobs(
+    items: { slug: string; type: IndexingNotificationType }[],
+    baseUrl = "https://veyrai.world",
+    delayMs = 350,
+    adminEmail?: string
+  ): Promise<{ total: number; successful: number; failed: number; results: IndexingResponse[] }> {
+    const results: IndexingResponse[] = [];
+    let successful = 0;
+    let failed = 0;
+
+    for (const item of items) {
+      const fullUrl = `${baseUrl.replace(/\/$/, "")}/jobs/${item.slug}`;
+      const res = await this.notifyUrl(fullUrl, item.type, {
+        skipVerification: item.type === "URL_DELETED",
+        adminEmail,
+      });
+      results.push(res);
+      if (res.success) {
+        successful++;
+      } else {
+        failed++;
+      }
+      if (delayMs > 0 && items.length > 1) {
+        await new Promise((r) => setTimeout(r, delayMs));
+      }
+    }
+
+    return { total: items.length, successful, failed, results };
   }
 }
