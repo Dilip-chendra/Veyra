@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { Search, MapPin, Briefcase, ChevronRight, X } from "lucide-react";
+import { LoadingButton } from "@/components/ui/loading";
 
 export interface JobSearchBarProps {
   initialSearch?: string;
@@ -9,6 +10,7 @@ export interface JobSearchBarProps {
   initialExperience?: string;
   initialCategory?: string;
   categories?: { id: string; name: string; slug: string }[];
+  isSearching?: boolean;
   onSearch: (filters: {
     search?: string;
     location?: string;
@@ -24,6 +26,7 @@ export function JobSearchBar({
   initialExperience = "ALL",
   initialCategory = "",
   categories = [],
+  isSearching = false,
   onSearch,
   onClear,
 }: JobSearchBarProps) {
@@ -166,13 +169,16 @@ export function JobSearchBar({
           )}
 
           {/* Submit Button */}
-          <button
+          <LoadingButton
             type="submit"
-            className="w-full sm:w-auto px-5 py-3 bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded-xl text-xs sm:text-sm shadow-md shadow-indigo-600/30 transition-all flex items-center justify-center gap-1.5 shrink-0"
+            isLoading={isSearching}
+            loadingText="Searching..."
+            variant="primary"
+            className="w-full sm:w-auto px-5 py-3 rounded-xl text-xs sm:text-sm font-bold shadow-md shadow-indigo-600/30 transition-all flex items-center justify-center gap-1.5 shrink-0"
           >
             <span>Search</span>
             <ChevronRight className="w-4 h-4" />
-          </button>
+          </LoadingButton>
         </div>
       </div>
 

@@ -31,6 +31,7 @@ import {
 import { GithubIcon } from "@/components/ui/GithubIcon";
 import { InterviewPaywallModal } from "@/components/billing/InterviewPaywallModal";
 import { WidgetErrorBoundary } from "@/components/ui/ErrorRecovery";
+import { DashboardWidgetsSkeleton } from "@/components/ui/loading";
 
 export default function DashboardPage() {
   const [profileData, setProfileData] = useState<any>(null);
@@ -96,6 +97,14 @@ export default function DashboardPage() {
   const isFounderOrAdmin =
     session?.role === "ADMIN" ||
     (typeof session?.email === "string" && session.email.toLowerCase() === "dilip.madagari@gmail.com");
+
+  if (loading) {
+    return (
+      <div className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-24 pb-12">
+        <DashboardWidgetsSkeleton />
+      </div>
+    );
+  }
 
   return (
     <div className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-24 pb-12 space-y-8">

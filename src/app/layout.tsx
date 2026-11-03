@@ -6,6 +6,7 @@ import { Navbar } from "@/components/layout/Navbar";
 import { ReferralTracker } from "@/components/referrals/ReferralTracker";
 import { GlobalClientErrorMonitoring } from "@/components/common/GlobalClientErrorMonitoring";
 import { RootClientErrorBoundary } from "@/components/common/RootClientErrorBoundary";
+import { GlobalLoadingProvider, ToastProvider, PageNavigationIndicator } from "@/components/ui/loading";
 import { getSession } from "@/lib/auth";
 
 const inter = Inter({ subsets: ["latin"], display: "swap" });
@@ -346,13 +347,20 @@ export default async function RootLayout({
       </head>
       <body className={`${inter.className} min-h-screen text-slate-100 flex flex-col antialiased`}>
         <GlobalClientErrorMonitoring />
-        <RootClientErrorBoundary>
-          <Suspense fallback={null}>
-            <ReferralTracker />
-          </Suspense>
-          <Navbar initialSession={session} />
-          <div className="flex-1 flex flex-col min-w-0">{children}</div>
-        </RootClientErrorBoundary>
+        <GlobalLoadingProvider>
+          <ToastProvider>
+            <Suspense fallback={null}>
+              <PageNavigationIndicator />
+            </Suspense>
+            <RootClientErrorBoundary>
+              <Suspense fallback={null}>
+                <ReferralTracker />
+              </Suspense>
+              <Navbar initialSession={session} />
+              <div className="flex-1 flex flex-col min-w-0">{children}</div>
+            </RootClientErrorBoundary>
+          </ToastProvider>
+        </GlobalLoadingProvider>
       </body>
     </html>
   );

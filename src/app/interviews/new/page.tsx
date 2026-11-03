@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { GithubIcon } from "@/components/ui/GithubIcon";
 import { InterviewPaywallModal } from "@/components/billing/InterviewPaywallModal";
+import { LoadingButton, StageProgressIndicator } from "@/components/ui/loading";
 
 const STANDARD_ROLES = [
   "AI Engineer",
@@ -86,6 +87,7 @@ export default function NewInterviewPage() {
 
   // Submission & Entitlement State
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submittingStageIndex, setSubmittingStageIndex] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [entitlements, setEntitlements] = useState<any>(null);
   const [accessLoading, setAccessLoading] = useState(true);
@@ -322,6 +324,7 @@ export default function NewInterviewPage() {
     }
 
     setIsSubmitting(true);
+    setSubmittingStageIndex(0);
     setErrorMsg(null);
 
     const finalRole = isCustomRole ? (customRoleText.trim() || "Software Engineer") : selectedRole;
@@ -371,6 +374,7 @@ export default function NewInterviewPage() {
       }
 
       // 2. Seamless auto-analysis of GitHub repo if user typed URL without clicking intermediate button
+      setSubmittingStageIndex(1);
       let activeProjectId = githubAnalysisData?.projectId;
       if (!activeProjectId && projectMode === "url" && githubRepoUrl.trim()) {
         try {
@@ -414,6 +418,7 @@ export default function NewInterviewPage() {
       }
 
       // 4. Create Interview Session with comprehensive candidate intelligence
+      setSubmittingStageIndex(2);
       const res = await fetch("/api/interviews/create", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -459,6 +464,7 @@ export default function NewInterviewPage() {
       }
 
       // 5. Forward to Live Room
+      setSubmittingStageIndex(3);
       router.push(`/interviews/${data.interviewId}/live`);
     } catch (err: any) {
       setErrorMsg(err.message || "Could not launch interview session. Please verify inputs.");
@@ -1098,20 +1104,19 @@ export default function NewInterviewPage() {
                   <ArrowRight className="w-4 h-4" />
                 </button>
               ) : (
-                <button
+                <LoadingButton
                   type="button"
                   onClick={handleStartInterview}
-                  disabled={isSubmitting}
-                  className={`w-full sm:w-auto px-8 py-3.5 text-white text-xs font-bold rounded-xl shadow-xl flex items-center justify-center gap-2 transition-all hover:scale-105 ${
-                    entitlements.freeRemaining > 0
-                      ? "bg-emerald-600 hover:bg-emerald-500 shadow-emerald-600/30"
-                      : "bg-indigo-600 hover:bg-indigo-500 shadow-indigo-600/30"
-                  } disabled:opacity-50 cursor-pointer`}
+                  isLoading={isSubmitting}
+                  loadingText="Preparing Studio..."
+                  variant={entitlements.freeRemaining > 0 ? "emerald" : "primary"}
+                  size="md"
+                  icon={ArrowRight}
+                  iconPosition="right"
+                  className="w-full sm:w-auto px-8 py-3.5 rounded-xl text-xs font-bold shadow-xl cursor-pointer"
                 >
                   <span>
-                    {isSubmitting
-                      ? "Synthesizing Blueprint..."
-                      : entitlements.referralRemaining > 0
+                    {entitlements.referralRemaining > 0
                       ? `Start AI Interview (${entitlements.referralRemaining} Free Available)`
                       : entitlements.freeRemaining > 0
                       ? "Start 1 Free Interview"
@@ -1121,13 +1126,30 @@ export default function NewInterviewPage() {
                       ? `Start Interview (${entitlements.activeSubscription.interviewsRemaining} Left)`
                       : "Enter Interview Room"}
                   </span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
+                </LoadingButton>
               )}
             </div>
           </div>
         </div>
       </div>
+
+      {/* Preparation Stage Progress Modal Overlay */}
+      {isSubmitting && (
+        <div className="fixed inset-0 z-50 bg-[#06070d]/85 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="max-w-md w-full animate-in fade-in zoom-in-95 duration-150">
+            <StageProgressIndicator
+              title="Preparing Your AI Interview Room"
+              stages={[
+                { id: "context", label: "Ingesting candidate profile & context", description: "Parsing resume & target domain" },
+                { id: "analysis", label: "Analyzing architecture & project signals", description: "Calibrating role competencies" },
+                { id: "questions", label: "Synthesizing AI interviewer questions", description: "Formulating adaptive technical scenarios" },
+                { id: "room", label: "Connecting to live interview studio", description: "Starting low-latency voice pipeline" },
+              ]}
+              activeStageIndex={submittingStageIndex}
+            />
+          </div>
+        </div>
+      )}
 
       <InterviewPaywallModal
         isOpen={isPaywallOpen}

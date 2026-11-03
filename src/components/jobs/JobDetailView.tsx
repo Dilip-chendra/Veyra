@@ -35,6 +35,7 @@ import { AuthActionModal } from "./AuthActionModal";
 import { ReportJobModal } from "./ReportJobModal";
 import { CompanyLogo } from "./CompanyLogo";
 import { RequestReferralPassModal } from "./RequestReferralPassModal";
+import { useToast } from "@/components/ui/loading";
 import {
   formatJobDate,
   formatJobExperience,
@@ -59,6 +60,7 @@ export interface JobDetailViewProps {
 
 export function JobDetailView({ initialData, isAuthenticated = false }: JobDetailViewProps) {
   const { job, relatedJobs } = initialData;
+  const { success: toastSuccess, info: toastInfo } = useToast();
   const [isSaved, setIsSaved] = useState(initialData.isSaved);
   const [appStatus, setAppStatus] = useState<string | null>(initialData.applicationStatus);
   const [isPrepOpen, setIsPrepOpen] = useState(false);
@@ -186,6 +188,9 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
       const data = await res.json();
       if (res.ok) {
         setIsSaved(data.saved);
+        toastSuccess(
+          data.saved ? "Opportunity saved to your dashboard!" : "Opportunity removed from saved list."
+        );
       }
     } catch (e) {
       console.error(e);
@@ -197,6 +202,7 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
   const formattedExperience = formatJobExperience(job);
 
   const handleApplyClick = () => {
+    toastInfo("Redirecting to employer career portal...");
     // Record outbound click metric with visitor ID
     try {
       const visitorId = localStorage.getItem("veyra_vid") || undefined;
@@ -229,6 +235,7 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
       });
       if (res.ok) {
         setAppStatus("APPLIED");
+        toastSuccess("Application status recorded in student tracker.");
       }
     } catch (e) {
       console.error(e);
@@ -242,6 +249,7 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
     if (navigator.clipboard) {
       navigator.clipboard.writeText(url);
       setCopied(true);
+      toastSuccess("Link copied to clipboard.");
       setTimeout(() => setCopied(false), 2000);
     }
   };

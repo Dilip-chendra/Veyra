@@ -34,6 +34,7 @@ import { JobCard } from "@/components/jobs/JobCard";
 import { AuthActionModal } from "@/components/jobs/AuthActionModal";
 import { resilientFetch } from "@/lib/utils/resilientFetch";
 import { ErrorNoticeInline, SectionFallback } from "@/components/ui/ErrorRecovery";
+import { InlineLoadingOverlay, JobCardSkeleton, EmptyState, useToast } from "@/components/ui/loading";
 
 export interface JobsPortalClientProps {
   initialData: {
@@ -58,6 +59,7 @@ export function JobsPortalClient({
   const router = useRouter();
   const searchParams = useSearchParams();
   const [, startTransition] = useTransition();
+  const { success: toastSuccess, info: toastInfo } = useToast();
 
   const [data, setData] = useState(
     initialData || {
@@ -222,6 +224,7 @@ export function JobsPortalClient({
   );
 
   const handleResetAll = useCallback(() => {
+    toastInfo("Reset all job search filters.");
     updateFilters({
       search: undefined,
       location: undefined,
@@ -233,12 +236,17 @@ export function JobsPortalClient({
       sortBy: "newest",
       page: 1,
     });
-  }, [updateFilters]);
+  }, [updateFilters, toastInfo]);
 
   const handleSaveToggle = async (jobId: string, slug: string): Promise<boolean> => {
     try {
       const res = await fetch(`/api/jobs/${slug}/save`, { method: "POST" });
       const resData = await res.json();
+      if (res.ok) {
+        toastSuccess(
+          resData.saved ? "Opportunity saved to your dashboard!" : "Opportunity removed from saved list."
+        );
+      }
       return Boolean(resData.saved);
     } catch {
       return false;
@@ -367,6 +375,7 @@ export function JobsPortalClient({
           initialExperience={filters.experienceLevel}
           initialCategory={filters.category}
           categories={safeData.categories}
+          isSearching={isLoading}
           onSearch={(newSearch) => updateFilters({ ...newSearch, page: 1 })}
           onClear={handleResetAll}
         />
@@ -511,90 +520,57 @@ export function JobsPortalClient({
             )}
           </div>
 
-          {/* Skeleton Loaders while updating */}
-          {isLoading ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5 animate-pulse">
-              {[1, 2, 3, 4].map((i) => (
-                <div
-                  key={i}
-                  className="rounded-2xl bg-[#090b14]/70 border border-white/5 p-6 space-y-4"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-12 h-12 rounded-xl bg-slate-800" />
-                    <div className="space-y-2 flex-1">
-                      <div className="w-24 h-3 rounded bg-slate-800" />
-                      <div className="w-32 h-2 rounded bg-slate-850" />
-                    </div>
-                  </div>
-                  <div className="w-3/4 h-5 rounded bg-slate-800" />
-                  <div className="flex gap-2">
-                    <div className="w-16 h-4 rounded bg-slate-800" />
-                    <div className="w-20 h-4 rounded bg-slate-800" />
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : fetchError && safeData.jobs.length === 0 ? (
-            /* Contextual Section Fallback on Total Fetch Failure */
-            <SectionFallback
-              title="Career opportunities temporarily unavailable"
-              description="We encountered a temporary connection issue fetching job listings. You can retry or adjust your search filters."
-              onRetry={() => updateFilters({})}
-              isRetrying={isLoading}
-              actionText="Retry Listings"
+          {/* Results Container with Non-Blocking Refresh Overlay & Realistic Skeletons */}
+          <div className="relative min-h-[350px]">
+            {/* Non-blocking overlay for background refreshes while keeping previous cards visible */}
+            <InlineLoadingOverlay
+              isVisible={isLoading && safeData.jobs.length > 0}
+              message="Finding relevant opportunities..."
+              subtext="Updating live openings and criteria"
             />
-          ) : safeData.jobs.length === 0 ? (
-            /* Empty State */
-            <div className="rounded-3xl bg-[#090b14]/90 border border-white/10 p-10 sm:p-14 text-center space-y-4 shadow-xl">
-              <div className="w-14 h-14 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 flex items-center justify-center mx-auto">
-                <Briefcase className="w-7 h-7" />
+
+            {isLoading && safeData.jobs.length === 0 ? (
+              <JobCardSkeleton count={4} />
+            ) : fetchError && safeData.jobs.length === 0 ? (
+              <SectionFallback
+                title="Career opportunities temporarily unavailable"
+                description="We encountered a temporary connection issue fetching job listings. You can retry or adjust your search filters."
+                onRetry={() => updateFilters({})}
+                isRetrying={isLoading}
+                actionText="Retry Listings"
+              />
+            ) : safeData.jobs.length === 0 ? (
+              <EmptyState
+                icon={Briefcase}
+                title="No matching opportunities found"
+                description="Try changing your keywords, location or filters to explore more verified jobs and internships."
+                action={{
+                  label: "Clear Filters",
+                  onClick: handleResetAll,
+                  icon: RotateCcw,
+                }}
+              />
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                {safeData.jobs.map((job) => (
+                  <JobCard
+                    key={job.id}
+                    job={job}
+                    onSaveToggle={handleSaveToggle}
+                    onAuthRequired={(action, returnUrl) => {
+                      setAuthModal({
+                        open: true,
+                        title: action,
+                        desc: "Create your free account to save this opportunity and organize your applications.",
+                        returnUrl,
+                      });
+                    }}
+                    isAuthenticated={isAuthenticated}
+                  />
+                ))}
               </div>
-              <h3 className="text-lg sm:text-xl font-bold text-white">No matching opportunities found</h3>
-              <p className="text-xs sm:text-sm text-slate-400 max-w-md mx-auto leading-relaxed">
-                Try changing your keywords, location or filters to explore more jobs.
-              </p>
-              <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={handleResetAll}
-                  className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs shadow-md shadow-indigo-600/30 transition-all flex items-center gap-1.5"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Clear Filters</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    handleResetAll();
-                    window.scrollTo({ top: 0, behavior: "smooth" });
-                  }}
-                  className="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white font-semibold text-xs border border-white/10 transition-all"
-                >
-                  Browse All Openings
-                </button>
-              </div>
-            </div>
-          ) : (
-            /* Job Grid */
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {safeData.jobs.map((job) => (
-                <JobCard
-                  key={job.id}
-                  job={job}
-                  onSaveToggle={handleSaveToggle}
-                  onAuthRequired={(action, returnUrl) => {
-                    setAuthModal({
-                      open: true,
-                      title: action,
-                      desc: "Create your free account to save this opportunity and organize your applications.",
-                      returnUrl,
-                    });
-                  }}
-                  isAuthenticated={isAuthenticated}
-                />
-              ))}
-            </div>
-          )}
+            )}
+          </div>
 
           {/* Pagination Controls */}
           {safeData.totalPages > 1 && (

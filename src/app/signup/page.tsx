@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowRight, Lock, Mail, User, Building2, AlertCircle, Phone, Info } from "lucide-react";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { OAuthButtons } from "@/components/auth/OAuthButtons";
+import { LoadingButton } from "@/components/ui/loading";
 
 export default function SignupPage() {
   const router = useRouter();
@@ -255,14 +256,18 @@ export default function SignupPage() {
             </div>
           </div>
 
-          <button
+          <LoadingButton
             type="submit"
-            disabled={loading}
-            className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl shadow-lg shadow-indigo-600/20 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+            isLoading={loading}
+            loadingText="Creating account..."
+            variant="primary"
+            fullWidth
+            icon={ArrowRight}
+            iconPosition="right"
+            className="py-2.5 text-xs font-bold shadow-lg shadow-indigo-600/20"
           >
-            <span>{loading ? "Creating Account..." : "Create Free Account"}</span>
-            <ArrowRight className="w-4 h-4" />
-          </button>
+            Create Free Account
+          </LoadingButton>
         </form>
 
         <div className="text-center pt-2 text-xs text-slate-400">

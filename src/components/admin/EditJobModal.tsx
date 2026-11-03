@@ -28,6 +28,7 @@ import {
 } from "@/lib/data/jobPostalAddress";
 import { JobSectionBuilder } from "./JobSectionBuilder";
 import { JobDetailLivePreviewModal } from "./JobDetailLivePreviewModal";
+import { LoadingButton } from "@/components/ui/loading";
 
 export interface EditJobModalProps {
   job: any;
@@ -650,24 +651,18 @@ export function EditJobModal({
             </button>
           </div>
 
-          <button
+          <LoadingButton
             type="submit"
             form="edit-job-form"
-            disabled={loading}
-            className="px-6 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-md shadow-indigo-600/30 flex items-center gap-1.5 disabled:opacity-50 transition cursor-pointer"
+            isLoading={loading}
+            loadingText="Saving Changes..."
+            variant="primary"
+            size="sm"
+            icon={Save}
+            className="px-6 py-2 font-bold text-xs shadow-md shadow-indigo-600/30"
           >
-            {loading ? (
-              <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>Saving...</span>
-              </>
-            ) : (
-              <>
-                <Save className="w-3.5 h-3.5" />
-                <span>Save Changes</span>
-              </>
-            )}
-          </button>
+            Save Changes
+          </LoadingButton>
         </div>
       </div>
 

@@ -29,6 +29,7 @@ import {
 import { CompilerLanguageConfig, COMPILER_LANGUAGES } from "@/lib/data/compilerLanguages";
 import { trackCompilerEvent } from "@/lib/analytics";
 import { CodeRunResult } from "@/types";
+import { LoadingButton } from "@/components/ui/loading";
 
 // Monaco dynamically loaded with SSR disabled
 const MonacoEditor = dynamic(() => import("@monaco-editor/react"), {
@@ -372,23 +373,18 @@ export function OnlineCompilerView({
               <span className="hidden sm:inline">Reset</span>
             </button>
 
-            <button
+            <LoadingButton
               onClick={handleRunCode}
-              disabled={isRunning || !code.trim()}
-              className="flex items-center gap-1.5 px-4 py-1.5 rounded-xl font-bold text-xs bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-900/30 transition-all disabled:opacity-50 cursor-pointer active:scale-95"
+              disabled={!code.trim()}
+              isLoading={isRunning}
+              loadingText="Executing..."
+              variant="emerald"
+              size="sm"
+              icon={Play}
+              className="px-4 py-1.5 rounded-xl font-bold text-xs shadow-lg shadow-emerald-900/30 transition-all active:scale-95 cursor-pointer"
             >
-              {isRunning ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>Compiling...</span>
-                </>
-              ) : (
-                <>
-                  <Play className="w-3.5 h-3.5 fill-current" />
-                  <span>Run (Ctrl+Enter)</span>
-                </>
-              )}
-            </button>
+              <span>Run (Ctrl+Enter)</span>
+            </LoadingButton>
           </div>
         </div>
 

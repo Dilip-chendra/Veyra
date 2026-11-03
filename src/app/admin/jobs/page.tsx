@@ -54,6 +54,7 @@ import { CompanyLogo, getCompanyInitials } from "@/components/jobs/CompanyLogo";
 import { EditJobModal } from "@/components/admin/EditJobModal";
 import { ReferralPassRequestsTab } from "@/components/admin/ReferralPassRequestsTab";
 import { JobIndexingTab } from "@/components/admin/JobIndexingTab";
+import { LoadingButton, useToast } from "@/components/ui/loading";
 
 interface JobItem {
   id: string;
@@ -2358,14 +2359,17 @@ export default function FounderJobsDashboard() {
                   <Eye className="w-3.5 h-3.5" />
                   <span>Preview</span>
                 </button>
-                <button
+                <LoadingButton
                   type="submit"
                   form="create-job-form"
-                  disabled={submitting}
-                  className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-md shadow-indigo-600/30 disabled:opacity-50 transition cursor-pointer"
+                  isLoading={submitting}
+                  loadingText="Publishing Listing..."
+                  variant="primary"
+                  size="sm"
+                  className="px-5 py-2 font-bold text-xs shadow-md shadow-indigo-600/30"
                 >
-                  {submitting ? "Publishing..." : "Publish Job Listing"}
-                </button>
+                  Publish Job Listing
+                </LoadingButton>
               </div>
             </div>
           </div>
