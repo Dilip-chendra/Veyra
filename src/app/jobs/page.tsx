@@ -46,10 +46,39 @@ export default async function JobsPage(props: {
   const searchParams = await props.searchParams;
   const normalized = normalizeJobFilters(searchParams);
 
-  const [initialData, session] = await Promise.all([
-    JobService.getPublishedJobs(normalized),
-    getSession(),
-  ]);
+  let initialData: any = {
+    jobs: [],
+    total: 0,
+    page: 1,
+    limit: 12,
+    totalPages: 1,
+    categories: [],
+    totalCompanies: 0,
+    initialFetchFailed: false,
+  };
+  let session = null;
+
+  try {
+    const [fetchedJobs, fetchedSession] = await Promise.all([
+      JobService.getPublishedJobs(normalized).catch((err) => {
+        console.warn("[JobsPage Server Component] Handled job query issue gracefully:", err?.message);
+        return null;
+      }),
+      getSession().catch(() => null),
+    ]);
+
+    if (fetchedJobs && Array.isArray(fetchedJobs.jobs)) {
+      initialData = { ...fetchedJobs, initialFetchFailed: false };
+    } else {
+      initialData.initialFetchFailed = true;
+    }
+    session = fetchedSession;
+  } catch (err: any) {
+    console.warn("[JobsPage Server Component] Caught server error:", err?.message);
+    initialData.initialFetchFailed = true;
+  }
+
+  const jobList = Array.isArray(initialData?.jobs) ? initialData.jobs : [];
 
   const collectionJsonLd = {
     "@context": "https://schema.org",
@@ -60,12 +89,12 @@ export default async function JobsPage(props: {
     url: "https://veyrai.world/jobs",
     mainEntity: {
       "@type": "ItemList",
-      numberOfItems: initialData.jobs.length,
-      itemListElement: initialData.jobs.map((job, idx) => ({
+      numberOfItems: jobList.length,
+      itemListElement: jobList.map((job: any, idx: number) => ({
         "@type": "ListItem",
         position: idx + 1,
         url: `https://veyrai.world/jobs/${job.slug}`,
-        name: `${job.title} at ${job.company.name}`,
+        name: `${job.title} at ${job?.company?.name || "Company"}`,
       })),
     },
   };

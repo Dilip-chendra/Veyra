@@ -32,6 +32,8 @@ import { JobSearchBar } from "@/components/jobs/JobSearchBar";
 import { JobFilters, JobFilterValues } from "@/components/jobs/JobFilters";
 import { JobCard } from "@/components/jobs/JobCard";
 import { AuthActionModal } from "@/components/jobs/AuthActionModal";
+import { resilientFetch } from "@/lib/utils/resilientFetch";
+import { ErrorNoticeInline, SectionFallback } from "@/components/ui/ErrorRecovery";
 
 export interface JobsPortalClientProps {
   initialData: {
@@ -42,6 +44,7 @@ export interface JobsPortalClientProps {
     totalPages: number;
     categories: any[];
     totalCompanies: number;
+    initialFetchFailed?: boolean;
   };
   initialFilters: JobFilterValues & { search?: string; location?: string };
   isAuthenticated: boolean;
@@ -74,6 +77,36 @@ export function JobsPortalClient({
   const [authModal, setAuthModal] = useState<{ open: boolean; title?: string; desc?: string; returnUrl?: string }>({
     open: false,
   });
+
+  const swrCache = React.useRef<Record<string, any>>({});
+  const [isDegraded, setIsDegraded] = useState(Boolean(initialData?.initialFetchFailed));
+  const [fetchError, setFetchError] = useState<string | null>(null);
+
+  // Background recovery on mount if server-side render experienced transient degraded connection
+  useEffect(() => {
+    if (initialData?.initialFetchFailed) {
+      setIsLoading(true);
+      const queryString = typeof window !== "undefined" ? window.location.search.replace(/^\?/, "") : "";
+      resilientFetch(`/api/jobs${queryString ? `?${queryString}` : ""}`, { maxRetries: 3, timeoutMs: 10000 })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((fresh) => {
+          if (fresh && Array.isArray(fresh.jobs)) {
+            setData(fresh);
+            setIsDegraded(false);
+            setFetchError(null);
+            swrCache.current[queryString] = fresh;
+          } else {
+            setFetchError("initial_failed");
+          }
+        })
+        .catch(() => {
+          setFetchError("initial_failed");
+        })
+        .finally(() => {
+          setIsLoading(false);
+        });
+    }
+  }, [initialData?.initialFetchFailed]);
 
   const safeData = {
     jobs: Array.isArray(data?.jobs) ? data.jobs : [],
@@ -148,14 +181,35 @@ export function JobsPortalClient({
           router.push(targetUrl, { scroll: false });
         });
 
+        // Instant optimistic feedback from SWR cache if present
+        if (swrCache.current[queryString]) {
+          setData(swrCache.current[queryString]);
+        }
+
         setIsLoading(true);
-        fetch(`/api/jobs?${queryString}`)
+        setFetchError(null);
+
+        resilientFetch(`/api/jobs${queryString ? `?${queryString}` : ""}`, { maxRetries: 2, timeoutMs: 8000 })
           .then((res) => (res.ok ? res.json() : null))
           .then((newData) => {
-            if (newData) setData(newData);
+            if (newData && Array.isArray(newData.jobs)) {
+              setData(newData);
+              swrCache.current[queryString] = newData;
+              setIsDegraded(false);
+              setFetchError(null);
+            } else {
+              setIsDegraded(true);
+              if (safeData.jobs.length === 0) {
+                setFetchError("no_data");
+              }
+            }
           })
           .catch((err) => {
-            console.error("[JobsPortalClient fetch error]:", err);
+            console.warn("[JobsPortalClient fetch issue handled]:", err?.message);
+            setIsDegraded(true);
+            if (safeData.jobs.length === 0) {
+              setFetchError("network_error");
+            }
           })
           .finally(() => {
             setIsLoading(false);
@@ -164,7 +218,7 @@ export function JobsPortalClient({
         return updated;
       });
     },
-    [router]
+    [router, safeData.jobs.length]
   );
 
   const handleResetAll = useCallback(() => {
@@ -433,6 +487,16 @@ export function JobsPortalClient({
 
         {/* Job Cards Container */}
         <div className="lg:col-span-8 xl:col-span-9 space-y-6">
+          {/* Degraded mode inline notice */}
+          {isDegraded && (
+            <ErrorNoticeInline
+              message="Showing cached opportunities. We're reconnecting to fetch live updates."
+              onRetry={() => updateFilters({})}
+              isRetrying={isLoading}
+              className="mb-2"
+            />
+          )}
+
           {/* Result Count and Status Headline */}
           <div className="hidden lg:flex items-center justify-between pb-2 border-b border-white/10 text-xs text-slate-400 font-mono">
             <span className="flex items-center gap-2">
@@ -470,6 +534,15 @@ export function JobsPortalClient({
                 </div>
               ))}
             </div>
+          ) : fetchError && safeData.jobs.length === 0 ? (
+            /* Contextual Section Fallback on Total Fetch Failure */
+            <SectionFallback
+              title="Career opportunities temporarily unavailable"
+              description="We encountered a temporary connection issue fetching job listings. You can retry or adjust your search filters."
+              onRetry={() => updateFilters({})}
+              isRetrying={isLoading}
+              actionText="Retry Listings"
+            />
           ) : safeData.jobs.length === 0 ? (
             /* Empty State */
             <div className="rounded-3xl bg-[#090b14]/90 border border-white/10 p-10 sm:p-14 text-center space-y-4 shadow-xl">

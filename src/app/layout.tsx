@@ -5,6 +5,7 @@ import "./globals.css";
 import { Navbar } from "@/components/layout/Navbar";
 import { ReferralTracker } from "@/components/referrals/ReferralTracker";
 import { GlobalClientErrorMonitoring } from "@/components/common/GlobalClientErrorMonitoring";
+import { RootClientErrorBoundary } from "@/components/common/RootClientErrorBoundary";
 import { getSession } from "@/lib/auth";
 
 const inter = Inter({ subsets: ["latin"], display: "swap" });
@@ -349,7 +350,9 @@ export default async function RootLayout({
           <ReferralTracker />
         </Suspense>
         <Navbar initialSession={session} />
-        <div className="flex-1 flex flex-col min-w-0">{children}</div>
+        <RootClientErrorBoundary>
+          <div className="flex-1 flex flex-col min-w-0">{children}</div>
+        </RootClientErrorBoundary>
       </body>
     </html>
   );

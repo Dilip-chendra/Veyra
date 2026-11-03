@@ -95,9 +95,22 @@ export function GlobalClientErrorMonitoring() {
       return false;
     };
 
+    const isBenignNoise = (msg: string, source?: string): boolean => {
+      const lower = (msg || "").toLowerCase();
+      const src = (source || "").toLowerCase();
+      return (
+        lower.includes("resizeobserver loop") ||
+        lower.includes("script error.") ||
+        src.includes("chrome-extension://") ||
+        src.includes("moz-extension://") ||
+        src.includes("safari-extension://")
+      );
+    };
+
     // 1. Window Error Listener
     const onError = (event: ErrorEvent) => {
       const errorMsg = event.message || event.error?.message || "Unknown client error";
+      if (isBenignNoise(errorMsg, event.filename)) return;
 
       if (isChunkOrDeploymentError(errorMsg)) {
         reportClientError({
@@ -130,6 +143,8 @@ export function GlobalClientErrorMonitoring() {
         typeof reason === "string"
           ? reason
           : reason?.message || "Unhandled promise rejection";
+
+      if (isBenignNoise(errorMsg)) return;
 
       if (isChunkOrDeploymentError(errorMsg)) {
         reportClientError({

@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import { GithubIcon } from "@/components/ui/GithubIcon";
 import { InterviewPaywallModal } from "@/components/billing/InterviewPaywallModal";
+import { WidgetErrorBoundary } from "@/components/ui/ErrorRecovery";
 
 export default function DashboardPage() {
   const [profileData, setProfileData] = useState<any>(null);
@@ -84,13 +85,14 @@ export default function DashboardPage() {
   }, []);
 
   const profile = profileData?.profile || {};
-  const claims = profileData?.claims || [];
-  const resumes = profileData?.resumes || [];
-  const projects = profileData?.projects || [];
-  const verifiedClaimsCount = claims.filter((c: any) => c.status === "VERIFIED").length;
-  const completedInterviews = interviews.filter((i) => i.status === "COMPLETED").length;
-  const activeInterviews = interviews.filter((i) => i.status === "IN_PROGRESS" || i.status === "SCHEDULED").length;
-  const recentSession = interviews[0];
+  const claims = Array.isArray(profileData?.claims) ? profileData.claims : [];
+  const resumes = Array.isArray(profileData?.resumes) ? profileData.resumes : [];
+  const projects = Array.isArray(profileData?.projects) ? profileData.projects : [];
+  const interviewsList = Array.isArray(interviews) ? interviews : [];
+  const verifiedClaimsCount = claims.filter((c: any) => c?.status === "VERIFIED").length;
+  const completedInterviews = interviewsList.filter((i: any) => i?.status === "COMPLETED").length;
+  const activeInterviews = interviewsList.filter((i: any) => i?.status === "IN_PROGRESS" || i?.status === "SCHEDULED").length;
+  const recentSession = interviewsList[0];
   const isFounderOrAdmin =
     session?.role === "ADMIN" ||
     (typeof session?.email === "string" && session.email.toLowerCase() === "dilip.madagari@gmail.com");
@@ -178,31 +180,33 @@ export default function DashboardPage() {
       </div>
 
       {/* Metrics Row */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <div className="p-5 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-1">
-          <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Completed</div>
-          <div className="text-2xl font-bold text-white font-mono">{completedInterviews}</div>
-          <div className="text-[10px] text-slate-500">Interviews finished</div>
-        </div>
+      <WidgetErrorBoundary compact fallbackTitle="Metrics summary currently unavailable">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+          <div className="p-5 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-1">
+            <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Completed</div>
+            <div className="text-2xl font-bold text-white font-mono">{completedInterviews}</div>
+            <div className="text-[10px] text-slate-500">Interviews finished</div>
+          </div>
 
-        <div className="p-5 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-1">
-          <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Active</div>
-          <div className="text-2xl font-bold text-indigo-400 font-mono">{activeInterviews}</div>
-          <div className="text-[10px] text-slate-500">In progress or scheduled</div>
-        </div>
+          <div className="p-5 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-1">
+            <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Active</div>
+            <div className="text-2xl font-bold text-indigo-400 font-mono">{activeInterviews}</div>
+            <div className="text-[10px] text-slate-500">In progress or scheduled</div>
+          </div>
 
-        <div className="p-5 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-1">
-          <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Verified Skills</div>
-          <div className="text-2xl font-bold text-emerald-400 font-mono">{verifiedClaimsCount}</div>
-          <div className="text-[10px] text-slate-500">Evidence-backed abilities</div>
-        </div>
+          <div className="p-5 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-1">
+            <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Verified Skills</div>
+            <div className="text-2xl font-bold text-emerald-400 font-mono">{verifiedClaimsCount}</div>
+            <div className="text-[10px] text-slate-500">Evidence-backed abilities</div>
+          </div>
 
-        <div className="p-5 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-1">
-          <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Projects</div>
-          <div className="text-2xl font-bold text-purple-400 font-mono">{projects.length}</div>
-          <div className="text-[10px] text-slate-500">GitHub & project defenses</div>
+          <div className="p-5 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-1">
+            <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Projects</div>
+            <div className="text-2xl font-bold text-purple-400 font-mono">{projects.length}</div>
+            <div className="text-[10px] text-slate-500">GitHub & project defenses</div>
+          </div>
         </div>
-      </div>
+      </WidgetErrorBoundary>
 
       {/* Main Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
@@ -364,55 +368,58 @@ export default function DashboardPage() {
 
           {/* Recent Session Peek */}
           {recentSession && (
-            <div className="space-y-3">
-              <h2 className="text-sm font-bold text-slate-100 flex items-center gap-2">
-                <History className="w-4 h-4 text-indigo-400" />
-                <span>Most Recent Session</span>
-              </h2>
-              <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-between gap-4">
-                <div className="space-y-1 min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-bold text-slate-100 truncate">{recentSession.role}</span>
-                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold shrink-0 ${
-                      recentSession.status === "COMPLETED" ? "bg-emerald-950 text-emerald-400" :
-                      recentSession.status === "IN_PROGRESS" ? "bg-indigo-950 text-indigo-400" :
-                      "bg-amber-950 text-amber-400"
-                    }`}>
-                      {recentSession.status}
-                    </span>
+            <WidgetErrorBoundary fallbackTitle="Recent session details unavailable">
+              <div className="space-y-3">
+                <h2 className="text-sm font-bold text-slate-100 flex items-center gap-2">
+                  <History className="w-4 h-4 text-indigo-400" />
+                  <span>Most Recent Session</span>
+                </h2>
+                <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-between gap-4">
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-bold text-slate-100 truncate">{recentSession.role}</span>
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold shrink-0 ${
+                        recentSession.status === "COMPLETED" ? "bg-emerald-950 text-emerald-400" :
+                        recentSession.status === "IN_PROGRESS" ? "bg-indigo-950 text-indigo-400" :
+                        "bg-amber-950 text-amber-400"
+                      }`}>
+                        {recentSession.status}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-400">
+                      {recentSession.interviewType} • {recentSession.durationMinutes} min •{" "}
+                      {new Date(recentSession.createdAt).toLocaleDateString()}
+                    </div>
                   </div>
-                  <div className="text-[11px] text-slate-400">
-                    {recentSession.interviewType} • {recentSession.durationMinutes} min •{" "}
-                    {new Date(recentSession.createdAt).toLocaleDateString()}
+                  <div className="shrink-0">
+                    {recentSession.status === "COMPLETED" ? (
+                      <Link
+                        href={`/interviews/${recentSession.id}/report`}
+                        className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-semibold"
+                      >
+                        View Report
+                      </Link>
+                    ) : (
+                      <Link
+                        href={`/interviews/${recentSession.id}/live`}
+                        className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-semibold"
+                      >
+                        Resume
+                      </Link>
+                    )}
                   </div>
                 </div>
-                <div className="shrink-0">
-                  {recentSession.status === "COMPLETED" ? (
-                    <Link
-                      href={`/interviews/${recentSession.id}/report`}
-                      className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-semibold"
-                    >
-                      View Report
-                    </Link>
-                  ) : (
-                    <Link
-                      href={`/interviews/${recentSession.id}/live`}
-                      className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-semibold"
-                    >
-                      Resume
-                    </Link>
-                  )}
-                </div>
+                <Link href="/sessions" className="text-[11px] text-indigo-400 hover:text-indigo-300 font-semibold flex items-center gap-1">
+                  <span>View all {interviews.length} sessions</span>
+                  <ArrowRight className="w-3 h-3" />
+                </Link>
               </div>
-              <Link href="/sessions" className="text-[11px] text-indigo-400 hover:text-indigo-300 font-semibold flex items-center gap-1">
-                <span>View all {interviews.length} sessions</span>
-                <ArrowRight className="w-3 h-3" />
-              </Link>
-            </div>
+            </WidgetErrorBoundary>
           )}
 
           {/* Student Career Ecosystem: Job Tracker & Saved Jobs */}
-          <div className="space-y-4">
+          <WidgetErrorBoundary fallbackTitle="Career & job applications unavailable">
+            <div className="space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-bold text-slate-100 flex items-center gap-2">
                 <Briefcase className="w-4 h-4 text-emerald-400" />
@@ -598,11 +605,13 @@ export default function DashboardPage() {
                 </Link>
               </div>
             </div>
-          </div>
+            </div>
+          </WidgetErrorBoundary>
         </div>
 
         {/* Right Col: Knowledge Model & Entitlements */}
         <div className="space-y-6">
+          <WidgetErrorBoundary fallbackTitle="Account status & perks unavailable">
           {/* Interview Access & Credits Card */}
           <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-4 shadow-xl">
             <div className="flex items-center justify-between">
@@ -975,6 +984,7 @@ export default function DashboardPage() {
               <span>Update Goals & Profile</span>
             </Link>
           </div>
+          </WidgetErrorBoundary>
         </div>
       </div>
 

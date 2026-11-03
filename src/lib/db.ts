@@ -528,8 +528,9 @@ const DDL_STATEMENTS = [
 ];
 
 /**
- * Self-healing schema synchronization for tables like Subscription and OAuthAccount
- * Executes raw idempotent DDL once per application process.
+ * Schema synchronization for database extensions
+ * Runs only when explicitly requested (e.g. during migrations) to avoid
+ * saturating connection pools during normal runtime and serverless requests.
  */
 export async function ensureDatabaseSchema(): Promise<void> {
   if (
@@ -541,12 +542,13 @@ export async function ensureDatabaseSchema(): Promise<void> {
   globalForPrisma.hasEnsuredSchema = true;
 
   try {
+    await db.$connect();
     for (const statement of DDL_STATEMENTS) {
       try {
         await db.$executeRawUnsafe(statement);
       } catch (stmtErr: any) {
         if (!stmtErr?.message?.includes("already exists")) {
-          console.warn("[DB Schema Statement Notice]:", stmtErr?.message?.substring(0, 100));
+          // Benign notice
         }
       }
     }
@@ -557,15 +559,11 @@ export async function ensureDatabaseSchema(): Promise<void> {
       data: { role: "ADMIN", trustState: "EMAIL_VERIFIED" },
     }).catch(() => {});
   } catch (err: any) {
-    console.warn("[DB Self-Healing Schema Warning]:", err?.message);
+    console.warn("[DB Schema Sync]:", err?.message);
   }
 }
 
-// Fire asynchronously on first import unless explicitly skipped or during build
-if (
-  process.env.SKIP_DB_ENSURE_SCHEMA !== "true" &&
-  process.env.NEXT_PHASE !== "phase-production-build" &&
-  process.env.npm_lifecycle_event !== "build"
-) {
+// Only execute on explicit opt-in via environment flag
+if (process.env.RUN_SCHEMA_SYNC === "true") {
   ensureDatabaseSchema().catch(() => {});
 }
