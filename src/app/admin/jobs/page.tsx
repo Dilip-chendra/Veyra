@@ -397,8 +397,8 @@ export default function FounderJobsDashboard() {
         isManuallyManaged: Boolean(comp.logoIsManuallyManaged),
       });
 
-      if (!comp.logoUrl && createForm.applicationUrl.trim()) {
-        triggerLogoDiscovery(createForm.applicationUrl, comp.websiteUrl || undefined, comp.name, comp.id);
+      if (!comp.logoUrl && comp.websiteUrl?.trim()) {
+        triggerLogoDiscovery(undefined, comp.websiteUrl.trim(), comp.name, comp.id);
       }
     }
   };
@@ -410,43 +410,42 @@ export default function FounderJobsDashboard() {
       ...prev,
       logoUrl: null,
       logoStatus: "IDLE",
-      message: val.trim() ? `New company "${val}". Enter application URL or website to discover branding.` : null,
+      message: val.trim() ? `New company "${val}". Enter company website URL to discover branding.` : null,
       isManuallyManaged: false,
     }));
 
-    if (val.trim() && createForm.applicationUrl.trim()) {
-      triggerLogoDiscovery(createForm.applicationUrl, undefined, val);
+    if (val.trim() && brandingState.websiteUrl.trim()) {
+      triggerLogoDiscovery(undefined, brandingState.websiteUrl.trim(), val);
     }
   };
 
-  // Trigger Logo Discovery from backend
+  // Trigger Logo Discovery from backend (prioritizing company website URL)
   const triggerLogoDiscovery = async (
     targetJobUrl?: string,
     targetWebsiteUrl?: string,
     targetCompanyName?: string,
     targetCompanyId?: string
   ) => {
-    const jobUrlToUse = targetJobUrl || createForm.applicationUrl;
+    const websiteToUse = targetWebsiteUrl || brandingState.websiteUrl;
     const currentComp = companies.find((c) => c.id === (targetCompanyId || createForm.companyId));
     const compNameToUse = targetCompanyName || currentComp?.name || createForm.newCompanyName;
-    const websiteToUse = targetWebsiteUrl || brandingState.websiteUrl;
     const compIdToUse = targetCompanyId || createForm.companyId;
 
-    if (!jobUrlToUse && !websiteToUse && !compNameToUse) {
+    if (!websiteToUse && !compNameToUse) {
       return;
     }
 
-    setBrandingState((prev) => ({ ...prev, logoStatus: "LOADING", message: "Discovering company logo and branding..." }));
+    setBrandingState((prev) => ({ ...prev, logoStatus: "LOADING", message: "Discovering company logo from website..." }));
 
     try {
       const res = await fetch("/api/admin/jobs/discover-company-branding", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          jobUrl: jobUrlToUse || undefined,
+          websiteUrl: websiteToUse || undefined,
           companyName: compNameToUse || undefined,
           companyId: compIdToUse || undefined,
-          websiteUrl: websiteToUse || undefined,
+          jobUrl: targetJobUrl || undefined,
         }),
       });
 
@@ -480,22 +479,22 @@ export default function FounderJobsDashboard() {
     }
   };
 
-  // Debounced auto-discovery when application URL changes
+  // Debounced auto-discovery when Company Website URL changes or is pasted
   useEffect(() => {
-    const trimmed = createForm.applicationUrl.trim();
+    const trimmed = (brandingState.websiteUrl || "").trim();
     if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) return;
     if (brandingState.logoStatus === "LOADING") return;
 
     const timer = setTimeout(() => {
-      triggerLogoDiscovery(trimmed);
-    }, 750);
+      triggerLogoDiscovery(undefined, trimmed);
+    }, 600);
 
     return () => clearTimeout(timer);
-  }, [createForm.applicationUrl]);
+  }, [brandingState.websiteUrl]);
 
   // Manual Fetch Logo Button
   const handleManualFetchLogo = () => {
-    triggerLogoDiscovery();
+    triggerLogoDiscovery(undefined, brandingState.websiteUrl?.trim() || undefined);
   };
 
   // Manual Logo File Upload with instant client-side preview
@@ -1912,7 +1911,9 @@ export default function FounderJobsDashboard() {
                       <Globe className="w-3.5 h-3.5 text-slate-400" />
                       <span>Company Website URL (Optional)</span>
                     </span>
-                    <span className="text-[10px] text-slate-500 font-normal">e.g. https://www.adobe.com</span>
+                    <span className="text-[10px] text-indigo-400 font-normal">
+                      ⚡ Auto-detects company logo on paste
+                    </span>
                   </label>
                   <div className="flex gap-2">
                     <input
@@ -1920,6 +1921,18 @@ export default function FounderJobsDashboard() {
                       placeholder="https://company.com"
                       value={brandingState.websiteUrl}
                       onChange={(e) => setBrandingState((prev) => ({ ...prev, websiteUrl: e.target.value }))}
+                      onBlur={() => {
+                        const trimmed = (brandingState.websiteUrl || "").trim();
+                        if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+                          triggerLogoDiscovery(undefined, trimmed);
+                        }
+                      }}
+                      onPaste={(e) => {
+                        const pasted = e.clipboardData.getData("text")?.trim();
+                        if (pasted && (pasted.startsWith("http://") || pasted.startsWith("https://"))) {
+                          triggerLogoDiscovery(undefined, pasted);
+                        }
+                      }}
                       className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-white placeholder-slate-600 focus:border-indigo-500 focus:outline-none"
                     />
                     <button
@@ -2230,19 +2243,13 @@ export default function FounderJobsDashboard() {
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-slate-300 font-semibold flex items-center justify-between">
-                  <span>Official Application URL *</span>
-                  <span className="text-[10px] text-indigo-400 font-normal">
-                    ⚡ Auto-detects company logo on paste
-                  </span>
-                </label>
+                <label className="text-slate-300 font-semibold">Official Application URL *</label>
                 <input
                   type="url"
                   required
                   placeholder="https://company.com/careers/job/..."
                   value={createForm.applicationUrl}
                   onChange={(e) => setCreateForm({ ...createForm, applicationUrl: e.target.value })}
-                  onBlur={() => triggerLogoDiscovery()}
                   className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white placeholder-slate-600 focus:border-indigo-500 focus:outline-none"
                 />
               </div>

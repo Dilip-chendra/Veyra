@@ -498,8 +498,28 @@ export class CompanyBrandingService {
     let candidateLinkedinUrl: string | undefined = undefined;
     let atsDetected = false;
 
-    // STEP 1: Inspect Job URL if provided
-    if (jobUrl && jobUrl.trim()) {
+    // STEP 1: If official company website is provided, discover branding directly from employer domain!
+    if (candidateWebsite && candidateWebsite.trim()) {
+      const siteValidation = await this.validateSafeUrl(candidateWebsite);
+      if (siteValidation.valid && siteValidation.url) {
+        const siteData = await this.safeFetch(siteValidation.url.toString());
+        if (siteData && siteData.ok && siteData.text) {
+          const siteBranding = this.extractWebsiteBranding(siteData.text, siteData.finalUrl);
+          if (siteBranding.logoUrl) {
+            candidateLogoUrl = siteBranding.logoUrl;
+            candidateSourceType = siteBranding.logoUrl.includes("favicon") ? "favicon" : "official_website";
+            candidateSourceUrl = siteData.finalUrl;
+          }
+          if (siteBranding.description && !candidateDescription) candidateDescription = siteBranding.description;
+          if (siteBranding.name && !candidateName) candidateName = siteBranding.name;
+          if (siteBranding.linkedinUrl && !candidateLinkedinUrl) candidateLinkedinUrl = siteBranding.linkedinUrl;
+          candidateWebsite = siteData.finalUrl;
+        }
+      }
+    }
+
+    // STEP 2: Inspect Job URL if provided and logo still needed
+    if (!candidateLogoUrl && jobUrl && jobUrl.trim()) {
       const jobUrlValidation = await this.validateSafeUrl(jobUrl);
       if (jobUrlValidation.valid && jobUrlValidation.url) {
         const hostname = jobUrlValidation.url.hostname;
@@ -507,7 +527,7 @@ export class CompanyBrandingService {
 
         const pageData = await this.safeFetch(jobUrlValidation.url.toString());
         if (pageData && pageData.ok && pageData.text) {
-          // Priority 1: JobPosting JSON-LD
+          // Priority: JobPosting JSON-LD
           const jobStructured = this.extractJobPostingJsonLd(pageData.text, pageData.finalUrl);
           if (jobStructured) {
             if (jobStructured.name && !candidateName) candidateName = jobStructured.name;
@@ -549,37 +569,28 @@ export class CompanyBrandingService {
       }
     }
 
-    // STEP 2: If we still don't have a logo or need company details, check official company website
-    if ((!candidateLogoUrl || !candidateDescription) && (candidateWebsite || candidateName)) {
-      let targetDomain = "";
-      let targetSiteUrl = candidateWebsite;
+    // STEP 3: Fallback heuristic for company website if name was given without website
+    if ((!candidateLogoUrl || !candidateDescription) && !candidateWebsite && candidateName) {
+      const cleanName = candidateName.toLowerCase().replace(/[^a-z0-9]/g, "");
+      const targetSiteUrl = `https://www.${cleanName}.com`;
 
-      // If no candidate website provided, try standard corporate domain heuristic
-      if (!targetSiteUrl && candidateName) {
-        const cleanName = candidateName.toLowerCase().replace(/[^a-z0-9]/g, "");
-        targetSiteUrl = `https://www.${cleanName}.com`;
-      }
+      const siteValidation = await this.validateSafeUrl(targetSiteUrl);
+      if (siteValidation.valid && siteValidation.url) {
+        const siteData = await this.safeFetch(siteValidation.url.toString());
 
-      if (targetSiteUrl) {
-        const siteValidation = await this.validateSafeUrl(targetSiteUrl);
-        if (siteValidation.valid && siteValidation.url) {
-          targetDomain = siteValidation.url.hostname.replace(/^www\./, "");
-          const siteData = await this.safeFetch(siteValidation.url.toString());
+        if (siteData && siteData.ok && siteData.text) {
+          const siteBranding = this.extractWebsiteBranding(siteData.text, siteData.finalUrl);
 
-          if (siteData && siteData.ok && siteData.text) {
-            const siteBranding = this.extractWebsiteBranding(siteData.text, siteData.finalUrl);
-
-            if (!candidateLogoUrl && siteBranding.logoUrl) {
-              candidateLogoUrl = siteBranding.logoUrl;
-              candidateSourceType = siteBranding.logoUrl.includes("favicon") ? "favicon" : "official_website";
-              candidateSourceUrl = siteData.finalUrl;
-            }
-
-            if (!candidateDescription && siteBranding.description) candidateDescription = siteBranding.description;
-            if (!candidateName && siteBranding.name) candidateName = siteBranding.name;
-            if (!candidateLinkedinUrl && siteBranding.linkedinUrl) candidateLinkedinUrl = siteBranding.linkedinUrl;
-            if (!candidateWebsite) candidateWebsite = siteData.finalUrl;
+          if (!candidateLogoUrl && siteBranding.logoUrl) {
+            candidateLogoUrl = siteBranding.logoUrl;
+            candidateSourceType = siteBranding.logoUrl.includes("favicon") ? "favicon" : "official_website";
+            candidateSourceUrl = siteData.finalUrl;
           }
+
+          if (!candidateDescription && siteBranding.description) candidateDescription = siteBranding.description;
+          if (!candidateName && siteBranding.name) candidateName = siteBranding.name;
+          if (!candidateLinkedinUrl && siteBranding.linkedinUrl) candidateLinkedinUrl = siteBranding.linkedinUrl;
+          if (!candidateWebsite) candidateWebsite = siteData.finalUrl;
         }
       }
     }
