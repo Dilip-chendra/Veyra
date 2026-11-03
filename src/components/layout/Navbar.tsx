@@ -37,26 +37,25 @@ export interface NavbarProps {
 export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
   const pathname = usePathname();
   const router = useRouter();
-  const [session, setSession] = useState<UserSession | null>(() => {
-    if (initialSession) return initialSession;
-    if (typeof window !== "undefined") {
-      try {
-        const saved = localStorage.getItem("veyra_user");
-        if (saved) return JSON.parse(saved);
-      } catch (e) {}
-    }
-    return null;
-  });
+  const [session, setSession] = useState<UserSession | null>(initialSession || null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [practiceOpen, setPracticeOpen] = useState<boolean>(false);
   const [adminMenuOpen, setAdminMenuOpen] = useState<boolean>(false);
   const [scrolled, setScrolled] = useState(false);
 
+  // Hydration-safe initial session sync
   useEffect(() => {
     if (initialSession) {
       setSession(initialSession);
       try {
         localStorage.setItem("veyra_user", JSON.stringify(initialSession));
+      } catch (e) {}
+    } else if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem("veyra_user");
+        if (saved) {
+          setSession(JSON.parse(saved));
+        }
       } catch (e) {}
     }
   }, [initialSession]);

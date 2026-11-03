@@ -4,6 +4,7 @@ import { Inter } from "next/font/google";
 import "./globals.css";
 import { Navbar } from "@/components/layout/Navbar";
 import { ReferralTracker } from "@/components/referrals/ReferralTracker";
+import { GlobalClientErrorMonitoring } from "@/components/common/GlobalClientErrorMonitoring";
 import { getSession } from "@/lib/auth";
 
 const inter = Inter({ subsets: ["latin"], display: "swap" });
@@ -343,6 +344,7 @@ export default async function RootLayout({
         />
       </head>
       <body className={`${inter.className} min-h-screen text-slate-100 flex flex-col antialiased`}>
+        <GlobalClientErrorMonitoring />
         <Suspense fallback={null}>
           <ReferralTracker />
         </Suspense>

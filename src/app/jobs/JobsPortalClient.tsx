@@ -50,7 +50,25 @@ export function JobsPortalClient({
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  const [data, setData] = useState(initialData);
+  const [data, setData] = useState(initialData || {
+    jobs: [],
+    total: 0,
+    page: 1,
+    limit: 20,
+    totalPages: 1,
+    categories: [],
+    totalCompanies: 0,
+  });
+
+  const safeData = {
+    jobs: Array.isArray(data?.jobs) ? data.jobs : [],
+    total: typeof data?.total === "number" ? data.total : 0,
+    page: data?.page || 1,
+    limit: data?.limit || 20,
+    totalPages: data?.totalPages || 1,
+    categories: Array.isArray(data?.categories) ? data.categories : [],
+    totalCompanies: typeof data?.totalCompanies === "number" ? data.totalCompanies : 0,
+  };
   const [filters, setFilters] = useState(initialFilters);
   const [isMobileFilterOpen, setIsMobileFilterOpen] = useState(false);
   const [authModal, setAuthModal] = useState<{ open: boolean; title?: string; desc?: string; returnUrl?: string }>({
@@ -133,7 +151,7 @@ export function JobsPortalClient({
           initialLocation={filters.location}
           initialExperience={filters.experienceLevel}
           initialCategory={filters.category}
-          categories={data.categories}
+          categories={safeData.categories}
           onSearch={(newSearch) => updateFilters({ ...newSearch, page: 1 })}
         />
       </section>
@@ -145,7 +163,7 @@ export function JobsPortalClient({
             Explore Popular Career Categories
           </h2>
           <span className="text-[11px] text-slate-500 font-mono">
-            {data.total} Active Openings
+            {safeData.total} Active Openings
           </span>
         </div>
 
@@ -162,10 +180,10 @@ export function JobsPortalClient({
                 : "bg-[#090b14] border border-white/10 text-slate-400 hover:text-white hover:border-white/20"
             }`}
           >
-            All Openings ({data.total})
+            All Openings ({safeData.total})
           </Link>
 
-          {data.categories.map((c) => (
+          {safeData.categories.map((c) => (
             <Link
               key={c.id}
               href={`/jobs/category/${c.slug}`}
@@ -195,7 +213,7 @@ export function JobsPortalClient({
         {/* Mobile Filter Trigger Button */}
         <div className="lg:hidden flex items-center justify-between pb-2 border-b border-white/10">
           <span className="text-xs text-slate-400 font-mono">
-            Showing {data.jobs.length} of {data.total} listings
+            Showing {safeData.jobs.length} of {safeData.total} listings
           </span>
           <button
             onClick={() => setIsMobileFilterOpen(true)}
@@ -209,7 +227,7 @@ export function JobsPortalClient({
         {/* Filters Sidebar */}
         <JobFilters
           values={filters}
-          categories={data.categories}
+          categories={safeData.categories}
           onChange={(newVals) => updateFilters({ ...newVals, page: 1 })}
           onReset={() => updateFilters({ search: "", location: "", category: undefined, workMode: "ALL", employmentType: "ALL", experienceLevel: "ALL", sortBy: "newest", page: 1 })}
           isOpenMobile={isMobileFilterOpen}
@@ -218,7 +236,7 @@ export function JobsPortalClient({
 
         {/* Job Cards Container */}
         <div className="lg:col-span-8 xl:col-span-9 space-y-6">
-          {data.jobs.length === 0 ? (
+          {safeData.jobs.length === 0 ? (
             <div className="rounded-3xl bg-[#090b14]/90 border border-white/10 p-12 text-center space-y-4 shadow-xl">
               <Briefcase className="w-12 h-12 text-slate-500 mx-auto" />
               <h3 className="text-lg font-bold text-white">No Matching Job Openings Found</h3>
@@ -234,7 +252,7 @@ export function JobsPortalClient({
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {data.jobs.map((job) => (
+              {safeData.jobs.map((job) => (
                 <JobCard
                   key={job.id}
                   job={job}
@@ -254,23 +272,23 @@ export function JobsPortalClient({
           )}
 
           {/* Pagination Controls */}
-          {data.totalPages > 1 && (
+          {safeData.totalPages > 1 && (
             <div className="flex items-center justify-between pt-6 border-t border-white/10 text-xs">
               <button
-                disabled={data.page <= 1}
-                onClick={() => updateFilters({ page: data.page - 1 })}
+                disabled={safeData.page <= 1}
+                onClick={() => updateFilters({ page: safeData.page - 1 })}
                 className="px-4 py-2 rounded-xl bg-slate-900 border border-white/10 text-slate-300 hover:text-white disabled:opacity-40 transition-colors"
               >
                 Previous Page
               </button>
 
               <span className="text-slate-400 font-mono">
-                Page {data.page} of {data.totalPages}
+                Page {safeData.page} of {safeData.totalPages}
               </span>
 
               <button
-                disabled={data.page >= data.totalPages}
-                onClick={() => updateFilters({ page: data.page + 1 })}
+                disabled={safeData.page >= safeData.totalPages}
+                onClick={() => updateFilters({ page: safeData.page + 1 })}
                 className="px-4 py-2 rounded-xl bg-slate-900 border border-white/10 text-slate-300 hover:text-white disabled:opacity-40 transition-colors"
               >
                 Next Page
