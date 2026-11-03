@@ -111,6 +111,63 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
     };
   }, [job.hasReferral, job.slug]);
 
+  // Qualified human view tracking: page visible >= 2 seconds, deduplicated
+  React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    let timer: NodeJS.Timeout | null = null;
+    let dispatched = false;
+
+    const getOrCreateVisitorId = () => {
+      try {
+        let vid = localStorage.getItem("veyra_vid");
+        if (!vid) {
+          vid = "vid_" + Math.random().toString(36).substring(2, 10) + Date.now().toString(36);
+          localStorage.setItem("veyra_vid", vid);
+        }
+        return vid;
+      } catch (e) {
+        return null;
+      }
+    };
+
+    const recordQualifiedView = () => {
+      if (dispatched) return;
+      dispatched = true;
+      try {
+        const visitorId = getOrCreateVisitorId();
+        fetch(`/api/jobs/${job.slug}/view`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ visitorId, durationMs: 2000 }),
+          keepalive: true,
+        }).catch(() => {});
+      } catch (e) {}
+    };
+
+    if (document.visibilityState === "visible") {
+      timer = setTimeout(recordQualifiedView, 2000);
+    }
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible" && !dispatched) {
+        if (!timer) {
+          timer = setTimeout(recordQualifiedView, 2000);
+        }
+      } else if (document.visibilityState === "hidden") {
+        if (timer && !dispatched) {
+          clearTimeout(timer);
+          timer = null;
+        }
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      if (timer) clearTimeout(timer);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [job.slug]);
+
   const sections = parseJobSections(job);
 
   const handleSaveToggle = async () => {
@@ -140,8 +197,16 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
   const formattedExperience = formatJobExperience(job);
 
   const handleApplyClick = () => {
-    // Record outbound click metric
-    fetch(`/api/jobs/${job.slug}/click`, { method: "POST" }).catch(() => {});
+    // Record outbound click metric with visitor ID
+    try {
+      const visitorId = localStorage.getItem("veyra_vid") || undefined;
+      fetch(`/api/jobs/${job.slug}/click`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ visitorId }),
+        keepalive: true,
+      }).catch(() => {});
+    } catch (e) {}
   };
 
   const handleMarkAsApplied = async () => {

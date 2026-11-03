@@ -1074,7 +1074,7 @@ export default function FounderJobsDashboard() {
           <div className="text-xl font-bold font-mono text-indigo-400">
             {analytics?.totalViews ? analytics.totalViews.toLocaleString() : 0}
           </div>
-          <div className="text-[10px] text-slate-500">Candidate impressions</div>
+          <div className="text-[10px] text-slate-500">Qualified human views (30m dedupe)</div>
         </div>
 
         <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
@@ -1082,13 +1082,13 @@ export default function FounderJobsDashboard() {
           <div className="text-xl font-bold font-mono text-white">
             {analytics?.totalApplyClicks ? analytics.totalApplyClicks.toLocaleString() : 0}
           </div>
-          <div className="text-[10px] text-indigo-400 font-medium">Outbound redirects</div>
+          <div className="text-[10px] text-indigo-400 font-medium">Outbound ATS redirects</div>
         </div>
 
         <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
-          <div className="text-[10px] uppercase font-semibold text-slate-400">Applications</div>
+          <div className="text-[10px] uppercase font-semibold text-slate-400">Tracked Applications</div>
           <div className="text-xl font-bold font-mono text-white">{analytics?.totalApplications ?? 0}</div>
-          <div className="text-[10px] text-purple-400 font-medium">Student tracked</div>
+          <div className="text-[10px] text-purple-400 font-medium">Veyrai student tracker</div>
         </div>
 
         <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">

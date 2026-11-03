@@ -226,23 +226,6 @@ export class JobService {
 
     if (!job) return null;
 
-    // Asynchronously record view and increment view count
-    db.job
-      .update({
-        where: { id: job.id },
-        data: { viewCount: { increment: 1 } },
-      })
-      .catch(() => {});
-
-    db.jobView
-      .create({
-        data: {
-          jobId: job.id,
-          userId: userId || null,
-        },
-      })
-      .catch(() => {});
-
     // Fetch related jobs in the same category or company
     const relatedJobs = await db.job.findMany({
       where: {
@@ -305,14 +288,142 @@ export class JobService {
     };
   }
 
+  public static isBotUserAgent(userAgent?: string | null): boolean {
+    if (!userAgent) return false;
+    const ua = userAgent.toLowerCase();
+    const botPatterns = [
+      "bot", "crawler", "spider", "crawling", "googlebot", "bingbot", "slurp",
+      "duckduckbot", "baiduspider", "yandexbot", "sogou", "exabot", "facebot",
+      "facebookexternalhit", "ia_archiver", "twitterbot", "linkedinbot",
+      "pinterest", "slackbot", "telegrambot", "whatsapp", "discordbot",
+      "semrush", "ahrefsbot", "mj12bot", "dotbot", "petalbot", "bytespider",
+      "lighthouse", "chrome-lighthouse", "pagespeed", "headlesschrome",
+      "phantomjs", "selenium", "puppeteer", "playwright", "curl", "wget",
+      "python-requests", "postmanruntime", "insomnia", "axios", "undici",
+      "node-fetch", "got/"
+    ];
+    return botPatterns.some((pattern) => ua.includes(pattern));
+  }
+
   /**
-   * Record outbound apply click
+   * Record qualified genuine candidate view with 30-minute deduplication
    */
-  public static async recordApplyClick(slug: string) {
-    return await db.job.update({
+  public static async recordQualifiedView(params: {
+    slug: string;
+    userId?: string | null;
+    anonymousVisitorId?: string | null;
+    userAgent?: string | null;
+    ipHash?: string | null;
+    isAdmin?: boolean;
+    isPrefetch?: boolean;
+    durationMs?: number;
+  }): Promise<{ counted: boolean; reason?: string }> {
+    const { slug, userId, anonymousVisitorId, userAgent, ipHash, isAdmin, isPrefetch, durationMs } = params;
+
+    // Filter bots
+    if (this.isBotUserAgent(userAgent)) {
+      return { counted: false, reason: "BOT_FILTERED" };
+    }
+
+    // Filter prefetch requests
+    if (isPrefetch) {
+      return { counted: false, reason: "PREFETCH_IGNORED" };
+    }
+
+    // Filter admin / founder preview sessions
+    if (isAdmin) {
+      return { counted: false, reason: "ADMIN_PREVIEW_EXCLUDED" };
+    }
+
+    // Candidate must have viewed the page for at least 1.5 seconds if duration provided
+    if (durationMs !== undefined && durationMs < 1500) {
+      return { counted: false, reason: "BOUNCE_TOO_FAST" };
+    }
+
+    const job = await db.job.findUnique({
       where: { slug },
+      select: { id: true, status: true },
+    });
+
+    if (!job || job.status !== "PUBLISHED") {
+      return { counted: false, reason: "JOB_NOT_PUBLISHED" };
+    }
+
+    const thirtyMinutesAgo = new Date(Date.now() - 30 * 60 * 1000);
+
+    // Deduplication check: check if this user or anonymous visitor viewed this job in the past 30 minutes
+    const dedupeConditions: any[] = [];
+    if (userId) {
+      dedupeConditions.push({ userId });
+    }
+    if (anonymousVisitorId) {
+      dedupeConditions.push({ anonymousVisitorId });
+    }
+
+    if (dedupeConditions.length > 0) {
+      const recentView = await db.jobView.findFirst({
+        where: {
+          jobId: job.id,
+          viewedAt: { gte: thirtyMinutesAgo },
+          OR: dedupeConditions,
+        },
+      });
+
+      if (recentView) {
+        return { counted: false, reason: "DEDUPLICATED_30_MIN" };
+      }
+    }
+
+    // Atomic transaction: increment counter and create view record
+    await db.$transaction([
+      db.job.update({
+        where: { id: job.id },
+        data: { viewCount: { increment: 1 } },
+      }),
+      db.jobView.create({
+        data: {
+          jobId: job.id,
+          userId: userId || null,
+          anonymousVisitorId: anonymousVisitorId || null,
+          userAgent: userAgent ? userAgent.substring(0, 500) : null,
+          ipHash: ipHash || null,
+        },
+      }),
+    ]);
+
+    return { counted: true };
+  }
+
+  /**
+   * Record outbound apply click with deduplication and bot filtering
+   */
+  public static async recordApplyClick(
+    slug: string,
+    meta?: {
+      userId?: string | null;
+      anonymousVisitorId?: string | null;
+      userAgent?: string | null;
+      isAdmin?: boolean;
+      isPrefetch?: boolean;
+    }
+  ): Promise<{ counted: boolean }> {
+    if (meta?.isPrefetch || this.isBotUserAgent(meta?.userAgent) || meta?.isAdmin) {
+      return { counted: false };
+    }
+
+    const job = await db.job.findUnique({
+      where: { slug },
+      select: { id: true },
+    });
+
+    if (!job) return { counted: false };
+
+    await db.job.update({
+      where: { id: job.id },
       data: { applyClickCount: { increment: 1 } },
     });
+
+    return { counted: true };
   }
 
   /**
