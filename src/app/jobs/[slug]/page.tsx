@@ -7,6 +7,7 @@ import { db } from "@/lib/db";
 import { JobDetailView } from "@/components/jobs/JobDetailView";
 import { JobTombstoneView } from "@/components/jobs/JobTombstoneView";
 import { parseJobSections } from "@/lib/data/jobSections";
+import { buildJobPostingLocationSchema } from "@/lib/data/jobPostalAddress";
 
 export const revalidate = 60; // Revalidate every minute
 
@@ -238,26 +239,26 @@ export default async function JobDetailPage(props: { params: Promise<{ slug: str
         name: job.company.name,
         value: job.id,
       },
-      jobLocation:
-        job.workMode === "REMOTE"
-          ? {
-              "@type": "Place",
-              address: {
-                "@type": "PostalAddress",
-                addressCountry: "IN",
-              },
-            }
-          : {
-              "@type": "Place",
-              address: {
-                "@type": "PostalAddress",
-                addressLocality: job.location,
-                addressCountry: "IN",
-              },
-            },
-      applicantLocationRequirements:
-        job.workMode === "REMOTE" ? { "@type": "Country", name: "India" } : undefined,
-      jobLocationType: job.workMode === "REMOTE" ? "TELECOMMUTE" : undefined,
+      ...(() => {
+        const loc = buildJobPostingLocationSchema({
+          workMode: job.workMode,
+          location: job.location,
+          streetAddress: job.streetAddress,
+          addressLocality: job.addressLocality,
+          addressRegion: job.addressRegion,
+          postalCode: job.postalCode,
+          addressCountry: job.addressCountry,
+          applicantLocationRequirements: job.applicantLocationRequirements,
+          company: job.company,
+        });
+        return {
+          ...(loc.jobLocation ? { jobLocation: loc.jobLocation } : {}),
+          ...(loc.jobLocationType ? { jobLocationType: loc.jobLocationType } : {}),
+          ...(loc.applicantLocationRequirements
+            ? { applicantLocationRequirements: loc.applicantLocationRequirements }
+            : {}),
+        };
+      })(),
       ...(directApply ? { directApply: true } : {}),
       baseSalary: baseSalarySchema,
       skills: skillsArray.length > 0 ? skillsArray.join(", ") : undefined,

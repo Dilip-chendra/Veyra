@@ -28,6 +28,12 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (body.hasReferral !== undefined) updateData.hasReferral = Boolean(body.hasReferral);
     if (body.referralNote !== undefined) updateData.referralNote = body.referralNote ? body.referralNote.trim() : null;
     if (body.location !== undefined) updateData.location = body.location;
+    if (body.streetAddress !== undefined) updateData.streetAddress = body.streetAddress ? body.streetAddress.trim() : null;
+    if (body.addressLocality !== undefined) updateData.addressLocality = body.addressLocality ? body.addressLocality.trim() : null;
+    if (body.addressRegion !== undefined) updateData.addressRegion = body.addressRegion ? body.addressRegion.trim() : null;
+    if (body.postalCode !== undefined) updateData.postalCode = body.postalCode ? body.postalCode.trim() : null;
+    if (body.addressCountry !== undefined) updateData.addressCountry = body.addressCountry ? body.addressCountry.trim() : "IN";
+    if (body.applicantLocationRequirements !== undefined) updateData.applicantLocationRequirements = body.applicantLocationRequirements ? body.applicantLocationRequirements.trim() : "India";
     if (body.workMode !== undefined) updateData.workMode = body.workMode;
     if (body.employmentType !== undefined) updateData.employmentType = body.employmentType;
     if (body.experienceLevel !== undefined) updateData.experienceLevel = body.experienceLevel;

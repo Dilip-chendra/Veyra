@@ -28,6 +28,12 @@ export interface JobDetailLivePreviewModalProps {
     companyName: string;
     location: string;
     workMode: string;
+    streetAddress?: string;
+    addressLocality?: string;
+    addressRegion?: string;
+    postalCode?: string;
+    addressCountry?: string;
+    applicantLocationRequirements?: string;
     employmentType: string;
     experienceLevel: string;
     experienceRequirement?: string;
@@ -162,6 +168,15 @@ export function JobDetailLivePreviewModal({
                         <span>{jobData.salaryRange}</span>
                       </span>
                     )}
+                    {jobData.workMode === "REMOTE" ? (
+                      <span className="text-[11px] text-indigo-300 font-mono">
+                        🌐 Remote ({jobData.applicantLocationRequirements || "India"})
+                      </span>
+                    ) : (jobData.addressRegion || jobData.streetAddress) ? (
+                      <span className="text-[11px] text-slate-400 font-mono">
+                        📍 {[jobData.streetAddress, jobData.addressLocality, jobData.addressRegion, jobData.postalCode].filter(Boolean).join(", ")}
+                      </span>
+                    ) : null}
                   </div>
                 </div>
 

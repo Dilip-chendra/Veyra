@@ -22,6 +22,10 @@ import {
   syncSectionsToJobData,
   JobSectionConfig,
 } from "@/lib/data/jobSections";
+import {
+  INDIAN_STATES,
+  isValidPostalCode,
+} from "@/lib/data/jobPostalAddress";
 import { JobSectionBuilder } from "./JobSectionBuilder";
 import { JobDetailLivePreviewModal } from "./JobDetailLivePreviewModal";
 
@@ -51,6 +55,12 @@ export function EditJobModal({
     categoryId: job.categoryId || "",
     location: job.location || "",
     workMode: job.workMode || "ONSITE",
+    streetAddress: job.streetAddress || "",
+    addressLocality: job.addressLocality || "",
+    addressRegion: job.addressRegion || "",
+    postalCode: job.postalCode || "",
+    addressCountry: job.addressCountry || "IN",
+    applicantLocationRequirements: job.applicantLocationRequirements || "India",
     employmentType: job.employmentType || "FULL_TIME",
     experienceLevel: job.experienceLevel || "FRESHER",
     experienceRequirement: job.experienceRequirement || "",
@@ -89,6 +99,12 @@ export function EditJobModal({
       categoryId: job.categoryId || "",
       location: job.location || "",
       workMode: job.workMode || "ONSITE",
+      streetAddress: job.streetAddress || "",
+      addressLocality: job.addressLocality || "",
+      addressRegion: job.addressRegion || "",
+      postalCode: job.postalCode || "",
+      addressCountry: job.addressCountry || "IN",
+      applicantLocationRequirements: job.applicantLocationRequirements || "India",
       employmentType: job.employmentType || "FULL_TIME",
       experienceLevel: job.experienceLevel || "FRESHER",
       experienceRequirement: job.experienceRequirement || "",
@@ -133,6 +149,12 @@ export function EditJobModal({
         categoryId: form.categoryId,
         location: form.location.trim(),
         workMode: form.workMode,
+        streetAddress: form.streetAddress.trim() || null,
+        addressLocality: form.addressLocality.trim() || null,
+        addressRegion: form.addressRegion.trim() || null,
+        postalCode: form.postalCode.trim() || null,
+        addressCountry: form.addressCountry.trim() || "IN",
+        applicantLocationRequirements: form.applicantLocationRequirements.trim() || "India",
         employmentType: form.employmentType,
         experienceLevel: form.experienceLevel,
         experienceRequirement: form.experienceRequirement.trim() || null,
@@ -335,29 +357,150 @@ export function EditJobModal({
             </div>
           </div>
 
-          {/* Row 4: Location & Salary */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <label className="text-slate-300 font-semibold">Location *</label>
-              <input
-                type="text"
-                required
-                value={form.location}
-                onChange={(e) => setForm({ ...form, location: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white text-xs"
-              />
+          {/* Row 4: Location & Structured Address Card (Google JobPosting Compliance) */}
+          <div className="p-4 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <MapPin className="w-4 h-4 text-indigo-400" />
+                <span className="text-xs font-bold text-white uppercase tracking-wider">
+                  Location & Structured Address
+                </span>
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 font-medium">
+                  Google JobPosting
+                </span>
+              </div>
+              <span className="text-[11px] text-slate-400">
+                {form.workMode === "REMOTE" ? "100% Remote / Telecommute" : "Onsite / Hybrid Workplace"}
+              </span>
             </div>
 
-            <div className="space-y-1.5">
-              <label className="text-slate-300 font-semibold">Salary / Stipend</label>
-              <input
-                type="text"
-                placeholder="e.g. ₹12,00,000 - ₹18,00,000 / year"
-                value={form.salaryRange}
-                onChange={(e) => setForm({ ...form, salaryRange: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white text-xs"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="text-slate-300 text-[11px] font-semibold">Display Location *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Bengaluru, India or Remote, India"
+                  value={form.location}
+                  onChange={(e) => setForm({ ...form, location: e.target.value })}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white"
+                />
+                <p className="text-[10px] text-slate-500">Summary location shown on cards and page header.</p>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-slate-300 text-[11px] font-semibold">Salary / Stipend</label>
+                <input
+                  type="text"
+                  placeholder="e.g. ₹12,00,000 - ₹18,00,000 / year"
+                  value={form.salaryRange}
+                  onChange={(e) => setForm({ ...form, salaryRange: e.target.value })}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white"
+                />
+              </div>
             </div>
+
+            {form.workMode === "REMOTE" ? (
+              <div className="p-3 rounded-xl bg-indigo-950/30 border border-indigo-500/20 space-y-2">
+                <div className="flex items-center gap-2 text-indigo-300 text-xs font-semibold">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-indigo-400" />
+                  <span>Google Remote JobPosting Schema (TELECOMMUTE)</span>
+                </div>
+                <p className="text-[11px] text-slate-400 leading-relaxed">
+                  Per Google Search Central guidelines, 100% remote listings omit physical street addresses and emit <code className="text-indigo-300 bg-indigo-950/60 px-1 py-0.5 rounded">jobLocationType: "TELECOMMUTE"</code> with applicant country requirements.
+                </p>
+                <div className="pt-1">
+                  <label className="text-slate-300 text-[11px] font-medium block mb-1">
+                    Applicant Country / Region Requirement
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="India"
+                    value={form.applicantLocationRequirements}
+                    onChange={(e) => setForm({ ...form, applicantLocationRequirements: e.target.value })}
+                    className="w-full max-w-xs bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white"
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3 pt-1 border-t border-slate-800/80">
+                <div className="text-[11px] text-slate-400">
+                  PostalAddress properties for Google Search Console (resolves missing streetAddress, addressRegion, postalCode):
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-slate-300 text-[11px] font-medium flex items-center justify-between">
+                    <span>Street Address (Optional — only if official building/campus is known)</span>
+                    <span className="text-slate-500 text-[10px]">Leave blank if unverified</span>
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. John F. Welch Technology Centre, EPIP Phase II, Whitefield"
+                    value={form.streetAddress}
+                    onChange={(e) => setForm({ ...form, streetAddress: e.target.value })}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-600"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-slate-300 text-[11px] font-medium">City / Locality</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Bengaluru"
+                      value={form.addressLocality}
+                      onChange={(e) => setForm({ ...form, addressLocality: e.target.value })}
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-slate-300 text-[11px] font-medium">State / Region</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Karnataka"
+                      list="indian-states-list-edit"
+                      value={form.addressRegion}
+                      onChange={(e) => setForm({ ...form, addressRegion: e.target.value })}
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white"
+                    />
+                    <datalist id="indian-states-list-edit">
+                      {INDIAN_STATES.map((s) => (
+                        <option key={s} value={s} />
+                      ))}
+                    </datalist>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-slate-300 text-[11px] font-medium flex items-center justify-between">
+                      <span>Postal / PIN Code</span>
+                      {form.postalCode && !isValidPostalCode(form.postalCode, form.addressCountry) && (
+                        <span className="text-amber-400 text-[10px]">Must be 6 digits</span>
+                      )}
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={10}
+                      placeholder="e.g. 560066"
+                      value={form.postalCode}
+                      onChange={(e) => setForm({ ...form, postalCode: e.target.value })}
+                      className={`w-full bg-slate-950 border rounded-xl px-3 py-1.5 text-xs text-white ${
+                        form.postalCode && !isValidPostalCode(form.postalCode, form.addressCountry)
+                          ? "border-amber-500"
+                          : "border-slate-700"
+                      }`}
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1">
+                  <span>Country: <strong className="text-slate-300">{form.addressCountry || "IN"}</strong></span>
+                  <span className="text-emerald-400/90 font-mono text-[10px]">
+                    Structured: {[form.streetAddress, form.addressLocality, form.addressRegion, form.postalCode, form.addressCountry || "IN"].filter(Boolean).join(", ") || "City & Region"}
+                  </span>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Row 5: Application Journey & Deadline */}
@@ -538,6 +681,12 @@ export function EditJobModal({
             companyName: job.company?.name || "Company",
             location: form.location,
             workMode: form.workMode,
+            streetAddress: form.streetAddress,
+            addressLocality: form.addressLocality,
+            addressRegion: form.addressRegion,
+            postalCode: form.postalCode,
+            addressCountry: form.addressCountry,
+            applicantLocationRequirements: form.applicantLocationRequirements,
             employmentType: form.employmentType,
             experienceLevel: form.experienceLevel,
             experienceRequirement: form.experienceRequirement,

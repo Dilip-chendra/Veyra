@@ -37,7 +37,12 @@ import {
   RotateCcw,
   CheckSquare,
   Square,
+  MapPin,
 } from "lucide-react";
+import {
+  INDIAN_STATES,
+  isValidPostalCode,
+} from "@/lib/data/jobPostalAddress";
 import {
   JobSectionConfig,
   getDefaultEmptySections,
@@ -56,6 +61,12 @@ interface JobItem {
   slug: string;
   location: string;
   workMode: string;
+  streetAddress?: string | null;
+  addressLocality?: string | null;
+  addressRegion?: string | null;
+  postalCode?: string | null;
+  addressCountry?: string | null;
+  applicantLocationRequirements?: string | null;
   employmentType: string;
   experienceLevel: string;
   salaryRange?: string | null;
@@ -96,6 +107,12 @@ interface SubmissionItem {
   jobCategory: string;
   location: string;
   workMode: string;
+  streetAddress?: string | null;
+  addressLocality?: string | null;
+  addressRegion?: string | null;
+  postalCode?: string | null;
+  addressCountry?: string | null;
+  applicantLocationRequirements?: string | null;
   employmentType: string;
   experience: string;
   salary?: string | null;
@@ -247,6 +264,12 @@ export default function FounderJobsDashboard() {
     categoryId: "",
     location: "Bengaluru, India",
     workMode: "HYBRID",
+    streetAddress: "",
+    addressLocality: "Bengaluru",
+    addressRegion: "Karnataka",
+    postalCode: "",
+    addressCountry: "IN",
+    applicantLocationRequirements: "India",
     employmentType: "FULL_TIME",
     experienceLevel: "FRESHER",
     salaryRange: "₹8,00,000 - ₹14,00,000 / year",
@@ -699,6 +722,12 @@ export default function FounderJobsDashboard() {
           categoryId: createForm.categoryId,
           location: createForm.location.trim(),
           workMode: createForm.workMode,
+          streetAddress: createForm.streetAddress.trim() || undefined,
+          addressLocality: createForm.addressLocality.trim() || undefined,
+          addressRegion: createForm.addressRegion.trim() || undefined,
+          postalCode: createForm.postalCode.trim() || undefined,
+          addressCountry: createForm.addressCountry.trim() || "IN",
+          applicantLocationRequirements: createForm.applicantLocationRequirements.trim() || "India",
           employmentType: createForm.employmentType,
           experienceLevel: createForm.experienceLevel,
           salaryRange: createForm.salaryRange.trim() || undefined,
@@ -2040,27 +2069,150 @@ export default function FounderJobsDashboard() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label className="text-slate-300 font-semibold">Location</label>
-                  <input
-                    type="text"
-                    value={createForm.location}
-                    onChange={(e) => setCreateForm({ ...createForm, location: e.target.value })}
-                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white"
-                  />
+              {/* Location & Structured Address Card (Google JobPosting Compliance) */}
+              <div className="p-4 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <MapPin className="w-4 h-4 text-indigo-400" />
+                    <span className="text-xs font-bold text-white uppercase tracking-wider">
+                      Location & Structured Address
+                    </span>
+                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 font-medium">
+                      Google JobPosting
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-slate-400">
+                    {createForm.workMode === "REMOTE" ? "100% Remote / Telecommute" : "Onsite / Hybrid Workplace"}
+                  </span>
                 </div>
 
-                <div className="space-y-1.5">
-                  <label className="text-slate-300 font-semibold">Salary / Stipend</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. ₹10,00,000 - ₹18,00,000 / year"
-                    value={createForm.salaryRange}
-                    onChange={(e) => setCreateForm({ ...createForm, salaryRange: e.target.value })}
-                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white"
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-slate-300 text-[11px] font-semibold">Display Location *</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. Bengaluru, India or Remote, India"
+                      value={createForm.location}
+                      onChange={(e) => setCreateForm({ ...createForm, location: e.target.value })}
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white"
+                    />
+                    <p className="text-[10px] text-slate-500">Summary location shown on cards and page header.</p>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-slate-300 text-[11px] font-semibold">Salary / Stipend</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. ₹10,00,000 - ₹18,00,000 / year"
+                      value={createForm.salaryRange}
+                      onChange={(e) => setCreateForm({ ...createForm, salaryRange: e.target.value })}
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white"
+                    />
+                  </div>
                 </div>
+
+                {createForm.workMode === "REMOTE" ? (
+                  <div className="p-3 rounded-xl bg-indigo-950/30 border border-indigo-500/20 space-y-2">
+                    <div className="flex items-center gap-2 text-indigo-300 text-xs font-semibold">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-indigo-400" />
+                      <span>Google Remote JobPosting Schema (TELECOMMUTE)</span>
+                    </div>
+                    <p className="text-[11px] text-slate-400 leading-relaxed">
+                      Per Google Search Central guidelines, 100% remote listings omit physical street addresses and emit <code className="text-indigo-300 bg-indigo-950/60 px-1 py-0.5 rounded">jobLocationType: "TELECOMMUTE"</code> with applicant country requirements.
+                    </p>
+                    <div className="pt-1">
+                      <label className="text-slate-300 text-[11px] font-medium block mb-1">
+                        Applicant Country / Region Requirement
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="India"
+                        value={createForm.applicantLocationRequirements}
+                        onChange={(e) => setCreateForm({ ...createForm, applicantLocationRequirements: e.target.value })}
+                        className="w-full max-w-xs bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white"
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-3 pt-1 border-t border-slate-800/80">
+                    <div className="text-[11px] text-slate-400">
+                      PostalAddress properties for Google Search Console (resolves missing streetAddress, addressRegion, postalCode):
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-slate-300 text-[11px] font-medium flex items-center justify-between">
+                        <span>Street Address (Optional — only if official building/campus is known)</span>
+                        <span className="text-slate-500 text-[10px]">Leave blank if unverified</span>
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. John F. Welch Technology Centre, EPIP Phase II, Whitefield"
+                        value={createForm.streetAddress}
+                        onChange={(e) => setCreateForm({ ...createForm, streetAddress: e.target.value })}
+                        className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-600"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div className="space-y-1">
+                        <label className="text-slate-300 text-[11px] font-medium">City / Locality</label>
+                        <input
+                          type="text"
+                          placeholder="e.g. Bengaluru"
+                          value={createForm.addressLocality}
+                          onChange={(e) => setCreateForm({ ...createForm, addressLocality: e.target.value })}
+                          className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-slate-300 text-[11px] font-medium">State / Region</label>
+                        <input
+                          type="text"
+                          placeholder="e.g. Karnataka"
+                          list="indian-states-list-create"
+                          value={createForm.addressRegion}
+                          onChange={(e) => setCreateForm({ ...createForm, addressRegion: e.target.value })}
+                          className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white"
+                        />
+                        <datalist id="indian-states-list-create">
+                          {INDIAN_STATES.map((s) => (
+                            <option key={s} value={s} />
+                          ))}
+                        </datalist>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-slate-300 text-[11px] font-medium flex items-center justify-between">
+                          <span>Postal / PIN Code</span>
+                          {createForm.postalCode && !isValidPostalCode(createForm.postalCode, createForm.addressCountry) && (
+                            <span className="text-amber-400 text-[10px]">Must be 6 digits</span>
+                          )}
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={10}
+                          placeholder="e.g. 560066"
+                          value={createForm.postalCode}
+                          onChange={(e) => setCreateForm({ ...createForm, postalCode: e.target.value })}
+                          className={`w-full bg-slate-950 border rounded-xl px-3 py-1.5 text-xs text-white ${
+                            createForm.postalCode && !isValidPostalCode(createForm.postalCode, createForm.addressCountry)
+                              ? "border-amber-500"
+                              : "border-slate-700"
+                          }`}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1">
+                      <span>Country: <strong className="text-slate-300">{createForm.addressCountry || "IN"}</strong></span>
+                      <span className="text-emerald-400/90 font-mono text-[10px]">
+                        Structured: {[createForm.streetAddress, createForm.addressLocality, createForm.addressRegion, createForm.postalCode, createForm.addressCountry || "IN"].filter(Boolean).join(", ") || "City & Region"}
+                      </span>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="space-y-1.5">
@@ -2212,6 +2364,12 @@ export default function FounderJobsDashboard() {
               "Company",
             location: createForm.location,
             workMode: createForm.workMode,
+            streetAddress: createForm.streetAddress,
+            addressLocality: createForm.addressLocality,
+            addressRegion: createForm.addressRegion,
+            postalCode: createForm.postalCode,
+            addressCountry: createForm.addressCountry,
+            applicantLocationRequirements: createForm.applicantLocationRequirements,
             employmentType: createForm.employmentType,
             experienceLevel: createForm.experienceLevel,
             salaryRange: createForm.salaryRange,

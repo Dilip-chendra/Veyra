@@ -1118,8 +1118,14 @@ model Job {
   company                 Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
   categoryId              String
   category                JobCategory     @relation(fields: [categoryId], references: [id], onDelete: Restrict)
-  location                String          @default("Bengaluru, India")
-  workMode                String          @default("ONSITE") // ONSITE, HYBRID, REMOTE
+  location                        String          @default("Bengaluru, India")
+  streetAddress                   String?
+  addressLocality                 String?
+  addressRegion                   String?
+  postalCode                      String?
+  addressCountry                  String?         @default("IN")
+  applicantLocationRequirements   String?         @default("India")
+  workMode                        String          @default("ONSITE") // ONSITE, HYBRID, REMOTE
   employmentType          String          @default("FULL_TIME") // FULL_TIME, INTERNSHIP, PART_TIME, CONTRACT
   experienceLevel         String          @default("FRESHER") // FRESHER, ZERO_TO_ONE, ONE_TO_THREE, THREE_TO_FIVE, FIVE_PLUS
   experienceRequirement  String?
