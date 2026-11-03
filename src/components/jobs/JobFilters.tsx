@@ -166,6 +166,7 @@ export function JobFilters({
             { id: "ZERO_TO_ONE", label: "0 – 1 Years" },
             { id: "ONE_TO_THREE", label: "1 – 3 Years" },
             { id: "THREE_TO_FIVE", label: "3 – 5 Years" },
+            { id: "ZERO_TO_FIVE", label: "0 – 5 Years" },
             { id: "FIVE_PLUS", label: "5+ Years" },
           ].map((exp) => (
             <button

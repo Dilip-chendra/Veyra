@@ -104,7 +104,7 @@ export const Footer: React.FC = () => {
               <li><Link href="/jobs/category/internships" className="hover:text-white transition-colors">Student Internships</Link></li>
               <li><Link href="/jobs/category/software-engineering" className="hover:text-white transition-colors">Software Engineering</Link></li>
               <li><Link href="/jobs/category/remote-jobs" className="hover:text-white transition-colors">Remote Opportunities</Link></li>
-              <li><Link href="/jobs/category/ai-ml" className="hover:text-white transition-colors">AI / ML Positions</Link></li>
+              <li><Link href="/jobs/category/ai-ml-jobs" className="hover:text-white transition-colors">AI / ML Positions</Link></li>
               <li><Link href="/refer-and-earn" className="text-amber-300 hover:text-white font-medium transition-colors">Refer &amp; Earn Free Mock</Link></li>
             </ul>
           </div>

@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { CompanyLogo } from "./CompanyLogo";
+import { formatJobDate, formatJobExperience, formatJobEmploymentType } from "@/lib/data/jobFormatters";
 import {
   MapPin,
   Briefcase,
@@ -108,6 +109,9 @@ export function JobCard({
       ? "bg-blue-500/10 text-blue-400 border-blue-500/20"
       : "bg-slate-800 text-slate-300 border-slate-700";
 
+  const employmentInfo = formatJobEmploymentType(job.employmentType);
+  const formattedExperience = formatJobExperience(job);
+
   return (
     <div
       className={`group relative flex flex-col justify-between rounded-2xl bg-[#090b14]/90 border transition-all duration-300 hover:border-indigo-500/40 hover:shadow-xl hover:shadow-indigo-500/5 min-w-0 max-w-full ${
@@ -197,11 +201,20 @@ export function JobCard({
           <span className={`px-2.5 py-1 rounded-md border font-medium ${workModeBadge}`}>
             {job.workMode}
           </span>
-          <span className="px-2.5 py-1 rounded-md bg-slate-900 border border-white/10 text-slate-300">
-            {job.employmentType.replace(/_/g, " ")}
+          <span className={`px-2.5 py-1 rounded-md border ${
+            employmentInfo.isInternship
+              ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/30 font-semibold"
+              : "bg-slate-900 border-white/10 text-slate-300"
+          }`}>
+            {employmentInfo.positionType}
           </span>
+          {employmentInfo.scheduleBadge && (
+            <span className="px-2.5 py-1 rounded-md bg-slate-900 border border-white/10 text-slate-400">
+              {employmentInfo.scheduleBadge}
+            </span>
+          )}
           <span className="px-2.5 py-1 rounded-md bg-slate-900 border border-white/10 text-slate-300">
-            {job.experienceRequirement || job.experienceLevel.replace(/_/g, " ")}
+            {formattedExperience}
           </span>
           {job.salaryRange && (
             <span className="px-2.5 py-1 rounded-md bg-indigo-500/10 border border-indigo-500/20 text-indigo-300 font-semibold">
@@ -235,7 +248,7 @@ export function JobCard({
         <div className="flex items-center gap-1.5 text-slate-500 text-[11px]">
           <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
           {job.applicationDeadline ? (
-            <span>Closes {new Date(job.applicationDeadline).toLocaleDateString()}</span>
+            <span>Closes {formatJobDate(job.applicationDeadline)}</span>
           ) : (
             <span>Actively Hiring</span>
           )}

@@ -71,10 +71,81 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
 
   // Media states
   const [isMicActive, setIsMicActive] = useState<boolean>(true);
-  const [isCameraActive, setIsCameraActive] = useState<boolean>(true);
+  const [isCameraActive, setIsCameraActive] = useState<boolean>(false);
   const [isScreenSharing, setIsScreenSharing] = useState<boolean>(false);
   const candidateVideoRef = useRef<HTMLVideoElement>(null);
   const screenVideoRef = useRef<HTMLVideoElement>(null);
+
+  // Real microphone permission state: "PROMPT" | "GRANTED" | "DENIED" | "UNSUPPORTED"
+  const [micPermissionState, setMicPermissionState] = useState<"PROMPT" | "GRANTED" | "DENIED" | "UNSUPPORTED">("PROMPT");
+  const [micChecking, setMicChecking] = useState<boolean>(false);
+
+  useEffect(() => {
+    let isSubscribed = true;
+    if (typeof navigator !== "undefined" && navigator.permissions?.query) {
+      navigator.permissions
+        .query({ name: "microphone" as PermissionName })
+        .then((permissionStatus) => {
+          if (!isSubscribed) return;
+          if (permissionStatus.state === "granted") setMicPermissionState("GRANTED");
+          else if (permissionStatus.state === "denied") setMicPermissionState("DENIED");
+          else setMicPermissionState("PROMPT");
+
+          permissionStatus.onchange = () => {
+            if (!isSubscribed) return;
+            if (permissionStatus.state === "granted") setMicPermissionState("GRANTED");
+            else if (permissionStatus.state === "denied") setMicPermissionState("DENIED");
+            else setMicPermissionState("PROMPT");
+          };
+        })
+        .catch(() => {
+          if (isSubscribed) setMicPermissionState("PROMPT");
+        });
+    }
+
+    return () => {
+      isSubscribed = false;
+    };
+  }, []);
+
+  const requestMicPermission = async () => {
+    setMicChecking(true);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream.getTracks().forEach((t) => t.stop());
+      setMicPermissionState("GRANTED");
+      setIsMicActive(true);
+    } catch (err: any) {
+      if (err?.name === "NotAllowedError" || err?.name === "PermissionDeniedError") {
+        setMicPermissionState("DENIED");
+      } else {
+        setMicPermissionState("UNSUPPORTED");
+      }
+    } finally {
+      setMicChecking(false);
+    }
+  };
+
+  const toggleCameraPreview = async () => {
+    if (!isCameraActive) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+        if (candidateVideoRef.current) {
+          candidateVideoRef.current.srcObject = stream;
+        }
+        setIsCameraActive(true);
+      } catch {
+        setIsCameraActive(false);
+      }
+    } else {
+      if (candidateVideoRef.current && candidateVideoRef.current.srcObject) {
+        const s = candidateVideoRef.current.srcObject as MediaStream;
+        s.getTracks().forEach((t) => t.stop());
+        candidateVideoRef.current.srcObject = null;
+      }
+      setIsCameraActive(false);
+    }
+  };
 
   // Avatar & Behavior states
   const [behaviorState, setBehaviorState] = useState<BehaviorState>("INTRODUCING");
@@ -144,9 +215,30 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
     };
     startCamera();
     return () => {
-      if (videoStream) videoStream.getTracks().forEach(t => t.stop());
+      if (videoStream) videoStream.getTracks().forEach((t) => t.stop());
+      if (candidateVideoRef.current && candidateVideoRef.current.srcObject) {
+        const s = candidateVideoRef.current.srcObject as MediaStream;
+        s.getTracks().forEach((t) => t.stop());
+        candidateVideoRef.current.srcObject = null;
+      }
     };
   }, [isCameraActive]);
+
+  // Overall component unmount cleanup: stop all camera and screen tracks immediately
+  useEffect(() => {
+    return () => {
+      if (candidateVideoRef.current && candidateVideoRef.current.srcObject) {
+        const s = candidateVideoRef.current.srcObject as MediaStream;
+        s.getTracks().forEach((t) => t.stop());
+        candidateVideoRef.current.srcObject = null;
+      }
+      if (screenVideoRef.current && screenVideoRef.current.srcObject) {
+        const s = screenVideoRef.current.srcObject as MediaStream;
+        s.getTracks().forEach((t) => t.stop());
+        screenVideoRef.current.srcObject = null;
+      }
+    };
+  }, []);
 
   // 2. Screen Sharing
   const toggleScreenShare = async () => {
@@ -177,6 +269,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
 
   // 3. User Starts / Connects Session (Unlocks browser audio policy)
   const handleStartSession = () => {
+    if (hasStartedSession) return;
     // Unfreeze audio engine and play chime
     playWebAudioChime();
     try {
@@ -540,7 +633,12 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
 
         {/* Right Tools: Timer & End Session */}
         <div className="flex items-center gap-2 sm:gap-4 order-2 sm:order-3">
-          <TimerDisplay initialMinutes={durationMinutes} onTimeExpired={handleTimeExpired} />
+          <TimerDisplay
+            initialMinutes={durationMinutes}
+            isActive={hasStartedSession}
+            startedAt={sessionStartTimeRef.current}
+            onTimeExpired={handleTimeExpired}
+          />
 
           <button
             onClick={() => setIsTranscriptOpen(!isTranscriptOpen)}
@@ -899,21 +997,81 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
               <p className="text-xs text-slate-400 leading-relaxed">
                 {isResumedSession
                   ? `Reconnecting with ${currentInterviewerName} (${currentInterviewerTitle}). Your previous turns and context have been preserved.`
-                  : `Meet ${currentInterviewerName} (${currentInterviewerTitle}). Your microphone and camera will be connected for real-time natural dialogue.`}
+                  : `Meet ${currentInterviewerName} (${currentInterviewerTitle}). Your microphone and optional camera will be connected for real-time natural dialogue.`}
               </p>
             </div>
 
-            <div className="bg-slate-950 border border-slate-800 rounded-2xl p-4 text-left space-y-2 text-xs text-slate-300">
+            <div className="bg-slate-950 border border-slate-800 rounded-2xl p-4 text-left space-y-3 text-xs text-slate-300">
               <div className="flex items-center gap-2 text-emerald-400 font-semibold">
-                <CheckCircle className="w-4 h-4" />
+                <CheckCircle className="w-4 h-4 shrink-0" />
                 <span>HD Photorealistic Human Rig Active</span>
               </div>
-              <div className="flex items-center gap-2 text-emerald-400 font-semibold">
-                <CheckCircle className="w-4 h-4" />
-                <span>Microphone Voice Activity Detection Active</span>
+
+              {/* Dynamic Real Microphone Status */}
+              {micPermissionState === "GRANTED" ? (
+                <div className="flex items-center gap-2 text-emerald-400 font-semibold">
+                  <CheckCircle className="w-4 h-4 shrink-0" />
+                  <span>Microphone Access Granted (VAD connects on start)</span>
+                </div>
+              ) : micPermissionState === "DENIED" ? (
+                <div className="space-y-1.5 p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-300">
+                  <div className="flex items-center gap-2 font-bold text-rose-400">
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    <span>Microphone Permission Denied</span>
+                  </div>
+                  <p className="text-[11px] text-slate-300 leading-normal">
+                    Your browser has blocked microphone access. Click the site settings/lock icon in your URL bar to allow microphone access, then click &ldquo;Retry Permission&rdquo;. You can also practice using the live code editor and interactive text chat.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={requestMicPermission}
+                    disabled={micChecking}
+                    className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 text-[10px] font-semibold transition-colors"
+                  >
+                    {micChecking ? "Checking..." : "Retry Permission"}
+                  </button>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between gap-2 text-slate-300">
+                  <div className="flex items-center gap-2 text-indigo-300 font-medium">
+                    <Mic className="w-4 h-4 text-indigo-400 shrink-0" />
+                    <span>Microphone will connect upon starting</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={requestMicPermission}
+                    disabled={micChecking}
+                    className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-semibold transition-colors"
+                  >
+                    {micChecking ? "Testing..." : "Test Mic"}
+                  </button>
+                </div>
+              )}
+
+              {/* Optional Camera Consent & Preview */}
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
+                <div className="flex items-center gap-2 text-slate-300">
+                  <Video className="w-4 h-4 text-slate-400 shrink-0" />
+                  <span>Camera: <strong className={isCameraActive ? "text-emerald-400" : "text-slate-400"}>{isCameraActive ? "Preview Active" : "Off (Optional)"}</strong></span>
+                </div>
+                <button
+                  type="button"
+                  onClick={toggleCameraPreview}
+                  className={`px-2.5 py-1 rounded-lg text-[10px] font-semibold transition-colors ${
+                    isCameraActive
+                      ? "bg-rose-500/20 text-rose-300 hover:bg-rose-500/30"
+                      : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                  }`}
+                >
+                  {isCameraActive ? "Turn Off Camera" : "Enable Camera Preview"}
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2 text-slate-400 pt-1">
+                <span>• Role: <strong className="text-slate-200">{roleTitle}</strong></span>
               </div>
               <div className="flex items-center gap-2 text-slate-400">
-                <span>• Role: <strong className="text-slate-200">{roleTitle}</strong></span>
+                <span>• Duration: <strong className="text-slate-200">{durationMinutes} Minutes (Countdown begins on start)</strong></span>
               </div>
             </div>
 

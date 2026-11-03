@@ -143,12 +143,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       "fresher-jobs",
       "software-engineering",
       "remote-jobs",
-      "ai-ml",
-      "data-science",
-      "frontend",
-      "backend",
-      "full-stack",
-      "graduate-trainee",
+      "ai-ml-jobs",
+      "data-science-jobs",
+      "frontend-developer-jobs",
+      "backend-developer-jobs",
+      "full-stack-developer-jobs",
+      "graduate-trainee-jobs",
     ];
     dynamicCategoryRoutes = fallbackCategories.map((slug) => ({
       url: `${baseUrl}/jobs/category/${slug}`,

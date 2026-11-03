@@ -35,6 +35,12 @@ import { AuthActionModal } from "./AuthActionModal";
 import { ReportJobModal } from "./ReportJobModal";
 import { CompanyLogo } from "./CompanyLogo";
 import { RequestReferralPassModal } from "./RequestReferralPassModal";
+import {
+  formatJobDate,
+  formatJobExperience,
+  formatJobEmploymentType,
+  isValidExternalUrl,
+} from "@/lib/data/jobFormatters";
 
 export interface JobDetailViewProps {
   initialData: {
@@ -136,14 +142,13 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
     }
   };
 
-  const handleApplyClick = async () => {
+  const hasValidApplyUrl = isValidExternalUrl(job.applicationUrl);
+  const employmentInfo = formatJobEmploymentType(job.employmentType);
+  const formattedExperience = formatJobExperience(job);
+
+  const handleApplyClick = () => {
     // Record outbound click metric
     fetch(`/api/jobs/${job.slug}/click`, { method: "POST" }).catch(() => {});
-
-    // Open employer's external application URL in a new tab without forcing login
-    if (job.applicationUrl) {
-      window.open(job.applicationUrl, "_blank", "noopener,noreferrer");
-    }
   };
 
   const handleMarkAsApplied = async () => {
@@ -242,12 +247,12 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
                 </span>
                 <span className="flex items-center gap-1">
                   <Clock className="w-3.5 h-3.5 text-slate-400" />
-                  <span>Posted {new Date(job.createdAt).toLocaleDateString()}</span>
+                  <span>Posted {formatJobDate(job.createdAt)}</span>
                 </span>
                 {job.applicationDeadline && (
                   <span className="flex items-center gap-1 text-amber-400">
                     <Calendar className="w-3.5 h-3.5" />
-                    <span>Deadline: {new Date(job.applicationDeadline).toLocaleDateString()}</span>
+                    <span>Deadline: {formatJobDate(job.applicationDeadline)}</span>
                   </span>
                 )}
               </div>
@@ -289,10 +294,15 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
             Work Mode: <strong className="text-white font-semibold">{job.workMode}</strong>
           </div>
           <div className="px-3 py-1.5 rounded-lg bg-slate-900 border border-white/10 text-slate-300">
-            Employment: <strong className="text-white font-semibold">{job.employmentType.replace(/_/g, " ")}</strong>
+            Position: <strong className={`font-semibold ${employmentInfo.isInternship ? "text-emerald-300" : "text-white"}`}>{employmentInfo.positionType}</strong>
           </div>
+          {employmentInfo.scheduleBadge && (
+            <div className="px-3 py-1.5 rounded-lg bg-slate-900 border border-white/10 text-slate-300">
+              Schedule: <strong className="text-white font-semibold">{employmentInfo.scheduleBadge}</strong>
+            </div>
+          )}
           <div className="px-3 py-1.5 rounded-lg bg-slate-900 border border-white/10 text-slate-300">
-            Experience: <strong className="text-white font-semibold">{job.experienceRequirement || job.experienceLevel}</strong>
+            Experience: <strong className="text-white font-semibold">{formattedExperience}</strong>
           </div>
           {job.salaryRange && (
             <div className="px-3 py-1.5 rounded-lg bg-indigo-500/10 border border-indigo-500/20 text-indigo-300 font-bold">
@@ -327,13 +337,26 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
               <span>Prepare for this Job</span>
             </button>
 
-            <button
-              onClick={handleApplyClick}
-              className="flex-1 sm:flex-initial px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-lg shadow-indigo-600/30 transition-all flex items-center justify-center gap-2"
-            >
-              <span>Apply on Company Website</span>
-              <ExternalLink className="w-3.5 h-3.5" />
-            </button>
+            {hasValidApplyUrl ? (
+              <a
+                href={job.applicationUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={handleApplyClick}
+                className="flex-1 sm:flex-initial px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-lg shadow-indigo-600/30 transition-all flex items-center justify-center gap-2 group"
+              >
+                <span>Apply on Company Website</span>
+                <ExternalLink className="w-3.5 h-3.5 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+              </a>
+            ) : (
+              <div
+                title="Direct external application link is currently unavailable. Please check the employer's official careers site."
+                className="flex-1 sm:flex-initial px-5 py-2.5 rounded-xl bg-slate-800/80 border border-slate-700/60 text-slate-400 text-xs font-medium flex items-center justify-center gap-2 cursor-not-allowed"
+              >
+                <AlertCircle className="w-3.5 h-3.5 text-amber-400" />
+                <span>External Link Unavailable</span>
+              </div>
+            )}
           </div>
         </div>
 
@@ -438,7 +461,7 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
                   <div className="p-4 rounded-2xl bg-slate-900/90 border border-white/10 text-xs sm:text-sm text-slate-300 leading-relaxed space-y-2">
                     {passData.existingRequest.status === "PENDING" && (
                       <p>
-                        Your referral request for <strong className="text-white">{job.company.name}</strong> was submitted on {new Date(passData.existingRequest.createdAt).toLocaleDateString()}. The engineering referral team is evaluating your profile and interview signals. You will receive an update here once reviewed.
+                        Your referral request for <strong className="text-white">{job.company.name}</strong> was submitted on {formatJobDate(passData.existingRequest.createdAt)}. The engineering referral team is evaluating your profile and interview signals. You will receive an update here once reviewed.
                       </p>
                     )}
                     {passData.existingRequest.status === "APPROVED" && (

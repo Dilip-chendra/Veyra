@@ -1,6 +1,7 @@
 import React from "react";
 import Link from "next/link";
 import { Briefcase, ArrowLeft, Search, CheckCircle2 } from "lucide-react";
+import { formatJobDate } from "@/lib/data/jobFormatters";
 
 export interface JobTombstoneViewProps {
   slug: string;
@@ -10,7 +11,7 @@ export interface JobTombstoneViewProps {
 }
 
 export function JobTombstoneView({ slug, jobTitle, reason, deletedAt }: JobTombstoneViewProps) {
-  const formattedDate = deletedAt ? new Date(deletedAt).toLocaleDateString() : "recently";
+  const formattedDate = deletedAt ? formatJobDate(deletedAt) : "recently";
 
   return (
     <div className="min-h-[75vh] flex items-center justify-center px-4 py-16 bg-[#06070d]">

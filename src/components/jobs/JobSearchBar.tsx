@@ -92,6 +92,7 @@ export function JobSearchBar({
             <option value="ZERO_TO_ONE">0 - 1 Years</option>
             <option value="ONE_TO_THREE">1 - 3 Years</option>
             <option value="THREE_TO_FIVE">3 - 5 Years</option>
+            <option value="ZERO_TO_FIVE">0 - 5 Years</option>
             <option value="FIVE_PLUS">5+ Years</option>
           </select>
         </div>

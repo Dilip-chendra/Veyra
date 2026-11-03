@@ -60,7 +60,11 @@ export class JobService {
     }
 
     if (filters.experienceLevel && filters.experienceLevel !== "ALL") {
-      where.experienceLevel = filters.experienceLevel;
+      if (filters.experienceLevel === "FRESHER") {
+        where.experienceLevel = { in: ["FRESHER", "ZERO_TO_ONE", "ZERO_TO_FIVE"] };
+      } else {
+        where.experienceLevel = filters.experienceLevel;
+      }
     }
 
     if (filters.location && filters.location.trim()) {

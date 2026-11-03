@@ -18,6 +18,36 @@ const nextConfig = {
   async redirects() {
     return [
       {
+        source: "/jobs/category/ai-ml",
+        destination: "/jobs/category/ai-ml-jobs",
+        permanent: true,
+      },
+      {
+        source: "/jobs/category/data-science",
+        destination: "/jobs/category/data-science-jobs",
+        permanent: true,
+      },
+      {
+        source: "/jobs/category/frontend",
+        destination: "/jobs/category/frontend-developer-jobs",
+        permanent: true,
+      },
+      {
+        source: "/jobs/category/backend",
+        destination: "/jobs/category/backend-developer-jobs",
+        permanent: true,
+      },
+      {
+        source: "/jobs/category/full-stack",
+        destination: "/jobs/category/full-stack-developer-jobs",
+        permanent: true,
+      },
+      {
+        source: "/jobs/category/graduate-trainee",
+        destination: "/jobs/category/graduate-trainee-jobs",
+        permanent: true,
+      },
+      {
         source: "/:path*",
         has: [
           {
