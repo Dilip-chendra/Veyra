@@ -340,9 +340,24 @@ export class JobService {
       }),
     ]);
 
+    const validSaved = savedJobs.filter((s) => Boolean(s.job));
+    const validApps = applications.filter((a) => Boolean(a.job));
+
     return {
-      savedJobs: savedJobs.map((s) => ({ ...s.job, savedAt: s.createdAt })),
-      applications: applications.map((a) => ({
+      savedJobs: validSaved.map((s) => ({
+        id: s.id,
+        savedAt: s.createdAt,
+        job: s.job,
+        ...(s.job ? {
+          title: s.job.title,
+          slug: s.job.slug,
+          location: s.job.location,
+          workMode: s.job.workMode,
+          salaryRange: s.job.salaryRange,
+          company: s.job.company,
+        } : {}),
+      })),
+      applications: validApps.map((a) => ({
         id: a.id,
         status: a.status,
         method: a.method,
@@ -350,12 +365,17 @@ export class JobService {
         appliedAt: a.appliedAt,
         updatedAt: a.updatedAt,
         job: a.job,
+        ...(a.job ? {
+          title: a.job.title,
+          slug: a.job.slug,
+          company: a.job.company,
+        } : {}),
       })),
       stats: {
-        totalSaved: savedJobs.length,
-        totalApplied: applications.filter((a) => a.status === "APPLIED").length,
-        underReview: applications.filter((a) => a.status === "UNDER_REVIEW" || a.status === "SHORTLISTED").length,
-        interviewScheduled: applications.filter((a) => a.status === "INTERVIEW_SCHEDULED").length,
+        totalSaved: validSaved.length,
+        totalApplied: validApps.filter((a) => a.status === "APPLIED").length,
+        underReview: validApps.filter((a) => a.status === "UNDER_REVIEW" || a.status === "SHORTLISTED").length,
+        interviewScheduled: validApps.filter((a) => a.status === "INTERVIEW_SCHEDULED").length,
       },
     };
   }

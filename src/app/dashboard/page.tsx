@@ -456,46 +456,55 @@ export default function DashboardPage() {
                 </div>
               ) : (
                 <div className="space-y-2.5 max-h-64 overflow-y-auto pr-1">
-                  {careerData.applications.map((app: any) => (
-                    <div
-                      key={app.id}
-                      className="p-3.5 rounded-xl bg-slate-950 border border-slate-800/80 flex items-center justify-between gap-3 text-xs"
-                    >
-                      <div className="space-y-0.5 min-w-0">
-                        <div className="font-semibold text-white truncate">{app.job.title}</div>
-                        <div className="text-[11px] text-indigo-400 flex items-center gap-1.5">
-                          <span>{app.job.company.name}</span>
-                          <span>•</span>
-                          <span className="text-slate-500 font-mono">
-                            Applied {new Date(app.appliedAt).toLocaleDateString()}
+                  {careerData.applications.map((app: any) => {
+                    const job = app.job || app;
+                    const jobTitle = job?.title || "Job Application";
+                    const companyName = job?.company?.name || "Company";
+                    const jobSlug = job?.slug || "";
+
+                    return (
+                      <div
+                        key={app.id}
+                        className="p-3.5 rounded-xl bg-slate-950 border border-slate-800/80 flex items-center justify-between gap-3 text-xs"
+                      >
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="font-semibold text-white truncate">{jobTitle}</div>
+                          <div className="text-[11px] text-indigo-400 flex items-center gap-1.5">
+                            <span>{companyName}</span>
+                            <span>•</span>
+                            <span className="text-slate-500 font-mono">
+                              Applied {new Date(app.appliedAt).toLocaleDateString()}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                              app.status === "OFFER"
+                                ? "bg-emerald-950 text-emerald-400 border border-emerald-800"
+                                : app.status === "INTERVIEW_SCHEDULED"
+                                ? "bg-indigo-950 text-indigo-300 border border-indigo-700"
+                                : app.status === "REJECTED"
+                                ? "bg-rose-950 text-rose-400 border border-rose-800"
+                                : "bg-amber-950/80 text-amber-300 border border-amber-800/80"
+                            }`}
+                          >
+                            {app.status?.replace(/_/g, " ") || "APPLIED"}
                           </span>
+                          {jobSlug && (
+                            <Link
+                              href={`/jobs/${jobSlug}`}
+                              className="p-1.5 rounded-lg bg-slate-850 hover:bg-slate-700 text-slate-300 transition"
+                              title="View Job"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" />
+                            </Link>
+                          )}
                         </div>
                       </div>
-
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                            app.status === "OFFER"
-                              ? "bg-emerald-950 text-emerald-400 border border-emerald-800"
-                              : app.status === "INTERVIEW_SCHEDULED"
-                              ? "bg-indigo-950 text-indigo-300 border border-indigo-700"
-                              : app.status === "REJECTED"
-                              ? "bg-rose-950 text-rose-400 border border-rose-800"
-                              : "bg-amber-950/80 text-amber-300 border border-amber-800/80"
-                          }`}
-                        >
-                          {app.status.replace("_", " ")}
-                        </span>
-                        <Link
-                          href={`/jobs/${app.job.slug}`}
-                          className="p-1.5 rounded-lg bg-slate-850 hover:bg-slate-700 text-slate-300 transition"
-                          title="View Job"
-                        >
-                          <ExternalLink className="w-3.5 h-3.5" />
-                        </Link>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -514,34 +523,45 @@ export default function DashboardPage() {
                 </div>
 
                 <div className="space-y-2.5 max-h-56 overflow-y-auto pr-1">
-                  {careerData.savedJobs.map((saved: any) => (
-                    <div
-                      key={saved.id}
-                      className="p-3.5 rounded-xl bg-slate-950 border border-slate-800/80 flex items-center justify-between gap-3 text-xs"
-                    >
-                      <div className="space-y-0.5 min-w-0">
-                        <div className="font-semibold text-white truncate">{saved.job.title}</div>
-                        <div className="text-[11px] text-slate-400">
-                          {saved.job.company.name} • {saved.job.location} ({saved.job.workMode})
+                  {careerData.savedJobs.map((saved: any) => {
+                    const job = saved.job || saved;
+                    const jobTitle = job?.title || "Bookmarked Opportunity";
+                    const companyName = job?.company?.name || "Company";
+                    const location = job?.location || "India";
+                    const workMode = job?.workMode || "ONSITE";
+                    const jobSlug = job?.slug || "";
+
+                    return (
+                      <div
+                        key={saved.id || job?.id || Math.random().toString()}
+                        className="p-3.5 rounded-xl bg-slate-950 border border-slate-800/80 flex items-center justify-between gap-3 text-xs"
+                      >
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="font-semibold text-white truncate">{jobTitle}</div>
+                          <div className="text-[11px] text-slate-400">
+                            {companyName} • {location} ({workMode})
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <Link
+                            href={`/interviews/new?role=${encodeURIComponent(jobTitle)}&company=${encodeURIComponent(companyName)}&jobSlug=${encodeURIComponent(jobSlug)}`}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold transition"
+                          >
+                            Prepare with AI
+                          </Link>
+                          {jobSlug && (
+                            <Link
+                              href={`/jobs/${jobSlug}`}
+                              className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-semibold transition"
+                            >
+                              View
+                            </Link>
+                          )}
                         </div>
                       </div>
-
-                      <div className="flex items-center gap-2 shrink-0">
-                        <Link
-                          href={`/interviews/new?role=${encodeURIComponent(saved.job.title)}&company=${encodeURIComponent(saved.job.company.name)}&jobSlug=${encodeURIComponent(saved.job.slug)}`}
-                          className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold transition"
-                        >
-                          Prepare with AI
-                        </Link>
-                        <Link
-                          href={`/jobs/${saved.job.slug}`}
-                          className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-semibold transition"
-                        >
-                          View
-                        </Link>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}
