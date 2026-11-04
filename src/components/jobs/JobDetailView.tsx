@@ -76,15 +76,21 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
   const [passData, setPassData] = useState<{
     loaded: boolean;
     isEligible: boolean;
+    isLaunchOffer?: boolean;
+    campaignName?: string;
+    badgeText?: string;
     reason: string;
     userMessage: string;
     existingRequest: any | null;
     referralNote: string | null;
   }>({
     loaded: false,
-    isEligible: false,
-    reason: "LOADING",
-    userMessage: "",
+    isEligible: true,
+    isLaunchOffer: true,
+    campaignName: "VEYRAI FOUNDER'S LAUNCH OFFER",
+    badgeText: "100% FREE — LAUNCH OFFER",
+    reason: "LAUNCH_OFFER_ACTIVE",
+    userMessage: "Special launch benefit: Access this eligible referral opportunity without paying a referral access fee.",
     existingRequest: null,
     referralNote: null,
   });
@@ -99,6 +105,9 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
         setPassData({
           loaded: true,
           isEligible: Boolean(data.isEligible),
+          isLaunchOffer: Boolean(data.isLaunchOffer ?? (data.reason === "LAUNCH_OFFER_ACTIVE")),
+          campaignName: data.campaignName || "VEYRAI FOUNDER'S LAUNCH OFFER",
+          badgeText: data.badgeText || "100% FREE — LAUNCH OFFER",
           reason: data.reason || "NO_PAID_PURCHASE",
           userMessage: data.userMessage || "",
           existingRequest: data.existingRequest || null,
@@ -710,7 +719,7 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
                     )}
                   </div>
                 </div>
-              ) : (
+              ) : passData.isLaunchOffer !== false ? (
                 /* Free Founder's Launch Offer - 100% Free for all referral jobs */
                 <div className="space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -721,10 +730,10 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
                       <div>
                         <div className="flex items-center gap-2">
                           <span className="text-[10px] font-mono uppercase font-black tracking-widest text-amber-400">
-                            VEYRAI FOUNDER&apos;S LAUNCH OFFER
+                            {passData.campaignName || "VEYRAI FOUNDER'S LAUNCH OFFER"}
                           </span>
                           <span className="px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500/20 via-violet-500/20 to-blue-500/20 border border-amber-400/40 text-amber-300 text-[10px] font-black tracking-wider uppercase">
-                            100% FREE — LAUNCH OFFER
+                            {passData.badgeText || "100% FREE — LAUNCH OFFER"}
                           </span>
                         </div>
                         <h3 className="text-lg sm:text-xl font-black text-white tracking-tight mt-0.5">
@@ -758,6 +767,79 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
 
                   <div className="text-[11px] text-slate-400">
                     * Referral pass eligibility grants access to request an internal referral review. Approval does not constitute a guaranteed job interview or employment offer.
+                  </div>
+                </div>
+              ) : !passData.isEligible ? (
+                /* STATE A: User has not purchased an interview credit (when launch offer is inactive) */
+                <div className="space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="flex items-start sm:items-center gap-3.5">
+                      <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0">
+                        <Lock className="w-6 h-6" />
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10px] font-mono uppercase font-black tracking-widest text-amber-400">
+                            PREMIUM CAREER OPPORTUNITY
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/30 text-amber-300 text-[10px] font-black tracking-wider uppercase">
+                            VERIFIED CANDIDATE ACCESS
+                          </span>
+                        </div>
+                        <h3 className="text-lg sm:text-xl font-black text-white tracking-tight mt-0.5">
+                          Internal Employee Referral Opportunities
+                        </h3>
+                      </div>
+                    </div>
+
+                    <Link
+                      href="/pricing"
+                      className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-bold text-xs shadow-lg shadow-amber-500/20 transition-all flex items-center justify-center gap-2 shrink-0 self-start sm:self-auto"
+                    >
+                      <Sparkles className="w-4 h-4 fill-current" />
+                      <span>Explore Interview Credits</span>
+                    </Link>
+                  </div>
+
+                  <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                    Verified candidate access to selected internal employee referral opportunities with {job.company.name}.
+                  </p>
+
+                  <div className="p-3 rounded-xl bg-amber-500/5 border border-amber-500/20 text-xs text-amber-200/90 flex items-start gap-2.5">
+                    <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                    <span>Free credits received through Refer &amp; Earn, promotional campaigns or rewards do not qualify for Referral Pass access.</span>
+                  </div>
+                </div>
+              ) : (
+                /* STATE B: Eligible (when launch offer is inactive but candidate purchased credit) */
+                <div className="space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="flex items-start sm:items-center gap-3.5">
+                      <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
+                        <CheckCircle2 className="w-6 h-6" />
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10px] font-mono uppercase font-black tracking-widest text-emerald-400">
+                            CANDIDATE PRIVILEGE
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-[10px] font-black tracking-wider uppercase">
+                            Eligible for the Internal Referral Pass
+                          </span>
+                        </div>
+                        <h3 className="text-lg sm:text-xl font-black text-white tracking-tight mt-0.5">
+                          Request Referral Review
+                        </h3>
+                      </div>
+                    </div>
+
+                    <button
+                      onClick={handleReferralPassClick}
+                      className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black text-xs shadow-lg shadow-emerald-500/25 transition-all flex items-center justify-center gap-2 shrink-0 self-start sm:self-auto cursor-pointer"
+                    >
+                      <Sparkles className="w-4 h-4 fill-current" />
+                      <span>Request Referral Pass</span>
+                    </button>
                   </div>
                 </div>
               )}
