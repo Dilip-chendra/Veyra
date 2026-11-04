@@ -527,6 +527,25 @@ const DDL_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS "ReferralPassRequest_userId_status_idx" ON "ReferralPassRequest"("userId", "status")`,
   `CREATE INDEX IF NOT EXISTS "ReferralPassRequest_status_idx" ON "ReferralPassRequest"("status")`,
   `CREATE INDEX IF NOT EXISTS "ReferralPassRequest_jobId_idx" ON "ReferralPassRequest"("jobId")`,
+  `ALTER TABLE "ReferralPassRequest" ADD COLUMN IF NOT EXISTS "grantedViaOffer" BOOLEAN NOT NULL DEFAULT false`,
+  `ALTER TABLE "ReferralPassRequest" ADD COLUMN IF NOT EXISTS "campaignName" TEXT`,
+
+  // Founder's Launch Offer Configuration
+  `CREATE TABLE IF NOT EXISTS "LaunchOfferConfig" (
+    "id" TEXT NOT NULL PRIMARY KEY DEFAULT 'FOUNDER_LAUNCH_OFFER',
+    "campaignName" TEXT NOT NULL DEFAULT 'VEYRAI FOUNDER''S LAUNCH OFFER',
+    "primaryHeadline" TEXT NOT NULL DEFAULT 'Your Next Opportunity Shouldn''t Come With a Price Tag.',
+    "supportingMessage" TEXT NOT NULL DEFAULT 'We''re building Veyrai to make career opportunities more accessible. As part of our early launch, explore eligible referral opportunities without paying referral access fees.',
+    "badgeText" TEXT NOT NULL DEFAULT '100% FREE — LAUNCH OFFER',
+    "enabled" BOOLEAN NOT NULL DEFAULT true,
+    "applyToAll" BOOLEAN NOT NULL DEFAULT true,
+    "excludedJobIds" TEXT NOT NULL DEFAULT '[]',
+    "startDate" TIMESTAMP(3),
+    "endDate" TIMESTAMP(3),
+    "claimsCount" INTEGER NOT NULL DEFAULT 0,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
 ];
 
 /**

@@ -1420,6 +1420,8 @@ model ReferralPassRequest {
   status              String   @default("PENDING") // PENDING, APPROVED, REJECTED, MORE_INFO_REQUIRED
   adminNotes          String?
   qualifyingOrderId   String?
+  grantedViaOffer     Boolean  @default(false)
+  campaignName        String?
   reviewedAt          DateTime?
   reviewedByEmail     String?
   createdAt           DateTime @default(now())
@@ -1428,6 +1430,22 @@ model ReferralPassRequest {
   @@index([userId, status])
   @@index([status])
   @@index([jobId])
+}
+
+model LaunchOfferConfig {
+  id                String    @id @default("FOUNDER_LAUNCH_OFFER")
+  campaignName      String    @default("VEYRAI FOUNDER'S LAUNCH OFFER")
+  primaryHeadline   String    @default("Your Next Opportunity Shouldn't Come With a Price Tag.")
+  supportingMessage String    @default("We're building Veyrai to make career opportunities more accessible. As part of our early launch, explore eligible referral opportunities without paying referral access fees.")
+  badgeText         String    @default("100% FREE — LAUNCH OFFER")
+  enabled           Boolean   @default(true)
+  applyToAll        Boolean   @default(true)
+  excludedJobIds    String    @default("[]") // JSON string array of job IDs
+  startDate         DateTime?
+  endDate           DateTime?
+  claimsCount       Int       @default(0)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 }
 
 

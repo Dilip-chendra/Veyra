@@ -17,6 +17,8 @@ import {
   TrendingUp,
 } from "lucide-react";
 
+import { FoundersLaunchOfferBanner } from "@/components/promotions/FoundersLaunchOfferBanner";
+
 export interface ReferAndEarnClientProps {
   session: { userId: string; name: string; email: string } | null;
 }
@@ -67,6 +69,9 @@ export function ReferAndEarnClient({ session }: ReferAndEarnClientProps) {
           Level up your technical preparation together. For every friend who signs up and starts preparing on Veyrai, you both unlock 1 free full-length voice AI mock interview.
         </p>
       </section>
+
+      {/* Founder's Launch Offer Promotional Spotlight */}
+      <FoundersLaunchOfferBanner />
 
       {/* 2. Referral Action Box */}
       <section className="rounded-3xl bg-[#090b14]/90 border border-white/10 p-6 sm:p-8 shadow-2xl space-y-6">

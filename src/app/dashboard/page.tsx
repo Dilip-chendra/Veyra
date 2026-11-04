@@ -32,6 +32,7 @@ import { GithubIcon } from "@/components/ui/GithubIcon";
 import { InterviewPaywallModal } from "@/components/billing/InterviewPaywallModal";
 import { WidgetErrorBoundary } from "@/components/ui/ErrorRecovery";
 import { DashboardWidgetsSkeleton } from "@/components/ui/loading";
+import { FoundersLaunchOfferBanner } from "@/components/promotions/FoundersLaunchOfferBanner";
 
 export default function DashboardPage() {
   const [profileData, setProfileData] = useState<any>(null);
@@ -226,6 +227,9 @@ export default function DashboardPage() {
           </div>
         </div>
       </WidgetErrorBoundary>
+
+      {/* Founder's Launch Offer Spotlight */}
+      <FoundersLaunchOfferBanner compact />
 
       {/* Main Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">

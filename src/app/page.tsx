@@ -5,16 +5,16 @@ import { redirect } from "next/navigation";
 import { GlobalSpatialBackground } from "@/components/landing/GlobalSpatialBackground";
 
 export const metadata: Metadata = {
-  title: "Veyrai — AI Technical Interview Preparation, Jobs & Internships",
+  title: "Veyrai — AI Technical Interview Preparation & Jobs",
   description:
-    "Master technical coding and system design interviews with voice AI. Discover verified internships, fresher openings, and software engineer jobs with referral access.",
+    "Veyrai voice AI prepares engineers for technical coding and system design interviews. Access verified jobs, internships, and company referral passes.",
   alternates: {
     canonical: "https://veyrai.world",
   },
   openGraph: {
-    title: "Veyrai — AI Technical Interview Preparation, Jobs & Internships",
+    title: "Veyrai — AI Technical Interview Preparation & Jobs",
     description:
-      "Master technical coding and system design interviews with voice AI. Discover verified internships, fresher openings, and software engineer jobs with referral access.",
+      "Veyrai voice AI prepares engineers for technical coding and system design interviews. Access verified jobs, internships, and company referral passes.",
     url: "https://veyrai.world",
     siteName: "Veyrai",
     type: "website",
@@ -23,15 +23,15 @@ export const metadata: Metadata = {
         url: "https://veyrai.world/veyrai-og-2026.png",
         width: 1200,
         height: 630,
-        alt: "Veyrai — AI Technical Interview Preparation, Jobs & Internships",
+        alt: "Veyrai — AI Technical Interview Preparation & Jobs",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "Veyrai — AI Technical Interview Preparation, Jobs & Internships",
+    title: "Veyrai — AI Technical Interview Preparation & Jobs",
     description:
-      "Master technical coding and system design interviews with voice AI. Discover verified internships, fresher openings, and software engineer jobs with referral access.",
+      "Veyrai voice AI prepares engineers for technical coding and system design interviews. Access verified jobs, internships, and company referral passes.",
     images: ["https://veyrai.world/veyrai-og-2026.png"],
     creator: "@Dilipchendra369",
   },

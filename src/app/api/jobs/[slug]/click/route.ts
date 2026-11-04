@@ -14,20 +14,18 @@ export async function POST(
     const purpose = (req.headers.get("purpose") || req.headers.get("sec-purpose") || "").toLowerCase();
     const isPrefetch = purpose.includes("prefetch") || purpose.includes("preview");
 
-    let userId: string | null = null;
-    let isAdmin = false;
-    try {
-      const session = await getSessionFromRequest(req);
-      if (session?.userId) {
-        userId = session.userId;
-        if (
-          session.role === "ADMIN" ||
-          (typeof session.email === "string" && session.email.toLowerCase() === "dilip.madagari@gmail.com")
-        ) {
-          isAdmin = true;
-        }
-      }
-    } catch (e) {}
+    const session = await getSessionFromRequest(req);
+    if (!session || !session.userId) {
+      return NextResponse.json(
+        { error: "Authentication required to apply or access opportunity links." },
+        { status: 401 }
+      );
+    }
+
+    const userId = session.userId;
+    const isAdmin =
+      session.role === "ADMIN" ||
+      (typeof session.email === "string" && session.email.toLowerCase() === "dilip.madagari@gmail.com");
 
     let body: any = {};
     try {

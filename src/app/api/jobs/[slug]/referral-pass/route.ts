@@ -40,12 +40,17 @@ export async function GET(
       });
     }
 
+    const launchOffer = await ReferralPassService.checkReferralPassEligibility("GUEST_PREVIEW", job.id).catch(() => null);
+
     if (!session?.userId) {
       return NextResponse.json({
         isAuthenticated: false,
         isEligible: false,
+        isLaunchOffer: launchOffer?.reason === "LAUNCH_OFFER_ACTIVE",
+        badgeText: launchOffer?.badgeText || "100% FREE — LAUNCH OFFER",
+        campaignName: launchOffer?.campaignName || "VEYRAI FOUNDER'S LAUNCH OFFER",
         reason: "UNAUTHENTICATED",
-        userMessage: "Sign in or create an account to check your eligibility for the Internal Employee Referral Pass.",
+        userMessage: "Sign in to Veyrai to access this eligible referral opportunity without paying referral access fees.",
         existingRequest: null,
         referralNote: null, // Protect confidential referral details from unauthenticated visitors
       });
@@ -56,7 +61,8 @@ export async function GET(
     return NextResponse.json({
       hasReferral: true,
       ...status,
-      // Only disclose confidential employee referral notes if the candidate is purchase-verified
+      isLaunchOffer: status.reason === "LAUNCH_OFFER_ACTIVE",
+      // Disclose confidential employee referral notes if the candidate is eligible (via launch offer or verified purchase)
       referralNote: status.isEligible ? job.referralNote : null,
       companyName: job.company?.name,
       jobTitle: job.title,

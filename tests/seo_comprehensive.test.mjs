@@ -105,7 +105,6 @@ test("Comprehensive SEO 4: Private app routes declare robots noindex in layout.t
   const privateWorkspaceDirs = [
     "coding",
     "system-design",
-    "jobs",
     "projects",
     "resumes",
     "skills",

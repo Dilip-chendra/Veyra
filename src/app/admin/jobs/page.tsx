@@ -55,6 +55,7 @@ import { CompanyLogo, getCompanyInitials } from "@/components/jobs/CompanyLogo";
 import { EditJobModal } from "@/components/admin/EditJobModal";
 import { ReferralPassRequestsTab } from "@/components/admin/ReferralPassRequestsTab";
 import { JobIndexingTab } from "@/components/admin/JobIndexingTab";
+import { FoundersLaunchOfferAdminTab } from "@/components/admin/FoundersLaunchOfferAdminTab";
 import { LoadingButton, useToast } from "@/components/ui/loading";
 
 interface JobItem {
@@ -185,7 +186,7 @@ interface CompanyMetaItem {
 }
 
 export default function FounderJobsDashboard() {
-  const [tab, setTab] = useState<"jobs" | "referral-passes" | "submissions" | "reports" | "analytics" | "indexing">("jobs");
+  const [tab, setTab] = useState<"jobs" | "referral-passes" | "launch-offer" | "submissions" | "reports" | "analytics" | "indexing">("jobs");
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState<{ status: number; message: string } | null>(null);
 
@@ -1163,6 +1164,18 @@ export default function FounderJobsDashboard() {
         </button>
 
         <button
+          onClick={() => setTab("launch-offer")}
+          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition ${
+            tab === "launch-offer"
+              ? "bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 font-bold shadow-md shadow-amber-500/25"
+              : "text-amber-400 hover:text-amber-300 hover:bg-amber-500/10 border border-amber-500/20"
+          }`}
+        >
+          <Sparkles className="w-3.5 h-3.5" />
+          <span>Launch Offer</span>
+        </button>
+
+        <button
           onClick={() => setTab("submissions")}
           className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition ${
             tab === "submissions"
@@ -1838,6 +1851,11 @@ export default function FounderJobsDashboard() {
       {/* TAB: REFERRAL PASS REQUESTS */}
       {tab === "referral-passes" && (
         <ReferralPassRequestsTab />
+      )}
+
+      {/* TAB: FOUNDER'S LAUNCH OFFER */}
+      {tab === "launch-offer" && (
+        <FoundersLaunchOfferAdminTab />
       )}
 
       {/* TAB: SEARCH INDEXING & SEO */}

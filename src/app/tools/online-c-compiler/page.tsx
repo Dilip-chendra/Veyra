@@ -12,7 +12,7 @@ export const metadata: Metadata = {
   description: config.metaDescription,
   keywords: config.primaryKeywords,
   alternates: {
-    canonical: `https://veyrai.world${config.route}`,
+    canonical: "https://veyrai.world/tools/online-c-compiler",
   },
   openGraph: {
     title: config.metaTitle,

@@ -15,8 +15,8 @@ export interface AuthActionModalProps {
 export function AuthActionModal({
   isOpen,
   onClose,
-  actionTitle = "Authentication Required",
-  actionDescription = "Create your free Veyrai account to bookmark opportunities, track job applications, and prepare with AI.",
+  actionTitle = "Your Next Opportunity Starts Here.",
+  actionDescription = "Sign in to Veyrai to apply for this opportunity, access exclusive referrals, and take the next step in your career.",
   returnUrl = "/jobs",
 }: AuthActionModalProps) {
   if (!isOpen) return null;
@@ -55,38 +55,38 @@ export function AuthActionModal({
         <div className="my-5 p-3 rounded-xl bg-slate-900/80 border border-white/5 text-left space-y-2 text-xs text-slate-300">
           <div className="flex items-center gap-2">
             <Bookmark className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
-            <span>Save jobs and organize your application pipeline</span>
+            <span>Apply to verified tech jobs &amp; track your status</span>
           </div>
           <div className="flex items-center gap-2">
-            <Video className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <span>Access 100% Free Founder&apos;s Launch Offer referral passes</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <Video className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
             <span>Practice sub-200ms voice AI technical interviews</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <FileText className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            <span>Track status from Applied to Selected</span>
           </div>
         </div>
 
         {/* CTAs */}
         <div className="flex flex-col gap-2.5">
           <Link
-            href={signupRedirectUrl}
+            href={loginRedirectUrl}
             className="w-full py-3 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs sm:text-sm shadow-lg shadow-indigo-600/30 transition-all flex items-center justify-center gap-2"
           >
-            <span>Create Free Account</span>
+            <span>Continue to Sign In</span>
             <ArrowRight className="w-4 h-4" />
           </Link>
 
           <Link
-            href={loginRedirectUrl}
+            href={signupRedirectUrl}
             className="w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white font-semibold text-xs border border-white/10 transition-colors"
           >
-            <span>Already have an account? Sign In</span>
+            <span>Create Your Free Account</span>
           </Link>
         </div>
 
         <p className="text-[11px] text-slate-500 mt-4">
-          Browsing and reading complete job descriptions is always 100% free with no login required.
+          Browsing and exploring jobs and referrals is always 100% free with no login required.
         </p>
       </div>
     </div>

@@ -32,6 +32,7 @@ import { JobSearchBar } from "@/components/jobs/JobSearchBar";
 import { JobFilters, JobFilterValues } from "@/components/jobs/JobFilters";
 import { JobCard } from "@/components/jobs/JobCard";
 import { AuthActionModal } from "@/components/jobs/AuthActionModal";
+import { FoundersLaunchOfferBanner } from "@/components/promotions/FoundersLaunchOfferBanner";
 import { resilientFetch } from "@/lib/utils/resilientFetch";
 import { ErrorNoticeInline, SectionFallback } from "@/components/ui/ErrorRecovery";
 import { InlineLoadingOverlay, JobCardSkeleton, EmptyState, useToast } from "@/components/ui/loading";
@@ -366,6 +367,9 @@ export function JobsPortalClient({
           </Link>
         </div>
       </section>
+
+      {/* Founder's Launch Offer Promotional Banner */}
+      <FoundersLaunchOfferBanner compact className="max-w-5xl mx-auto" />
 
       {/* 2. Interactive Search Bar */}
       <section className="w-full min-w-0">

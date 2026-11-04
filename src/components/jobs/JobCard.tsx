@@ -209,9 +209,9 @@ export function JobCard({
         {/* Badges Row */}
         <div className="flex flex-wrap items-center gap-2 mt-3 text-xs">
           {job.hasReferral && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-gradient-to-r from-amber-500/20 via-orange-500/15 to-amber-500/20 border border-amber-500/40 text-amber-300 font-bold shadow-sm shadow-amber-500/10">
-              <Bell className="w-3.5 h-3.5 text-amber-400 fill-amber-400/40 animate-bounce" />
-              <span>{job.applicationType === "REFERRAL_ONLY" ? "Exclusive Referral" : "Referral Available"}</span>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-gradient-to-r from-amber-500/20 via-violet-500/20 to-blue-500/20 border border-amber-400/40 text-amber-300 font-black shadow-sm">
+              <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+              <span>FREE LAUNCH OFFER</span>
             </span>
           )}
           {categoriesList.slice(0, 2).map((cat) => (
@@ -282,11 +282,11 @@ export function JobCard({
           {job.hasReferral && (
             <Link
               href={`/jobs/${job.slug}#referral`}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-amber-300 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-xs font-bold transition-all shadow-sm"
-              title="Employee Referral Available for this role"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-amber-300 bg-gradient-to-r from-amber-500/20 via-violet-500/20 to-blue-500/20 hover:from-amber-500/30 hover:to-violet-500/30 border border-amber-400/40 text-xs font-black transition-all shadow-sm"
+              title="100% Free Employee Referral Launch Offer"
             >
-              <Bell className="w-3.5 h-3.5 text-amber-400 fill-amber-400/30" />
-              <span className="hidden sm:inline">Referral</span>
+              <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+              <span>Free Referral</span>
             </Link>
           )}
           <Link

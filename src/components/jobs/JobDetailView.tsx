@@ -217,17 +217,104 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
 
   const handleApplyClick = () => {
     toastInfo("Redirecting to employer career portal...");
-    // Record outbound click metric with visitor ID
+    // Record outbound click metric
     try {
-      const visitorId = localStorage.getItem("veyra_vid") || undefined;
       fetch(`/api/jobs/${job.slug}/click`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ visitorId }),
+        body: JSON.stringify({}),
         keepalive: true,
       }).catch(() => {});
     } catch (e) {}
   };
+
+  const handleExternalApply = (e?: React.MouseEvent) => {
+    if (e) e.preventDefault();
+    if (!isAuthenticated) {
+      setAuthModal({
+        open: true,
+        title: "Your Next Opportunity Starts Here.",
+        desc: "Sign in to Veyrai to apply for this opportunity, access exclusive referrals, and take the next step in your career.",
+        returnUrl: `/jobs/${job.slug}?autoAction=apply_external`,
+      });
+      return;
+    }
+    handleApplyClick();
+    if (job.applicationUrl && isValidExternalUrl(job.applicationUrl)) {
+      window.open(job.applicationUrl, "_blank", "noopener,noreferrer");
+    }
+  };
+
+  const handleEmailApply = (e?: React.MouseEvent) => {
+    if (e) e.preventDefault();
+    if (!isAuthenticated) {
+      setAuthModal({
+        open: true,
+        title: "Your Next Opportunity Starts Here.",
+        desc: "Sign in to Veyrai to apply for this opportunity, access exclusive referrals, and take the next step in your career.",
+        returnUrl: `/jobs/${job.slug}?autoAction=apply_email`,
+      });
+      return;
+    }
+    handleApplyClick();
+    if (job.applicationEmail) {
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(job.applicationEmail).catch(() => {});
+      }
+      toastSuccess("Application email opened & copied to clipboard!");
+      window.location.href = `mailto:${job.applicationEmail}?subject=${encodeURIComponent(
+        `Application for ${job.title} - [Veyrai Candidate]`
+      )}`;
+    }
+  };
+
+  const handleReferralPassClick = (e?: React.MouseEvent) => {
+    if (e) e.preventDefault();
+    if (!isAuthenticated) {
+      setAuthModal({
+        open: true,
+        title: "Your Next Opportunity Starts Here.",
+        desc: "Sign in to Veyrai to apply for this opportunity, access exclusive referrals, and take the next step in your career.",
+        returnUrl: `/jobs/${job.slug}?autoAction=request_referral`,
+      });
+      return;
+    }
+    setIsPassModalOpen(true);
+  };
+
+  // Resume Action Post-Login automatically without requiring candidate to click again
+  React.useEffect(() => {
+    if (!isAuthenticated || typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const autoAction = params.get("autoAction");
+    if (!autoAction) return;
+
+    // Clean URL query parameter so subsequent page refreshes do not re-trigger
+    const newUrl = window.location.pathname + window.location.hash;
+    window.history.replaceState({}, "", newUrl);
+
+    if (autoAction === "apply_external") {
+      toastSuccess("Welcome back! Resuming your application.");
+      handleApplyClick();
+      if (job.applicationUrl && isValidExternalUrl(job.applicationUrl)) {
+        window.open(job.applicationUrl, "_blank", "noopener,noreferrer");
+      }
+    } else if (autoAction === "apply_email") {
+      toastSuccess("Welcome back! Resuming your email application.");
+      handleApplyClick();
+      if (job.applicationEmail) {
+        if (navigator.clipboard) {
+          navigator.clipboard.writeText(job.applicationEmail).catch(() => {});
+        }
+        window.location.href = `mailto:${job.applicationEmail}?subject=${encodeURIComponent(
+          `Application for ${job.title} - [Veyrai Candidate]`
+        )}`;
+      }
+    } else if (autoAction === "request_referral") {
+      toastSuccess("Welcome back! Opening your referral pass request.");
+      setIsPassModalOpen(true);
+    }
+  }, [isAuthenticated, job]);
 
   const handleMarkAsApplied = async () => {
     if (!isAuthenticated) {
@@ -429,32 +516,23 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
             </button>
 
             {isReferralOnly ? (
-              <a
-                href="#referral"
-                onClick={(e) => {
-                  const refEl = document.getElementById("referral");
-                  if (refEl) {
-                    e.preventDefault();
-                    refEl.scrollIntoView({ behavior: "smooth" });
-                  } else {
-                    setIsPassModalOpen(true);
-                  }
-                }}
-                className="flex-1 sm:flex-initial px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 text-xs font-black shadow-lg shadow-amber-500/25 transition-all flex items-center justify-center gap-2 group cursor-pointer"
+              <button
+                onClick={handleReferralPassClick}
+                className="flex-1 sm:flex-initial px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 hover:brightness-110 text-slate-950 text-xs font-black shadow-lg shadow-amber-500/25 transition-all flex items-center justify-center gap-2 group cursor-pointer"
               >
-                <Bell className="w-4 h-4 fill-current animate-bounce" />
+                <Sparkles className="w-4 h-4 fill-current animate-pulse" />
                 <span>Request Referral Pass</span>
-              </a>
+              </button>
             ) : isEmailApply && job.applicationEmail ? (
               <div className="flex items-center gap-2 flex-wrap">
-                <a
-                  href={`mailto:${job.applicationEmail}?subject=${encodeURIComponent(`Application for ${job.title} - [Veyrai Candidate]`)}`}
-                  onClick={handleApplyClick}
+                <button
+                  type="button"
+                  onClick={handleEmailApply}
                   className="flex-1 sm:flex-initial px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-lg shadow-emerald-600/30 transition-all flex items-center justify-center gap-2 group"
                 >
                   <Mail className="w-3.5 h-3.5" />
                   <span>Apply via Email</span>
-                </a>
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -469,33 +547,22 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
                 </button>
               </div>
             ) : hasValidApplyUrl ? (
-              <a
-                href={job.applicationUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={handleApplyClick}
+              <button
+                type="button"
+                onClick={handleExternalApply}
                 className="flex-1 sm:flex-initial px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-lg shadow-indigo-600/30 transition-all flex items-center justify-center gap-2 group"
               >
                 <span>Apply on Company Website</span>
                 <ExternalLink className="w-3.5 h-3.5 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
-              </a>
+              </button>
             ) : job.hasReferral ? (
-              <a
-                href="#referral"
-                onClick={(e) => {
-                  const refEl = document.getElementById("referral");
-                  if (refEl) {
-                    e.preventDefault();
-                    refEl.scrollIntoView({ behavior: "smooth" });
-                  } else {
-                    setIsPassModalOpen(true);
-                  }
-                }}
-                className="flex-1 sm:flex-initial px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 text-xs font-black shadow-lg shadow-amber-500/25 transition-all flex items-center justify-center gap-2 group cursor-pointer"
+              <button
+                onClick={handleReferralPassClick}
+                className="flex-1 sm:flex-initial px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 hover:brightness-110 text-slate-950 text-xs font-black shadow-lg shadow-amber-500/25 transition-all flex items-center justify-center gap-2 group cursor-pointer"
               >
-                <Bell className="w-4 h-4 fill-current animate-bounce" />
+                <Sparkles className="w-4 h-4 fill-current animate-pulse" />
                 <span>Request Referral Pass</span>
-              </a>
+              </button>
             ) : (
               <div
                 title="Direct external application link is currently unavailable. Please check the employer's official careers site."
@@ -646,38 +713,62 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
                   </div>
                 </div>
               ) : passData.isEligible ? (
-                /* STATE B: User is eligible (has paid credit) and has not yet submitted */
+                /* STATE B: User is eligible (via Founder's Launch Offer or Paid Purchase) */
                 <div className="space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div className="flex items-start sm:items-center gap-3.5">
-                      <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0 shadow-[0_0_20px_rgba(16,185,129,0.25)]">
-                        <Bell className="w-6 h-6 animate-pulse" />
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-[10px] font-mono uppercase font-black tracking-widest text-emerald-400">
-                            Veyrai Alumni &amp; Employee Network
-                          </span>
-                          <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
-                            PURCHASE VERIFIED ✓
-                          </span>
+                    {passData.reason === "LAUNCH_OFFER_ACTIVE" || (passData as any).isLaunchOffer ? (
+                      <div className="flex items-start sm:items-center gap-3.5">
+                        <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-500/20 via-violet-500/20 to-blue-500/20 border border-amber-400/40 flex items-center justify-center text-amber-400 shrink-0 shadow-[0_0_20px_rgba(245,158,11,0.25)]">
+                          <Sparkles className="w-6 h-6 animate-pulse" />
                         </div>
-                        <h3 className="text-lg sm:text-xl font-black text-white tracking-tight">
-                          You&apos;re Eligible for the Internal Referral Pass!
-                        </h3>
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-[10px] font-mono uppercase font-black tracking-widest text-amber-400">
+                              VEYRAI FOUNDER&apos;S LAUNCH OFFER
+                            </span>
+                            <span className="px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500/20 via-violet-500/20 to-blue-500/20 border border-amber-400/40 text-amber-300 text-[10px] font-black tracking-wider uppercase">
+                              100% FREE — LAUNCH OFFER
+                            </span>
+                          </div>
+                          <h3 className="text-lg sm:text-xl font-black text-white tracking-tight mt-0.5">
+                            Your Next Opportunity Shouldn&apos;t Come With a Price Tag.
+                          </h3>
+                        </div>
                       </div>
-                    </div>
+                    ) : (
+                      <div className="flex items-start sm:items-center gap-3.5">
+                        <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0 shadow-[0_0_20px_rgba(16,185,129,0.25)]">
+                          <Bell className="w-6 h-6 animate-pulse" />
+                        </div>
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-[10px] font-mono uppercase font-black tracking-widest text-emerald-400">
+                              Veyrai Alumni &amp; Employee Network
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
+                              PURCHASE VERIFIED ✓
+                            </span>
+                          </div>
+                          <h3 className="text-lg sm:text-xl font-black text-white tracking-tight mt-0.5">
+                            You&apos;re Eligible for the Internal Referral Pass!
+                          </h3>
+                        </div>
+                      </div>
+                    )}
+
                     <button
-                      onClick={() => setIsPassModalOpen(true)}
-                      className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs shadow-lg shadow-emerald-500/25 transition-all flex items-center justify-center gap-2 shrink-0 self-start sm:self-auto cursor-pointer"
+                      onClick={handleReferralPassClick}
+                      className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 hover:brightness-110 text-slate-950 font-black text-xs shadow-lg shadow-amber-500/25 transition-all flex items-center justify-center gap-2 shrink-0 self-start sm:self-auto cursor-pointer"
                     >
-                      <Bell className="w-4 h-4 fill-current" />
-                      <span>Request Referral Pass</span>
+                      <Sparkles className="w-4 h-4 fill-current" />
+                      <span>Request Free Referral Pass</span>
                     </button>
                   </div>
 
                   <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                    Your verified interview credit purchase makes you eligible to request access to selected internal employee referral opportunities with {job.company.name}.
+                    {passData.reason === "LAUNCH_OFFER_ACTIVE" || (passData as any).isLaunchOffer
+                      ? "Special launch benefit: Access this eligible referral opportunity without paying a referral access fee."
+                      : `Your verified interview credit purchase makes you eligible to request access to selected internal employee referral opportunities with ${job.company.name}.`}
                   </p>
 
                   {passData.referralNote && (

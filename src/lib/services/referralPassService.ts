@@ -1,13 +1,16 @@
 import { db } from "../db.ts";
+import { LaunchOfferService } from "./launchOfferService";
 
 export interface ReferralPassEligibilityResult {
   isEligible: boolean;
-  reason: "PURCHASE_VERIFIED" | "NO_PAID_PURCHASE" | "REFUNDED_PURCHASE" | "USER_NOT_FOUND";
+  reason: "PURCHASE_VERIFIED" | "NO_PAID_PURCHASE" | "REFUNDED_PURCHASE" | "USER_NOT_FOUND" | "LAUNCH_OFFER_ACTIVE";
   qualifyingOrderId?: string;
   qualifyingPaidAt?: Date;
   qualifyingAmount?: number;
   qualifyingProductId?: string;
   userMessage: string;
+  campaignName?: string;
+  badgeText?: string;
 }
 
 export interface SubmitReferralPassParams {
@@ -35,7 +38,10 @@ export class ReferralPassService {
    *
    * Once qualified via a valid paid purchase, the user remains eligible even after consuming that credit.
    */
-  public static async checkReferralPassEligibility(userId: string): Promise<ReferralPassEligibilityResult> {
+  public static async checkReferralPassEligibility(
+    userId: string,
+    jobIdOrSlug?: string
+  ): Promise<ReferralPassEligibilityResult> {
     if (!userId) {
       return {
         isEligible: false,
@@ -54,6 +60,18 @@ export class ReferralPassService {
         isEligible: false,
         reason: "USER_NOT_FOUND",
         userMessage: "User account could not be found.",
+      };
+    }
+
+    // 0. Check Founder's Launch Offer campaign eligibility
+    const offerCheck = await LaunchOfferService.isOfferActiveForJob(jobIdOrSlug);
+    if (offerCheck.isActive) {
+      return {
+        isEligible: true,
+        reason: "LAUNCH_OFFER_ACTIVE",
+        campaignName: offerCheck.config.campaignName,
+        badgeText: offerCheck.config.badgeText,
+        userMessage: "Special launch benefit: Access this eligible referral opportunity without paying a referral access fee.",
       };
     }
 
@@ -118,7 +136,7 @@ export class ReferralPassService {
       };
     }
 
-    const eligibility = await this.checkReferralPassEligibility(userId);
+    const eligibility = await this.checkReferralPassEligibility(userId, jobSlugOrId);
 
     let existingRequest = null;
     if (jobSlugOrId) {
@@ -140,6 +158,8 @@ export class ReferralPassService {
       reason: eligibility.reason,
       qualifyingOrderId: eligibility.qualifyingOrderId,
       userMessage: eligibility.userMessage,
+      campaignName: eligibility.campaignName,
+      badgeText: eligibility.badgeText,
       existingRequest,
     };
   }
@@ -152,10 +172,10 @@ export class ReferralPassService {
     const { userId, jobId, fullName, email, experienceLevel, resumeUrl, portfolioUrl, skills, additionalNotes } = params;
 
     // 1. Verify eligibility
-    const eligibility = await this.checkReferralPassEligibility(userId);
+    const eligibility = await this.checkReferralPassEligibility(userId, jobId);
     if (!eligibility.isEligible) {
       const error: any = new Error(
-        "Ineligible: A verified paid AI interview credit purchase is required to request an Internal Employee Referral Pass. Free referral credits, welcome bonuses, or promotional rewards do not qualify."
+        "Ineligible: A verified paid AI interview credit purchase or active launch offer is required to request an Internal Employee Referral Pass."
       );
       error.statusCode = 403;
       error.reason = eligibility.reason;
@@ -204,6 +224,8 @@ export class ReferralPassService {
       throw err;
     }
 
+    const isLaunchOffer = eligibility.reason === "LAUNCH_OFFER_ACTIVE";
+
     // 5. Create Request
     const request = await db.referralPassRequest.create({
       data: {
@@ -219,9 +241,15 @@ export class ReferralPassService {
         skills: JSON.stringify(skills || []),
         additionalNotes: additionalNotes?.trim() || null,
         status: "PENDING",
-        qualifyingOrderId: eligibility.qualifyingOrderId || null,
+        qualifyingOrderId: isLaunchOffer ? "FOUNDER_LAUNCH_OFFER" : (eligibility.qualifyingOrderId || null),
+        grantedViaOffer: isLaunchOffer,
+        campaignName: isLaunchOffer ? (eligibility.campaignName || "VEYRAI FOUNDER'S LAUNCH OFFER") : null,
       },
     });
+
+    if (isLaunchOffer) {
+      await LaunchOfferService.recordOfferClaim();
+    }
 
     return request;
   }
