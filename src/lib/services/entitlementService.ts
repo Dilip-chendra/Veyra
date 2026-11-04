@@ -1,5 +1,6 @@
 import { db, ensureDatabaseSchema } from "../db.ts";
 import { RazorpayService } from "./razorpayService.ts";
+import { DemoAccountService, LIFETIME_DEMO_GRANT_SOURCE } from "./demoAccountService.ts";
 
 export const INITIAL_FREE_CREDITS = 1;
 export const PRICE_PER_INTERVIEW_PAISE = 10000; // Single interview: ₹100 (10,000 paise)
@@ -152,6 +153,8 @@ export class DeviceTrialLimitError extends Error {
 
 export type InterviewAccessStatusCode =
   | "FOUNDER_UNLIMITED"
+  | "DEMO_CREDITS_AVAILABLE"
+  | "DEMO_CREDITS_EXHAUSTED"
   | "FREE_TRIAL_AVAILABLE"
   | "FREE_TRIAL_EXHAUSTED"
   | "DEVICE_TRIAL_ALREADY_USED"
@@ -183,6 +186,8 @@ export interface InterviewAccessStatus {
   deviceTrialAlreadyUsed: boolean;
   deviceTrialMessage?: string;
   isFounderDemo?: boolean;
+  isDemoAccount?: boolean;
+  demoRemaining?: number;
   activeSubscription?: {
     plan: string;
     interval: string;
@@ -211,6 +216,8 @@ export interface UserEntitlementsSummary {
   requiresPayment: boolean;
   deviceTrialAlreadyUsed?: boolean;
   deviceTrialMessage?: string;
+  isDemoAccount?: boolean;
+  demoRemaining?: number;
   activeSubscription?: {
     plan: string;
     interval: string;
@@ -427,6 +434,15 @@ export class EntitlementService {
       await ReviewerAccessService.ensureReviewerAccess(userId);
     } catch {}
 
+    try {
+      await DemoAccountService.ensureLifetimeDemoGrant(userId);
+    } catch {}
+
+    // Ensure one-time lifetime demo grant if this is an authorized demo account
+    try {
+      await DemoAccountService.ensureLifetimeDemoGrant(userId);
+    } catch {}
+
     // 1. Fetch user trust profile
     const user = await db.user.findUnique({
       where: { id: userId },
@@ -550,6 +566,10 @@ export class EntitlementService {
     let paidRemaining = 0;
     let paidConsumed = 0;
 
+    let demoRemaining = 0;
+    let demoReserved = 0;
+    let demoConsumed = 0;
+
     for (const item of entitlements) {
       if (item.source === "FREE") {
         if (item.status === "AVAILABLE") {
@@ -579,8 +599,18 @@ export class EntitlementService {
         } else if (item.status === "CONSUMED") {
           paidConsumed++;
         }
+      } else if (item.source === LIFETIME_DEMO_GRANT_SOURCE || item.source === "DEMO_GRANT") {
+        if (item.status === "AVAILABLE") {
+          demoRemaining++;
+        } else if (item.status === "CONSUMED") {
+          demoConsumed++;
+        } else if (item.status === "RESERVED") {
+          demoReserved++;
+        }
       }
     }
+
+    const isDemoAccount = DemoAccountService.isLifetimeDemoEmail(user?.email);
 
     // 4. Check historical interview completion in Interview table
     // Important: Historical interview count ONLY affects the one-time signup trial,
@@ -606,7 +636,7 @@ export class EntitlementService {
         // Fair device rule: Device trial limit only consumes initial free trial.
         // It NEVER denies or blocks earned referral credits or purchased credits!
         if (isDeviceConsumed) {
-          if (hasAccountUsedFreeTrial || (freeTrialRemaining === 0 && referralRemaining === 0 && paidRemaining === 0)) {
+          if (hasAccountUsedFreeTrial || (freeTrialRemaining === 0 && referralRemaining === 0 && paidRemaining === 0 && demoRemaining === 0)) {
             deviceTrialAlreadyUsed = true;
             deviceTrialMessage = "You've reached the free-trial limit on this account. Choose a plan or earn free interviews with Refer & Earn.";
             freeTrialRemaining = 0;
@@ -623,7 +653,7 @@ export class EntitlementService {
 
           if (device) {
             const hasConsumedOnDevice = device.hasConsumedTrial || (device.deviceTrials && device.deviceTrials.length > 0);
-            if (hasConsumedOnDevice && (hasAccountUsedFreeTrial || (freeTrialRemaining === 0 && referralRemaining === 0 && paidRemaining === 0))) {
+            if (hasConsumedOnDevice && (hasAccountUsedFreeTrial || (freeTrialRemaining === 0 && referralRemaining === 0 && paidRemaining === 0 && demoRemaining === 0))) {
               deviceTrialAlreadyUsed = true;
               deviceTrialMessage = "You've reached the free-trial limit on this account. Choose a plan to continue using Veyrai.";
               freeTrialRemaining = 0;
@@ -638,7 +668,7 @@ export class EntitlementService {
     // Backward-compatible freeRemaining includes trial + referral + promo
     const freeRemaining = freeTrialRemaining + referralRemaining + promoRemaining;
     const freeConsumed = freeTrialConsumed + referralConsumed + promoConsumed;
-    const totalRemaining = freeRemaining + paidRemaining + subscriptionRemaining;
+    const totalRemaining = freeRemaining + paidRemaining + subscriptionRemaining + demoRemaining;
 
     // Check active interview in progress or unstarted scheduled session (within last 24h)
     const activeInterview = await db.interview.findFirst({
@@ -680,6 +710,39 @@ export class EntitlementService {
         isDeviceLimit: false,
         deviceTrialAlreadyUsed: false,
         activeSubscription: activeSubscriptionData,
+        activeInterviewId: activeInterview?.id || null,
+        pricePaise: PRICE_PER_INTERVIEW_PAISE,
+        priceInr: PRICE_PER_INTERVIEW_INR,
+        currency: PAYMENT_CURRENCY,
+      };
+    }
+
+    // -------------------------------------------------------------
+    // PRIORITY 1.8: Limited Lifetime Demo Account Allowance
+    // Invariant: Non-expiring, finite (3 credits), decreases strictly with use
+    // -------------------------------------------------------------
+    if (demoRemaining > 0) {
+      return {
+        statusCode: "DEMO_CREDITS_AVAILABLE",
+        canStartInterview: true,
+        accessType: "PURCHASE",
+        isDemoAccount: true,
+        demoRemaining,
+        freeRemaining,
+        referralRemaining,
+        paidRemaining: paidRemaining + demoRemaining,
+        subscriptionRemaining: 0,
+        totalRemaining,
+        freeConsumed,
+        paidConsumed: paidConsumed + demoConsumed,
+        subscriptionConsumed,
+        headline: `Lifetime Demo Account (${demoRemaining} Session${demoRemaining > 1 ? "s" : ""} Available)`,
+        subtext: "Platform demonstration privileges active: 3 lifetime practice interview sessions with full AI evaluation and rubrics.",
+        ctaLabel: `Start Demo Interview (${demoRemaining} Left)`,
+        ctaAction: "START_PAID",
+        isDeviceLimit: false,
+        deviceTrialAlreadyUsed: false,
+        activeSubscription: null,
         activeInterviewId: activeInterview?.id || null,
         pricePaise: PRICE_PER_INTERVIEW_PAISE,
         priceInr: PRICE_PER_INTERVIEW_INR,
@@ -811,6 +874,38 @@ export class EntitlementService {
     }
 
     // -------------------------------------------------------------
+    // PRIORITY 4.8: Lifetime Demo Account Allowance Exhausted
+    // -------------------------------------------------------------
+    if (isDemoAccount && demoRemaining === 0 && totalRemaining === 0) {
+      return {
+        statusCode: "DEMO_CREDITS_EXHAUSTED",
+        canStartInterview: false,
+        accessType: "NONE",
+        isDemoAccount: true,
+        demoRemaining: 0,
+        freeRemaining: 0,
+        referralRemaining: 0,
+        paidRemaining: 0,
+        subscriptionRemaining: 0,
+        totalRemaining: 0,
+        freeConsumed,
+        paidConsumed: paidConsumed + demoConsumed,
+        subscriptionConsumed,
+        headline: "Lifetime Demo Allowance Exhausted",
+        subtext: "You have completed your 3 allocated demo interviews. Purchase additional interview credits or choose a subscription to continue.",
+        ctaLabel: "Purchase Credits",
+        ctaAction: "UNLOCK_INTERVIEW",
+        isDeviceLimit: false,
+        deviceTrialAlreadyUsed: false,
+        activeSubscription: null,
+        activeInterviewId: null,
+        pricePaise: PRICE_PER_INTERVIEW_PAISE,
+        priceInr: PRICE_PER_INTERVIEW_INR,
+        currency: PAYMENT_CURRENCY,
+      };
+    }
+
+    // -------------------------------------------------------------
     // PRIORITY 5: Account-level free trial exhausted
     // -------------------------------------------------------------
     if (hasAccountUsedFreeTrial) {
@@ -884,6 +979,8 @@ export class EntitlementService {
       requiresPayment: !accessStatus.canStartInterview,
       deviceTrialAlreadyUsed: accessStatus.deviceTrialAlreadyUsed,
       deviceTrialMessage: accessStatus.deviceTrialMessage,
+      isDemoAccount: accessStatus.isDemoAccount,
+      demoRemaining: accessStatus.demoRemaining,
       activeSubscription: accessStatus.activeSubscription,
       statusCode: accessStatus.statusCode,
       canStartInterview: accessStatus.canStartInterview,
@@ -911,6 +1008,10 @@ export class EntitlementService {
     try {
       const { ReviewerAccessService } = await import("./reviewerAccessService.ts");
       await ReviewerAccessService.ensureReviewerAccess(userId);
+    } catch {}
+
+    try {
+      await DemoAccountService.ensureLifetimeDemoGrant(userId);
     } catch {}
 
     // Founder Exemption: Platform creator & demonstration account bypasses all credit checks
@@ -1000,6 +1101,18 @@ export class EntitlementService {
         },
         orderBy: { createdAt: "asc" },
       });
+
+      // 2b. Check DEMO_GRANT credits (Authorized lifetime demonstration allowance)
+      if (!candidate) {
+        candidate = await tx.interviewEntitlement.findFirst({
+          where: {
+            userId,
+            status: "AVAILABLE",
+            source: LIFETIME_DEMO_GRANT_SOURCE,
+          },
+          orderBy: { createdAt: "asc" },
+        });
+      }
 
       // 3. Fall back to REFERRAL credits (Earned student referral credits)
       if (!candidate) {

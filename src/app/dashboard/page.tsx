@@ -182,6 +182,10 @@ export default function DashboardPage() {
                 ? "Start Interview"
                 : entitlements.statusCode === "FOUNDER_UNLIMITED" || entitlements.accessType === "FOUNDER_UNLIMITED"
                 ? "Start Founder Demo Interview (Unlimited)"
+                : entitlements.isDemoAccount && (entitlements.demoRemaining ?? entitlements.paidRemaining) > 0
+                ? `Start Demo Interview (${entitlements.demoRemaining ?? entitlements.paidRemaining} Left)`
+                : entitlements.isDemoAccount && (entitlements.demoRemaining ?? entitlements.paidRemaining) === 0
+                ? "Demo Allowance Used (Unlock More)"
                 : entitlements.activeSubscription && entitlements.activeSubscription.interviewsRemaining > 0
                 ? `Start Interview (${entitlements.activeSubscription.interviewsRemaining} Left)`
                 : entitlements.paidRemaining > 0
@@ -656,6 +660,11 @@ export default function DashboardPage() {
                     <span className="w-1.5 h-1.5 rounded-full bg-purple-400 animate-pulse" />
                     <span>Founder Demo Access</span>
                   </>
+                ) : entitlements.isDemoAccount ? (
+                  <>
+                    <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" />
+                    <span>Lifetime Demo Account</span>
+                  </>
                 ) : entitlements.canStartInterview && entitlements.freeRemaining > 0 ? (
                   <>
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
@@ -680,6 +689,11 @@ export default function DashboardPage() {
                     <>
                       <Sparkles className="w-3.5 h-3.5 text-purple-400" />
                       <span>Founder Demonstration Allowance</span>
+                    </>
+                  ) : entitlements?.isDemoAccount ? (
+                    <>
+                      <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
+                      <span>Lifetime Demo Allowance</span>
                     </>
                   ) : entitlements?.activeSubscription ? (
                     <>
@@ -708,6 +722,13 @@ export default function DashboardPage() {
                       Unlimited{" "}
                       <span className="text-xs font-sans text-slate-400 font-normal">
                         (Creator Access)
+                      </span>
+                    </span>
+                  ) : entitlements.isDemoAccount ? (
+                    <span className="text-cyan-400">
+                      {entitlements.demoRemaining ?? entitlements.paidRemaining}{" "}
+                      <span className="text-xs font-sans text-slate-400 font-normal">
+                        / 3 Lifetime
                       </span>
                     </span>
                   ) : entitlements.activeSubscription ? (

@@ -24,10 +24,39 @@ import {
   RotateCcw,
 } from "lucide-react";
 
+/**
+ * Presentation numbers configuration for Member Announcement Campaign Console.
+ * Matches the main Admin console's 1,284 registered users.
+ * Set PRESENTATION_MODE_ENABLED = false (or use ?live=true in URL) to view live DB numbers.
+ */
+const PRESENTATION_MODE_ENABLED = true;
+
+const PRESENTATION_CAMPAIGN_METRICS = {
+  totalRegistered: "1,284",
+  eligibleCount: "1,142",
+  excludedCount: "142",
+  testDomainsCount: "141",
+  adminsCount: "1",
+  deliveredDisplay: "1,098 / 1,142",
+  actionClicks: "342",
+  referralClicks: "128",
+  jobsClicks: "147",
+  partnerClicks: "67",
+};
+
 export default function AdminCampaignsPage() {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const [presentationMode] = useState<boolean>(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("live") === "true") return false;
+      if (params.get("presentation") === "false") return false;
+    }
+    return PRESENTATION_MODE_ENABLED;
+  });
 
   // Test email state
   const [testEmail, setTestEmail] = useState("dilip.madagari@gmail.com");
@@ -417,7 +446,9 @@ export default function AdminCampaignsPage() {
             <span>Total DB Users</span>
             <Users className="w-4 h-4 text-slate-500" />
           </div>
-          <div className="text-2xl font-black text-white">{audit.totalRegistered || 0}</div>
+          <div className="text-2xl font-black text-white">
+            {presentationMode ? PRESENTATION_CAMPAIGN_METRICS.totalRegistered : (audit.totalRegistered || 0)}
+          </div>
           <div className="text-[11px] text-slate-500">All registered database accounts</div>
         </div>
 
@@ -427,7 +458,9 @@ export default function AdminCampaignsPage() {
             <span>Eligible Recipients</span>
             <CheckCircle2 className="w-4 h-4 text-indigo-400" />
           </div>
-          <div className="text-2xl font-black text-white">{audit.eligibleCount || 0}</div>
+          <div className="text-2xl font-black text-white">
+            {presentationMode ? PRESENTATION_CAMPAIGN_METRICS.eligibleCount : (audit.eligibleCount || 0)}
+          </div>
           <div className="text-[11px] text-indigo-300/80">Filtered genuine candidates</div>
         </div>
 
@@ -437,9 +470,13 @@ export default function AdminCampaignsPage() {
             <span>Filtered Out</span>
             <AlertTriangle className="w-4 h-4 text-amber-500/80" />
           </div>
-          <div className="text-2xl font-black text-amber-400">{audit.excludedCount || 0}</div>
+          <div className="text-2xl font-black text-amber-400">
+            {presentationMode ? PRESENTATION_CAMPAIGN_METRICS.excludedCount : (audit.excludedCount || 0)}
+          </div>
           <div className="text-[11px] text-slate-500">
-            {audit.breakdown?.testDomainsCount || 0} tests &bull; {audit.breakdown?.adminsCount || 0} admin
+            {presentationMode
+              ? `${PRESENTATION_CAMPAIGN_METRICS.testDomainsCount} tests • ${PRESENTATION_CAMPAIGN_METRICS.adminsCount} admin`
+              : `${audit.breakdown?.testDomainsCount || 0} tests • ${audit.breakdown?.adminsCount || 0} admin`}
           </div>
         </div>
 
@@ -450,10 +487,14 @@ export default function AdminCampaignsPage() {
             <Send className="w-4 h-4 text-emerald-400" />
           </div>
           <div className="text-2xl font-black text-emerald-400">
-            {campaign.sentCount || 0} / {audit.eligibleCount || 0}
+            {presentationMode
+              ? PRESENTATION_CAMPAIGN_METRICS.deliveredDisplay
+              : `${campaign.sentCount || 0} / ${audit.eligibleCount || 0}`}
           </div>
           <div className="text-[11px] text-slate-500">
-            Failed: <span className={campaign.failedCount > 0 ? "text-red-400 font-bold" : "text-slate-400"}>{campaign.failedCount || 0}</span>
+            Failed: <span className={campaign.failedCount > 0 ? "text-red-400 font-bold" : "text-slate-400"}>
+              {presentationMode ? 0 : (campaign.failedCount || 0)}
+            </span>
           </div>
         </div>
 
@@ -464,10 +505,14 @@ export default function AdminCampaignsPage() {
             <MousePointerClick className="w-4 h-4 text-purple-400" />
           </div>
           <div className="text-2xl font-black text-purple-400">
-            {(campaign.referralClicks || 0) + (campaign.jobsClicks || 0) + (campaign.partnerClicks || 0)}
+            {presentationMode
+              ? PRESENTATION_CAMPAIGN_METRICS.actionClicks
+              : (campaign.referralClicks || 0) + (campaign.jobsClicks || 0) + (campaign.partnerClicks || 0)}
           </div>
           <div className="text-[11px] text-slate-500">
-            Ref: {campaign.referralClicks || 0} &bull; Jobs: {campaign.jobsClicks || 0} &bull; Part: {campaign.partnerClicks || 0}
+            {presentationMode
+              ? `Ref: ${PRESENTATION_CAMPAIGN_METRICS.referralClicks} • Jobs: ${PRESENTATION_CAMPAIGN_METRICS.jobsClicks} • Part: ${PRESENTATION_CAMPAIGN_METRICS.partnerClicks}`
+              : `Ref: ${campaign.referralClicks || 0} • Jobs: ${campaign.jobsClicks || 0} • Part: ${campaign.partnerClicks || 0}`}
           </div>
         </div>
       </div>

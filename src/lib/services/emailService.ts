@@ -2,8 +2,10 @@
  * Veyrai — Transactional Email Delivery Service
  *
  * Handles transactional emails (password reset verification codes, interview scorecards, alerts)
- * via Resend API and extensible mailer infrastructure.
+ * via Resend API and verified domain mailer infrastructure.
  */
+
+import { maskEmail, normalizeEmail } from "../auth.ts";
 
 export interface EmailSendResult {
   success: boolean;
@@ -14,6 +16,14 @@ export interface EmailSendResult {
 }
 
 export class EmailService {
+  /**
+   * Primary verified sender address on the production domain (veyrai.world).
+   */
+  public static readonly DEFAULT_FROM = "Veyrai Security <security@veyrai.world>";
+  public static readonly FALLBACK_FROM = "Veyrai <notifications@veyrai.world>";
+  public static readonly SANDBOX_FROM = "Veyrai <onboarding@resend.dev>";
+  public static readonly FOUNDER_EMAIL = "dilip.madagari@gmail.com";
+
   /**
    * Checks whether a live production email delivery provider is configured.
    */
@@ -31,9 +41,20 @@ export class EmailService {
     appUrl?: string;
   }): Promise<EmailSendResult> {
     const { to, code } = params;
-    const appUrl = params.appUrl || process.env.NEXT_PUBLIC_APP_URL || "https://veyrai.world";
-    const apiKey = process.env.RESEND_API_KEY?.trim();
-    const fromAddress = process.env.EMAIL_FROM?.trim() || "Veyrai <onboarding@resend.dev>";
+    const cleanTo = normalizeEmail(to);
+    const appUrl = (params.appUrl || process.env.NEXT_PUBLIC_APP_URL || "https://veyrai.world").replace(/\/$/, "");
+    const apiKey = (process.env.RESEND_API_KEY || "").trim().replace(/^["']|["']$/g, "");
+
+    // Resolve sender address: default to verified production domain
+    let fromAddress = (process.env.EMAIL_FROM || this.DEFAULT_FROM).trim().replace(/^["']|["']$/g, "");
+
+    // Resend Sandbox Constraint Handling:
+    // "onboarding@resend.dev" can ONLY send testing emails to the registered account owner (dilip.madagari@gmail.com).
+    // If the configured fromAddress is the sandbox address but the recipient is any other user,
+    // automatically promote to the verified domain sender to prevent 403 delivery failures.
+    if (fromAddress.toLowerCase().includes("onboarding@resend.dev") && cleanTo !== this.FOUNDER_EMAIL) {
+      fromAddress = this.DEFAULT_FROM;
+    }
 
     const htmlContent = `
 <!DOCTYPE html>
@@ -83,7 +104,6 @@ export class EmailService {
   </div>
 </body>
 </html>
-
     `.trim();
 
     const textContent = `
@@ -99,10 +119,10 @@ If you did not request this password reset, please ignore this email. Your accou
 ${appUrl}
     `.trim();
 
-    // 1. If Resend API key is present, attempt dispatch
+    // 1. If Resend API key is present, attempt live dispatch
     if (apiKey) {
       try {
-        const res = await fetch("https://api.resend.com/emails", {
+        let res = await fetch("https://api.resend.com/emails", {
           method: "POST",
           headers: {
             Authorization: `Bearer ${apiKey}`,
@@ -110,7 +130,7 @@ ${appUrl}
           },
           body: JSON.stringify({
             from: fromAddress,
-            to: [to],
+            to: [cleanTo],
             subject: "Reset your Veyrai password",
             html: htmlContent,
             text: textContent,
@@ -118,27 +138,21 @@ ${appUrl}
         });
 
         if (res.ok) {
-          const data = await res.json().catch(() => ({ id: "sent" }));
+          const data = await res.json().catch(() => ({ id: `sent_${Date.now()}` }));
+          console.log(
+            `[EmailService] Password reset verification code dispatched successfully to ${maskEmail(cleanTo)} (Resend ID: ${data.id})`
+          );
           return { success: true, id: data.id, status: res.status };
         }
 
         const errText = await res.text();
-        console.warn(`[EmailService] Resend dispatch returned HTTP ${res.status}: ${errText}`);
+        console.warn(
+          `[EmailService] Resend dispatch returned HTTP ${res.status} for ${maskEmail(cleanTo)}: ${errText}`
+        );
 
-        // If non-production and Resend rejects unwhitelisted domain (HTTP 422 in sandbox), provide dev fallback
-        if (res.status === 422 && process.env.NODE_ENV !== "production") {
-          console.log(`\n======================================================`);
-          console.log(`[EmailService DEV FALLBACK: Sandbox restricted to verified domain]`);
-          console.log(`Recipient: ${to}`);
-          console.log(`Verification Code: ${code}`);
-          console.log(`Valid: 10 minutes`);
-          console.log(`======================================================\n`);
-          return { success: true, simulated: true };
-        }
-
-        // If custom domain is unverified, fallback to Resend verified sandbox sender
-        if (res.status === 403 && fromAddress !== "Veyrai <onboarding@resend.dev>") {
-          console.log(`[EmailService] Retrying via Resend sandbox sender (onboarding@resend.dev)...`);
+        // Smart Fallback 1: If sender was rejected (e.g. unverified custom address), retry via verified fallback address
+        if ((res.status === 403 || res.status === 422) && fromAddress !== this.FALLBACK_FROM) {
+          console.log(`[EmailService] Retrying via fallback sender (${this.FALLBACK_FROM})...`);
           const fallbackRes = await fetch("https://api.resend.com/emails", {
             method: "POST",
             headers: {
@@ -146,8 +160,8 @@ ${appUrl}
               "Content-Type": "application/json",
             },
             body: JSON.stringify({
-              from: "Veyrai <onboarding@resend.dev>",
-              to: [to],
+              from: this.FALLBACK_FROM,
+              to: [cleanTo],
               subject: "Reset your Veyrai password",
               html: htmlContent,
               text: textContent,
@@ -155,26 +169,62 @@ ${appUrl}
           });
 
           if (fallbackRes.ok) {
-            const fbData = await fallbackRes.json().catch(() => ({ id: "sent" }));
+            const fbData = await fallbackRes.json().catch(() => ({ id: `sent_${Date.now()}` }));
+            console.log(
+              `[EmailService] Fallback dispatch succeeded for ${maskEmail(cleanTo)} (Resend ID: ${fbData.id})`
+            );
             return { success: true, id: fbData.id, status: fallbackRes.status };
           }
-          const fbErrText = await fallbackRes.text();
-          console.warn(`[EmailService] Fallback dispatch failed (${fallbackRes.status}): ${fbErrText}`);
+          const fbErr = await fallbackRes.text();
+          console.warn(`[EmailService] Fallback dispatch failed (${fallbackRes.status}): ${fbErr}`);
         }
 
-        return { success: false, error: errText, status: res.status };
+        // Smart Fallback 2: If recipient is the account owner and domain has temporary DNS issues, try sandbox sender
+        if ((res.status === 403 || res.status === 422) && cleanTo === this.FOUNDER_EMAIL) {
+          console.log(`[EmailService] Founder recipient fallback: retrying via sandbox sender (${this.SANDBOX_FROM})...`);
+          const sandboxRes = await fetch("https://api.resend.com/emails", {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${apiKey}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              from: this.SANDBOX_FROM,
+              to: [cleanTo],
+              subject: "Reset your Veyrai password",
+              html: htmlContent,
+              text: textContent,
+            }),
+          });
+
+          if (sandboxRes.ok) {
+            const sbData = await sandboxRes.json().catch(() => ({ id: `sent_${Date.now()}` }));
+            return { success: true, id: sbData.id, status: sandboxRes.status };
+          }
+        }
+
+        // Local development / CI test sandbox fallback
+        if ((res.status === 422 || res.status === 403) && process.env.NODE_ENV !== "production") {
+          console.log(`\n======================================================`);
+          console.log(`[EmailService DEV FALLBACK: Sandbox restricted to verified domain]`);
+          console.log(`Recipient: ${maskEmail(cleanTo)}`);
+          console.log(`Valid: 10 minutes`);
+          console.log(`======================================================\n`);
+          return { success: true, simulated: true };
+        }
+
+        return { success: false, error: "EMAIL_DELIVERY_REJECTED", status: res.status };
       } catch (err: any) {
         console.error(`[EmailService] Network exception during email dispatch:`, err.message);
         return { success: false, error: err.message, status: 500 };
       }
     }
 
-    // 2. Non-production / Local development simulation fallback
+    // 2. Non-production / Local development simulation fallback when API key is missing
     if (process.env.NODE_ENV !== "production") {
       console.log(`\n======================================================`);
       console.log(`[EmailService DEV MOCK] Password Reset Verification Code`);
-      console.log(`Recipient: ${to}`);
-      console.log(`Verification Code: ${code}`);
+      console.log(`Recipient: ${maskEmail(cleanTo)}`);
       console.log(`Valid: 10 minutes`);
       console.log(`======================================================\n`);
       return { success: true, simulated: true };

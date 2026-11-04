@@ -404,7 +404,7 @@ export async function POST(req: Request) {
     // 8. Transactional notification to approved leadership emails & applicant (if Resend configured)
     if (process.env.RESEND_API_KEY) {
       try {
-        const fromAddress = process.env.EMAIL_FROM?.trim() || "Veyrai <onboarding@resend.dev>";
+        const fromAddress = process.env.EMAIL_FROM?.trim() || "Veyrai <notifications@veyrai.world>";
         const recipients = [
           process.env.CAREER_NOTIFICATION_EMAIL?.trim() || CONTACT_CONFIG.primaryEmail,
           CONTACT_CONFIG.secondaryEmail,

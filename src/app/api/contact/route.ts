@@ -120,7 +120,7 @@ export async function POST(req: Request) {
     // 5. Transactional Email Notification via Resend (dispatches to both approved addresses)
     if (process.env.RESEND_API_KEY) {
       try {
-        const fromAddress = process.env.EMAIL_FROM?.trim() || "Veyrai <onboarding@resend.dev>";
+        const fromAddress = process.env.EMAIL_FROM?.trim() || "Veyrai <notifications@veyrai.world>";
         const recipients = Array.from(
           new Set([
             process.env.SUPPORT_NOTIFICATION_EMAIL?.trim() || CONTACT_CONFIG.primaryEmail,

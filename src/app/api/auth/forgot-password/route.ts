@@ -73,6 +73,10 @@ export async function POST(req: NextRequest) {
 
     // Phase 19: If email delivery definitely fails, do NOT leave active reset state or pretend it succeeded
     if (!emailResult.success) {
+      console.error(
+        `[ForgotPasswordAPI] Email delivery failed for ${masked}: status=${emailResult.status}, error=${emailResult.error}`
+      );
+
       // Invalidate the unreached token immediately
       await db.user.update({
         where: { id: user.id },
@@ -87,6 +91,8 @@ export async function POST(req: NextRequest) {
         { status: 503 }
       );
     }
+
+    console.log(`[ForgotPasswordAPI] Password reset verification code successfully issued for ${masked}`);
 
     return NextResponse.json({
       success: true,

@@ -534,6 +534,10 @@ export default function NewInterviewPage() {
               <span>
                 {entitlements.statusCode === "FOUNDER_UNLIMITED" || entitlements.accessType === "FOUNDER_UNLIMITED"
                   ? "Founder Unlimited Demonstration Access Active • 100% Free • Unlimited Sessions"
+                  : entitlements.isDemoAccount && (entitlements.demoRemaining ?? entitlements.paidRemaining) > 0
+                  ? `Lifetime Demo Account • ${entitlements.demoRemaining ?? entitlements.paidRemaining} of 3 Demo Sessions Left • All Modes Unlocked`
+                  : entitlements.isDemoAccount && (entitlements.demoRemaining ?? entitlements.paidRemaining) === 0
+                  ? "Demo allowance used (0 of 3 left) • Choose a plan or credit pack"
                   : entitlements.freeRemaining > 0 && entitlements.canStartInterview
                   ? "1 free interview available (1 Free Lifetime Calibration Session Available • 100% Free • No Credit Card Required)"
                   : entitlements.activeSubscription && entitlements.activeSubscription.interviewsRemaining > 0
@@ -1151,6 +1155,8 @@ export default function NewInterviewPage() {
                   <span>
                     {entitlements.statusCode === "FOUNDER_UNLIMITED" || entitlements.accessType === "FOUNDER_UNLIMITED"
                       ? "Start Founder Demo Interview (Unlimited)"
+                      : entitlements.isDemoAccount && (entitlements.demoRemaining ?? entitlements.paidRemaining) > 0
+                      ? `Start Demo Interview (${entitlements.demoRemaining ?? entitlements.paidRemaining} Left)`
                       : entitlements.referralRemaining > 0
                       ? `Start AI Interview (${entitlements.referralRemaining} Free Available)`
                       : entitlements.freeRemaining > 0
