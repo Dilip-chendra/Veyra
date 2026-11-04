@@ -1143,8 +1143,10 @@ model Job {
   toolsAndTechnologies    String          @default("[]") // JSON string array
   benefits                String          @default("[]") // JSON string array
   customSections          String          @default("[]") // JSON string array of JobSectionConfig
-  applicationType         String          @default("EXTERNAL") // EXTERNAL, DIRECT_VEYRAI
+  categories              String          @default("[]") // JSON string array of { id, name, slug } category objects
+  applicationType         String          @default("EXTERNAL") // EXTERNAL, DIRECT_VEYRAI, EMAIL, REFERRAL_ONLY
   applicationUrl          String?
+  applicationEmail        String?
   applicationInstructions String?
   applicationDeadline     DateTime?
   originalSource          String          @default("Official Company Career Portal")

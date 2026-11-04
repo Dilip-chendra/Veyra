@@ -425,6 +425,8 @@ const DDL_STATEMENTS = [
   `ALTER TABLE "Company" ADD COLUMN IF NOT EXISTS "logoIsManuallyManaged" BOOLEAN NOT NULL DEFAULT false`,
   `ALTER TABLE "Company" ADD COLUMN IF NOT EXISTS "linkedinUrl" TEXT`,
   `CREATE INDEX IF NOT EXISTS "Company_domain_idx" ON "Company"("domain")`,
+  `ALTER TABLE "Job" ADD COLUMN IF NOT EXISTS "categories" TEXT NOT NULL DEFAULT '[]'`,
+  `ALTER TABLE "Job" ADD COLUMN IF NOT EXISTS "applicationEmail" TEXT`,
   `CREATE TABLE IF NOT EXISTS "EmailCampaign" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "campaignKey" TEXT NOT NULL,

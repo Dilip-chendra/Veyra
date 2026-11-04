@@ -13,6 +13,8 @@ import {
   Smartphone,
   Eye,
   CheckCircle2,
+  Mail,
+  Bell,
 } from "lucide-react";
 import { JobSectionConfig, getJobSectionIcon } from "@/lib/data/jobSections";
 import {
@@ -43,6 +45,7 @@ export interface JobDetailLivePreviewModalProps {
     referralNote?: string;
     applicationType?: string;
     applicationUrl?: string;
+    applicationEmail?: string;
     sections: JobSectionConfig[];
   };
 }
@@ -182,14 +185,34 @@ export function JobDetailLivePreviewModal({
 
                 {/* Apply Button Simulation */}
                 <div className="shrink-0">
-                  <button
-                    type="button"
-                    disabled
-                    className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 text-white font-bold text-xs shadow-lg shadow-indigo-600/30 flex items-center gap-2 opacity-90 cursor-default"
-                  >
-                    <span>Apply on Company Portal</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </button>
+                  {jobData.applicationType === "REFERRAL_ONLY" ? (
+                    <button
+                      type="button"
+                      disabled
+                      className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 font-black text-xs shadow-lg shadow-amber-500/25 flex items-center gap-2 opacity-90 cursor-default"
+                    >
+                      <Bell className="w-3.5 h-3.5 fill-current" />
+                      <span>Request Referral Pass</span>
+                    </button>
+                  ) : jobData.applicationType === "EMAIL" ? (
+                    <button
+                      type="button"
+                      disabled
+                      className="px-6 py-2.5 rounded-xl bg-emerald-600 text-white font-bold text-xs shadow-lg shadow-emerald-600/30 flex items-center gap-2 opacity-90 cursor-default"
+                    >
+                      <Mail className="w-3.5 h-3.5" />
+                      <span>Apply via Email</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled
+                      className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 text-white font-bold text-xs shadow-lg shadow-indigo-600/30 flex items-center gap-2 opacity-90 cursor-default"
+                    >
+                      <span>Apply on Company Portal</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
             </div>

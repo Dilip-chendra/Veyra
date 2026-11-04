@@ -30,8 +30,30 @@ export async function POST(req: NextRequest) {
     const founder = await FounderAuthorizationService.assertFounder(req);
     const body = await req.json();
 
-    if (!body.title || !body.companyId || !body.categoryId || !body.aboutRole) {
+    const primaryCatId = (Array.isArray(body.categoryIds) && body.categoryIds.length > 0)
+      ? body.categoryIds[0]
+      : body.categoryId;
+
+    if (!body.title || !body.companyId || !primaryCatId || !body.aboutRole) {
       return NextResponse.json({ error: "Missing required job fields" }, { status: 400 });
+    }
+
+    // Resolve categories list
+    let categoriesList: Array<{ id: string; name: string; slug: string }> = [];
+    if (Array.isArray(body.categoryIds) && body.categoryIds.length > 0) {
+      const matched = await db.jobCategory.findMany({
+        where: { id: { in: body.categoryIds } },
+        select: { id: true, name: true, slug: true },
+      });
+      categoriesList = body.categoryIds
+        .map((cid: string) => matched.find((c) => c.id === cid))
+        .filter(Boolean) as Array<{ id: string; name: string; slug: string }>;
+    } else if (primaryCatId) {
+      const cat = await db.jobCategory.findUnique({
+        where: { id: primaryCatId },
+        select: { id: true, name: true, slug: true },
+      });
+      if (cat) categoriesList = [cat];
     }
 
     // Generate slug from title + company
@@ -76,7 +98,8 @@ export async function POST(req: NextRequest) {
         title: body.title.trim(),
         slug: uniqueSlug,
         companyId: body.companyId,
-        categoryId: body.categoryId,
+        categoryId: primaryCatId,
+        categories: JSON.stringify(categoriesList),
         location: body.location || "Bengaluru, India",
         streetAddress: body.streetAddress?.trim() || null,
         addressLocality: body.addressLocality?.trim() || null,
@@ -103,12 +126,13 @@ export async function POST(req: NextRequest) {
         benefits: benefitsStr,
         customSections: customSectionsStr,
         applicationType: body.applicationType || "EXTERNAL",
-        applicationUrl: body.applicationUrl || null,
+        applicationUrl: body.applicationUrl ? body.applicationUrl.trim() : null,
+        applicationEmail: body.applicationEmail ? body.applicationEmail.trim() : null,
         applicationInstructions: body.applicationInstructions || null,
         applicationDeadline: body.applicationDeadline ? new Date(body.applicationDeadline) : null,
         originalSource: body.originalSource || "Admin Created",
         featured: Boolean(body.featured),
-        hasReferral: Boolean(body.hasReferral),
+        hasReferral: body.applicationType === "REFERRAL_ONLY" ? true : Boolean(body.hasReferral),
         referralNote: body.referralNote?.trim() || null,
         status: body.status || "PUBLISHED",
       },

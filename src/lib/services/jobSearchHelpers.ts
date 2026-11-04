@@ -375,6 +375,7 @@ export function buildCategoryCondition(categorySlug: string): Prisma.JobWhereInp
     return {
       OR: [
         { category: { slug: { in: ["software-engineering", "software-engineering-jobs"] } } },
+        { categories: { contains: "software-engineering", mode: INSENSITIVE } },
         { title: { contains: "Software Engineer", mode: INSENSITIVE } },
         { title: { contains: "Software Development Engineer", mode: INSENSITIVE } },
         { title: { contains: "SDE", mode: INSENSITIVE } },
@@ -386,6 +387,7 @@ export function buildCategoryCondition(categorySlug: string): Prisma.JobWhereInp
     return {
       OR: [
         { category: { slug: { in: ["ai-ml-jobs", "ai-ml"] } } },
+        { categories: { contains: "ai-ml", mode: INSENSITIVE } },
         { title: { contains: "AI/", mode: INSENSITIVE } },
         { title: { contains: "/AI", mode: INSENSITIVE } },
         { title: { contains: " AI ", mode: INSENSITIVE } },
@@ -402,6 +404,7 @@ export function buildCategoryCondition(categorySlug: string): Prisma.JobWhereInp
     return {
       OR: [
         { category: { slug: { in: ["internships", "internship"] } } },
+        { categories: { contains: "internship", mode: INSENSITIVE } },
         { employmentType: "INTERNSHIP" },
         { title: { contains: "Intern", mode: INSENSITIVE } },
       ],
@@ -412,6 +415,7 @@ export function buildCategoryCondition(categorySlug: string): Prisma.JobWhereInp
     return {
       OR: [
         { category: { slug: { in: ["fresher-jobs", "fresher"] } } },
+        { categories: { contains: "fresher", mode: INSENSITIVE } },
         {
           AND: [
             { experienceLevel: "FRESHER" },
@@ -429,6 +433,7 @@ export function buildCategoryCondition(categorySlug: string): Prisma.JobWhereInp
     return {
       OR: [
         { category: { slug: { in: ["backend-developer-jobs", "backend"] } } },
+        { categories: { contains: "backend", mode: INSENSITIVE } },
         { title: { contains: "Backend", mode: INSENSITIVE } },
       ],
     };
@@ -438,6 +443,7 @@ export function buildCategoryCondition(categorySlug: string): Prisma.JobWhereInp
     return {
       OR: [
         { category: { slug: { in: ["frontend-developer-jobs", "frontend"] } } },
+        { categories: { contains: "frontend", mode: INSENSITIVE } },
         { title: { contains: "Frontend", mode: INSENSITIVE } },
         { title: { contains: "Front-End", mode: INSENSITIVE } },
       ],
@@ -448,6 +454,8 @@ export function buildCategoryCondition(categorySlug: string): Prisma.JobWhereInp
     return {
       OR: [
         { category: { slug: { in: ["full-stack-developer-jobs", "fullstack"] } } },
+        { categories: { contains: "full-stack", mode: INSENSITIVE } },
+        { categories: { contains: "fullstack", mode: INSENSITIVE } },
         { title: { contains: "FullStack", mode: INSENSITIVE } },
         { title: { contains: "Full Stack", mode: INSENSITIVE } },
       ],
@@ -458,6 +466,7 @@ export function buildCategoryCondition(categorySlug: string): Prisma.JobWhereInp
     return {
       OR: [
         { category: { slug: { in: ["remote-jobs", "remote"] } } },
+        { categories: { contains: "remote", mode: INSENSITIVE } },
         { workMode: "REMOTE" },
       ],
     };
@@ -467,6 +476,7 @@ export function buildCategoryCondition(categorySlug: string): Prisma.JobWhereInp
     return {
       OR: [
         { category: { slug: { in: ["data-science-jobs", "data-science"] } } },
+        { categories: { contains: "data-science", mode: INSENSITIVE } },
         { title: { contains: "Data Scientist", mode: INSENSITIVE } },
         { title: { contains: "Data Science", mode: INSENSITIVE } },
         { title: { contains: "Data Analyst", mode: INSENSITIVE } },
@@ -475,7 +485,10 @@ export function buildCategoryCondition(categorySlug: string): Prisma.JobWhereInp
   }
 
   return {
-    category: { slug },
+    OR: [
+      { category: { slug } },
+      { categories: { contains: slug, mode: INSENSITIVE } },
+    ],
   };
 }
 

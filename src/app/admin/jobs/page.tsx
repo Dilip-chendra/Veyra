@@ -38,6 +38,7 @@ import {
   CheckSquare,
   Square,
   MapPin,
+  Mail,
 } from "lucide-react";
 import {
   INDIAN_STATES,
@@ -274,13 +275,16 @@ export default function FounderJobsDashboard() {
     employmentType: "FULL_TIME",
     experienceLevel: "FRESHER",
     salaryRange: "₹8,00,000 - ₹14,00,000 / year",
+    applicationType: "EXTERNAL", // EXTERNAL, EMAIL, REFERRAL_ONLY
     applicationUrl: "",
+    applicationEmail: "",
     aboutRole: "",
     featured: false,
     hasReferral: false,
     referralNote: "",
     status: "PUBLISHED",
   });
+  const [createCategoryIds, setCreateCategoryIds] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -327,8 +331,11 @@ export default function FounderJobsDashboard() {
         const metaData = await metaRes.json();
         setCompanies(metaData.companies || []);
         setCategories(metaData.categories || []);
-        if (metaData.categories?.length > 0 && !createForm.categoryId) {
-          setCreateForm((prev) => ({ ...prev, categoryId: metaData.categories[0].id }));
+        if (metaData.categories?.length > 0) {
+          setCreateCategoryIds((prev) => (prev.length > 0 ? prev : [metaData.categories[0].id]));
+          if (!createForm.categoryId) {
+            setCreateForm((prev) => ({ ...prev, categoryId: metaData.categories[0].id }));
+          }
         }
       }
     } catch (e) {}
@@ -711,6 +718,22 @@ export default function FounderJobsDashboard() {
         throw new Error("Please select or enter a company");
       }
 
+      const finalCategoryIds = createCategoryIds.length > 0
+        ? createCategoryIds
+        : (createForm.categoryId ? [createForm.categoryId] : []);
+
+      if (finalCategoryIds.length === 0) {
+        throw new Error("Please select at least one category for this job listing");
+      }
+
+      if (createForm.applicationType === "EXTERNAL" && !createForm.applicationUrl.trim()) {
+        throw new Error("Please provide the official application URL for external career portal flow");
+      }
+
+      if (createForm.applicationType === "EMAIL" && !createForm.applicationEmail.trim()) {
+        throw new Error("Please provide the hiring or careers email address");
+      }
+
       const synced = syncSectionsToJobData(createSections);
 
       const res = await fetch("/api/admin/jobs", {
@@ -719,7 +742,8 @@ export default function FounderJobsDashboard() {
         body: JSON.stringify({
           title: createForm.title.trim(),
           companyId: finalCompanyId,
-          categoryId: createForm.categoryId,
+          categoryId: finalCategoryIds[0],
+          categoryIds: finalCategoryIds,
           location: createForm.location.trim(),
           workMode: createForm.workMode,
           streetAddress: createForm.streetAddress.trim() || undefined,
@@ -731,7 +755,9 @@ export default function FounderJobsDashboard() {
           employmentType: createForm.employmentType,
           experienceLevel: createForm.experienceLevel,
           salaryRange: createForm.salaryRange.trim() || undefined,
-          applicationUrl: createForm.applicationUrl.trim() || undefined,
+          applicationType: createForm.applicationType,
+          applicationUrl: createForm.applicationType === "EXTERNAL" ? (createForm.applicationUrl.trim() || undefined) : undefined,
+          applicationEmail: createForm.applicationType === "EMAIL" ? (createForm.applicationEmail.trim() || undefined) : undefined,
           aboutRole: createForm.aboutRole.trim(),
           customSections: createSections,
           responsibilities: JSON.parse(synced.responsibilities),
@@ -740,7 +766,7 @@ export default function FounderJobsDashboard() {
           requiredSkills: JSON.parse(synced.requiredSkills),
           benefits: JSON.parse(synced.benefits),
           featured: createForm.featured,
-          hasReferral: createForm.hasReferral,
+          hasReferral: createForm.applicationType === "REFERRAL_ONLY" ? true : createForm.hasReferral,
           referralNote: createForm.referralNote?.trim() || null,
           status: createForm.status,
         }),
@@ -752,13 +778,18 @@ export default function FounderJobsDashboard() {
       setActionSuccess(`Job "${createForm.title}" published successfully!`);
       setShowCreateModal(false);
       setCreateSections(getDefaultEmptySections());
+      setCreateCategoryIds(categories.length > 0 ? [categories[0].id] : []);
       setCreateForm((prev) => ({
         ...prev,
         title: "",
         companyId: "",
         newCompanyName: "",
         aboutRole: "",
+        applicationType: "EXTERNAL",
         applicationUrl: "",
+        applicationEmail: "",
+        hasReferral: false,
+        referralNote: "",
       }));
       setBrandingState({
         websiteUrl: "",
@@ -1952,7 +1983,11 @@ export default function FounderJobsDashboard() {
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center p-3.5 rounded-xl bg-black/40 border border-white/5">
                   {/* Logo Preview Box */}
                   <div className="sm:col-span-5 flex items-center gap-3">
-                    <div className="relative w-16 h-16 rounded-2xl bg-slate-950 border border-white/10 flex items-center justify-center p-2 shrink-0 overflow-hidden shadow-md">
+                    <div className={`relative w-16 h-16 rounded-2xl ${
+                      brandingState.logoUrl && !logoImgError
+                        ? "bg-white border-slate-200 shadow-sm"
+                        : "bg-slate-950 border-white/10"
+                    } border flex items-center justify-center p-2 shrink-0 overflow-hidden shadow-md`}>
                       {brandingState.logoUrl && !logoImgError ? (
                         <img
                           src={brandingState.logoUrl}
@@ -2039,22 +2074,70 @@ export default function FounderJobsDashboard() {
                 )}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <div className="space-y-1.5">
-                  <label className="text-slate-300 font-semibold">Category *</label>
-                  <select
-                    value={createForm.categoryId}
-                    onChange={(e) => setCreateForm({ ...createForm, categoryId: e.target.value })}
-                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white"
-                  >
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
+              {/* Multi-Category Selection */}
+              <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <label className="text-slate-200 font-bold text-xs flex items-center gap-1.5">
+                      <span>Assigned Categories *</span>
+                      <span className="text-slate-400 font-normal text-[11px]">(Click tags to select multiple)</span>
+                    </label>
+                    <p className="text-[11px] text-slate-400">
+                      Job postings can belong to multiple categories (e.g. Internships + Software Engineering). The first tag is marked Primary.
+                    </p>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 font-mono text-[10px]">
+                    {createCategoryIds.length} Selected
+                  </span>
                 </div>
 
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {categories.map((c) => {
+                    const isSelected = createCategoryIds.includes(c.id);
+                    const isPrimary = createCategoryIds[0] === c.id;
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => {
+                          setCreateCategoryIds((prev) => {
+                            if (prev.includes(c.id)) {
+                              if (prev.length === 1) return prev; // keep at least 1
+                              const updated = prev.filter((id) => id !== c.id);
+                              setCreateForm((f) => ({ ...f, categoryId: updated[0] || "" }));
+                              return updated;
+                            } else {
+                              const updated = [...prev, c.id];
+                              setCreateForm((f) => ({ ...f, categoryId: updated[0] || c.id }));
+                              return updated;
+                            }
+                          });
+                        }}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
+                          isSelected
+                            ? isPrimary
+                              ? "bg-amber-500/20 text-amber-300 border border-amber-500/40 shadow-sm"
+                              : "bg-indigo-600/30 text-indigo-200 border border-indigo-500/40"
+                            : "bg-slate-950 text-slate-400 border border-slate-800 hover:text-white hover:border-slate-700"
+                        }`}
+                      >
+                        {isSelected && (
+                          <span className={`w-1.5 h-1.5 rounded-full ${isPrimary ? "bg-amber-400" : "bg-indigo-400"}`} />
+                        )}
+                        <span>{c.name}</span>
+                        {isPrimary && (
+                          <span className="text-[9px] uppercase tracking-wider px-1 py-0.2 rounded bg-amber-500/30 text-amber-200 ml-0.5 font-bold">
+                            Primary
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Role Core Attributes (3 columns) */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="space-y-1.5">
                   <label className="text-slate-300 font-semibold">Employment Type</label>
                   <select
@@ -2243,16 +2326,116 @@ export default function FounderJobsDashboard() {
                 )}
               </div>
 
-              <div className="space-y-1.5">
-                <label className="text-slate-300 font-semibold">Official Application URL *</label>
-                <input
-                  type="url"
-                  required
-                  placeholder="https://company.com/careers/job/..."
-                  value={createForm.applicationUrl}
-                  onChange={(e) => setCreateForm({ ...createForm, applicationUrl: e.target.value })}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white placeholder-slate-600 focus:border-indigo-500 focus:outline-none"
-                />
+              {/* Application Method & Flow Configuration */}
+              <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-3.5">
+                <div>
+                  <label className="text-slate-200 font-bold text-xs flex items-center gap-1.5">
+                    <span>Application Mode & Flow *</span>
+                  </label>
+                  <p className="text-[11px] text-slate-400">
+                    Choose candidate application method. Direct external portal, email submissions, or exclusive Veyrai referral passes.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setCreateForm({ ...createForm, applicationType: "EXTERNAL" })}
+                    className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                      createForm.applicationType === "EXTERNAL"
+                        ? "bg-indigo-600/20 border-indigo-500 text-white shadow-sm"
+                        : "bg-slate-950 border-slate-800 text-slate-400 hover:text-white hover:border-slate-700"
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 font-bold text-xs text-indigo-300 mb-1">
+                      <Globe className="w-4 h-4" />
+                      <span>Career Portal URL</span>
+                    </div>
+                    <p className="text-[11px] text-slate-400 leading-snug">
+                      Candidate redirects to company ATS, Lever, Greenhouse, or Workday.
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setCreateForm({ ...createForm, applicationType: "EMAIL" })}
+                    className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                      createForm.applicationType === "EMAIL"
+                        ? "bg-emerald-600/20 border-emerald-500 text-white shadow-sm"
+                        : "bg-slate-950 border-slate-800 text-slate-400 hover:text-white hover:border-slate-700"
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 font-bold text-xs text-emerald-300 mb-1">
+                      <Mail className="w-4 h-4" />
+                      <span>Direct Email Apply</span>
+                    </div>
+                    <p className="text-[11px] text-slate-400 leading-snug">
+                      Company accepts resumes via email without career URL (e.g. careers@company.com).
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setCreateForm({ ...createForm, applicationType: "REFERRAL_ONLY", hasReferral: true })}
+                    className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                      createForm.applicationType === "REFERRAL_ONLY"
+                        ? "bg-amber-600/20 border-amber-500 text-white shadow-sm"
+                        : "bg-slate-950 border-slate-800 text-slate-400 hover:text-white hover:border-slate-700"
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 font-bold text-xs text-amber-300 mb-1">
+                      <Bell className="w-4 h-4" />
+                      <span>Exclusive Referral Only</span>
+                    </div>
+                    <p className="text-[11px] text-slate-400 leading-snug">
+                      Disables external redirect button. Candidates apply via Veyrai Referral Pass.
+                    </p>
+                  </button>
+                </div>
+
+                {createForm.applicationType === "EXTERNAL" && (
+                  <div className="space-y-1.5 pt-1">
+                    <label className="text-slate-300 font-semibold text-xs flex items-center justify-between">
+                      <span>Official Application URL *</span>
+                      <span className="text-[11px] text-slate-400 font-normal">Candidate redirects to this URL</span>
+                    </label>
+                    <input
+                      type="url"
+                      required
+                      placeholder="https://company.com/careers/job/..."
+                      value={createForm.applicationUrl}
+                      onChange={(e) => setCreateForm({ ...createForm, applicationUrl: e.target.value })}
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white placeholder-slate-600 focus:border-indigo-500 focus:outline-none"
+                    />
+                  </div>
+                )}
+
+                {createForm.applicationType === "EMAIL" && (
+                  <div className="space-y-1.5 pt-1">
+                    <label className="text-slate-300 font-semibold text-xs flex items-center justify-between">
+                      <span>Official Careers / Hiring Email *</span>
+                      <span className="text-[11px] text-slate-400 font-normal">Recipients will send CVs here</span>
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      placeholder="careers@company.com or hiring@company.com"
+                      value={createForm.applicationEmail}
+                      onChange={(e) => setCreateForm({ ...createForm, applicationEmail: e.target.value })}
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white placeholder-slate-600 focus:border-emerald-500 focus:outline-none"
+                    />
+                  </div>
+                )}
+
+                {createForm.applicationType === "REFERRAL_ONLY" && (
+                  <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-200/90 flex items-start gap-2">
+                    <Sparkles className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                    <div>
+                      <strong className="text-white block font-semibold mb-0.5">Top-tier Platform Referral Flow Active:</strong>
+                      <span>The external redirect link is disabled. Candidates will review requirements and apply directly through Veyrai&apos;s verified Referral Pass flow.</span>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="space-y-1.5">
@@ -2298,35 +2481,58 @@ export default function FounderJobsDashboard() {
                 />
               </div>
 
-              <div className="p-3.5 rounded-2xl bg-emerald-950/20 border border-emerald-500/20 space-y-3">
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={createForm.hasReferral}
-                    onChange={(e) => setCreateForm({ ...createForm, hasReferral: e.target.checked })}
-                    className="rounded text-emerald-500 focus:ring-emerald-500"
-                  />
-                  <span className="text-emerald-300 font-semibold flex items-center gap-1.5 text-xs">
-                    <Bell className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>Employee / Alumni Referral Open for this opening</span>
-                  </span>
-                </label>
-
-                {createForm.hasReferral && (
+              {createForm.applicationType === "REFERRAL_ONLY" ? (
+                <div className="p-3.5 rounded-2xl bg-amber-950/20 border border-amber-500/20 space-y-3">
+                  <div className="flex items-center gap-2">
+                    <Bell className="w-3.5 h-3.5 text-amber-400" />
+                    <span className="text-amber-300 font-semibold text-xs">
+                      Exclusive Referral Opportunity Enabled (Direct Veyrai Referral Pass)
+                    </span>
+                  </div>
                   <div>
                     <label className="text-slate-400 font-medium block mb-1 text-[11px]">
-                      Referral Instructions or Screen Notes (Optional)
+                      Referral Instructions or Screening Criteria (Optional)
                     </label>
                     <input
                       type="text"
-                      placeholder="e.g. Direct senior engineer referral available"
+                      placeholder="e.g. Direct team referral available. Must have completed 1 mock interview."
                       value={createForm.referralNote}
                       onChange={(e) => setCreateForm({ ...createForm, referralNote: e.target.value })}
                       className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white"
                     />
                   </div>
-                )}
-              </div>
+                </div>
+              ) : (
+                <div className="p-3.5 rounded-2xl bg-emerald-950/20 border border-emerald-500/20 space-y-3">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={createForm.hasReferral}
+                      onChange={(e) => setCreateForm({ ...createForm, hasReferral: e.target.checked })}
+                      className="rounded text-emerald-500 focus:ring-emerald-500"
+                    />
+                    <span className="text-emerald-300 font-semibold flex items-center gap-1.5 text-xs">
+                      <Bell className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>Employee / Alumni Referral Open for this opening</span>
+                    </span>
+                  </label>
+
+                  {createForm.hasReferral && (
+                    <div>
+                      <label className="text-slate-400 font-medium block mb-1 text-[11px]">
+                        Referral Instructions or Screen Notes (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Direct senior engineer referral available"
+                        value={createForm.referralNote}
+                        onChange={(e) => setCreateForm({ ...createForm, referralNote: e.target.value })}
+                        className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
 
             </form>
 
@@ -2399,10 +2605,11 @@ export default function FounderJobsDashboard() {
             experienceLevel: createForm.experienceLevel,
             salaryRange: createForm.salaryRange,
             aboutRole: createForm.aboutRole,
-            hasReferral: createForm.hasReferral,
+            hasReferral: createForm.applicationType === "REFERRAL_ONLY" ? true : createForm.hasReferral,
             referralNote: createForm.referralNote,
-            applicationType: "EXTERNAL",
-            applicationUrl: createForm.applicationUrl,
+            applicationType: createForm.applicationType,
+            applicationUrl: createForm.applicationType === "EXTERNAL" ? createForm.applicationUrl : undefined,
+            applicationEmail: createForm.applicationType === "EMAIL" ? createForm.applicationEmail : undefined,
             sections: createSections,
           }}
         />
@@ -2440,7 +2647,11 @@ export default function FounderJobsDashboard() {
               <div className="space-y-4 text-xs">
                 {/* Logo & Name Header */}
                 <div className="flex items-center gap-3 p-3 rounded-2xl bg-slate-950 border border-white/5">
-                  <div className="w-14 h-14 rounded-xl bg-slate-900 border border-white/10 flex items-center justify-center p-2 shrink-0 overflow-hidden">
+                  <div className={`w-14 h-14 rounded-xl ${
+                    companyInfoPreview.data.logoUrl
+                      ? "bg-white border-slate-200 shadow-sm"
+                      : "bg-slate-900 border-white/10"
+                  } border flex items-center justify-center p-2 shrink-0 overflow-hidden`}>
                     {companyInfoPreview.data.logoUrl ? (
                       <img
                         src={companyInfoPreview.data.logoUrl}

@@ -46,7 +46,9 @@ export function CompanyLogo({
 
   return (
     <div
-      className={`relative flex items-center justify-center bg-slate-900 border border-white/10 overflow-hidden shrink-0 select-none shadow-sm ${config.box} ${className}`}
+      className={`relative flex items-center justify-center ${
+        hasValidLogo ? "bg-white border-slate-200/90 shadow-sm" : "bg-slate-900 border-white/10"
+      } border overflow-hidden shrink-0 select-none ${config.box} ${className}`}
     >
       {hasValidLogo ? (
         <Image

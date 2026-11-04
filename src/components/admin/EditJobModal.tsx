@@ -16,6 +16,8 @@ import {
   Globe,
   Loader2,
   Eye,
+  Mail,
+  Sparkles,
 } from "lucide-react";
 import {
   parseJobSections,
@@ -39,6 +41,18 @@ export interface EditJobModalProps {
   onSuccess: (updatedJob: any, message: string) => void;
 }
 
+function getInitialCategoryIds(j: any): string[] {
+  if (j?.categories) {
+    try {
+      const parsed = typeof j.categories === "string" ? JSON.parse(j.categories) : j.categories;
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed.map((c: any) => c.id || c).filter(Boolean);
+      }
+    } catch {}
+  }
+  return j?.categoryId ? [j.categoryId] : [];
+}
+
 export function EditJobModal({
   job,
   companies,
@@ -48,6 +62,8 @@ export function EditJobModal({
   onSuccess,
 }: EditJobModalProps) {
   if (!isOpen || !job) return null;
+
+  const [categoryIds, setCategoryIds] = useState<string[]>(() => getInitialCategoryIds(job));
 
   const [form, setForm] = useState({
     title: job.title || "",
@@ -69,6 +85,7 @@ export function EditJobModal({
     salaryCurrency: job.salaryCurrency || "INR",
     applicationType: job.applicationType || "EXTERNAL",
     applicationUrl: job.applicationUrl || "",
+    applicationEmail: job.applicationEmail || "",
     applicationDeadline: job.applicationDeadline
       ? new Date(job.applicationDeadline).toISOString().split("T")[0]
       : "",
@@ -93,6 +110,7 @@ export function EditJobModal({
 
   useEffect(() => {
     setSections(parseJobSections(job, { includeEmpty: true }));
+    setCategoryIds(getInitialCategoryIds(job));
     setForm({
       title: job.title || "",
       slug: job.slug || "",
@@ -113,6 +131,7 @@ export function EditJobModal({
       salaryCurrency: job.salaryCurrency || "INR",
       applicationType: job.applicationType || "EXTERNAL",
       applicationUrl: job.applicationUrl || "",
+      applicationEmail: job.applicationEmail || "",
       applicationDeadline: job.applicationDeadline
         ? new Date(job.applicationDeadline).toISOString().split("T")[0]
         : "",
@@ -137,6 +156,22 @@ export function EditJobModal({
       return;
     }
 
+    const finalCategoryIds = categoryIds.length > 0 ? categoryIds : (form.categoryId ? [form.categoryId] : []);
+    if (finalCategoryIds.length === 0) {
+      setError("Please select at least one category for this job.");
+      return;
+    }
+
+    if (form.applicationType === "EXTERNAL" && !form.applicationUrl.trim()) {
+      setError("Please provide the external application URL, or switch to Direct Email or Exclusive Referral mode.");
+      return;
+    }
+
+    if (form.applicationType === "EMAIL" && !form.applicationEmail.trim()) {
+      setError("Please provide the application email address.");
+      return;
+    }
+
     setLoading(true);
     setError(null);
 
@@ -147,7 +182,8 @@ export function EditJobModal({
         title: form.title.trim(),
         slug: form.slug.trim(),
         companyId: form.companyId,
-        categoryId: form.categoryId,
+        categoryId: finalCategoryIds[0],
+        categoryIds: finalCategoryIds,
         location: form.location.trim(),
         workMode: form.workMode,
         streetAddress: form.streetAddress.trim() || null,
@@ -162,7 +198,8 @@ export function EditJobModal({
         salaryRange: form.salaryRange.trim() || null,
         salaryCurrency: form.salaryCurrency,
         applicationType: form.applicationType,
-        applicationUrl: form.applicationUrl.trim() || null,
+        applicationUrl: form.applicationType === "EXTERNAL" ? form.applicationUrl.trim() || null : null,
+        applicationEmail: form.applicationType === "EMAIL" ? form.applicationEmail.trim() || null : null,
         applicationDeadline: form.applicationDeadline ? form.applicationDeadline : null,
         aboutRole: form.aboutRole.trim(),
         customSections: sections,
@@ -173,8 +210,8 @@ export function EditJobModal({
         benefits: JSON.parse(synced.benefits),
         status: form.status,
         featured: form.featured,
-        hasReferral: form.hasReferral,
-        referralNote: form.hasReferral ? form.referralNote.trim() || null : null,
+        hasReferral: form.applicationType === "REFERRAL_ONLY" ? true : form.hasReferral,
+        referralNote: form.applicationType === "REFERRAL_ONLY" || form.hasReferral ? form.referralNote.trim() || null : null,
       };
 
       const res = await fetch(`/api/admin/jobs/${job.id}`, {
@@ -266,36 +303,81 @@ export function EditJobModal({
             </div>
           </div>
 
-          {/* Row 2: Company & Category */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <label className="text-slate-300 font-semibold">Company *</label>
-              <select
-                value={form.companyId}
-                onChange={(e) => setForm({ ...form, companyId: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white text-xs"
-              >
-                {companies.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+          {/* Row 2: Company */}
+          <div className="space-y-1.5">
+            <label className="text-slate-300 font-semibold">Company *</label>
+            <select
+              value={form.companyId}
+              onChange={(e) => setForm({ ...form, companyId: e.target.value })}
+              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white text-xs"
+            >
+              {companies.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Multi-Category Selection */}
+          <div className="p-3.5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <label className="text-slate-200 font-bold text-xs flex items-center gap-1.5">
+                  <span>Categories *</span>
+                  <span className="text-slate-400 font-normal text-[11px]">(Click tags to select multiple)</span>
+                </label>
+                <p className="text-[11px] text-slate-400">
+                  Tag this opening across multiple categories. The first selected tag is primary.
+                </p>
+              </div>
+              <span className="px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 font-mono text-[10px]">
+                {categoryIds.length} Selected
+              </span>
             </div>
 
-            <div className="space-y-1.5">
-              <label className="text-slate-300 font-semibold">Category *</label>
-              <select
-                value={form.categoryId}
-                onChange={(e) => setForm({ ...form, categoryId: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white text-xs"
-              >
-                {categories.map((cat) => (
-                  <option key={cat.id} value={cat.id}>
-                    {cat.name}
-                  </option>
-                ))}
-              </select>
+            <div className="flex flex-wrap gap-1.5 pt-1">
+              {categories.map((cat) => {
+                const isSelected = categoryIds.includes(cat.id);
+                const isPrimary = categoryIds[0] === cat.id;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => {
+                      setCategoryIds((prev) => {
+                        if (prev.includes(cat.id)) {
+                          if (prev.length === 1) return prev;
+                          const updated = prev.filter((id) => id !== cat.id);
+                          setForm((f) => ({ ...f, categoryId: updated[0] || "" }));
+                          return updated;
+                        } else {
+                          const updated = [...prev, cat.id];
+                          setForm((f) => ({ ...f, categoryId: updated[0] || cat.id }));
+                          return updated;
+                        }
+                      });
+                    }}
+                    className={`px-2.5 py-1 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
+                      isSelected
+                        ? isPrimary
+                          ? "bg-amber-500/20 text-amber-300 border border-amber-500/40 shadow-sm"
+                          : "bg-indigo-600/30 text-indigo-200 border border-indigo-500/40"
+                        : "bg-slate-950 text-slate-400 border border-slate-800 hover:text-white hover:border-slate-700"
+                    }`}
+                  >
+                    {isSelected && (
+                      <span className={`w-1.5 h-1.5 rounded-full ${isPrimary ? "bg-amber-400" : "bg-indigo-400"}`} />
+                    )}
+                    <span>{cat.name}</span>
+                    {isPrimary && (
+                      <span className="text-[9px] uppercase tracking-wider px-1 py-0.2 rounded bg-amber-500/30 text-amber-200 ml-0.5 font-bold">
+                        Primary
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -504,30 +586,108 @@ export function EditJobModal({
             )}
           </div>
 
-          {/* Row 5: Application Journey & Deadline */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="space-y-1">
-              <label className="text-slate-400 font-medium text-[11px]">Application Type</label>
-              <select
-                value={form.applicationType}
-                onChange={(e) => setForm({ ...form, applicationType: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white"
-              >
-                <option value="EXTERNAL">External Employer Portal</option>
-                <option value="DIRECT_VEYRAI">Direct On Veyrai (directApply)</option>
-              </select>
+          {/* Row 5: Application Flow Mode & Destination */}
+          <div className="p-3.5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-3">
+            <div>
+              <label className="text-slate-200 font-bold text-xs flex items-center gap-1.5">
+                <span>Application Mode & Flow *</span>
+              </label>
+              <p className="text-[11px] text-slate-400">
+                Configure how candidates apply: external career URL, direct email, or exclusive Veyrai referral.
+              </p>
             </div>
 
-            <div className="space-y-1 sm:col-span-2">
-              <label className="text-slate-400 font-medium text-[11px]">Application URL</label>
-              <input
-                type="url"
-                placeholder="https://company.com/careers/job/..."
-                value={form.applicationUrl}
-                onChange={(e) => setForm({ ...form, applicationUrl: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setForm({ ...form, applicationType: "EXTERNAL" })}
+                className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                  form.applicationType === "EXTERNAL"
+                    ? "bg-indigo-600/20 border-indigo-500 text-white shadow-sm"
+                    : "bg-slate-950 border-slate-800 text-slate-400 hover:text-white"
+                }`}
+              >
+                <div className="flex items-center gap-1.5 font-bold text-xs text-indigo-300 mb-0.5">
+                  <Globe className="w-3.5 h-3.5" />
+                  <span>Career Portal URL</span>
+                </div>
+                <p className="text-[10px] text-slate-400">External ATS or site</p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setForm({ ...form, applicationType: "EMAIL" })}
+                className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                  form.applicationType === "EMAIL"
+                    ? "bg-emerald-600/20 border-emerald-500 text-white shadow-sm"
+                    : "bg-slate-950 border-slate-800 text-slate-400 hover:text-white"
+                }`}
+              >
+                <div className="flex items-center gap-1.5 font-bold text-xs text-emerald-300 mb-0.5">
+                  <Mail className="w-3.5 h-3.5" />
+                  <span>Direct Email</span>
+                </div>
+                <p className="text-[10px] text-slate-400">Apply via mailto</p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setForm({ ...form, applicationType: "REFERRAL_ONLY", hasReferral: true })}
+                className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                  form.applicationType === "REFERRAL_ONLY"
+                    ? "bg-amber-600/20 border-amber-500 text-white shadow-sm"
+                    : "bg-slate-950 border-slate-800 text-slate-400 hover:text-white"
+                }`}
+              >
+                <div className="flex items-center gap-1.5 font-bold text-xs text-amber-300 mb-0.5">
+                  <Bell className="w-3.5 h-3.5" />
+                  <span>Exclusive Referral</span>
+                </div>
+                <p className="text-[10px] text-slate-400">Veyrai Referral Pass</p>
+              </button>
             </div>
+
+            {form.applicationType === "EXTERNAL" && (
+              <div className="space-y-1">
+                <label className="text-slate-300 font-semibold text-xs flex items-center justify-between">
+                  <span>Application URL *</span>
+                  <span className="text-[10px] text-slate-400">ATS or career link</span>
+                </label>
+                <input
+                  type="url"
+                  placeholder="https://company.com/careers/job/..."
+                  value={form.applicationUrl}
+                  onChange={(e) => setForm({ ...form, applicationUrl: e.target.value })}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white"
+                />
+              </div>
+            )}
+
+            {form.applicationType === "EMAIL" && (
+              <div className="space-y-1">
+                <label className="text-slate-300 font-semibold text-xs flex items-center justify-between">
+                  <span>Application Email *</span>
+                  <span className="text-[10px] text-slate-400">Resumes sent here</span>
+                </label>
+                <input
+                  type="email"
+                  placeholder="careers@company.com"
+                  value={form.applicationEmail}
+                  onChange={(e) => setForm({ ...form, applicationEmail: e.target.value })}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white"
+                />
+              </div>
+            )}
+
+            {form.applicationType === "REFERRAL_ONLY" && (
+              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-200/90 flex items-start gap-2">
+                <Sparkles className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                <div>
+                  <strong className="text-white block font-semibold mb-0.5">Exclusive Referral Opportunity Flow:</strong>
+                  <span>External redirect is disabled. Candidates will review requirements and apply directly through Veyrai&apos;s verified Referral Pass flow.</span>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Row 6: Application Deadline (Google SEO compliant) */}
@@ -586,47 +746,72 @@ export function EditJobModal({
 
           {/* Row 10: Referral & Featured Controls */}
           <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={form.hasReferral}
-                  onChange={(e) => setForm({ ...form, hasReferral: e.target.checked })}
-                  className="rounded text-emerald-500 focus:ring-emerald-500"
-                />
-                <span className="text-emerald-300 font-semibold text-xs flex items-center gap-1.5">
-                  <Bell className="w-3.5 h-3.5" />
-                  <span>Referral Active / Alarm Badge</span>
-                </span>
-              </label>
-
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={form.featured}
-                  onChange={(e) => setForm({ ...form, featured: e.target.checked })}
-                  className="rounded text-amber-500 focus:ring-amber-500"
-                />
-                <span className="text-amber-300 font-semibold text-xs flex items-center gap-1.5">
-                  <Star className="w-3.5 h-3.5 fill-amber-400" />
-                  <span>Featured Opening</span>
-                </span>
-              </label>
-            </div>
-
-            {form.hasReferral && (
-              <div>
-                <label className="text-slate-400 font-medium block mb-1 text-[11px]">
-                  Referral Note / Guidance
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. Direct senior engineer referral available on request"
-                  value={form.referralNote}
-                  onChange={(e) => setForm({ ...form, referralNote: e.target.value })}
-                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white"
-                />
+            {form.applicationType === "REFERRAL_ONLY" ? (
+              <div className="space-y-2">
+                <div className="flex items-center gap-2">
+                  <Bell className="w-3.5 h-3.5 text-amber-400" />
+                  <span className="text-amber-300 font-semibold text-xs">
+                    Exclusive Referral Opportunity Active (Direct Veyrai Referral Pass)
+                  </span>
+                </div>
+                <div>
+                  <label className="text-slate-400 font-medium block mb-1 text-[11px]">
+                    Referral Instructions or Screen Notes (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Direct senior engineer referral available on request"
+                    value={form.referralNote}
+                    onChange={(e) => setForm({ ...form, referralNote: e.target.value })}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white"
+                  />
+                </div>
               </div>
+            ) : (
+              <>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={form.hasReferral}
+                      onChange={(e) => setForm({ ...form, hasReferral: e.target.checked })}
+                      className="rounded text-emerald-500 focus:ring-emerald-500"
+                    />
+                    <span className="text-emerald-300 font-semibold text-xs flex items-center gap-1.5">
+                      <Bell className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>Referral Active / Alarm Badge</span>
+                    </span>
+                  </label>
+
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={form.featured}
+                      onChange={(e) => setForm({ ...form, featured: e.target.checked })}
+                      className="rounded text-amber-500 focus:ring-amber-500"
+                    />
+                    <span className="text-amber-300 font-semibold text-xs flex items-center gap-1.5">
+                      <Star className="w-3.5 h-3.5 fill-amber-400" />
+                      <span>Featured Opening</span>
+                    </span>
+                  </label>
+                </div>
+
+                {form.hasReferral && (
+                  <div>
+                    <label className="text-slate-400 font-medium block mb-1 text-[11px]">
+                      Referral Note / Guidance
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Direct senior engineer referral available on request"
+                      value={form.referralNote}
+                      onChange={(e) => setForm({ ...form, referralNote: e.target.value })}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white"
+                    />
+                  </div>
+                )}
+              </>
             )}
           </div>
         </form>
@@ -687,10 +872,11 @@ export function EditJobModal({
             experienceRequirement: form.experienceRequirement,
             salaryRange: form.salaryRange,
             aboutRole: form.aboutRole,
-            hasReferral: form.hasReferral,
+            hasReferral: form.applicationType === "REFERRAL_ONLY" ? true : form.hasReferral,
             referralNote: form.referralNote,
             applicationType: form.applicationType,
-            applicationUrl: form.applicationUrl,
+            applicationUrl: form.applicationType === "EXTERNAL" ? form.applicationUrl : undefined,
+            applicationEmail: form.applicationType === "EMAIL" ? form.applicationEmail : undefined,
             sections,
           }}
         />

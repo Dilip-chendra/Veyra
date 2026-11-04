@@ -40,8 +40,40 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (body.experienceRequirement !== undefined) updateData.experienceRequirement = body.experienceRequirement;
     if (body.salaryRange !== undefined) updateData.salaryRange = body.salaryRange;
     if (body.salaryCurrency !== undefined) updateData.salaryCurrency = body.salaryCurrency;
-    if (body.applicationType !== undefined) updateData.applicationType = body.applicationType;
-    if (body.applicationUrl !== undefined) updateData.applicationUrl = body.applicationUrl;
+    if (body.applicationType !== undefined) {
+      updateData.applicationType = body.applicationType;
+      if (body.applicationType === "REFERRAL_ONLY") {
+        updateData.hasReferral = true;
+      }
+    }
+    if (body.applicationUrl !== undefined) updateData.applicationUrl = body.applicationUrl ? body.applicationUrl.trim() : null;
+    if (body.applicationEmail !== undefined) updateData.applicationEmail = body.applicationEmail ? body.applicationEmail.trim() : null;
+    if (body.applicationInstructions !== undefined) updateData.applicationInstructions = body.applicationInstructions ? body.applicationInstructions.trim() : null;
+
+    if (body.categoryIds !== undefined || body.categoryId !== undefined) {
+      if (Array.isArray(body.categoryIds) && body.categoryIds.length > 0) {
+        updateData.categoryId = body.categoryIds[0];
+        const matchedCategories = await db.jobCategory.findMany({
+          where: { id: { in: body.categoryIds } },
+          select: { id: true, name: true, slug: true },
+        });
+        const categoriesList = body.categoryIds
+          .map((cid: string) => matchedCategories.find((c) => c.id === cid))
+          .filter(Boolean);
+        updateData.categories = JSON.stringify(categoriesList);
+      } else if (body.categoryId) {
+        updateData.categoryId = body.categoryId;
+        const cat = await db.jobCategory.findUnique({
+          where: { id: body.categoryId },
+          select: { id: true, name: true, slug: true },
+        });
+        if (cat) {
+          updateData.categories = JSON.stringify([cat]);
+        }
+      }
+    } else if (body.categories !== undefined) {
+      updateData.categories = typeof body.categories === "string" ? body.categories : JSON.stringify(body.categories);
+    }
     if (body.aboutRole !== undefined) updateData.aboutRole = body.aboutRole;
     if (body.customSections !== undefined) {
       try {

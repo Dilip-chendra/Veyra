@@ -31,8 +31,12 @@ export interface JobCardProps {
     experienceRequirement?: string | null;
     salaryRange?: string | null;
     applicationDeadline?: string | null;
+    applicationType?: string;
+    applicationUrl?: string | null;
+    applicationEmail?: string | null;
     createdAt: string;
     requiredSkills?: string;
+    categories?: string | null;
     featured?: boolean;
     hasReferral?: boolean;
     referralNote?: string | null;
@@ -43,6 +47,7 @@ export interface JobCardProps {
       verified?: boolean;
     };
     category?: {
+      id?: string;
       name: string;
       slug: string;
     };
@@ -69,6 +74,17 @@ export function JobCard({
     skills = JSON.parse(job.requiredSkills || "[]");
   } catch {
     skills = [];
+  }
+
+  let categoriesList: Array<{ id?: string; name: string; slug: string }> = [];
+  if (job.categories) {
+    try {
+      const parsed = typeof job.categories === "string" ? JSON.parse(job.categories) : job.categories;
+      if (Array.isArray(parsed) && parsed.length > 0) categoriesList = parsed;
+    } catch {}
+  }
+  if (categoriesList.length === 0 && job.category) {
+    categoriesList = [job.category];
   }
 
   const handleSave = async (e: React.MouseEvent) => {
@@ -195,9 +211,17 @@ export function JobCard({
           {job.hasReferral && (
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-gradient-to-r from-amber-500/20 via-orange-500/15 to-amber-500/20 border border-amber-500/40 text-amber-300 font-bold shadow-sm shadow-amber-500/10">
               <Bell className="w-3.5 h-3.5 text-amber-400 fill-amber-400/40 animate-bounce" />
-              <span>Referral Available</span>
+              <span>{job.applicationType === "REFERRAL_ONLY" ? "Exclusive Referral" : "Referral Available"}</span>
             </span>
           )}
+          {categoriesList.slice(0, 2).map((cat) => (
+            <span
+              key={cat.slug || cat.id}
+              className="px-2.5 py-1 rounded-md bg-indigo-500/10 border border-indigo-500/25 text-indigo-300 font-semibold"
+            >
+              {cat.name}
+            </span>
+          ))}
           <span className={`px-2.5 py-1 rounded-md border font-medium ${workModeBadge}`}>
             {job.workMode}
           </span>

@@ -29,6 +29,8 @@ import {
   Lock,
   ShieldCheck,
   XCircle,
+  Mail,
+  Copy,
 } from "lucide-react";
 import { AiJobPrepModal } from "./AiJobPrepModal";
 import { AuthActionModal } from "./AuthActionModal";
@@ -198,8 +200,20 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
   };
 
   const hasValidApplyUrl = isValidExternalUrl(job.applicationUrl);
+  const isReferralOnly = job.applicationType === "REFERRAL_ONLY" || (!hasValidApplyUrl && !job.applicationEmail && job.hasReferral);
+  const isEmailApply = job.applicationType === "EMAIL" || Boolean(job.applicationEmail && !hasValidApplyUrl);
   const employmentInfo = formatJobEmploymentType(job.employmentType);
   const formattedExperience = formatJobExperience(job);
+
+  const parsedCategories: Array<{ id: string; name: string; slug: string }> = React.useMemo(() => {
+    if (job.categories) {
+      try {
+        const parsed = typeof job.categories === "string" ? JSON.parse(job.categories) : job.categories;
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      } catch {}
+    }
+    return job.category ? [job.category] : [];
+  }, [job.categories, job.category]);
 
   const handleApplyClick = () => {
     toastInfo("Redirecting to employer career portal...");
@@ -353,9 +367,18 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
           {job.hasReferral && (
             <div className="px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-bold flex items-center gap-1.5 shadow-[0_0_15px_rgba(16,185,129,0.2)]">
               <Bell className="w-3.5 h-3.5 text-emerald-400 animate-bounce" />
-              <span>Referral Available</span>
+              <span>{isReferralOnly ? "Exclusive Referral Opportunity" : "Referral Available"}</span>
             </div>
           )}
+          {parsedCategories.map((cat) => (
+            <Link
+              key={cat.slug || cat.id}
+              href={`/jobs/category/${cat.slug}`}
+              className="px-3 py-1.5 rounded-lg bg-indigo-500/10 border border-indigo-500/25 text-indigo-300 hover:text-white hover:bg-indigo-500/20 font-semibold transition-colors"
+            >
+              {cat.name}
+            </Link>
+          ))}
           <div className="px-3 py-1.5 rounded-lg bg-slate-900 border border-white/10 text-slate-300">
             Work Mode: <strong className="text-white font-semibold">{job.workMode}</strong>
           </div>
@@ -390,7 +413,9 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
               <span>Veyrai AI Preparation Recommendation</span>
             </div>
             <p className="text-[11px] text-slate-400">
-              Generate a role-specific roadmap and practice voice technical interviews calibrated to {job.company.name}.
+              {isReferralOnly
+                ? `Exclusive internal referral opportunity for ${job.company.name}. Complete prep to submit your referral pass.`
+                : `Generate a role-specific roadmap and practice voice technical interviews calibrated to ${job.company.name}.`}
             </p>
           </div>
 
@@ -403,7 +428,47 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
               <span>Prepare for this Job</span>
             </button>
 
-            {hasValidApplyUrl ? (
+            {isReferralOnly ? (
+              <a
+                href="#referral"
+                onClick={(e) => {
+                  const refEl = document.getElementById("referral");
+                  if (refEl) {
+                    e.preventDefault();
+                    refEl.scrollIntoView({ behavior: "smooth" });
+                  } else {
+                    setIsPassModalOpen(true);
+                  }
+                }}
+                className="flex-1 sm:flex-initial px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 text-xs font-black shadow-lg shadow-amber-500/25 transition-all flex items-center justify-center gap-2 group cursor-pointer"
+              >
+                <Bell className="w-4 h-4 fill-current animate-bounce" />
+                <span>Request Referral Pass</span>
+              </a>
+            ) : isEmailApply && job.applicationEmail ? (
+              <div className="flex items-center gap-2 flex-wrap">
+                <a
+                  href={`mailto:${job.applicationEmail}?subject=${encodeURIComponent(`Application for ${job.title} - [Veyrai Candidate]`)}`}
+                  onClick={handleApplyClick}
+                  className="flex-1 sm:flex-initial px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-lg shadow-emerald-600/30 transition-all flex items-center justify-center gap-2 group"
+                >
+                  <Mail className="w-3.5 h-3.5" />
+                  <span>Apply via Email</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard.writeText(job.applicationEmail || "");
+                    toastSuccess("Application email copied to clipboard!");
+                  }}
+                  className="px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                  title="Copy application email"
+                >
+                  <Copy className="w-3.5 h-3.5 text-slate-400" />
+                  <span>Copy</span>
+                </button>
+              </div>
+            ) : hasValidApplyUrl ? (
               <a
                 href={job.applicationUrl}
                 target="_blank"
@@ -414,13 +479,30 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
                 <span>Apply on Company Website</span>
                 <ExternalLink className="w-3.5 h-3.5 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
               </a>
+            ) : job.hasReferral ? (
+              <a
+                href="#referral"
+                onClick={(e) => {
+                  const refEl = document.getElementById("referral");
+                  if (refEl) {
+                    e.preventDefault();
+                    refEl.scrollIntoView({ behavior: "smooth" });
+                  } else {
+                    setIsPassModalOpen(true);
+                  }
+                }}
+                className="flex-1 sm:flex-initial px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 text-xs font-black shadow-lg shadow-amber-500/25 transition-all flex items-center justify-center gap-2 group cursor-pointer"
+              >
+                <Bell className="w-4 h-4 fill-current animate-bounce" />
+                <span>Request Referral Pass</span>
+              </a>
             ) : (
               <div
                 title="Direct external application link is currently unavailable. Please check the employer's official careers site."
                 className="flex-1 sm:flex-initial px-5 py-2.5 rounded-xl bg-slate-800/80 border border-slate-700/60 text-slate-400 text-xs font-medium flex items-center justify-center gap-2 cursor-not-allowed"
               >
                 <AlertCircle className="w-3.5 h-3.5 text-amber-400" />
-                <span>External Link Unavailable</span>
+                <span>Official Careers Portal</span>
               </div>
             )}
           </div>
