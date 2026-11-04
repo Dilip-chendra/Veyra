@@ -231,6 +231,26 @@ export const HEADING_SYNONYMS: Record<string, string[]> = {
 };
 
 /**
+ * Clean raw Markdown artifacts (code blocks, bold asterisks, backticks)
+ */
+export function cleanMarkdownText(text: string): string {
+  if (!text) return "";
+  return text
+    // Remove code block markers
+    .replace(/^```[a-z0-9_-]*\r?\n?/gim, "")
+    .replace(/\r?\n?```$/gm, "")
+    .replace(/```/g, "")
+    // Remove bold and italic markers: **bold**, *italic*, __bold__, _italic_
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/\*([^*]+)\*/g, "$1")
+    .replace(/__([^_]+)__/g, "$1")
+    .replace(/_([^_]+)_/g, "$1")
+    // Remove inline code ticks: `code` -> code
+    .replace(/`([^`]+)`/g, "$1")
+    .trim();
+}
+
+/**
  * Clean and normalize a heading line
  */
 export function normalizeHeading(raw: string): string {
@@ -271,22 +291,31 @@ export function classifyHeading(normalized: string): string {
   allSynonyms.sort((a, b) => b.syn.length - a.syn.length);
 
   for (const { key, syn } of allSynonyms) {
-    if (norm === syn || norm.startsWith(syn + " ") || norm.endsWith(" " + syn)) {
-      return key;
+    if (norm === syn) return key;
+    // Only prefix/suffix match if the phrase is a concise heading (max 5 words, <= 40 chars)
+    if (norm.split(/\s+/).length <= 5 && norm.length <= 40) {
+      if (norm.startsWith(syn + " ") || norm.startsWith(syn + ":") || norm.startsWith(syn + " -")) {
+        return key;
+      }
+      if (norm.endsWith(" " + syn) && norm.split(/\s+/).length <= 3) {
+        return key;
+      }
     }
   }
 
-  // 3. Fallback targeted regex checks
-  if (/^responsibilit/i.test(norm) || /what you'll do/i.test(norm)) return "responsibilities";
-  if (/^qualification/i.test(norm) || /^requirement/i.test(norm) || /^eligib/i.test(norm)) return "qualifications";
-  if (/technical skill/i.test(norm) || /tech stack/i.test(norm) || /^skills/i.test(norm)) return "skills";
-  if (/preferred/i.test(norm) || /nice to have/i.test(norm) || /good to have/i.test(norm)) return "preferredQualifications";
-  if (/benefit/i.test(norm) || /perk/i.test(norm) || /what we offer/i.test(norm)) return "benefits";
-  if (/about the role/i.test(norm) || /job overview/i.test(norm) || /about us/i.test(norm)) return "aboutRole";
-  if (/^duration/i.test(norm) || /internship duration/i.test(norm)) return "duration";
-  if (/salary/i.test(norm) || /stipend/i.test(norm) || /compensation/i.test(norm)) return "salary";
-  if (/apply/i.test(norm) && /url|link/i.test(norm)) return "applicationUrl";
-  if (/apply/i.test(norm) && /email/i.test(norm)) return "applicationEmail";
+  // 3. Fallback targeted regex checks (ONLY for short headings)
+  if (norm.split(/\s+/).length <= 5 && norm.length <= 45) {
+    if (/^responsibilit/i.test(norm) || /what you'll do/i.test(norm)) return "responsibilities";
+    if (/^qualification/i.test(norm) || /^requirement/i.test(norm) || /^eligib/i.test(norm)) return "qualifications";
+    if (/technical skill/i.test(norm) || /tech stack/i.test(norm) || /^skills/i.test(norm)) return "skills";
+    if (/preferred/i.test(norm) || /nice to have/i.test(norm) || /good to have/i.test(norm)) return "preferredQualifications";
+    if (/benefit/i.test(norm) || /perk/i.test(norm) || /what we offer/i.test(norm)) return "benefits";
+    if (/about the role/i.test(norm) || /job overview/i.test(norm) || /about us/i.test(norm)) return "aboutRole";
+    if (/^duration/i.test(norm) || /internship duration/i.test(norm)) return "duration";
+    if (/salary/i.test(norm) || /stipend/i.test(norm) || /compensation/i.test(norm)) return "salary";
+    if (/apply/i.test(norm) && /url|link/i.test(norm)) return "applicationUrl";
+    if (/apply/i.test(norm) && /email/i.test(norm)) return "applicationEmail";
+  }
 
   return "custom";
 }
@@ -298,6 +327,9 @@ export function isHeadingLine(line: string, nextLine?: string): boolean {
   const trimmed = line.trim();
   if (!trimmed) return false;
 
+  // Never classify code block fences as headings
+  if (/^```/.test(trimmed)) return false;
+
   // Markdown headers: # Heading, ## Heading, ### Heading
   if (/^#{1,4}\s+\S+/.test(trimmed)) return true;
 
@@ -305,13 +337,21 @@ export function isHeadingLine(line: string, nextLine?: string): boolean {
   if (/^\d{1,2}[\.\)\-:]\s+[A-Za-z]/.test(trimmed)) {
     const afterNum = trimmed.replace(/^\d{1,2}[\.\)\-:]\s*/, "").trim();
     const hasColon = afterNum.includes(":");
-    const norm = normalizeHeading(afterNum.split(":")[0]);
-    const isKnown = classifyHeading(norm) !== "custom";
+    const headerPart = hasColon ? afterNum.split(":")[0].trim() : afterNum;
 
-    // If it's a known heading or has a colon separating key-value
-    if (isKnown || (hasColon && afterNum.split(":")[0].length < 40)) {
-      return true;
+    // A numbered header MUST have a colon OR be very short (<= 4 words, <= 30 chars) and be a known heading
+    if (hasColon && headerPart.length <= 40 && headerPart.split(/\s+/).length <= 6) {
+      const norm = normalizeHeading(headerPart);
+      if (classifyHeading(norm) !== "custom" || /^[A-Z]/.test(headerPart)) {
+        return true;
+      }
+    } else if (!hasColon && headerPart.length <= 30 && headerPart.split(/\s+/).length <= 4) {
+      const norm = normalizeHeading(headerPart);
+      if (classifyHeading(norm) !== "custom") {
+        return true;
+      }
     }
+    return false;
   }
 
   // Bold headings: **Responsibilities:** or **Key Skills**
@@ -325,7 +365,7 @@ export function isHeadingLine(line: string, nextLine?: string): boolean {
       .replace(/^[\s#*•\-_>~`]+/, "")
       .replace(/[*~`]+$/, "")
       .trim();
-    if (beforeColon.length >= 2 && beforeColon.length <= 50) {
+    if (beforeColon.length >= 2 && beforeColon.length <= 50 && beforeColon.split(/\s+/).length <= 6) {
       const isKnown = classifyHeading(normalizeHeading(beforeColon)) !== "custom";
       if (isKnown) return true;
     }
@@ -335,11 +375,13 @@ export function isHeadingLine(line: string, nextLine?: string): boolean {
   if (nextLine && /^(=+|-{3,})$/.test(nextLine.trim())) return true;
 
   // Capitalized standalone short lines ending with colon: "Requirements:"
-  if (/^[A-Za-z0-9\s/&'-]{3,50}:$/.test(trimmed)) return true;
+  if (/^[A-Za-z0-9\s/&'-]{3,50}:$/.test(trimmed)) {
+    if (trimmed.split(/\s+/).length <= 6) return true;
+  }
 
-  // Known heading phrases on their own line under 60 chars
+  // Known heading phrases on their own line under 45 chars and <= 5 words
   const norm = normalizeHeading(trimmed);
-  if (trimmed.length < 60 && classifyHeading(norm) !== "custom") {
+  if (trimmed.length <= 45 && trimmed.split(/\s+/).length <= 5 && classifyHeading(norm) !== "custom") {
     // Avoid classifying list items as headings
     if (!/^[-*•]/.test(trimmed)) return true;
   }
@@ -351,10 +393,11 @@ export function isHeadingLine(line: string, nextLine?: string): boolean {
  * Extract clean bullet point or text item from a line
  */
 export function cleanListItem(line: string): string {
-  return line
+  const strippedBullet = line
     .replace(/^[\s-*•·✓✔►▪▫–—]+/, "") // Remove bullet characters
     .replace(/^(\d+[\.\)\-:]|\([a-z0-9]+\))\s*/i, "") // Remove numbered bullets
     .trim();
+  return cleanMarkdownText(strippedBullet);
 }
 
 /**
@@ -409,6 +452,7 @@ export function parseJobDescription(rawInput: string): ParsedJobDescription {
   const emails = extractEmails(rawInput);
 
   let currentSection: ParsedRawSection | null = null;
+  let inCodeBlock = false;
 
   for (let i = 0; i < rawLines.length; i++) {
     const line = rawLines[i];
@@ -425,6 +469,23 @@ export function parseJobDescription(rawInput: string): ParsedJobDescription {
 
     // Skip Markdown underline decorative rows (=== or ---)
     if (/^(=+|-{3,})$/.test(trimmed) && currentSection) {
+      continue;
+    }
+
+    // Handle Markdown code block fences (``` or ```text or ```json)
+    if (/^```[a-z0-9_-]*$/i.test(trimmed)) {
+      inCodeBlock = !inCodeBlock;
+      continue; // Skip code fence marker so it never pollutes the content!
+    }
+
+    if (inCodeBlock) {
+      // Lines inside code block belong to current section, never treated as heading
+      if (currentSection) {
+        const cleaned = cleanMarkdownText(line);
+        if (cleaned.length > 0) {
+          currentSection.lines.push(cleaned);
+        }
+      }
       continue;
     }
 
@@ -499,7 +560,10 @@ export function parseJobDescription(rawInput: string): ParsedJobDescription {
 
     // Add content line to current active section or unassigned
     if (currentSection) {
-      currentSection.lines.push(trimmed);
+      const cleaned = cleanMarkdownText(trimmed);
+      if (cleaned.length > 0) {
+        currentSection.lines.push(cleaned);
+      }
     } else {
       // First section before any heading: treat as "aboutRole" or preamble
       currentSection = {

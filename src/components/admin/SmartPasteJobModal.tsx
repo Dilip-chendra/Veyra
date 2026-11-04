@@ -184,7 +184,7 @@ function SmartPasteJobModalContent({
         if (existing) {
           matchedCompanyId = existing.id;
           matchedNewCompanyName = "";
-          if (existing.websiteUrl) matchedWebsiteUrl = existing.websiteUrl;
+          if (!matchedWebsiteUrl && existing.websiteUrl) matchedWebsiteUrl = existing.websiteUrl;
         }
       }
 
@@ -731,46 +731,85 @@ function SmartPasteJobModalContent({
                   />
                 </div>
 
-                {/* Logo Background Contrast Toggle */}
+                {/* Logo Background Contrast & Live Preview */}
                 <div className="space-y-1.5">
-                  <label className="text-slate-300 font-semibold">Logo Background Contrast</label>
-                  <div className="grid grid-cols-3 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setForm({ ...form, logoBackground: "LIGHT" })}
-                      className={`px-2.5 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
-                        form.logoBackground === "LIGHT"
-                          ? "bg-white text-slate-900 border-white shadow-md ring-2 ring-indigo-500/50"
-                          : "bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-700"
-                      }`}
-                    >
-                      <span className="w-2 h-2 rounded-full bg-white border border-slate-400" />
-                      <span>White</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setForm({ ...form, logoBackground: "DARK" })}
-                      className={`px-2.5 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                  <div className="flex items-center justify-between">
+                    <label className="text-slate-300 font-semibold flex items-center gap-1.5">
+                      <span>Logo Background &amp; Preview</span>
+                    </label>
+                    <span className="text-[10px] text-slate-400 font-mono">
+                      {selectedCompany?.logoUrl ? "✓ Logo Ready" : "Initials Preview"}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-3">
+                    {/* Live Logo Preview Box */}
+                    <div
+                      className={`relative w-12 h-12 rounded-xl flex items-center justify-center p-1.5 shrink-0 overflow-hidden border transition-all ${
                         form.logoBackground === "DARK"
-                          ? "bg-slate-950 text-white border-indigo-500 shadow-md ring-2 ring-indigo-500/50"
-                          : "bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-700"
+                          ? "bg-[#090d16] border-white/20"
+                          : form.logoBackground === "TRANSPARENT"
+                          ? "bg-slate-900/40 border-white/10"
+                          : "bg-white border-slate-200 shadow-sm"
                       }`}
+                      title={selectedCompany?.logoUrl ? `Logo for ${selectedCompany.name}` : "Initials fallback"}
                     >
-                      <span className="w-2 h-2 rounded-full bg-black border border-slate-600" />
-                      <span>Dark</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setForm({ ...form, logoBackground: "TRANSPARENT" })}
-                      className={`px-2.5 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
-                        form.logoBackground === "TRANSPARENT"
-                          ? "bg-indigo-950/60 text-indigo-300 border-indigo-500 shadow-md ring-2 ring-indigo-500/50"
-                          : "bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-700"
-                      }`}
-                    >
-                      <span className="w-2 h-2 rounded-full bg-transparent border border-dashed border-slate-400" />
-                      <span>Glass</span>
-                    </button>
+                      {selectedCompany?.logoUrl ? (
+                        <img
+                          src={selectedCompany.logoUrl}
+                          alt={selectedCompany.name || "Company Logo"}
+                          className="w-full h-full object-contain"
+                        />
+                      ) : (
+                        <span
+                          className={`font-mono font-black text-xs ${
+                            form.logoBackground === "LIGHT" ? "text-slate-800" : "text-slate-300"
+                          }`}
+                        >
+                          {(form.newCompanyName || selectedCompany?.name || "CO").slice(0, 2).toUpperCase()}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Background selector buttons */}
+                    <div className="grid grid-cols-3 gap-1.5 flex-1">
+                      <button
+                        type="button"
+                        onClick={() => setForm({ ...form, logoBackground: "LIGHT" })}
+                        className={`px-2 py-2 rounded-xl border text-[11px] font-semibold flex items-center justify-center gap-1 transition-all ${
+                          form.logoBackground === "LIGHT"
+                            ? "bg-white text-slate-900 border-white shadow-md ring-2 ring-indigo-500/50"
+                            : "bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-700"
+                        }`}
+                      >
+                        <span className="w-2 h-2 rounded-full bg-white border border-slate-400" />
+                        <span>White</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setForm({ ...form, logoBackground: "DARK" })}
+                        className={`px-2 py-2 rounded-xl border text-[11px] font-semibold flex items-center justify-center gap-1 transition-all ${
+                          form.logoBackground === "DARK"
+                            ? "bg-slate-950 text-white border-indigo-500 shadow-md ring-2 ring-indigo-500/50"
+                            : "bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-700"
+                        }`}
+                      >
+                        <span className="w-2 h-2 rounded-full bg-black border border-slate-600" />
+                        <span>Dark</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setForm({ ...form, logoBackground: "TRANSPARENT" })}
+                        className={`px-2 py-2 rounded-xl border text-[11px] font-semibold flex items-center justify-center gap-1 transition-all ${
+                          form.logoBackground === "TRANSPARENT"
+                            ? "bg-indigo-950/60 text-indigo-300 border-indigo-500 shadow-md ring-2 ring-indigo-500/50"
+                            : "bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-700"
+                        }`}
+                      >
+                        <span className="w-2 h-2 rounded-full bg-transparent border border-dashed border-slate-400" />
+                        <span>Glass</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>

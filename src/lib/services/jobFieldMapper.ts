@@ -10,6 +10,7 @@ import type { ParsedJobDescription } from "./jobDescriptionParser.ts";
 import {
   classifyHeading,
   cleanListItem,
+  cleanMarkdownText,
   isListItem,
   isHeadingLine,
 } from "./jobDescriptionParser.ts";
@@ -262,16 +263,26 @@ export function mapParsedJobDescription(parsed: ParsedJobDescription): MappedJob
   fieldStatuses.experienceLevel = { status: "SUCCESS" };
 
   // 8. Salary / Stipend (Preserve verbatim, never invent!)
-  let salaryRange = (parsed.metadata.salary || "").trim();
-  salaryRange = salaryRange.replace(/^(salary|stipend|compensation|ctc)\s*[:\-]\s*/i, "").trim();
-  if (!salaryRange) {
-    // Look for salary patterns like ₹, INR, LPA, CTC, per month
-    const fullText = parsed.rawLines.join("\n");
-    const salMatch = fullText.match(/(?:(?:₹|Rs\.?|INR|\$)\s*[\d,]+(?:\s*-\s*[\d,]+)?(?:\s*(?:LPA|per month|\/month|month|\/year|year))?|[\d.]+\s*-\s*[\d.]+\s*LPA)/i);
-    if (salMatch) {
-      salaryRange = salMatch[0].trim();
+  const rawSalaryMeta = (parsed.metadata.salary || "").trim();
+  const isExplicitlyUnspecified = /^(not specified|not disclosed|n\/?a|none|tbd|tba|undisclosed)$/i.test(
+    rawSalaryMeta.replace(/^(salary|stipend|compensation|ctc)\s*[:\-]\s*/i, "").trim()
+  );
+
+  let salaryRange = "";
+  if (!isExplicitlyUnspecified) {
+    salaryRange = rawSalaryMeta.replace(/^(salary|stipend|compensation|ctc)\s*[:\-]\s*/i, "").trim();
+    if (!salaryRange) {
+      // Look for genuine salary patterns requiring at least one digit
+      const fullText = parsed.rawLines.join("\n");
+      const salMatch = fullText.match(
+        /(?:(?:₹|\bRs\.?|\bINR|\$)\s*\d+[\d,]*(?:\.\d+)?(?:\s*-\s*(?:₹|\bRs\.?|\bINR|\$)?\s*\d+[\d,]*(?:\.\d+)?)?(?:\s*(?:LPA|per month|\/month|month|\/year|year))?|\b\d+(?:\.\d+)?\s*-\s*\d+(?:\.\d+)?\s*LPA)/i
+      );
+      if (salMatch) {
+        salaryRange = salMatch[0].trim();
+      }
     }
   }
+
   if (salaryRange) {
     fieldStatuses.salaryRange = { status: "SUCCESS" };
   } else {
@@ -333,7 +344,11 @@ export function mapParsedJobDescription(parsed: ParsedJobDescription): MappedJob
   }
 
   // 10. About the Role
-  let aboutRole = sectionBuckets.aboutRole.join("\n\n").trim();
+  let aboutRole = sectionBuckets.aboutRole
+    .map((l) => cleanMarkdownText(l))
+    .filter((l) => l.length > 0)
+    .join("\n\n")
+    .trim();
   if (!aboutRole) {
     // Grab introductory text before bullet points
     const introLines = parsed.rawLines
