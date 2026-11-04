@@ -177,8 +177,8 @@ export default async function JobDetailPage(props: { params: Promise<{ slug: str
       const numbers = job.salaryRange.match(/[\d,]+/g);
       if (numbers && numbers.length > 0) {
         const cleanNums = numbers
-          .map((n) => parseInt(n.replace(/,/g, ""), 10))
-          .filter((n) => !isNaN(n) && n > 0);
+          .map((n: string) => parseInt(n.replace(/,/g, ""), 10))
+          .filter((n: number) => !isNaN(n) && n > 0);
         if (cleanNums.length === 1) {
           baseSalarySchema = {
             "@type": "MonetaryAmount",

@@ -586,7 +586,7 @@ export async function ensureDatabaseSchema(): Promise<void> {
   }
 }
 
-// Only execute on explicit opt-in via environment flag
-if (process.env.RUN_SCHEMA_SYNC === "true") {
+// Automatically ensure database schema extensions unless explicitly opted out
+if (process.env.SKIP_DB_ENSURE_SCHEMA !== "true" && process.env.NEXT_PHASE !== "phase-production-build") {
   ensureDatabaseSchema().catch(() => {});
 }

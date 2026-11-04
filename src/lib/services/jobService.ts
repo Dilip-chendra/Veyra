@@ -1,4 +1,4 @@
-import { db } from "../db.ts";
+import { db, ensureDatabaseSchema } from "../db.ts";
 import { Prisma } from "@prisma/client";
 import {
   normalizeJobFilters,
@@ -120,55 +120,69 @@ export class JobService {
     let paginatedJobs: any[] = [];
 
     // When text search is active with default sort ("newest"), rank by multi-keyword relevance score
-    if (filters.search && filters.sortBy === "newest") {
-      const allMatches = await db.job.findMany({
-        where,
-        include,
-      });
-
-      total = allMatches.length;
-
-      const scored = allMatches.map((j) => ({
-        job: j,
-        score: calculateJobRelevance(j, searchRaw, searchTokens),
-      }));
-
-      scored.sort((a, b) => {
-        if (b.score !== a.score) {
-          return b.score - a.score;
-        }
-        return new Date(b.job.createdAt).getTime() - new Date(a.job.createdAt).getTime();
-      });
-
-      paginatedJobs = scored.slice(skip, skip + limit).map((s) => s.job);
-    } else {
-      let orderBy: Prisma.JobOrderByWithRelationInput[] = [{ createdAt: "desc" }];
-      if (filters.sortBy === "deadline") {
-        orderBy = [
-          { applicationDeadline: { sort: "asc", nulls: "last" } },
-          { createdAt: "desc" },
-        ];
-      } else if (filters.sortBy === "popular") {
-        orderBy = [
-          { viewCount: "desc" },
-          { applyClickCount: "desc" },
-          { createdAt: "desc" },
-        ];
-      }
-
-      const [count, dbJobs] = await Promise.all([
-        db.job.count({ where }),
-        db.job.findMany({
+    const executeQuery = async () => {
+      if (filters.search && filters.sortBy === "newest") {
+        const allMatches = await db.job.findMany({
           where,
-          skip,
-          take: limit,
-          orderBy,
           include,
-        }),
-      ]);
+        });
 
-      total = count;
-      paginatedJobs = dbJobs;
+        total = allMatches.length;
+
+        const scored = allMatches.map((j) => ({
+          job: j,
+          score: calculateJobRelevance(j, searchRaw, searchTokens),
+        }));
+
+        scored.sort((a, b) => {
+          if (b.score !== a.score) {
+            return b.score - a.score;
+          }
+          return new Date(b.job.createdAt).getTime() - new Date(a.job.createdAt).getTime();
+        });
+
+        paginatedJobs = scored.slice(skip, skip + limit).map((s) => s.job);
+      } else {
+        let orderBy: Prisma.JobOrderByWithRelationInput[] = [{ createdAt: "desc" }];
+        if (filters.sortBy === "deadline") {
+          orderBy = [
+            { applicationDeadline: { sort: "asc", nulls: "last" } },
+            { createdAt: "desc" },
+          ];
+        } else if (filters.sortBy === "popular") {
+          orderBy = [
+            { viewCount: "desc" },
+            { applyClickCount: "desc" },
+            { createdAt: "desc" },
+          ];
+        }
+
+        const [count, dbJobs] = await Promise.all([
+          db.job.count({ where }),
+          db.job.findMany({
+            where,
+            skip,
+            take: limit,
+            orderBy,
+            include,
+          }),
+        ]);
+
+        total = count;
+        paginatedJobs = dbJobs;
+      }
+    };
+
+    try {
+      await executeQuery();
+    } catch (err: any) {
+      if (err?.code === "P2022") {
+        console.warn("[JobService] Schema column missing (P2022). Self-healing database schema...");
+        await ensureDatabaseSchema().catch(() => {});
+        await executeQuery();
+      } else {
+        throw err;
+      }
     }
 
     // Calculate dynamic, live category facet counts directly from database
@@ -216,13 +230,28 @@ export class JobService {
    * Fetch single job by slug with related jobs and view tracking
    */
   public static async getJobBySlug(slug: string, userId?: string | null) {
-    const job = await db.job.findUnique({
-      where: { slug },
-      include: {
-        company: true,
-        category: true,
-      },
-    });
+    let job: any = null;
+    const findJob = async () => {
+      return db.job.findUnique({
+        where: { slug },
+        include: {
+          company: true,
+          category: true,
+        },
+      });
+    };
+
+    try {
+      job = await findJob();
+    } catch (err: any) {
+      if (err?.code === "P2022") {
+        console.warn("[JobService getJobBySlug] Schema column missing (P2022). Self-healing database schema...");
+        await ensureDatabaseSchema().catch(() => {});
+        job = await findJob();
+      } else {
+        throw err;
+      }
+    }
 
     if (!job) return null;
 
@@ -757,37 +786,58 @@ export class JobService {
       ];
     }
 
-    const [total, jobs, statusCounts] = await Promise.all([
-      db.job.count({ where }),
-      db.job.findMany({
-        where,
-        skip,
-        take: limit,
-        orderBy: { createdAt: "desc" },
-        include: {
-          company: true,
-          category: true,
-          _count: {
-            select: {
-              applications: true,
-              savedBy: true,
-              views: true,
-              reports: true,
+    let total = 0;
+    let jobs: any[] = [];
+    let statusCounts: number[] = [];
+
+    const fetchAdminData = async () => {
+      const [t, j, sc] = await Promise.all([
+        db.job.count({ where }),
+        db.job.findMany({
+          where,
+          skip,
+          take: limit,
+          orderBy: { createdAt: "desc" },
+          include: {
+            company: true,
+            category: true,
+            _count: {
+              select: {
+                applications: true,
+                savedBy: true,
+                views: true,
+                reports: true,
+              },
             },
           },
-        },
-      }),
-      Promise.all([
-        db.job.count({ where: { status: { not: "TRASH" } } }),
-        db.job.count({ where: { status: "PUBLISHED" } }),
-        db.job.count({ where: { status: "DRAFT" } }),
-        db.job.count({ where: { status: "EXPIRED" } }),
-        db.job.count({ where: { status: "ARCHIVED" } }),
-        db.job.count({ where: { status: "TRASH" } }),
-        db.jobSubmission.count({ where: { status: "PENDING" } }),
-        db.jobReport.count({ where: { status: "PENDING" } }),
-      ]),
-    ]);
+        }),
+        Promise.all([
+          db.job.count({ where: { status: { not: "TRASH" } } }),
+          db.job.count({ where: { status: "PUBLISHED" } }),
+          db.job.count({ where: { status: "DRAFT" } }),
+          db.job.count({ where: { status: "EXPIRED" } }),
+          db.job.count({ where: { status: "ARCHIVED" } }),
+          db.job.count({ where: { status: "TRASH" } }),
+          db.jobSubmission.count({ where: { status: "PENDING" } }),
+          db.jobReport.count({ where: { status: "PENDING" } }),
+        ]),
+      ]);
+      total = t;
+      jobs = j;
+      statusCounts = sc;
+    };
+
+    try {
+      await fetchAdminData();
+    } catch (err: any) {
+      if (err?.code === "P2022") {
+        console.warn("[JobService getAdminJobs] Schema column missing (P2022). Self-healing database schema...");
+        await ensureDatabaseSchema().catch(() => {});
+        await fetchAdminData();
+      } else {
+        throw err;
+      }
+    }
 
     return {
       jobs,
