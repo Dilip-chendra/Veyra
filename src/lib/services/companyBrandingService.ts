@@ -46,6 +46,24 @@ const KNOWN_ATS_DOMAINS = [
   "successfactors.com",
 ];
 
+const TWO_PART_TLDS = new Set([
+  "co.uk", "org.uk", "me.uk", "ltd.uk",
+  "com.sg", "edu.sg", "gov.sg", "org.sg",
+  "co.in", "org.in", "net.in", "ac.in", "gov.in", "gen.in", "res.in",
+  "com.au", "net.au", "org.au", "edu.au",
+  "co.nz", "net.nz", "org.nz",
+  "co.jp", "ne.jp", "ac.jp", "go.jp",
+  "co.kr", "ne.kr", "re.kr",
+  "com.br", "net.br", "org.br",
+  "com.mx", "org.mx", "edu.mx",
+  "co.za", "org.za", "net.za",
+  "com.hk", "org.hk", "edu.hk",
+  "com.tw", "org.tw", "club.tw",
+  "com.my", "org.my", "net.my",
+  "co.id", "or.id", "ac.id",
+  "com.ph", "org.ph", "net.ph",
+]);
+
 const PRIVATE_IP_RANGES = [
   /^127\./, // 127.0.0.0/8
   /^10\./, // 10.0.0.0/8
@@ -191,6 +209,47 @@ export class CompanyBrandingService {
   public static isAtsDomain(hostname: string): boolean {
     const lower = hostname.toLowerCase();
     return KNOWN_ATS_DOMAINS.some((ats) => lower === ats || lower.endsWith(`.${ats}`));
+  }
+
+  /**
+   * Extracts the root apex domain (e.g. "careers.carousell.com" -> "carousell.com",
+   * "jobs.barclays.co.uk" -> "barclays.co.uk", "www.amazon.jobs" -> "amazon.jobs").
+   */
+  public static extractRootDomain(hostnameOrUrl?: string): string {
+    if (!hostnameOrUrl) return "";
+    let host = String(hostnameOrUrl).trim().toLowerCase();
+    try {
+      if (host.includes("://")) {
+        host = new URL(host).hostname.toLowerCase();
+      }
+    } catch {}
+    host = host.replace(/^www\./, "");
+    const parts = host.split(".").filter(Boolean);
+    if (parts.length <= 2) return host;
+    const lastTwo = parts.slice(-2).join(".");
+    if (TWO_PART_TLDS.has(lastTwo) && parts.length >= 3) {
+      return parts.slice(-3).join(".");
+    }
+    return parts.slice(-2).join(".");
+  }
+
+  /**
+   * Strips corporate legal suffixes from company names to improve domain guessing
+   * (e.g. "Carousell Group" -> "carousell", "Amazon Development Center" -> "amazon").
+   */
+  public static cleanCompanyNameForDomain(name?: string): string[] {
+    if (!name) return [];
+    const trimmed = name.trim();
+    const cleanFull = trimmed.toLowerCase().replace(/[^a-z0-9]/g, "");
+    
+    // Strip common legal/entity suffixes
+    const stripped = trimmed
+      .replace(/\b(group|technologies|technology|software|solutions|services|labs|digital|ventures|holdings|enterprises|corporation|corp|inc|incorporated|llc|ltd|limited|pvt|private|private limited|india|global|hq|co)\b/gi, "")
+      .trim();
+    const cleanStripped = stripped.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+    const candidates = [cleanStripped, cleanFull].filter((c) => c.length >= 2);
+    return Array.from(new Set(candidates));
   }
 
   /**
@@ -602,18 +661,99 @@ export class CompanyBrandingService {
         domain = new URL(candidateWebsite).hostname.replace(/^www\./, "");
       } catch {}
     } else if (candidateName) {
-      domain = `${candidateName.toLowerCase().replace(/[^a-z0-9]/g, "")}.com`;
+      const cleanKeywords = this.cleanCompanyNameForDomain(candidateName);
+      if (cleanKeywords.length > 0) {
+        domain = `${cleanKeywords[0]}.com`;
+      }
+    }
+
+    // STEP 1.5: If website was a subdomain (e.g. careers.carousell.com) and yielded no logo, inspect root domain
+    const rootDomain = this.extractRootDomain(candidateWebsite || domain);
+    if (!candidateLogoUrl && rootDomain && rootDomain !== domain && !this.isAtsDomain(rootDomain)) {
+      try {
+        const rootUrl = `https://${rootDomain}`;
+        const rootValidation = await this.validateSafeUrl(rootUrl);
+        if (rootValidation.valid && rootValidation.url) {
+          const rootData = await this.safeFetch(rootValidation.url.toString());
+          if (rootData && rootData.ok && rootData.text) {
+            const rootBranding = this.extractWebsiteBranding(rootData.text, rootData.finalUrl);
+            if (rootBranding.logoUrl) {
+              candidateLogoUrl = rootBranding.logoUrl;
+              candidateSourceType = rootBranding.logoUrl.includes("favicon") ? "favicon" : "official_website";
+              candidateSourceUrl = rootData.finalUrl;
+            }
+            if (rootBranding.description && !candidateDescription) candidateDescription = rootBranding.description;
+            if (rootBranding.name && !candidateName) candidateName = rootBranding.name;
+            if (rootBranding.linkedinUrl && !candidateLinkedinUrl) candidateLinkedinUrl = rootBranding.linkedinUrl;
+          }
+        }
+      } catch {}
     }
 
     // STEP 2.5: High-resolution Domain Fallback if scraping yielded no direct image or only a brittle .ico
     const isBrittleIco = Boolean(candidateLogoUrl && (candidateLogoUrl.toLowerCase().includes(".ico") || candidateLogoUrl.includes("image/x-icon")));
-    if ((!candidateLogoUrl || isBrittleIco) && domain && !this.isAtsDomain(domain)) {
-      const fallbackLogo = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128`;
-      const cachedFallback = await this.cacheImageAsset(fallbackLogo, candidateName || domain);
-      if (cachedFallback) {
-        candidateLogoUrl = cachedFallback;
-        candidateSourceType = "favicon";
-        candidateSourceUrl = `https://${domain}`;
+    if (!candidateLogoUrl || isBrittleIco) {
+      // Build prioritised candidate domains list (e.g. subdomain, root domain, stripped company name domains)
+      const candidateDomains: string[] = [];
+      if (domain) candidateDomains.push(domain);
+      if (rootDomain && rootDomain !== domain) candidateDomains.push(rootDomain);
+
+      if (candidateName) {
+        const nameKeywords = this.cleanCompanyNameForDomain(candidateName);
+        for (const kw of nameKeywords) {
+          candidateDomains.push(`${kw}.com`);
+          candidateDomains.push(`${kw}.in`);
+          candidateDomains.push(`${kw}.io`);
+          candidateDomains.push(`${kw}.co`);
+        }
+      }
+
+      const uniqueDomains = Array.from(new Set(candidateDomains)).filter((d) => d && !this.isAtsDomain(d));
+
+      for (const d of uniqueDomains) {
+        // 1. Google Favicon High-Res (128px)
+        const googleFaviconUrl = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(d)}&sz=128`;
+        const cachedGoogle = await this.cacheImageAsset(googleFaviconUrl, candidateName || d);
+        if (cachedGoogle) {
+          candidateLogoUrl = cachedGoogle;
+          candidateSourceType = "favicon";
+          candidateSourceUrl = `https://${d}`;
+          if (!domain) domain = d;
+          break;
+        }
+
+        // 2. DuckDuckGo High-Res Icon
+        const ddgUrl = `https://icons.duckduckgo.com/ip3/${encodeURIComponent(d)}.ico`;
+        const cachedDdg = await this.cacheImageAsset(ddgUrl, candidateName || d);
+        if (cachedDdg) {
+          candidateLogoUrl = cachedDdg;
+          candidateSourceType = "favicon";
+          candidateSourceUrl = `https://${d}`;
+          if (!domain) domain = d;
+          break;
+        }
+
+        // 3. Direct Apple Touch Icon on root site
+        const appleIconUrl = `https://${d}/apple-touch-icon.png`;
+        const cachedApple = await this.cacheImageAsset(appleIconUrl, candidateName || d);
+        if (cachedApple) {
+          candidateLogoUrl = cachedApple;
+          candidateSourceType = "official_website";
+          candidateSourceUrl = `https://${d}`;
+          if (!domain) domain = d;
+          break;
+        }
+
+        // 4. Direct standard favicon.ico
+        const directFaviconUrl = `https://${d}/favicon.ico`;
+        const cachedFavicon = await this.cacheImageAsset(directFaviconUrl, candidateName || d);
+        if (cachedFavicon) {
+          candidateLogoUrl = cachedFavicon;
+          candidateSourceType = "favicon";
+          candidateSourceUrl = `https://${d}`;
+          if (!domain) domain = d;
+          break;
+        }
       }
     }
 

@@ -46,6 +46,8 @@ export interface JobDetailLivePreviewModalProps {
     applicationType?: string;
     applicationUrl?: string;
     applicationEmail?: string;
+    logoUrl?: string;
+    logoBackground?: string;
     sections: JobSectionConfig[];
   };
 }
@@ -142,6 +144,23 @@ export function JobDetailLivePreviewModal({
               <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
+                    {jobData.logoUrl && (
+                      <div
+                        className={`w-7 h-7 rounded-lg flex items-center justify-center p-1 border overflow-hidden shrink-0 ${
+                          jobData.logoBackground === "DARK"
+                            ? "bg-[#090d16] border-white/20"
+                            : jobData.logoBackground === "TRANSPARENT"
+                            ? "bg-slate-900/40 border-white/10"
+                            : "bg-white border-slate-200"
+                        }`}
+                      >
+                        <img
+                          src={jobData.logoUrl}
+                          alt={jobData.companyName || "Logo"}
+                          className="max-h-full max-w-full object-contain"
+                        />
+                      </div>
+                    )}
                     <span className="px-3 py-1 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 text-xs font-bold">
                       {jobData.companyName || "Company Name"}
                     </span>

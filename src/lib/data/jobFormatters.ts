@@ -121,3 +121,16 @@ export function isValidExternalUrl(url?: string | null): boolean {
     return false;
   }
 }
+
+/**
+ * Extracts 2-letter uppercase initials for a company name.
+ */
+export function getCompanyInitials(name?: string | null): string {
+  if (!name || !name.trim()) return "CO";
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 1) {
+    const single = words[0];
+    return single.slice(0, 2).toUpperCase();
+  }
+  return (words[0][0] + words[1][0]).toUpperCase();
+}

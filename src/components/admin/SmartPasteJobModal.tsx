@@ -23,12 +23,16 @@ import {
   FileText,
   AlertTriangle,
   HelpCircle,
+  Upload,
+  Link2,
+  Trash2,
 } from "lucide-react";
 import { parseJobDescription } from "@/lib/services/jobDescriptionParser";
 import { mapParsedJobDescription, MappedJobData } from "@/lib/services/jobFieldMapper";
 import { matchJobCategories } from "@/lib/services/jobCategoryMatcher";
 import { detectDuplicateJob, DuplicateCheckResult } from "@/lib/services/jobDuplicateDetector";
 import { JobSectionConfig, getDefaultEmptySections, syncSectionsToJobData } from "@/lib/data/jobSections";
+import { getCompanyInitials } from "@/lib/data/jobFormatters";
 import { JobSectionBuilder } from "./JobSectionBuilder";
 import { JobDetailLivePreviewModal } from "./JobDetailLivePreviewModal";
 import { LoadingButton } from "@/components/ui/loading";
@@ -119,6 +123,7 @@ function SmartPasteJobModalContent({
     companyId: "",
     newCompanyName: "",
     websiteUrl: "",
+    logoUrl: "",
     location: "Bengaluru, India",
     workMode: "HYBRID" as "ONSITE" | "REMOTE" | "HYBRID",
     employmentType: "FULL_TIME" as "FULL_TIME" | "PART_TIME" | "CONTRACT" | "INTERNSHIP",
@@ -133,8 +138,110 @@ function SmartPasteJobModalContent({
     logoBackground: "LIGHT" as "LIGHT" | "DARK" | "TRANSPARENT",
   });
 
+  // Logo Discovery & Manual Upload States
+  const [isFetchingLogo, setIsFetchingLogo] = useState(false);
+  const [logoFetchMessage, setLogoFetchMessage] = useState<string | null>(null);
+  const [showManualLogoInput, setShowManualLogoInput] = useState(false);
+  const logoFileInputRef = React.useRef<HTMLInputElement>(null);
+
   const [categoryIds, setCategoryIds] = useState<string[]>([]);
   const [sections, setSections] = useState<JobSectionConfig[]>(() => getDefaultEmptySections());
+
+  // Logo Discovery Helper (Deterministic Safe Fetching)
+  const triggerLogoDiscovery = async (params: {
+    companyName?: string;
+    websiteUrl?: string;
+    jobUrl?: string;
+    companyId?: string;
+  }) => {
+    const { companyName, websiteUrl, jobUrl, companyId } = params;
+    if (!companyName && !websiteUrl && !jobUrl && !companyId) return;
+
+    setIsFetchingLogo(true);
+    setLogoFetchMessage("Auto-fetching logo...");
+
+    try {
+      const res = await fetch("/api/admin/jobs/discover-company-branding", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          companyName: companyName || undefined,
+          websiteUrl: websiteUrl || undefined,
+          jobUrl: jobUrl || undefined,
+          companyId: companyId || undefined,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Logo discovery failed");
+
+      if (data.company?.logoUrl) {
+        setForm((prev) => ({
+          ...prev,
+          logoUrl: data.company.logoUrl,
+          websiteUrl: prev.websiteUrl || data.company.websiteUrl || "",
+        }));
+        setLogoFetchMessage("✓ Logo auto-fetched");
+      } else {
+        setLogoFetchMessage("Logo not found. Paste URL or upload below.");
+      }
+    } catch (err: any) {
+      console.warn("[SmartPaste] Logo discovery notice:", err.message);
+      setLogoFetchMessage("Could not auto-fetch. Paste URL or upload below.");
+    } finally {
+      setIsFetchingLogo(false);
+    }
+  };
+
+  const handleManualFetchLogo = () => {
+    const activeCompany = companies.find((c) => c.id === form.companyId);
+    const compName = activeCompany?.name || form.newCompanyName;
+    triggerLogoDiscovery({
+      companyName: compName || undefined,
+      websiteUrl: form.websiteUrl || undefined,
+      jobUrl: form.applicationUrl || undefined,
+      companyId: form.companyId || undefined,
+    });
+  };
+
+  const handleLogoFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    // Instant local preview
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const dataUrl = ev.target?.result as string;
+      if (dataUrl) {
+        setForm((prev) => ({ ...prev, logoUrl: dataUrl }));
+      }
+    };
+    reader.readAsDataURL(file);
+
+    const activeCompany = companies.find((c) => c.id === form.companyId);
+    const compName = activeCompany?.name || form.newCompanyName || "Company";
+
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("companyName", compName);
+      if (form.companyId) fd.append("companyId", form.companyId);
+
+      const res = await fetch("/api/admin/jobs/upload-company-logo", {
+        method: "POST",
+        body: fd,
+      });
+      const data = await res.json();
+      if (data.logoUrl) {
+        setForm((prev) => ({ ...prev, logoUrl: data.logoUrl }));
+        setLogoFetchMessage("✓ Logo uploaded successfully");
+      }
+    } catch (err: any) {
+      console.warn("[SmartPaste] Upload notice:", err.message);
+    } finally {
+      if (logoFileInputRef.current) logoFileInputRef.current.value = "";
+    }
+  };
 
   // Statistics on text
   const charCount = rawText.length;
@@ -174,6 +281,7 @@ function SmartPasteJobModalContent({
       let matchedCompanyId = "";
       let matchedNewCompanyName = mapped.companyName || "";
       let matchedWebsiteUrl = mapped.websiteUrl || "";
+      let matchedLogoUrl = "";
       let matchedLogoBg: "LIGHT" | "DARK" | "TRANSPARENT" = "LIGHT";
 
       if (mapped.companyName) {
@@ -185,6 +293,7 @@ function SmartPasteJobModalContent({
           matchedCompanyId = existing.id;
           matchedNewCompanyName = "";
           if (!matchedWebsiteUrl && existing.websiteUrl) matchedWebsiteUrl = existing.websiteUrl;
+          if (existing.logoUrl) matchedLogoUrl = existing.logoUrl;
         }
       }
 
@@ -213,6 +322,7 @@ function SmartPasteJobModalContent({
         companyId: matchedCompanyId,
         newCompanyName: matchedNewCompanyName,
         websiteUrl: matchedWebsiteUrl,
+        logoUrl: matchedLogoUrl,
         location: mapped.location || "Bengaluru, India",
         workMode: mapped.workMode,
         employmentType: mapped.employmentType,
@@ -229,6 +339,16 @@ function SmartPasteJobModalContent({
 
       setCategoryIds(categoryResult.matchedCategoryIds || []);
       setSections(mapped.sections || []);
+
+      // If no logo from existing company, auto-discover it in the background!
+      if (!matchedLogoUrl && (mapped.companyName || matchedWebsiteUrl || mapped.applicationUrl)) {
+        triggerLogoDiscovery({
+          companyName: mapped.companyName || matchedNewCompanyName,
+          websiteUrl: matchedWebsiteUrl,
+          jobUrl: mapped.applicationUrl,
+          companyId: matchedCompanyId || undefined,
+        });
+      }
 
       // Advance to Review screen
       setStep("REVIEW");
@@ -297,6 +417,7 @@ function SmartPasteJobModalContent({
           body: JSON.stringify({
             name: form.newCompanyName.trim(),
             websiteUrl: form.websiteUrl || undefined,
+            logoUrl: form.logoUrl || undefined,
             logoBackground: form.logoBackground,
           }),
         });
@@ -310,6 +431,7 @@ function SmartPasteJobModalContent({
       const payload = {
         title: form.title.trim(),
         companyId: finalCompanyId,
+        logoUrl: form.logoUrl || undefined,
         categoryId: categoryIds[0],
         categoryIds: categoryIds,
         location: form.location.trim(),
@@ -352,6 +474,9 @@ function SmartPasteJobModalContent({
   };
 
   const selectedCompany = companies.find((c) => c.id === form.companyId);
+  const displayCompanyName = selectedCompany?.name || form.newCompanyName || "Company";
+  const displayLogoUrl = form.logoUrl || selectedCompany?.logoUrl || null;
+  const initials = getCompanyInitials(displayCompanyName);
 
   return (
     <div className="fixed inset-0 z-[100] overflow-y-auto bg-black/90 backdrop-blur-md flex justify-center p-3 sm:p-6 pt-16 sm:pt-20 pb-12">
@@ -577,7 +702,24 @@ function SmartPasteJobModalContent({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <select
                       value={form.companyId}
-                      onChange={(e) => setForm({ ...form, companyId: e.target.value, newCompanyName: "" })}
+                      onChange={(e) => {
+                        const cid = e.target.value;
+                        const comp = companies.find((c) => c.id === cid);
+                        setForm((prev) => ({
+                          ...prev,
+                          companyId: cid,
+                          newCompanyName: "",
+                          websiteUrl: comp?.websiteUrl || prev.websiteUrl,
+                          logoUrl: comp?.logoUrl || prev.logoUrl,
+                        }));
+                        if (comp && !comp.logoUrl) {
+                          triggerLogoDiscovery({
+                            companyName: comp.name,
+                            websiteUrl: comp.websiteUrl || undefined,
+                            companyId: comp.id,
+                          });
+                        }
+                      }}
                       className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white text-xs"
                     >
                       <option value="">Select Existing...</option>
@@ -591,7 +733,7 @@ function SmartPasteJobModalContent({
                       type="text"
                       placeholder="Or enter new company..."
                       value={form.newCompanyName}
-                      onChange={(e) => setForm({ ...form, newCompanyName: e.target.value, companyId: "" })}
+                      onChange={(e) => setForm((prev) => ({ ...prev, newCompanyName: e.target.value, companyId: "" }))}
                       className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white text-xs"
                     />
                   </div>
@@ -601,17 +743,39 @@ function SmartPasteJobModalContent({
               {/* Row 2: Website URL & Location */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
-                  <label className="text-slate-300 font-semibold flex items-center gap-1.5">
-                    <Globe className="w-3.5 h-3.5 text-slate-400" />
-                    <span>Company Website URL</span>
-                  </label>
-                  <input
-                    type="url"
-                    value={form.websiteUrl}
-                    onChange={(e) => setForm({ ...form, websiteUrl: e.target.value })}
-                    placeholder="https://company.com"
-                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white text-xs focus:border-indigo-500 focus:outline-none"
-                  />
+                  <div className="flex items-center justify-between">
+                    <label className="text-slate-300 font-semibold flex items-center gap-1.5">
+                      <Globe className="w-3.5 h-3.5 text-slate-400" />
+                      <span>Company Website URL</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={handleManualFetchLogo}
+                      disabled={isFetchingLogo || (!form.websiteUrl && !form.newCompanyName && !form.companyId && !form.applicationUrl)}
+                      className="text-[10px] text-indigo-400 hover:text-indigo-300 flex items-center gap-1 font-medium transition-colors disabled:opacity-40 cursor-pointer"
+                    >
+                      <Sparkles className="w-2.5 h-2.5 text-amber-400" />
+                      <span>{isFetchingLogo ? "Fetching..." : "Auto-Fetch Logo"}</span>
+                    </button>
+                  </div>
+                  <div className="relative">
+                    <input
+                      type="url"
+                      value={form.websiteUrl}
+                      onChange={(e) => setForm({ ...form, websiteUrl: e.target.value })}
+                      placeholder="https://company.com"
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white text-xs focus:border-indigo-500 focus:outline-none pr-24"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleManualFetchLogo}
+                      disabled={isFetchingLogo || (!form.websiteUrl && !form.newCompanyName && !form.companyId && !form.applicationUrl)}
+                      className="absolute right-1.5 top-1.5 px-2 py-1 rounded-lg bg-indigo-950 border border-indigo-700/80 text-indigo-300 text-[10px] font-semibold flex items-center gap-1 hover:bg-indigo-900 disabled:opacity-40 transition-all cursor-pointer"
+                    >
+                      <RefreshCw className={`w-2.5 h-2.5 ${isFetchingLogo ? "animate-spin" : ""}`} />
+                      <span>Fetch Logo</span>
+                    </button>
+                  </div>
                 </div>
 
                 <div className="space-y-1.5">
@@ -732,13 +896,14 @@ function SmartPasteJobModalContent({
                 </div>
 
                 {/* Logo Background Contrast & Live Preview */}
-                <div className="space-y-1.5">
+                <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <label className="text-slate-300 font-semibold flex items-center gap-1.5">
-                      <span>Logo Background &amp; Preview</span>
+                      <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                      <span>Company Logo &amp; Preview</span>
                     </label>
                     <span className="text-[10px] text-slate-400 font-mono">
-                      {selectedCompany?.logoUrl ? "✓ Logo Ready" : "Initials Preview"}
+                      {displayLogoUrl ? "✓ Logo Ready" : "Initials Preview"}
                     </span>
                   </div>
 
@@ -752,13 +917,19 @@ function SmartPasteJobModalContent({
                           ? "bg-slate-900/40 border-white/10"
                           : "bg-white border-slate-200 shadow-sm"
                       }`}
-                      title={selectedCompany?.logoUrl ? `Logo for ${selectedCompany.name}` : "Initials fallback"}
+                      title={displayLogoUrl ? `Logo for ${displayCompanyName}` : "Initials fallback"}
                     >
-                      {selectedCompany?.logoUrl ? (
+                      {isFetchingLogo ? (
+                        <RefreshCw className="w-4 h-4 text-indigo-400 animate-spin" />
+                      ) : displayLogoUrl ? (
                         <img
-                          src={selectedCompany.logoUrl}
-                          alt={selectedCompany.name || "Company Logo"}
-                          className="w-full h-full object-contain"
+                          src={displayLogoUrl}
+                          alt={displayCompanyName}
+                          className="max-h-full max-w-full object-contain"
+                          onError={() => {
+                            setForm((prev) => ({ ...prev, logoUrl: "" }));
+                            setLogoFetchMessage("Logo failed to load");
+                          }}
                         />
                       ) : (
                         <span
@@ -766,7 +937,7 @@ function SmartPasteJobModalContent({
                             form.logoBackground === "LIGHT" ? "text-slate-800" : "text-slate-300"
                           }`}
                         >
-                          {(form.newCompanyName || selectedCompany?.name || "CO").slice(0, 2).toUpperCase()}
+                          {initials}
                         </span>
                       )}
                     </div>
@@ -776,7 +947,7 @@ function SmartPasteJobModalContent({
                       <button
                         type="button"
                         onClick={() => setForm({ ...form, logoBackground: "LIGHT" })}
-                        className={`px-2 py-2 rounded-xl border text-[11px] font-semibold flex items-center justify-center gap-1 transition-all ${
+                        className={`px-2 py-2 rounded-xl border text-[11px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer ${
                           form.logoBackground === "LIGHT"
                             ? "bg-white text-slate-900 border-white shadow-md ring-2 ring-indigo-500/50"
                             : "bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-700"
@@ -788,7 +959,7 @@ function SmartPasteJobModalContent({
                       <button
                         type="button"
                         onClick={() => setForm({ ...form, logoBackground: "DARK" })}
-                        className={`px-2 py-2 rounded-xl border text-[11px] font-semibold flex items-center justify-center gap-1 transition-all ${
+                        className={`px-2 py-2 rounded-xl border text-[11px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer ${
                           form.logoBackground === "DARK"
                             ? "bg-slate-950 text-white border-indigo-500 shadow-md ring-2 ring-indigo-500/50"
                             : "bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-700"
@@ -800,7 +971,7 @@ function SmartPasteJobModalContent({
                       <button
                         type="button"
                         onClick={() => setForm({ ...form, logoBackground: "TRANSPARENT" })}
-                        className={`px-2 py-2 rounded-xl border text-[11px] font-semibold flex items-center justify-center gap-1 transition-all ${
+                        className={`px-2 py-2 rounded-xl border text-[11px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer ${
                           form.logoBackground === "TRANSPARENT"
                             ? "bg-indigo-950/60 text-indigo-300 border-indigo-500 shadow-md ring-2 ring-indigo-500/50"
                             : "bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-700"
@@ -811,6 +982,84 @@ function SmartPasteJobModalContent({
                       </button>
                     </div>
                   </div>
+
+                  {/* Logo Discovery, Upload & Manual URL Controls */}
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={handleManualFetchLogo}
+                      disabled={isFetchingLogo || (!form.websiteUrl && !form.newCompanyName && !form.companyId && !form.applicationUrl)}
+                      className="px-2.5 py-1 rounded-lg bg-indigo-950/80 border border-indigo-800 hover:border-indigo-600 text-indigo-300 text-[11px] font-semibold flex items-center gap-1.5 transition-all disabled:opacity-40 cursor-pointer"
+                    >
+                      <Sparkles className="w-3 h-3 text-amber-400" />
+                      <span>{isFetchingLogo ? "Fetching..." : "Auto-Fetch Logo"}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => logoFileInputRef.current?.click()}
+                      className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 hover:border-slate-600 text-slate-300 text-[11px] font-semibold flex items-center gap-1.5 transition-all cursor-pointer"
+                    >
+                      <Upload className="w-3 h-3 text-slate-400" />
+                      <span>Upload Logo</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowManualLogoInput(!showManualLogoInput)}
+                      className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
+                        showManualLogoInput
+                          ? "bg-indigo-950 text-indigo-300 border-indigo-700"
+                          : "bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-600"
+                      }`}
+                    >
+                      <Link2 className="w-3 h-3 text-slate-400" />
+                      <span>{showManualLogoInput ? "Hide URL" : "Paste URL"}</span>
+                    </button>
+
+                    {form.logoUrl && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setForm((prev) => ({ ...prev, logoUrl: "" }));
+                          setLogoFetchMessage("Logo cleared");
+                        }}
+                        className="px-2 py-1 rounded-lg bg-rose-950/40 border border-rose-900/60 hover:border-rose-600 text-rose-300 text-[10px] flex items-center gap-1 transition-all cursor-pointer"
+                        title="Remove custom logo and revert to initials"
+                      >
+                        <Trash2 className="w-2.5 h-2.5" />
+                        <span>Clear</span>
+                      </button>
+                    )}
+
+                    {logoFetchMessage && (
+                      <span className="text-[10px] text-slate-400 font-medium ml-auto">
+                        {logoFetchMessage}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Manual Paste Logo URL input */}
+                  {showManualLogoInput && (
+                    <div className="pt-1">
+                      <input
+                        type="url"
+                        value={form.logoUrl}
+                        onChange={(e) => setForm({ ...form, logoUrl: e.target.value })}
+                        placeholder="Paste direct logo image URL (https://... or data:image/...)"
+                        className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-white text-xs focus:border-indigo-500 focus:outline-none"
+                      />
+                    </div>
+                  )}
+
+                  {/* Hidden Logo File Input */}
+                  <input
+                    ref={logoFileInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/svg+xml,image/webp,image/x-icon"
+                    className="hidden"
+                    onChange={handleLogoFileUpload}
+                  />
                 </div>
               </div>
 
@@ -985,6 +1234,8 @@ function SmartPasteJobModalContent({
             applicationType: form.applicationType,
             applicationUrl: form.applicationUrl,
             applicationEmail: form.applicationEmail,
+            logoUrl: form.logoUrl || selectedCompany?.logoUrl || undefined,
+            logoBackground: form.logoBackground,
             sections: sections,
           }}
         />

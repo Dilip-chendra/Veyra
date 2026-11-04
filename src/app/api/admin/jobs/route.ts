@@ -62,6 +62,23 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Selected company does not exist" }, { status: 400 });
     }
 
+    // Persist or update company logo if provided and company doesn't have one or updated
+    if (body.logoUrl && (!company.logoUrl || body.logoUrl !== company.logoUrl)) {
+      try {
+        await db.company.update({
+          where: { id: company.id },
+          data: {
+            logoUrl: body.logoUrl,
+            logoStatus: "FOUND",
+            logoLastFetchedAt: new Date(),
+            ...(company.websiteUrl ? {} : body.websiteUrl ? { websiteUrl: body.websiteUrl } : {}),
+          },
+        });
+      } catch (err) {
+        console.warn("[POST /api/admin/jobs] Company logo sync notice:", err);
+      }
+    }
+
     const baseSlug = `${company.slug}-${body.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "")}`;
     let uniqueSlug = baseSlug;
     let counter = 1;
