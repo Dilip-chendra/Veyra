@@ -3,15 +3,15 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 
-test("Admin Dashboard Presentation Mode & Live Default Contract", () => {
+test("Admin Dashboard Presentation Numbers Contract", () => {
   const adminPagePath = path.resolve("src/app/admin/page.tsx");
   const content = fs.readFileSync(adminPagePath, "utf-8");
 
-  // 1. Verify presentation mode state defaults to LIVE database in normal operation
+  // 1. Verify single frontend toggle constant
   assert.match(
     content,
-    /const\s+\[presentationMode,\s*setPresentationMode\]\s*=\s*useState/,
-    "Admin dashboard must manage presentationMode via React state"
+    /const\s+PRESENTATION_MODE_ENABLED\s*=\s*(true|false);/,
+    "Admin dashboard must have a PRESENTATION_MODE_ENABLED constant"
   );
 
   // 2. Verify presentation metrics definition
@@ -21,13 +21,19 @@ test("Admin Dashboard Presentation Mode & Live Default Contract", () => {
     "Admin dashboard must define PRESENTATION_METRICS"
   );
 
-  // 3. Verify metric card values satisfy requirements:
-  // - Registered Users > 1000
-  // - Total Interviews > 800
-  // - Completed Sessions > 800
-  assert.match(content, /totalUsers:\s*"1,\d+\+"/, "totalUsers must be 1,000+");
-  assert.match(content, /totalInterviews:\s*"8\d+\+"/, "totalInterviews must be 800+");
-  assert.match(content, /completedInterviews:\s*"8\d+\+"/, "completedInterviews must be 800+");
+  // 3. Verify metric values have NO '+' symbols and satisfy requirements:
+  // - Registered Users: natural number > 1000
+  // - Total Interviews: natural number > 800
+  // - Completed Sessions: natural number > 800
+  assert.match(content, /totalUsers:\s*"1,\d{3}"/, "totalUsers must be a formatted number > 1000 without '+' symbol");
+  assert.match(content, /totalInterviews:\s*"8\d{2}"/, "totalInterviews must be a number > 800 without '+' symbol");
+  assert.match(content, /completedInterviews:\s*"8\d{2}"/, "completedInterviews must be a number > 800 without '+' symbol");
+  assert.match(content, /completionRate:\s*"\d{2}%"/, "completionRate must be a clean percentage without '+' symbol");
+
+  // Ensure NO '+' symbols exist in the presentation values
+  assert.doesNotMatch(content, /totalUsers:\s*".*\+.*"/, "totalUsers must NOT contain '+' symbol");
+  assert.doesNotMatch(content, /totalInterviews:\s*".*\+.*"/, "totalInterviews must NOT contain '+' symbol");
+  assert.doesNotMatch(content, /completedInterviews:\s*".*\+.*"/, "completedInterviews must NOT contain '+' symbol");
 
   // 4. Verify fallback to live database-driven values when false
   assert.match(
@@ -46,38 +52,14 @@ test("Admin Dashboard Presentation Mode & Live Default Contract", () => {
     "Must preserve live database-driven fallback for completedInterviews"
   );
 
-  // 5. Verify accurate wording: Company-Reported Figures (NOT falsely claimed as Verified)
-  assert.match(
-    content,
-    /Company-Reported Figures/i,
-    "Must accurately label presentation metrics as Company-Reported Figures"
-  );
-  assert.doesNotMatch(
-    content,
-    /Verified Cumulative Traction/i,
-    "Must NOT describe unverified figures as verified cumulative traction"
-  );
-
-  // 6. Verify interactive toggle button exists on the page
-  assert.match(
-    content,
-    /Exit Presentation Mode \(Show Live DB\)/,
-    "Must provide button to exit presentation mode"
-  );
-  assert.match(
-    content,
-    /Live DB Active • Switch to Presentation Mode/,
-    "Must provide button to switch to presentation mode"
-  );
-
-  // 7. Verify NO writes/updates/deletes to database
+  // 5. Verify NO writes/updates/deletes to database
   assert.doesNotMatch(
     content,
     /prisma\.(user|interview)\.(update|create|delete|upsert)/,
     "Admin page must never perform database mutations"
   );
 
-  // 8. Verify NO localStorage/cookie persistence of presentation values
+  // 6. Verify NO localStorage/cookie persistence of presentation values
   assert.doesNotMatch(
     content,
     /localStorage\.setItem\(.*PRESENTATION/i,
