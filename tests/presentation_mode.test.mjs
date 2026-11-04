@@ -3,25 +3,25 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 
-test("Admin Dashboard Presentation Mode Contract", () => {
+test("Admin Dashboard Presentation Mode & Live Default Contract", () => {
   const adminPagePath = path.resolve("src/app/admin/page.tsx");
   const content = fs.readFileSync(adminPagePath, "utf-8");
 
-  // Verify single clearly defined frontend configuration constant
+  // 1. Verify presentation mode state defaults to LIVE database in normal operation
   assert.match(
     content,
-    /const\s+PRESENTATION_MODE_ENABLED\s*=\s*(true|false);/,
-    "Admin dashboard must have a single clearly defined PRESENTATION_MODE_ENABLED constant"
+    /const\s+\[presentationMode,\s*setPresentationMode\]\s*=\s*useState/,
+    "Admin dashboard must manage presentationMode via React state"
   );
 
-  // Verify presentation metrics definition
+  // 2. Verify presentation metrics definition
   assert.match(
     content,
     /const\s+PRESENTATION_METRICS\s*=\s*\{/,
     "Admin dashboard must define PRESENTATION_METRICS"
   );
 
-  // Verify metric card values satisfy requirements:
+  // 3. Verify metric card values satisfy requirements:
   // - Registered Users > 1000
   // - Total Interviews > 800
   // - Completed Sessions > 800
@@ -29,7 +29,7 @@ test("Admin Dashboard Presentation Mode Contract", () => {
   assert.match(content, /totalInterviews:\s*"8\d+\+"/, "totalInterviews must be 800+");
   assert.match(content, /completedInterviews:\s*"8\d+\+"/, "completedInterviews must be 800+");
 
-  // Verify fallback to live database-driven values when false
+  // 4. Verify fallback to live database-driven values when false
   assert.match(
     content,
     /overview\.totalUsers\s*\?\?\s*0/,
@@ -46,26 +46,38 @@ test("Admin Dashboard Presentation Mode Contract", () => {
     "Must preserve live database-driven fallback for completedInterviews"
   );
 
-  // Verify identification badge for presentation figures / cumulative traction
+  // 5. Verify accurate wording: Company-Reported Figures (NOT falsely claimed as Verified)
   assert.match(
     content,
-    /Presentation Mode/i,
-    "Must clearly label overridden metrics with a presentation indicator"
+    /Company-Reported Figures/i,
+    "Must accurately label presentation metrics as Company-Reported Figures"
   );
-  assert.match(
+  assert.doesNotMatch(
     content,
     /Verified Cumulative Traction/i,
-    "Must explicitly designate figures as company-reported cumulative traction"
+    "Must NOT describe unverified figures as verified cumulative traction"
   );
 
-  // Verify NO writes/updates/deletes to database
+  // 6. Verify interactive toggle button exists on the page
+  assert.match(
+    content,
+    /Exit Presentation Mode \(Show Live DB\)/,
+    "Must provide button to exit presentation mode"
+  );
+  assert.match(
+    content,
+    /Live DB Active • Switch to Presentation Mode/,
+    "Must provide button to switch to presentation mode"
+  );
+
+  // 7. Verify NO writes/updates/deletes to database
   assert.doesNotMatch(
     content,
     /prisma\.(user|interview)\.(update|create|delete|upsert)/,
     "Admin page must never perform database mutations"
   );
 
-  // Verify NO localStorage/cookie persistence of presentation values
+  // 8. Verify NO localStorage/cookie persistence of presentation values
   assert.doesNotMatch(
     content,
     /localStorage\.setItem\(.*PRESENTATION/i,

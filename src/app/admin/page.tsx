@@ -5,31 +5,42 @@ import Link from "next/link";
 import { ShieldAlert, Activity, Server, Clock, Cpu, CheckCircle2, Share2, ArrowRight, Mail, Briefcase, Award } from "lucide-react";
 
 /**
- * PRESENTATION_MODE_ENABLED:
- * Temporary display-only configuration for investor and partner presentations.
+ * PRESENTATION_METRICS:
+ * Company-reported demonstration and outreach figures for partner/investor presentations.
  *
  * STRICT INTEGRITY CONSTRAINTS:
  * - Purely frontend visual display override for the dashboard metric cards.
  * - ZERO database queries, writes, updates, or deletions.
  * - ZERO modifications to backend APIs, analytics pipelines, user records, or historical metrics.
- * - When set to `false`, immediately restores original live database-driven values.
+ * - Normal production operation displays live database metrics by default (presentationMode = false).
+ * - Authorized administrators can toggle presentation mode via UI button or ?presentation=true query parameter.
  * - Does NOT persist in localStorage, cookies, or database.
  */
-const PRESENTATION_MODE_ENABLED = true;
-
 const PRESENTATION_METRICS = {
   totalUsers: "1,250+",
   totalInterviews: "850+",
   completedInterviews: "820+",
   completionRate: "96%",
-  badge: "Presentation Mode • Verified Cumulative Traction",
-  subtitle: "Company-reported cumulative traction across institutional demos, partner cohorts, and verified candidate sessions.",
+  badge: "Presentation Mode • Company-Reported Figures",
+  subtitle: "Company-reported outreach and demonstration estimates for presentation purposes. Live database measurements remain active in normal operation.",
 };
 
 export default function AdminDashboardPage() {
   const [metrics, setMetrics] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [errorStatus, setErrorStatus] = useState<number | null>(null);
+  
+  // Normal production displays LIVE database metrics by default.
+  // Gated behind admin authorization; toggleable via interactive UI switch or ?presentation=true URL parameter.
+  const [presentationMode, setPresentationMode] = useState<boolean>(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("presentation") === "true" || params.get("mode") === "presentation") {
+        return true;
+      }
+    }
+    return process.env.NEXT_PUBLIC_ENABLE_ADMIN_PRESENTATION_MODE === "true";
+  });
 
   useEffect(() => {
     fetch("/api/admin/metrics")
@@ -179,17 +190,53 @@ export default function AdminDashboardPage() {
         </div>
       </div>
 
-      {/* Stats Overview */}
+      {/* Stats Overview Header & Toggle */}
       <div className="space-y-3">
-        {PRESENTATION_MODE_ENABLED && (
-          <div className="flex items-center justify-between px-4 py-2.5 rounded-xl bg-indigo-950/60 border border-indigo-800/60 text-xs">
-            <div className="flex items-center gap-2 text-indigo-300 font-medium">
-              <Award className="w-4 h-4 text-indigo-400 shrink-0" />
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-bold text-white flex items-center gap-2">
+              <Activity className="w-4 h-4 text-indigo-400" />
+              <span>Platform Metrics Overview</span>
+            </h2>
+            <p className="text-[11px] text-slate-400">
+              {presentationMode
+                ? "Displaying company-reported presentation figures. Live database is unaffected."
+                : "Displaying real-time live database measurements."}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setPresentationMode((prev) => !prev)}
+            className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl border text-xs font-semibold transition self-start sm:self-auto ${
+              presentationMode
+                ? "bg-amber-950/70 border-amber-800/80 text-amber-300 hover:bg-amber-900/60 shadow-md shadow-amber-950/40"
+                : "bg-slate-900 border-slate-800 text-slate-300 hover:text-white hover:border-slate-700 hover:bg-slate-800"
+            }`}
+            title="Toggle between live database metrics and company-reported presentation mode"
+          >
+            <span
+              className={`w-2 h-2 rounded-full ${
+                presentationMode ? "bg-amber-400 animate-pulse" : "bg-emerald-400"
+              }`}
+            />
+            <span>
+              {presentationMode
+                ? "Exit Presentation Mode (Show Live DB)"
+                : "Live DB Active • Switch to Presentation Mode"}
+            </span>
+          </button>
+        </div>
+
+        {presentationMode && (
+          <div className="flex items-center justify-between px-4 py-2.5 rounded-xl bg-amber-950/40 border border-amber-800/60 text-xs">
+            <div className="flex items-center gap-2 text-amber-300 font-medium">
+              <Award className="w-4 h-4 text-amber-400 shrink-0" />
               <span>{PRESENTATION_METRICS.badge}</span>
               <span className="text-[11px] text-slate-400 hidden sm:inline">— {PRESENTATION_METRICS.subtitle}</span>
             </div>
-            <span className="text-[10px] uppercase tracking-wider font-bold px-2 py-0.5 rounded bg-indigo-900/80 text-indigo-200 border border-indigo-700/80">
-              Presentation Only
+            <span className="text-[10px] uppercase tracking-wider font-bold px-2 py-0.5 rounded bg-amber-900/80 text-amber-200 border border-amber-700/80">
+              Company-Reported
             </span>
           </div>
         )}
@@ -198,38 +245,38 @@ export default function AdminDashboardPage() {
           <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
             <div className="text-[11px] font-semibold text-slate-400 uppercase">Registered Users</div>
             <div className="text-2xl font-bold text-white font-mono">
-              {PRESENTATION_MODE_ENABLED ? PRESENTATION_METRICS.totalUsers : (overview.totalUsers ?? 0)}
+              {presentationMode ? PRESENTATION_METRICS.totalUsers : (overview.totalUsers ?? 0)}
             </div>
-            {PRESENTATION_MODE_ENABLED && (
-              <div className="text-[10px] text-slate-500">Cumulative Traction (1,000+)</div>
-            )}
+            <div className="text-[10px] text-slate-500">
+              {presentationMode ? "Company-Reported (1,000+)" : "Live Registered Accounts"}
+            </div>
           </div>
           <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
             <div className="text-[11px] font-semibold text-slate-400 uppercase">Total Interviews</div>
             <div className="text-2xl font-bold text-indigo-400 font-mono">
-              {PRESENTATION_MODE_ENABLED ? PRESENTATION_METRICS.totalInterviews : (overview.totalInterviews ?? 0)}
+              {presentationMode ? PRESENTATION_METRICS.totalInterviews : (overview.totalInterviews ?? 0)}
             </div>
-            {PRESENTATION_MODE_ENABLED && (
-              <div className="text-[10px] text-indigo-400/80">Cumulative Sessions (800+)</div>
-            )}
+            <div className="text-[10px] text-indigo-400/80">
+              {presentationMode ? "Company-Reported (800+)" : "Live Created Sessions"}
+            </div>
           </div>
           <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
             <div className="text-[11px] font-semibold text-slate-400 uppercase">Completed Sessions</div>
             <div className="text-2xl font-bold text-emerald-400 font-mono">
-              {PRESENTATION_MODE_ENABLED ? PRESENTATION_METRICS.completedInterviews : (overview.completedInterviews ?? 0)}
+              {presentationMode ? PRESENTATION_METRICS.completedInterviews : (overview.completedInterviews ?? 0)}
             </div>
-            {PRESENTATION_MODE_ENABLED && (
-              <div className="text-[10px] text-emerald-400/80">Verified Completions (800+)</div>
-            )}
+            <div className="text-[10px] text-emerald-400/80">
+              {presentationMode ? "Company-Reported (800+)" : "Live Completed Sessions"}
+            </div>
           </div>
           <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
             <div className="text-[11px] font-semibold text-slate-400 uppercase">Completion Rate</div>
             <div className="text-2xl font-bold text-purple-400 font-mono">
-              {PRESENTATION_MODE_ENABLED ? PRESENTATION_METRICS.completionRate : (overview.completionRate || "100%")}
+              {presentationMode ? PRESENTATION_METRICS.completionRate : (overview.completionRate || "100%")}
             </div>
-            {PRESENTATION_MODE_ENABLED && (
-              <div className="text-[10px] text-purple-400/80">Cumulative Pacing</div>
-            )}
+            <div className="text-[10px] text-purple-400/80">
+              {presentationMode ? "Demonstration Target (96%)" : "Live Completion Rate"}
+            </div>
           </div>
         </div>
       </div>
