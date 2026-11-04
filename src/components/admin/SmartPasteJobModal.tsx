@@ -1,0 +1,946 @@
+"use client";
+
+import React, { useState, useMemo } from "react";
+import {
+  Sparkles,
+  ClipboardPaste,
+  ArrowRight,
+  CheckCircle2,
+  AlertCircle,
+  Building2,
+  Globe,
+  MapPin,
+  DollarSign,
+  Briefcase,
+  Layers,
+  Clock,
+  ExternalLink,
+  Mail,
+  ShieldCheck,
+  RefreshCw,
+  X,
+  Eye,
+  FileText,
+  AlertTriangle,
+  HelpCircle,
+} from "lucide-react";
+import { parseJobDescription } from "@/lib/services/jobDescriptionParser";
+import { mapParsedJobDescription, MappedJobData } from "@/lib/services/jobFieldMapper";
+import { matchJobCategories } from "@/lib/services/jobCategoryMatcher";
+import { detectDuplicateJob, DuplicateCheckResult } from "@/lib/services/jobDuplicateDetector";
+import { JobSectionConfig, getDefaultEmptySections, syncSectionsToJobData } from "@/lib/data/jobSections";
+import { JobSectionBuilder } from "./JobSectionBuilder";
+import { JobDetailLivePreviewModal } from "./JobDetailLivePreviewModal";
+import { LoadingButton } from "@/components/ui/loading";
+
+export interface SmartPasteJobModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onSuccess: (job: any, message: string) => void;
+  companies: Array<{ id: string; name: string; slug: string; logoUrl?: string | null; websiteUrl?: string | null }>;
+  categories: Array<{ id: string; name: string; slug: string }>;
+  existingJobs?: any[];
+}
+
+const EXAMPLE_JOB_DESCRIPTION = `Job Title: Senior Frontend Engineer
+Company: Veyra Technologies
+Company Website: https://veyrai.world
+Category: Frontend Developer Jobs, Software Engineering Jobs, Remote Jobs
+Work Mode: Remote
+Employment Type: Full-Time
+Experience Level: 3 - 5 Years
+Location: Bengaluru, India / Remote
+Salary: ₹18,00,000 - ₹28,00,000 / year
+Official Application URL: https://veyrai.world/careers/apply
+
+About the Role:
+We are looking for an exceptional Senior Frontend Engineer to build high-performance, real-time voice and visual AI interfaces for our next-generation developer platform.
+
+Key Responsibilities:
+- Build and maintain responsive Next.js applications and WebGL avatars.
+- Collaborate with backend engineers to integrate WebSockets and WebRTC audio streams.
+- Optimize web application performance, core web vitals, and client-side caching.
+- Architect reusable component libraries and ensure high code standards.
+
+Required Qualifications & Eligibility:
+- B.Tech/B.E in Computer Science or equivalent technical field.
+- 3+ years of professional production experience with React and TypeScript.
+- Strong proficiency in CSS3, TailwindCSS, state management, and modern browser APIs.
+
+Required Technical Skills & Tools:
+- React
+- Next.js
+- TypeScript
+- TailwindCSS
+- WebSockets
+- GraphQL
+- Jest / Playwright
+
+Preferred Qualifications:
+- Prior experience with real-time audio, Web Audio API, or WebRTC.
+- Experience building AI-assisted developer tools or IDE extensions.
+
+Benefits & Perks:
+- Competitive compensation with equity options.
+- 100% remote work flexibility.
+- Comprehensive health insurance for employees and dependents.
+- Annual learning, conference, and home-office equipment stipend.
+
+Internship Duration / Note:
+Permanent full-time role with immediate joining.`;
+
+export function SmartPasteJobModal({
+  isOpen,
+  onClose,
+  onSuccess,
+  companies = [],
+  categories = [],
+  existingJobs = [],
+}: SmartPasteJobModalProps) {
+  // Step: "PASTE" (Paste Input) vs "REVIEW" (Form Review & Edit)
+  const [step, setStep] = useState<"PASTE" | "REVIEW">("PASTE");
+  const [rawText, setRawText] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [showPreview, setShowPreview] = useState(false);
+
+  // Review Form States
+  const [mappedData, setMappedData] = useState<MappedJobData | null>(null);
+  const [duplicateWarning, setDuplicateWarning] = useState<DuplicateCheckResult | null>(null);
+
+  // Editable Form fields
+  const [form, setForm] = useState({
+    title: "",
+    companyId: "",
+    newCompanyName: "",
+    websiteUrl: "",
+    location: "Bengaluru, India",
+    workMode: "HYBRID" as "ONSITE" | "REMOTE" | "HYBRID",
+    employmentType: "FULL_TIME" as "FULL_TIME" | "PART_TIME" | "CONTRACT" | "INTERNSHIP",
+    experienceLevel: "FRESHER" as "FRESHER" | "ZERO_TO_ONE" | "ONE_TO_THREE" | "THREE_TO_FIVE" | "FIVE_PLUS",
+    salaryRange: "",
+    applicationType: "EXTERNAL" as "EXTERNAL" | "EMAIL" | "REFERRAL_ONLY",
+    applicationUrl: "",
+    applicationEmail: "",
+    aboutRole: "",
+    hasReferral: false,
+    referralNote: "",
+    logoBackground: "LIGHT" as "LIGHT" | "DARK" | "TRANSPARENT",
+  });
+
+  const [categoryIds, setCategoryIds] = useState<string[]>([]);
+  const [sections, setSections] = useState<JobSectionConfig[]>(() => getDefaultEmptySections());
+
+  // Statistics on text
+  const charCount = rawText.length;
+  const wordCount = rawText.trim() ? rawText.trim().split(/\s+/).length : 0;
+
+  if (!isOpen) return null;
+
+  // Handle Parse Trigger (Deterministic Zero-AI execution)
+  const handleParse = () => {
+    if (!rawText.trim()) {
+      setFormError("Please paste a job description first.");
+      return;
+    }
+    setFormError(null);
+
+    // 1. Deterministic Text Parsing
+    const parsed = parseJobDescription(rawText);
+
+    // 2. Deterministic Field Mapping
+    const mapped = mapParsedJobDescription(parsed);
+    setMappedData(mapped);
+
+    // 3. Match Company against existing database records
+    let matchedCompanyId = "";
+    let matchedNewCompanyName = mapped.companyName;
+    let matchedWebsiteUrl = mapped.websiteUrl;
+    let matchedLogoBg: "LIGHT" | "DARK" | "TRANSPARENT" = "LIGHT";
+
+    if (mapped.companyName) {
+      const existing = companies.find(
+        (c) => c.name.toLowerCase().trim() === mapped.companyName.toLowerCase().trim()
+      );
+      if (existing) {
+        matchedCompanyId = existing.id;
+        matchedNewCompanyName = "";
+        if (existing.websiteUrl) matchedWebsiteUrl = existing.websiteUrl;
+      }
+    }
+
+    // 4. Intelligent Deterministic Category Detection
+    const categoryResult = matchJobCategories(
+      parsed.metadata.category,
+      rawText,
+      categories
+    );
+
+    // 5. Duplicate Job Detection Check
+    const dupResult = detectDuplicateJob(
+      {
+        title: mapped.title,
+        companyId: matchedCompanyId || undefined,
+        companyName: mapped.companyName || undefined,
+        applicationUrl: mapped.applicationUrl || undefined,
+      },
+      existingJobs
+    );
+    setDuplicateWarning(dupResult.isDuplicate ? dupResult : null);
+
+    // Populate Editable Form
+    setForm({
+      title: mapped.title,
+      companyId: matchedCompanyId,
+      newCompanyName: matchedNewCompanyName,
+      websiteUrl: matchedWebsiteUrl,
+      location: mapped.location || "Bengaluru, India",
+      workMode: mapped.workMode,
+      employmentType: mapped.employmentType,
+      experienceLevel: mapped.experienceLevel,
+      salaryRange: mapped.salaryRange,
+      applicationType: mapped.applicationType,
+      applicationUrl: mapped.applicationUrl,
+      applicationEmail: mapped.applicationEmail,
+      aboutRole: mapped.aboutRole,
+      hasReferral: mapped.hasReferral,
+      referralNote: mapped.referralNote,
+      logoBackground: matchedLogoBg,
+    });
+
+    setCategoryIds(categoryResult.matchedCategoryIds);
+    setSections(mapped.sections);
+
+    // Advance to Review screen
+    setStep("REVIEW");
+  };
+
+  // Toggle Category selection
+  const handleToggleCategory = (catId: string) => {
+    setCategoryIds((prev) => {
+      if (prev.includes(catId)) {
+        return prev.filter((id) => id !== catId);
+      } else {
+        return [...prev, catId];
+      }
+    });
+  };
+
+  // Submit and Publish Job
+  const handlePublish = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+
+    if (!form.title.trim()) {
+      setFormError("Job title is required.");
+      return;
+    }
+
+    if (!form.companyId && !form.newCompanyName.trim()) {
+      setFormError("Please select an existing company or enter a new company name.");
+      return;
+    }
+
+    if (categoryIds.length === 0) {
+      setFormError("Please select at least one category.");
+      return;
+    }
+
+    if (!form.aboutRole.trim()) {
+      setFormError("About the Role / Job Description is required.");
+      return;
+    }
+
+    if (form.applicationType === "EXTERNAL" && !form.applicationUrl.trim()) {
+      setFormError("Official application URL is required for external career portal mode.");
+      return;
+    }
+
+    if (form.applicationType === "EMAIL" && !form.applicationEmail.trim()) {
+      setFormError("Application email address is required for direct email mode.");
+      return;
+    }
+
+    setSubmitting(true);
+
+    try {
+      let finalCompanyId = form.companyId;
+
+      // Create new company record if typed
+      if (form.newCompanyName.trim() && !form.companyId) {
+        const compRes = await fetch("/api/admin/jobs/metadata", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: form.newCompanyName.trim(),
+            websiteUrl: form.websiteUrl || undefined,
+            logoBackground: form.logoBackground,
+          }),
+        });
+        const compData = await compRes.json();
+        if (!compRes.ok) throw new Error(compData.error || "Failed to create company");
+        finalCompanyId = compData.company.id;
+      }
+
+      const synced = syncSectionsToJobData(sections);
+
+      const payload = {
+        title: form.title.trim(),
+        companyId: finalCompanyId,
+        categoryId: categoryIds[0],
+        categoryIds: categoryIds,
+        location: form.location.trim(),
+        workMode: form.workMode,
+        employmentType: form.employmentType,
+        experienceLevel: form.experienceLevel,
+        salaryRange: form.salaryRange.trim() || undefined,
+        applicationType: form.applicationType,
+        applicationUrl: form.applicationType === "EXTERNAL" ? form.applicationUrl.trim() : undefined,
+        applicationEmail: form.applicationType === "EMAIL" ? form.applicationEmail.trim() : undefined,
+        aboutRole: form.aboutRole.trim(),
+        customSections: sections,
+        responsibilities: JSON.parse(synced.responsibilities),
+        requiredQualifications: JSON.parse(synced.requiredQualifications),
+        preferredQualifications: JSON.parse(synced.preferredQualifications),
+        requiredSkills: JSON.parse(synced.requiredSkills),
+        benefits: JSON.parse(synced.benefits),
+        hasReferral: form.applicationType === "REFERRAL_ONLY" ? true : form.hasReferral,
+        referralNote: form.referralNote?.trim() || null,
+        status: "PUBLISHED",
+        logoBackground: form.logoBackground,
+      };
+
+      const res = await fetch("/api/admin/jobs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to publish job");
+
+      onSuccess(data.job, `Smart-Pasted job "${form.title}" published successfully!`);
+      onClose();
+    } catch (err: any) {
+      setFormError(err.message || "Failed to publish job.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const selectedCompany = companies.find((c) => c.id === form.companyId);
+
+  // Field extraction counts for confidence summary
+  const extractionStats = useMemo(() => {
+    if (!mappedData?.fieldStatuses) return { success: 0, review: 0, missing: 0 };
+    let success = 0;
+    let review = 0;
+    let missing = 0;
+    Object.values(mappedData.fieldStatuses).forEach((s) => {
+      if (s.status === "SUCCESS") success++;
+      else if (s.status === "NEEDS_REVIEW") review++;
+      else missing++;
+    });
+    return { success, review, missing };
+  }, [mappedData]);
+
+  return (
+    <div className="fixed inset-0 z-[100] overflow-y-auto bg-black/90 backdrop-blur-md flex justify-center p-3 sm:p-6 pt-16 sm:pt-20 pb-12">
+      <div className="max-w-4xl w-full my-auto max-h-[calc(100vh-6rem)] bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+        {/* Sticky Header */}
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-800 bg-slate-900 shrink-0">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-indigo-500/20 to-violet-500/20 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
+              <ClipboardPaste className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+                <span>Create an Opportunity in Seconds</span>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-indigo-950 border border-indigo-800 text-indigo-300">
+                  Zero AI • Deterministic
+                </span>
+              </h3>
+              <p className="text-xs text-slate-400">
+                Paste the complete job description once. Veyrai will automatically organize the information into the correct fields.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {step === "REVIEW" && (
+              <button
+                type="button"
+                onClick={() => setStep("PASTE")}
+                className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition"
+              >
+                Back to Raw Text
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-slate-400 hover:text-white transition text-lg font-bold"
+            >
+              &times;
+            </button>
+          </div>
+        </div>
+
+        {/* Error Alert */}
+        {formError && (
+          <div className="mx-6 mt-4 p-3.5 rounded-2xl bg-rose-950/80 border border-rose-800 text-rose-300 text-xs flex items-center gap-2.5 shrink-0">
+            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+            <span>{formError}</span>
+          </div>
+        )}
+
+        {/* STEP 1: PASTE INPUT SCREEN */}
+        {step === "PASTE" && (
+          <div className="p-6 overflow-y-auto space-y-5 flex-1 text-xs">
+            {/* Zero AI / Privacy Assurance Pill */}
+            <div className="p-3 rounded-2xl bg-indigo-950/40 border border-indigo-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-indigo-300">
+              <div className="flex items-center gap-2 text-xs">
+                <ShieldCheck className="w-4 h-4 text-indigo-400 shrink-0" />
+                <span className="font-semibold">100% Local &amp; Deterministic</span>
+                <span className="text-indigo-400/80 hidden sm:inline">•</span>
+                <span className="text-slate-400 text-[11px]">
+                  Zero AI inference calls, zero tokens, zero credit consumption. Runs locally in your browser.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRawText(EXAMPLE_JOB_DESCRIPTION)}
+                className="text-xs text-indigo-400 hover:text-indigo-300 font-semibold underline underline-offset-2 shrink-0 text-left sm:text-right"
+              >
+                Load Example Template
+              </button>
+            </div>
+
+            {/* Paste Text Area */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="text-slate-200 font-bold text-xs flex items-center gap-2">
+                  <span>Paste Job Description</span>
+                  <span className="text-slate-400 font-normal text-[11px]">
+                    (Supports numbered 1-16, Markdown, key-values, or raw career page text)
+                  </span>
+                </label>
+                <div className="flex items-center gap-3 text-[11px] text-slate-400 font-mono">
+                  <span>{wordCount} words</span>
+                  <span>•</span>
+                  <span>{charCount} characters</span>
+                  {rawText && (
+                    <button
+                      type="button"
+                      onClick={() => setRawText("")}
+                      className="text-rose-400 hover:text-rose-300 font-medium ml-1"
+                    >
+                      Clear Text
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <textarea
+                rows={16}
+                value={rawText}
+                onChange={(e) => setRawText(e.target.value)}
+                placeholder={`Paste full job posting here. Supported variations:
+1. Job Title: Software Engineer Intern
+2. Company: Acme Technologies
+3. Company Website: https://acme.com
+4. Category: Internships, Software Engineering Jobs
+5. Work Mode: Hybrid / Remote
+6. Experience Level: Fresher / 2025-2026
+7. Location: Bengaluru, India
+8. Salary: ₹40,000 / month
+9. Application Link: https://acme.com/careers/sde
+10. About the Role: ...
+11. Key Responsibilities:
+  - Develop user-facing features...
+12. Qualifications: ...
+13. Technical Skills: React, Python, SQL...
+14. Benefits: ...`}
+                className="w-full bg-slate-950 border border-slate-700 rounded-2xl p-4 text-slate-200 font-mono text-xs focus:border-indigo-500 focus:outline-none leading-relaxed transition-colors resize-y"
+              />
+            </div>
+
+            {/* Action Bar */}
+            <div className="pt-2 flex items-center justify-between border-t border-slate-800">
+              <span className="text-[11px] text-slate-500">
+                Next: You will review and edit every single extracted field before anything is published.
+              </span>
+
+              <button
+                type="button"
+                onClick={handleParse}
+                disabled={!rawText.trim()}
+                className="px-6 py-3 rounded-2xl bg-gradient-to-r from-indigo-600 via-indigo-500 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white font-bold text-xs shadow-lg shadow-indigo-600/30 transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50"
+              >
+                <Sparkles className="w-4 h-4 text-amber-300" />
+                <span>Parse Opportunity</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* STEP 2: REVIEW & EDIT SCREEN */}
+        {step === "REVIEW" && (
+          <form onSubmit={handlePublish} className="flex-1 flex flex-col overflow-hidden">
+            {/* Confidence & Duplicate Banner */}
+            <div className="px-6 py-3 bg-slate-950/70 border-b border-slate-800 shrink-0 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div className="flex items-center gap-2">
+                  <span className="font-bold text-slate-300">Extraction Summary:</span>
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-medium text-[11px]">
+                    ✓ {extractionStats.success} Extracted
+                  </span>
+                  {extractionStats.review > 0 && (
+                    <span className="px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/20 font-medium text-[11px]">
+                      ⚠ {extractionStats.review} Review Recommended
+                    </span>
+                  )}
+                  {extractionStats.missing > 0 && (
+                    <span className="px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700 font-medium text-[11px]">
+                      {extractionStats.missing} Not Provided
+                    </span>
+                  )}
+                </div>
+
+                <div className="text-[11px] text-slate-400">
+                  All fields remain 100% editable. Review and customize before publishing.
+                </div>
+              </div>
+
+              {/* Duplicate Job Alert */}
+              {duplicateWarning?.isDuplicate && (
+                <div className="p-3 rounded-xl bg-amber-950/40 border border-amber-600/40 text-amber-200 text-xs flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                    <span>{duplicateWarning.message}</span>
+                  </div>
+                  {duplicateWarning.matchedJob && (
+                    <a
+                      href={`/jobs/${duplicateWarning.matchedJob.slug}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-amber-400 hover:text-white underline font-semibold flex items-center gap-1 shrink-0"
+                    >
+                      <span>View Existing</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Scrollable Form Body */}
+            <div className="p-6 overflow-y-auto space-y-5 flex-1 text-xs">
+              {/* Row 1: Title & Company */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="text-slate-300 font-semibold flex items-center justify-between">
+                    <span>Job Title *</span>
+                    {mappedData?.fieldStatuses?.title && (
+                      <span className={`text-[10px] font-mono ${
+                        mappedData.fieldStatuses.title.status === "SUCCESS" ? "text-emerald-400" : "text-amber-400"
+                      }`}>
+                        {mappedData.fieldStatuses.title.status}
+                      </span>
+                    )}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={form.title}
+                    onChange={(e) => setForm({ ...form, title: e.target.value })}
+                    placeholder="e.g. Senior Frontend Engineer"
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white text-xs focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-slate-300 font-semibold flex items-center justify-between">
+                    <span>Company *</span>
+                    <span className="text-[10px] text-slate-500">Pick existing or type new</span>
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <select
+                      value={form.companyId}
+                      onChange={(e) => setForm({ ...form, companyId: e.target.value, newCompanyName: "" })}
+                      className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white text-xs"
+                    >
+                      <option value="">Select Existing...</option>
+                      {companies.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      placeholder="Or enter new company..."
+                      value={form.newCompanyName}
+                      onChange={(e) => setForm({ ...form, newCompanyName: e.target.value, companyId: "" })}
+                      className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white text-xs"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Row 2: Website URL & Location */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="text-slate-300 font-semibold flex items-center gap-1.5">
+                    <Globe className="w-3.5 h-3.5 text-slate-400" />
+                    <span>Company Website URL</span>
+                  </label>
+                  <input
+                    type="url"
+                    value={form.websiteUrl}
+                    onChange={(e) => setForm({ ...form, websiteUrl: e.target.value })}
+                    placeholder="https://company.com"
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white text-xs focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-slate-300 font-semibold flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 text-slate-400" />
+                    <span>Location *</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={form.location}
+                    onChange={(e) => setForm({ ...form, location: e.target.value })}
+                    placeholder="e.g. Bengaluru, India / Remote"
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white text-xs focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* Row 3: Work Mode, Employment Type, Experience Level */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="space-y-1.5">
+                  <label className="text-slate-300 font-semibold">Work Mode *</label>
+                  <select
+                    value={form.workMode}
+                    onChange={(e) => setForm({ ...form, workMode: e.target.value as any })}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white text-xs"
+                  >
+                    <option value="ONSITE">On-Site</option>
+                    <option value="REMOTE">Remote</option>
+                    <option value="HYBRID">Hybrid</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-slate-300 font-semibold">Employment Type *</label>
+                  <select
+                    value={form.employmentType}
+                    onChange={(e) => setForm({ ...form, employmentType: e.target.value as any })}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white text-xs"
+                  >
+                    <option value="FULL_TIME">Full-Time</option>
+                    <option value="INTERNSHIP">Internship</option>
+                    <option value="PART_TIME">Part-Time</option>
+                    <option value="CONTRACT">Contract</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-slate-300 font-semibold">Experience Level *</label>
+                  <select
+                    value={form.experienceLevel}
+                    onChange={(e) => setForm({ ...form, experienceLevel: e.target.value as any })}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white text-xs"
+                  >
+                    <option value="FRESHER">Fresher / 2025-2026</option>
+                    <option value="ZERO_TO_ONE">0 – 1 Years</option>
+                    <option value="ONE_TO_THREE">1 – 3 Years</option>
+                    <option value="THREE_TO_FIVE">3 – 5 Years</option>
+                    <option value="FIVE_PLUS">5+ Years</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Multi-Category Selector */}
+              <div className="p-3.5 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-slate-200 font-bold text-xs flex items-center gap-1.5">
+                    <Layers className="w-3.5 h-3.5 text-indigo-400" />
+                    <span>Categories *</span>
+                    <span className="text-[11px] text-slate-400 font-normal">
+                      (Auto-matched {categoryIds.length} categories from job content)
+                    </span>
+                  </label>
+                  <span className="text-[10px] text-slate-400 font-mono">
+                    {categoryIds.length} selected
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {categories.map((c) => {
+                    const isSelected = categoryIds.includes(c.id);
+                    return (
+                      <button
+                        type="button"
+                        key={c.id}
+                        onClick={() => handleToggleCategory(c.id)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all ${
+                          isSelected
+                            ? "bg-indigo-600 text-white border-indigo-500 shadow-sm"
+                            : "bg-slate-900 text-slate-300 border-slate-700 hover:border-slate-500"
+                        }`}
+                      >
+                        {isSelected && <span className="mr-1">✓</span>}
+                        <span>{c.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Row 4: Salary & Logo Background */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="text-slate-300 font-semibold flex items-center justify-between">
+                    <span className="flex items-center gap-1.5">
+                      <DollarSign className="w-3.5 h-3.5 text-slate-400" />
+                      <span>Salary / Stipend</span>
+                    </span>
+                    <span className="text-[10px] text-slate-500 font-mono">Verbatim Extracted</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={form.salaryRange}
+                    onChange={(e) => setForm({ ...form, salaryRange: e.target.value })}
+                    placeholder="e.g. ₹12,00,000 - ₹18,00,000 / year or ₹30,000 / month"
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white text-xs focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+
+                {/* Logo Background Contrast Toggle */}
+                <div className="space-y-1.5">
+                  <label className="text-slate-300 font-semibold">Logo Background Contrast</label>
+                  <div className="grid grid-cols-3 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setForm({ ...form, logoBackground: "LIGHT" })}
+                      className={`px-2.5 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                        form.logoBackground === "LIGHT"
+                          ? "bg-white text-slate-900 border-white shadow-md ring-2 ring-indigo-500/50"
+                          : "bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-700"
+                      }`}
+                    >
+                      <span className="w-2 h-2 rounded-full bg-white border border-slate-400" />
+                      <span>White</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setForm({ ...form, logoBackground: "DARK" })}
+                      className={`px-2.5 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                        form.logoBackground === "DARK"
+                          ? "bg-slate-950 text-white border-indigo-500 shadow-md ring-2 ring-indigo-500/50"
+                          : "bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-700"
+                      }`}
+                    >
+                      <span className="w-2 h-2 rounded-full bg-black border border-slate-600" />
+                      <span>Dark</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setForm({ ...form, logoBackground: "TRANSPARENT" })}
+                      className={`px-2.5 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                        form.logoBackground === "TRANSPARENT"
+                          ? "bg-indigo-950/60 text-indigo-300 border-indigo-500 shadow-md ring-2 ring-indigo-500/50"
+                          : "bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-700"
+                      }`}
+                    >
+                      <span className="w-2 h-2 rounded-full bg-transparent border border-dashed border-slate-400" />
+                      <span>Glass</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Row 5: Application Mode & Destination */}
+              <div className="p-4 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-3">
+                <div className="flex items-center justify-between">
+                  <label className="text-slate-200 font-bold text-xs">Application Method</label>
+                  <span className="text-[10px] text-slate-400">
+                    Determined from parsed link/email
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setForm({ ...form, applicationType: "EXTERNAL" })}
+                    className={`px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                      form.applicationType === "EXTERNAL"
+                        ? "bg-indigo-600 text-white border-indigo-500 shadow-md"
+                        : "bg-slate-900 text-slate-300 border-slate-700 hover:border-slate-600"
+                    }`}
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Career Portal URL</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setForm({ ...form, applicationType: "EMAIL" })}
+                    className={`px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                      form.applicationType === "EMAIL"
+                        ? "bg-emerald-600 text-white border-emerald-500 shadow-md"
+                        : "bg-slate-900 text-slate-300 border-slate-700 hover:border-slate-600"
+                    }`}
+                  >
+                    <Mail className="w-3.5 h-3.5" />
+                    <span>Direct Email Application</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setForm({ ...form, applicationType: "REFERRAL_ONLY", hasReferral: true })}
+                    className={`px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                      form.applicationType === "REFERRAL_ONLY"
+                        ? "bg-amber-500 text-slate-950 font-black border-amber-400 shadow-md"
+                        : "bg-slate-900 text-slate-300 border-slate-700 hover:border-slate-600"
+                    }`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Exclusive Referral Only</span>
+                  </button>
+                </div>
+
+                {form.applicationType === "EXTERNAL" && (
+                  <div className="space-y-1 pt-1">
+                    <label className="text-slate-300 text-xs font-medium">Official Application Link *</label>
+                    <input
+                      type="url"
+                      required
+                      value={form.applicationUrl}
+                      onChange={(e) => setForm({ ...form, applicationUrl: e.target.value })}
+                      placeholder="https://company.com/careers/job-123"
+                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-white text-xs focus:border-indigo-500 focus:outline-none"
+                    />
+                  </div>
+                )}
+
+                {form.applicationType === "EMAIL" && (
+                  <div className="space-y-1 pt-1">
+                    <label className="text-slate-300 text-xs font-medium">Hiring / Application Email *</label>
+                    <input
+                      type="email"
+                      required
+                      value={form.applicationEmail}
+                      onChange={(e) => setForm({ ...form, applicationEmail: e.target.value })}
+                      placeholder="careers@company.com"
+                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-white text-xs focus:border-indigo-500 focus:outline-none"
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* Row 6: About the Role */}
+              <div className="space-y-1.5">
+                <label className="text-slate-300 font-semibold flex items-center justify-between">
+                  <span>About the Role / Overview *</span>
+                  <span className="text-[10px] text-slate-500 font-mono">Preserved verbatim</span>
+                </label>
+                <textarea
+                  rows={4}
+                  required
+                  value={form.aboutRole}
+                  onChange={(e) => setForm({ ...form, aboutRole: e.target.value })}
+                  placeholder="Overview of the opportunity..."
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl p-3.5 text-white text-xs focus:border-indigo-500 focus:outline-none leading-relaxed"
+                />
+              </div>
+
+              {/* Row 7: Dynamic Sections Builder (Responsibilities, Qualifications, Skills, Custom) */}
+              <div className="space-y-2 pt-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-slate-200 font-bold text-xs flex items-center gap-2">
+                    <FileText className="w-3.5 h-3.5 text-indigo-400" />
+                    <span>Dynamic Job Sections &amp; Custom Modules</span>
+                  </label>
+                  <span className="text-[11px] text-slate-400">
+                    {sections.length} sections organized from description
+                  </span>
+                </div>
+
+                <JobSectionBuilder
+                  sections={sections}
+                  onChange={setSections}
+                />
+              </div>
+            </div>
+
+            {/* Sticky Action Footer */}
+            <div className="px-6 py-4 border-t border-slate-800 bg-slate-900 shrink-0 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowPreview(true)}
+                  className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-white/10 text-xs font-semibold flex items-center gap-1.5 transition"
+                >
+                  <Eye className="w-3.5 h-3.5 text-slate-400" />
+                  <span>Live Preview</span>
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setStep("PASTE")}
+                  className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition"
+                >
+                  Edit Paste Text
+                </button>
+
+                <LoadingButton
+                  type="submit"
+                  isLoading={submitting}
+                  loadingText="Publishing..."
+                  variant="primary"
+                  className="px-6 py-2.5 rounded-xl text-xs font-bold shadow-lg shadow-indigo-600/30"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>Publish Opportunity</span>
+                </LoadingButton>
+              </div>
+            </div>
+          </form>
+        )}
+      </div>
+
+      {/* Live Preview Modal */}
+      {showPreview && (
+        <JobDetailLivePreviewModal
+          isOpen={true}
+          onClose={() => setShowPreview(false)}
+          jobData={{
+            title: form.title,
+            companyName: selectedCompany?.name || form.newCompanyName || "Company",
+            location: form.location,
+            workMode: form.workMode,
+            employmentType: form.employmentType,
+            experienceLevel: form.experienceLevel,
+            salaryRange: form.salaryRange,
+            aboutRole: form.aboutRole,
+            hasReferral: form.hasReferral,
+            referralNote: form.referralNote,
+            applicationType: form.applicationType,
+            applicationUrl: form.applicationUrl,
+            applicationEmail: form.applicationEmail,
+            sections: sections,
+          }}
+        />
+      )}
+    </div>
+  );
+}

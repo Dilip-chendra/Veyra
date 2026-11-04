@@ -56,6 +56,7 @@ import { EditJobModal } from "@/components/admin/EditJobModal";
 import { ReferralPassRequestsTab } from "@/components/admin/ReferralPassRequestsTab";
 import { JobIndexingTab } from "@/components/admin/JobIndexingTab";
 import { FoundersLaunchOfferAdminTab } from "@/components/admin/FoundersLaunchOfferAdminTab";
+import { SmartPasteJobModal } from "@/components/admin/SmartPasteJobModal";
 import { LoadingButton, useToast } from "@/components/ui/loading";
 
 interface JobItem {
@@ -206,6 +207,7 @@ export default function FounderJobsDashboard() {
   const [totalJobsCount, setTotalJobsCount] = useState(0);
 
   // Modals
+  const [showSmartPasteModal, setShowSmartPasteModal] = useState(false);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editingJob, setEditingJob] = useState<JobItem | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
@@ -1074,11 +1076,19 @@ export default function FounderJobsDashboard() {
           </Link>
 
           <button
-            onClick={() => setShowCreateModal(true)}
-            className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-lg shadow-indigo-600/25 transition"
+            onClick={() => setShowSmartPasteModal(true)}
+            className="flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 via-indigo-500 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white text-xs font-black shadow-lg shadow-indigo-600/30 hover:scale-[1.02] active:scale-[0.98] transition cursor-pointer"
           >
-            <PlusCircle className="w-4 h-4" />
-            <span>Post New Job</span>
+            <Sparkles className="w-4 h-4 text-amber-300" />
+            <span>+ Smart Paste Job</span>
+          </button>
+
+          <button
+            onClick={() => setShowCreateModal(true)}
+            className="flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-white/10 text-xs font-bold transition cursor-pointer"
+          >
+            <PlusCircle className="w-4 h-4 text-slate-400" />
+            <span>+ Create Job Manually</span>
           </button>
         </div>
       </div>
@@ -2814,6 +2824,21 @@ export default function FounderJobsDashboard() {
           </div>
         </div>
       )}
+
+      {/* SMART PASTE JOB MODAL */}
+      <SmartPasteJobModal
+        isOpen={showSmartPasteModal}
+        onClose={() => setShowSmartPasteModal(false)}
+        onSuccess={(newJob, message) => {
+          setActionSuccess(message);
+          loadJobs();
+          loadOverviewAndMeta();
+          setTimeout(() => setActionSuccess(null), 4000);
+        }}
+        companies={companies}
+        categories={categories}
+        existingJobs={jobs}
+      />
 
       {/* EDIT JOB MODAL */}
       <EditJobModal
