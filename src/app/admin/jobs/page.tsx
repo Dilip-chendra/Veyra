@@ -2826,34 +2826,40 @@ export default function FounderJobsDashboard() {
       )}
 
       {/* SMART PASTE JOB MODAL */}
-      <SmartPasteJobModal
-        isOpen={showSmartPasteModal}
-        onClose={() => setShowSmartPasteModal(false)}
-        onSuccess={(newJob, message) => {
-          setActionSuccess(message);
-          loadJobs();
-          loadOverviewAndMeta();
-          setTimeout(() => setActionSuccess(null), 4000);
-        }}
-        companies={companies}
-        categories={categories}
-        existingJobs={jobs}
-      />
+      {showSmartPasteModal && (
+        <SmartPasteJobModal
+          isOpen={showSmartPasteModal}
+          onClose={() => setShowSmartPasteModal(false)}
+          onSuccess={(newJob, message) => {
+            setShowSmartPasteModal(false);
+            setActionSuccess(message);
+            loadJobs();
+            loadOverviewAndMeta();
+            setTimeout(() => setActionSuccess(null), 4000);
+          }}
+          companies={companies}
+          categories={categories}
+          existingJobs={jobs}
+        />
+      )}
 
       {/* EDIT JOB MODAL */}
-      <EditJobModal
-        job={editingJob}
-        isOpen={Boolean(editingJob)}
-        onClose={() => setEditingJob(null)}
-        onSuccess={(updatedJob, message) => {
-          setActionSuccess(message);
-          loadJobs();
-          loadOverviewAndMeta();
-          setTimeout(() => setActionSuccess(null), 3500);
-        }}
-        companies={companies}
-        categories={categories}
-      />
+      {editingJob && (
+        <EditJobModal
+          job={editingJob}
+          isOpen={Boolean(editingJob)}
+          onClose={() => setEditingJob(null)}
+          onSuccess={(updatedJob, message) => {
+            setEditingJob(null);
+            setActionSuccess(message);
+            loadJobs();
+            loadOverviewAndMeta();
+            setTimeout(() => setActionSuccess(null), 3500);
+          }}
+          companies={companies}
+          categories={categories}
+        />
+      )}
 
       {/* PERMANENT DELETE CONFIRMATION MODAL */}
       {permanentDeleteTarget && (

@@ -53,7 +53,12 @@ function getInitialCategoryIds(j: any): string[] {
   return j?.categoryId ? [j.categoryId] : [];
 }
 
-export function EditJobModal({
+export function EditJobModal(props: EditJobModalProps) {
+  if (!props.isOpen || !props.job) return null;
+  return <EditJobModalContent {...props} job={props.job} />;
+}
+
+function EditJobModalContent({
   job,
   companies,
   categories,
@@ -61,8 +66,6 @@ export function EditJobModal({
   onClose,
   onSuccess,
 }: EditJobModalProps) {
-  if (!isOpen || !job) return null;
-
   const [categoryIds, setCategoryIds] = useState<string[]>(() => getInitialCategoryIds(job));
 
   const [form, setForm] = useState({

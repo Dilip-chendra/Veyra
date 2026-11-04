@@ -89,7 +89,12 @@ Benefits & Perks:
 Internship Duration / Note:
 Permanent full-time role with immediate joining.`;
 
-export function SmartPasteJobModal({
+export function SmartPasteJobModal(props: SmartPasteJobModalProps) {
+  if (!props.isOpen) return null;
+  return <SmartPasteJobModalContent {...props} />;
+}
+
+function SmartPasteJobModalContent({
   isOpen,
   onClose,
   onSuccess,
@@ -135,7 +140,19 @@ export function SmartPasteJobModal({
   const charCount = rawText.length;
   const wordCount = rawText.trim() ? rawText.trim().split(/\s+/).length : 0;
 
-  if (!isOpen) return null;
+  // Field extraction counts for confidence summary
+  const extractionStats = useMemo(() => {
+    if (!mappedData?.fieldStatuses) return { success: 0, review: 0, missing: 0 };
+    let success = 0;
+    let review = 0;
+    let missing = 0;
+    Object.values(mappedData.fieldStatuses).forEach((s) => {
+      if (s.status === "SUCCESS") success++;
+      else if (s.status === "NEEDS_REVIEW") review++;
+      else missing++;
+    });
+    return { success, review, missing };
+  }, [mappedData]);
 
   // Handle Parse Trigger (Deterministic Zero-AI execution)
   const handleParse = () => {
@@ -329,20 +346,6 @@ export function SmartPasteJobModal({
   };
 
   const selectedCompany = companies.find((c) => c.id === form.companyId);
-
-  // Field extraction counts for confidence summary
-  const extractionStats = useMemo(() => {
-    if (!mappedData?.fieldStatuses) return { success: 0, review: 0, missing: 0 };
-    let success = 0;
-    let review = 0;
-    let missing = 0;
-    Object.values(mappedData.fieldStatuses).forEach((s) => {
-      if (s.status === "SUCCESS") success++;
-      else if (s.status === "NEEDS_REVIEW") review++;
-      else missing++;
-    });
-    return { success, review, missing };
-  }, [mappedData]);
 
   return (
     <div className="fixed inset-0 z-[100] overflow-y-auto bg-black/90 backdrop-blur-md flex justify-center p-3 sm:p-6 pt-16 sm:pt-20 pb-12">
