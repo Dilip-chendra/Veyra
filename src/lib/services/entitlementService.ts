@@ -151,6 +151,7 @@ export class DeviceTrialLimitError extends Error {
 }
 
 export type InterviewAccessStatusCode =
+  | "FOUNDER_UNLIMITED"
   | "FREE_TRIAL_AVAILABLE"
   | "FREE_TRIAL_EXHAUSTED"
   | "DEVICE_TRIAL_ALREADY_USED"
@@ -164,7 +165,7 @@ export type InterviewAccessStatusCode =
 export interface InterviewAccessStatus {
   statusCode: InterviewAccessStatusCode;
   canStartInterview: boolean;
-  accessType: "FREE" | "PURCHASE" | "SUBSCRIPTION" | "RESUME" | "NONE";
+  accessType: "FOUNDER_UNLIMITED" | "FREE" | "PURCHASE" | "SUBSCRIPTION" | "RESUME" | "NONE";
   freeRemaining: number;
   referralRemaining?: number;
   paidRemaining: number;
@@ -177,10 +178,11 @@ export interface InterviewAccessStatus {
   subtext: string;
   supportingText?: string;
   ctaLabel: string;
-  ctaAction: "START_FREE" | "START_PAID" | "START_SUBSCRIPTION" | "RESUME" | "UNLOCK_INTERVIEW" | "VERIFY" | "DENIED";
+  ctaAction: "START_FOUNDER" | "START_FREE" | "START_PAID" | "START_SUBSCRIPTION" | "RESUME" | "UNLOCK_INTERVIEW" | "VERIFY" | "DENIED";
   isDeviceLimit: boolean;
   deviceTrialAlreadyUsed: boolean;
   deviceTrialMessage?: string;
+  isFounderDemo?: boolean;
   activeSubscription?: {
     plan: string;
     interval: string;
@@ -221,7 +223,7 @@ export interface UserEntitlementsSummary {
   } | null;
   statusCode?: InterviewAccessStatusCode;
   canStartInterview?: boolean;
-  accessType?: "FREE" | "PURCHASE" | "SUBSCRIPTION" | "RESUME" | "NONE";
+  accessType?: "FOUNDER_UNLIMITED" | "FREE" | "PURCHASE" | "SUBSCRIPTION" | "RESUME" | "NONE";
   headline?: string;
   subtext?: string;
   supportingText?: string;
@@ -244,6 +246,17 @@ export class EntitlementService {
   public static async reconcileHistoricalEntitlements(userId: string, tx?: any): Promise<void> {
     const client = tx || db;
     try {
+      // Exemption: Platform founder account demonstrations never consume or invalidate trial status
+      const founderEmail = (process.env.FOUNDER_ADMIN_EMAIL || "dilip.madagari@gmail.com").trim().toLowerCase();
+      const user = await client.user.findUnique({
+        where: { id: userId },
+        select: { email: true },
+      }).catch(() => null);
+
+      if (user?.email && user.email.trim().toLowerCase() === founderEmail) {
+        return;
+      }
+
       const historicalInterview = await client.interview.findFirst({
         where: {
           userId,
@@ -417,8 +430,49 @@ export class EntitlementService {
     // 1. Fetch user trust profile
     const user = await db.user.findUnique({
       where: { id: userId },
-      select: { id: true, trustState: true },
+      select: { id: true, email: true, trustState: true, role: true },
     }).catch(() => null);
+
+    // FOUNDER ACCOUNT EXEMPTION: Unrestricted access for dilip.madagari@gmail.com
+    const founderEmail = (process.env.FOUNDER_ADMIN_EMAIL || "dilip.madagari@gmail.com").trim().toLowerCase();
+    const isFounder = Boolean(user?.email && user.email.trim().toLowerCase() === founderEmail);
+
+    if (isFounder) {
+      const activeInterview = await db.interview.findFirst({
+        where: {
+          userId,
+          status: { in: ["IN_PROGRESS", "SCHEDULED", "READY", "WAITING_FOR_INPUT", "PROCESSING_INPUT"] },
+          createdAt: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) },
+        },
+        orderBy: { createdAt: "desc" },
+        select: { id: true, status: true },
+      }).catch(() => null);
+
+      return {
+        statusCode: "FOUNDER_UNLIMITED",
+        canStartInterview: true,
+        accessType: "FOUNDER_UNLIMITED",
+        freeRemaining: 9999,
+        referralRemaining: 0,
+        paidRemaining: 9999,
+        subscriptionRemaining: 9999,
+        totalRemaining: 9999,
+        freeConsumed: 0,
+        paidConsumed: 0,
+        subscriptionConsumed: 0,
+        headline: "Founder Unlimited Access",
+        subtext: "Platform creator & demonstration privileges active. Unrestricted access to all interview modes with zero credit consumption.",
+        ctaLabel: "Start Demo Interview (Unlimited)",
+        ctaAction: "START_FOUNDER",
+        isDeviceLimit: false,
+        deviceTrialAlreadyUsed: false,
+        activeInterviewId: activeInterview?.id || null,
+        isFounderDemo: true,
+        pricePaise: PRICE_PER_INTERVIEW_PAISE,
+        priceInr: PRICE_PER_INTERVIEW_INR,
+        currency: PAYMENT_CURRENCY,
+      };
+    }
 
     const isRestricted = user?.trustState === "RESTRICTED" || user?.trustState === "SUSPENDED";
     if (isRestricted) {
@@ -859,6 +913,26 @@ export class EntitlementService {
       await ReviewerAccessService.ensureReviewerAccess(userId);
     } catch {}
 
+    // Founder Exemption: Platform creator & demonstration account bypasses all credit checks
+    const founderEmail = (process.env.FOUNDER_ADMIN_EMAIL || "dilip.madagari@gmail.com").trim().toLowerCase();
+    const userAccount = await db.user.findUnique({
+      where: { id: userId },
+      select: { email: true },
+    }).catch(() => null);
+
+    if (userAccount?.email && userAccount.email.trim().toLowerCase() === founderEmail) {
+      return {
+        id: "founder_unlimited_demo_credit",
+        userId,
+        source: "FOUNDER",
+        status: "RESERVED",
+        reservedAt: new Date(),
+        consumedAt: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      };
+    }
+
     // Ensure user initial entitlements and reconcile history OUTSIDE transaction to prevent pool contention
     await this.ensureInitialEntitlements(userId, null, installationId);
 
@@ -984,6 +1058,16 @@ export class EntitlementService {
    * Creates an immutable FreeUsageLedger / InterviewEntitlementEvent record.
    */
   public static async consumeCredit(entitlementId: string, interviewSessionId?: string | null, tx?: any) {
+    if (entitlementId === "founder_unlimited_demo_credit" || entitlementId.startsWith("founder_")) {
+      return {
+        id: entitlementId,
+        status: "CONSUMED",
+        source: "FOUNDER",
+        consumedAt: new Date(),
+        interviewSessionId: interviewSessionId || null,
+      };
+    }
+
     const client = tx || db;
     const data: any = {
       status: "CONSUMED",
@@ -1017,6 +1101,10 @@ export class EntitlementService {
    * Release a reserved credit back to AVAILABLE if interview creation aborts or fails.
    */
   public static async releaseCredit(entitlementId: string, tx?: any) {
+    if (entitlementId === "founder_unlimited_demo_credit" || entitlementId.startsWith("founder_")) {
+      return;
+    }
+
     const client = tx || db;
     const current = await client.interviewEntitlement.findUnique({
       where: { id: entitlementId },

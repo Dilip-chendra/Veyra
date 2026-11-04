@@ -148,7 +148,13 @@ export async function POST(
 
     // On Turn 1: Finalize credit consumption and record device trial usage
     // (Prevents free trial from being burned if candidate exited at the camera/preflight check)
-    if (existingTurns.length === 0) {
+    // Founder account demonstrations are strictly exempt from credit consumption
+    const founderEmail = (process.env.FOUNDER_ADMIN_EMAIL || "dilip.madagari@gmail.com").trim().toLowerCase();
+    const isFounderSession =
+      (session.email && session.email.trim().toLowerCase() === founderEmail) ||
+      Boolean(await db.user.findFirst({ where: { id: session.userId, email: founderEmail } }).catch(() => null));
+
+    if (existingTurns.length === 0 && !isFounderSession) {
       try {
         const { EntitlementService } = await import("@/lib/services/entitlementService");
         const { TrialEligibilityService } = await import("@/lib/services/trialEligibilityService");

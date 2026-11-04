@@ -18,6 +18,7 @@ import {
   Code,
   Layers,
   User,
+  Users,
   MessageSquare,
   PhoneOff,
   Send,
@@ -95,6 +96,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   const [isMicActive, setIsMicActive] = useState<boolean>(true);
   const [isCameraActive, setIsCameraActive] = useState<boolean>(false);
   const [isScreenSharing, setIsScreenSharing] = useState<boolean>(false);
+  const [mobileWorkspaceTab, setMobileWorkspaceTab] = useState<"workspace" | "avatar">("workspace");
   const candidateVideoRef = useRef<HTMLVideoElement>(null);
   const screenVideoRef = useRef<HTMLVideoElement>(null);
 
@@ -687,13 +689,47 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
         </div>
       </header>
 
-      {/* Main Studio Viewport */}
-      <main className="flex-1 relative flex overflow-hidden">
-        {/* Floating Conversational State Indicator (Clear Real-Time Visibility) */}
-        {hasStartedSession && (
-          <div className="absolute top-4 left-1/2 -translate-x-1/2 z-30 pointer-events-none">
+      {/* Dedicated Non-Overlapping Interview Status & Audio Telemetry Bar */}
+      <div className="px-3 sm:px-6 py-2 bg-slate-950/95 border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-2.5 z-10 shrink-0">
+        {/* Left: Active Interviewer Persona Badge & Quick Switch */}
+        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 text-xs">
+            <span className="w-2 h-2 rounded-full bg-emerald-400" />
+            <span className="font-semibold text-slate-200">{currentInterviewerName}</span>
+            <span className="text-slate-500 hidden md:inline">• {currentInterviewerTitle}</span>
+          </div>
+
+          <button
+            type="button"
+            onClick={handlePersonaToggle}
+            className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-950/40 hover:bg-indigo-900/50 border border-indigo-800/50 text-[11px] font-medium text-indigo-300 transition-colors cursor-pointer"
+            title="Switch interviewer persona"
+          >
+            <Users className="w-3 h-3" />
+            <span>Switch Persona</span>
+          </button>
+        </div>
+
+        {/* Center: Dedicated Microphone & Conversational State Indicator (Never hovers over tools or code) */}
+        <div className="flex items-center">
+          {!hasStartedSession ? (
+            <div className="px-3 py-1 rounded-full bg-slate-900 border border-slate-800 text-slate-400 text-xs font-semibold flex items-center gap-2 shadow-sm">
+              <span className="w-2 h-2 rounded-full bg-slate-500" />
+              <span className="font-mono text-[11px] tracking-wide uppercase">Studio Initializing • Click Start When Ready</span>
+            </div>
+          ) : !isMicActive ? (
+            <div className="px-3.5 py-1 rounded-full bg-rose-950/80 border border-rose-800/70 text-rose-300 text-xs font-semibold flex items-center gap-2 shadow-sm">
+              <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
+              <span className="font-mono text-[11px] tracking-wide uppercase">Microphone Muted</span>
+            </div>
+          ) : micPermissionState === "DENIED" ? (
+            <div className="px-3.5 py-1 rounded-full bg-amber-950/80 border border-amber-800/70 text-amber-300 text-xs font-semibold flex items-center gap-2 shadow-sm">
+              <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
+              <span className="font-mono text-[11px] tracking-wide uppercase">Microphone Blocked By Browser</span>
+            </div>
+          ) : (
             <div
-              className={`px-4 py-1.5 rounded-full backdrop-blur-md border shadow-lg flex items-center gap-2.5 text-xs font-semibold transition-all duration-300 ${
+              className={`px-3.5 py-1 rounded-full border shadow-sm flex items-center gap-2 text-xs font-semibold transition-all duration-300 ${
                 pipelineState === "CANDIDATE_SPEAKING"
                   ? "bg-sky-950/80 border-sky-500/60 text-sky-200 shadow-sky-500/20"
                   : pipelineState === "UNDERSTANDING" || pipelineState === "RESPONDING"
@@ -702,11 +738,11 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                   ? "bg-emerald-950/80 border-emerald-500/60 text-emerald-200 shadow-emerald-500/20"
                   : pipelineState === "INTERRUPTED"
                   ? "bg-rose-950/80 border-rose-500/60 text-rose-200 shadow-rose-500/20"
-                  : "bg-slate-900/80 border-slate-700/60 text-slate-300"
+                  : "bg-slate-900/90 border-slate-700/70 text-slate-300"
               }`}
             >
               <span
-                className={`w-2.5 h-2.5 rounded-full ${
+                className={`w-2 h-2 rounded-full ${
                   pipelineState === "CANDIDATE_SPEAKING"
                     ? "bg-sky-400 animate-ping"
                     : pipelineState === "UNDERSTANDING" || pipelineState === "RESPONDING"
@@ -715,7 +751,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                     ? "bg-emerald-400 animate-pulse"
                     : pipelineState === "INTERRUPTED"
                     ? "bg-rose-400"
-                    : "bg-slate-500"
+                    : "bg-emerald-500"
                 }`}
               />
               <span className="font-mono text-[11px] uppercase tracking-wider">
@@ -732,14 +768,31 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                   : "Microphone Active • Ready"}
               </span>
             </div>
-          </div>
-        )}
+          )}
+        </div>
 
+        {/* Right: Environment & Audio Pipeline Health */}
+        <div className="hidden md:flex items-center gap-2 text-[11px] text-slate-400">
+          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-slate-900/80 border border-slate-800 font-mono">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+            <span>Voice & Audio Synced</span>
+          </div>
+          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-slate-900/80 border border-slate-800 font-mono">
+            <span className="text-slate-500">Mode:</span>
+            <span className="text-slate-300 uppercase font-semibold">
+              {activeMode === "avatar" ? "Face-to-Face" : activeMode === "coding" ? "Live Coding" : "System Design"}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Main Studio Viewport */}
+      <main className="flex-1 relative flex overflow-hidden min-h-0">
         {/* Workspace Canvas (Full width or split) */}
-        <div className="flex-1 relative bg-slate-950 flex">
+        <div className="flex-1 relative bg-slate-950 flex min-h-0 overflow-hidden">
           {/* Mode 1: Face-to-Face Photorealistic Human Interviewer */}
           {activeMode === "avatar" && (
-            <div className="flex-1 relative w-full h-full p-4 flex flex-col justify-center items-center">
+            <div className="flex-1 min-h-0 relative w-full h-full p-2 sm:p-4 flex flex-col justify-center items-center overflow-hidden">
               <PhotorealisticAvatar
                 gender={gender}
                 interviewerName={currentInterviewerName}
@@ -760,10 +813,38 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
 
           {/* Mode 2: Live Coding Split-Screen */}
           {activeMode === "coding" && (
-            <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 h-full overflow-hidden p-3 gap-3">
-              {/* Left 4 Cols: Avatar Preview for Continuous Eye Contact */}
-              <div className="lg:col-span-4 h-full flex flex-col gap-3">
-                <div className="flex-1 min-h-[300px] rounded-2xl overflow-hidden border border-slate-800 shadow-xl">
+            <div className="flex-1 flex flex-col lg:grid lg:grid-cols-12 h-full min-h-0 overflow-hidden p-2 sm:p-3 gap-2 sm:gap-3">
+              {/* Responsive Sub-Toggle on mobile/tablet screens (< lg) */}
+              <div className="lg:hidden flex items-center justify-center p-1 bg-slate-900 rounded-xl border border-slate-800 shrink-0 gap-1">
+                <button
+                  type="button"
+                  onClick={() => setMobileWorkspaceTab("workspace")}
+                  className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 ${
+                    mobileWorkspaceTab === "workspace"
+                      ? "bg-indigo-600 text-white shadow-sm"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  <Code className="w-3.5 h-3.5" />
+                  <span>Code Editor</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMobileWorkspaceTab("avatar")}
+                  className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 ${
+                    mobileWorkspaceTab === "avatar"
+                      ? "bg-indigo-600 text-white shadow-sm"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  <User className="w-3.5 h-3.5" />
+                  <span>Interviewer Video</span>
+                </button>
+              </div>
+
+              {/* Left 4 Cols on lg+: Avatar Preview for Continuous Eye Contact */}
+              <div className={`lg:col-span-4 h-full min-h-0 flex-col gap-3 ${mobileWorkspaceTab === "avatar" ? "flex" : "hidden lg:flex"}`}>
+                <div className="flex-1 min-h-0 rounded-2xl overflow-hidden border border-slate-800 shadow-xl bg-slate-950">
                   <PhotorealisticAvatar
                     gender={gender}
                     interviewerName={currentInterviewerName}
@@ -780,8 +861,8 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                 </div>
               </div>
 
-              {/* Right 8 Cols: Monaco Code Editor */}
-              <div className="lg:col-span-8 h-full rounded-2xl overflow-hidden border border-slate-800 bg-slate-900 shadow-2xl flex flex-col">
+              {/* Right 8 Cols on lg+: Monaco Code Editor */}
+              <div className={`lg:col-span-8 h-full min-h-0 rounded-2xl overflow-hidden border border-slate-800 bg-slate-900 shadow-2xl flex-col ${mobileWorkspaceTab === "workspace" ? "flex" : "hidden lg:flex"}`}>
                 <CodeEditorPane
                   onCodeExecuted={(_code: string, _lang: string, res: CodeRunResult) => {
                     handleCandidateAnswer(`I executed my code. Output: ${res.stdout || res.stderr}`, {
@@ -800,10 +881,38 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
 
           {/* Mode 3: System Design Whiteboard */}
           {activeMode === "whiteboard" && (
-            <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 h-full overflow-hidden p-3 gap-3">
-              {/* Left 4 Cols: Avatar Preview */}
-              <div className="lg:col-span-4 h-full flex flex-col gap-3">
-                <div className="flex-1 min-h-[300px] rounded-2xl overflow-hidden border border-slate-800 shadow-xl">
+            <div className="flex-1 flex flex-col lg:grid lg:grid-cols-12 h-full min-h-0 overflow-hidden p-2 sm:p-3 gap-2 sm:gap-3">
+              {/* Responsive Sub-Toggle on mobile/tablet screens (< lg) */}
+              <div className="lg:hidden flex items-center justify-center p-1 bg-slate-900 rounded-xl border border-slate-800 shrink-0 gap-1">
+                <button
+                  type="button"
+                  onClick={() => setMobileWorkspaceTab("workspace")}
+                  className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 ${
+                    mobileWorkspaceTab === "workspace"
+                      ? "bg-indigo-600 text-white shadow-sm"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>Whiteboard Canvas</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMobileWorkspaceTab("avatar")}
+                  className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 ${
+                    mobileWorkspaceTab === "avatar"
+                      ? "bg-indigo-600 text-white shadow-sm"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  <User className="w-3.5 h-3.5" />
+                  <span>Interviewer Video</span>
+                </button>
+              </div>
+
+              {/* Left 4 Cols on lg+: Avatar Preview */}
+              <div className={`lg:col-span-4 h-full min-h-0 flex-col gap-3 ${mobileWorkspaceTab === "avatar" ? "flex" : "hidden lg:flex"}`}>
+                <div className="flex-1 min-h-0 rounded-2xl overflow-hidden border border-slate-800 shadow-xl bg-slate-950">
                   <PhotorealisticAvatar
                     gender={gender}
                     interviewerName={currentInterviewerName}
@@ -820,8 +929,8 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                 </div>
               </div>
 
-              {/* Right 8 Cols: Whiteboard Canvas */}
-              <div className="lg:col-span-8 h-full rounded-2xl overflow-hidden border border-slate-800 bg-slate-900 shadow-2xl">
+              {/* Right 8 Cols on lg+: Whiteboard Canvas */}
+              <div className={`lg:col-span-8 h-full min-h-0 rounded-2xl overflow-hidden border border-slate-800 bg-slate-900 shadow-2xl flex-col ${mobileWorkspaceTab === "workspace" ? "flex" : "hidden lg:flex"}`}>
                 <SystemDesignCanvas
                   onArchitectureSubmitted={(_graph: WhiteboardGraph) => {
                     handleCandidateAnswer("I have updated and submitted my system architecture diagram.", {
@@ -846,7 +955,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
           )}
 
           {/* Candidate PIP Video (Bottom Left) */}
-          <div className="absolute bottom-6 left-6 z-20 w-44 sm:w-52 aspect-video bg-slate-900/90 backdrop-blur-md rounded-2xl border border-slate-800 overflow-hidden shadow-2xl group transition-all hover:scale-105">
+          <div className="absolute bottom-3 left-3 sm:bottom-6 sm:left-6 z-20 w-32 sm:w-44 aspect-video bg-slate-900/90 backdrop-blur-md rounded-xl sm:rounded-2xl border border-slate-800 overflow-hidden shadow-2xl group transition-all hover:scale-105 pointer-events-auto">
             <video
               ref={candidateVideoRef}
               autoPlay
@@ -856,11 +965,11 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
             />
             {!isCameraActive && (
               <div className="w-full h-full flex flex-col items-center justify-center text-slate-500 gap-1">
-                <VideoOff className="w-5 h-5" />
-                <span className="text-[10px]">Camera Disabled</span>
+                <VideoOff className="w-4 h-4 sm:w-5 sm:h-5" />
+                <span className="text-[9px] sm:text-[10px]">Camera Disabled</span>
               </div>
             )}
-            <div className="absolute bottom-2 left-2 px-2 py-0.5 rounded-md bg-slate-950/80 text-[10px] text-slate-300 font-medium">
+            <div className="absolute bottom-1.5 left-1.5 sm:bottom-2 sm:left-2 px-1.5 sm:px-2 py-0.5 rounded-md bg-slate-950/80 text-[9px] sm:text-[10px] text-slate-300 font-medium">
               You
             </div>
           </div>
@@ -875,7 +984,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
       </main>
 
       {/* Bottom Communication & Media Control Bar */}
-      <footer className="px-6 py-3.5 bg-slate-900/95 backdrop-blur-md border-t border-slate-800 flex items-center justify-between gap-4 z-20">
+      <footer className="px-3 sm:px-6 py-2.5 sm:py-3.5 bg-slate-900/95 backdrop-blur-md border-t border-slate-800 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 sm:gap-4 z-20 shrink-0">
         {/* Left: AV Device Toggles */}
         <div className="flex items-center gap-2">
           <button

@@ -13,6 +13,13 @@ import {
   Loader2,
   Code2,
   SlidersHorizontal,
+  ChevronDown,
+  ChevronUp,
+  Maximize2,
+  Minimize2,
+  Trash2,
+  Copy,
+  Check,
 } from "lucide-react";
 import { CodeRunResult } from "@/types";
 
@@ -98,10 +105,22 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
   const [outputResult, setOutputResult] = useState<CodeRunResult | null>(null);
   const [monacoLoaded, setMonacoLoaded] = useState<boolean>(false);
   const [editorMode, setEditorMode] = useState<"monaco" | "text">("monaco");
+  const [outputMode, setOutputMode] = useState<"collapsed" | "normal" | "expanded">("normal");
+  const [isCopied, setIsCopied] = useState<boolean>(false);
 
   const editorRef = useRef<any>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const handleCopyOutput = useCallback(() => {
+    if (!outputResult) return;
+    const text = [outputResult.stdout, outputResult.stderr].filter(Boolean).join("\n");
+    if (text && typeof navigator !== "undefined" && navigator.clipboard) {
+      navigator.clipboard.writeText(text);
+      setIsCopied(true);
+      setTimeout(() => setIsCopied(false), 2000);
+    }
+  }, [outputResult]);
 
   // ResizeObserver to ensure Monaco always updates its layout to match container
   useEffect(() => {
@@ -128,6 +147,9 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
     if (!code.trim()) return;
     setIsRunning(true);
     setOutputResult(null);
+    if (outputMode === "collapsed") {
+      setOutputMode("normal");
+    }
     try {
       const res = await fetch("/api/code/execute", {
         method: "POST",
@@ -209,10 +231,10 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
   const lineCount = code.split("\n").length;
 
   return (
-    <div className={`flex flex-col h-full min-h-[520px] bg-slate-950 border border-slate-800 rounded-2xl overflow-hidden shadow-2xl ${className}`}>
+    <div className={`flex flex-col h-full w-full min-h-0 bg-slate-950 border border-slate-800 rounded-2xl overflow-hidden shadow-2xl relative ${className}`}>
       {/* Top Bar: Language Picker & Actions */}
-      <div className="flex flex-wrap items-center justify-between px-4 py-2.5 bg-slate-900 border-b border-slate-800 text-xs shrink-0 gap-2">
-        <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center justify-between px-3 sm:px-4 py-2 bg-slate-900 border-b border-slate-800 text-xs shrink-0 gap-2">
+        <div className="flex items-center gap-2 sm:gap-3">
           <span className="font-semibold text-slate-300">Language:</span>
           <select
             value={language}
@@ -236,14 +258,14 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
           </button>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2">
           <button
             onClick={() => { setCode(STARTER_CODE[language] || ""); setOutputResult(null); }}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800 transition-colors cursor-pointer"
+            className="flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800 transition-colors cursor-pointer"
             title="Reset to starter problem"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            <span>Reset</span>
+            <span className="hidden sm:inline">Reset</span>
           </button>
 
           <button
@@ -266,7 +288,7 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
       </div>
 
       {/* Code Editor Body */}
-      <div ref={containerRef} className="relative flex-1 min-h-[340px] w-full bg-[#1e1e1e] overflow-hidden">
+      <div ref={containerRef} className="relative flex-1 min-h-[160px] w-full bg-[#1e1e1e] overflow-hidden">
         {editorMode === "monaco" ? (
           <>
             <div className="absolute inset-0">
@@ -333,67 +355,133 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
         )}
       </div>
 
-      {/* Output Console / Test Results */}
-      <div className="h-44 bg-slate-900 border-t border-slate-800 flex flex-col shrink-0">
-        <div className="flex items-center justify-between px-3 py-1.5 bg-slate-950/60 border-b border-slate-800 text-[11px] text-slate-400 shrink-0">
-          <div className="flex items-center gap-2">
-            <Terminal className="w-3.5 h-3.5 text-indigo-400" />
-            <span className="font-semibold text-slate-300">Execution Output</span>
+      {/* Output Console / Test Results - Collapsible, Resizable, Independently Scrollable */}
+      <div
+        className={`bg-slate-900 border-t border-slate-800 flex flex-col shrink-0 transition-all duration-200 ${
+          outputMode === "collapsed"
+            ? "h-9"
+            : outputMode === "expanded"
+            ? "h-80 sm:h-96 max-h-[60%]"
+            : "h-44 sm:h-52"
+        }`}
+      >
+        <div className="flex items-center justify-between px-3 py-1.5 bg-slate-950/80 border-b border-slate-800 text-[11px] text-slate-400 shrink-0 select-none">
+          {/* Left: Title & Status */}
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={() => setOutputMode(m => m === "collapsed" ? "normal" : "collapsed")}
+              className="flex items-center gap-1.5 hover:text-slate-200 cursor-pointer font-semibold"
+              title={outputMode === "collapsed" ? "Expand output console" : "Collapse output console"}
+            >
+              <Terminal className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+              <span className="text-slate-200">Execution Output</span>
+              {outputMode === "collapsed" ? (
+                <ChevronUp className="w-3 h-3 text-slate-400" />
+              ) : (
+                <ChevronDown className="w-3 h-3 text-slate-400" />
+              )}
+            </button>
+
+            {outputResult && (
+              <div className="flex items-center gap-2">
+                <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${outputResult.exitCode === 0 ? "bg-emerald-950 text-emerald-400 border border-emerald-800/60" : "bg-rose-950 text-rose-400 border border-rose-800/60"}`}>
+                  {outputResult.exitCode === 0 ? "Passed (Exit 0)" : `Exit ${outputResult.exitCode}`}
+                </span>
+                <span className="hidden sm:flex items-center gap-1 text-slate-400 text-[10px]">
+                  <Clock className="w-3 h-3" />
+                  {outputResult.executionTimeMs}ms
+                </span>
+              </div>
+            )}
           </div>
-          {outputResult && (
-            <div className="flex items-center gap-3">
-              <span className="flex items-center gap-1 text-slate-400">
-                <Clock className="w-3 h-3" />
-                {outputResult.executionTimeMs}ms
-              </span>
-              <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${outputResult.exitCode === 0 ? "bg-emerald-950 text-emerald-400" : "bg-rose-950 text-rose-400"}`}>
-                Exit {outputResult.exitCode}
-              </span>
-            </div>
-          )}
+
+          {/* Right: Actions */}
+          <div className="flex items-center gap-1.5">
+            {outputResult && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleCopyOutput}
+                  className="px-2 py-0.5 rounded hover:bg-slate-800 text-slate-400 hover:text-slate-200 flex items-center gap-1 transition-colors cursor-pointer"
+                  title="Copy console output"
+                >
+                  {isCopied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                  <span className="hidden sm:inline">{isCopied ? "Copied" : "Copy"}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setOutputResult(null)}
+                  className="px-2 py-0.5 rounded hover:bg-slate-800 text-slate-400 hover:text-rose-300 flex items-center gap-1 transition-colors cursor-pointer"
+                  title="Clear output"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  <span className="hidden sm:inline">Clear</span>
+                </button>
+              </>
+            )}
+
+            {outputMode !== "collapsed" && (
+              <button
+                type="button"
+                onClick={() => setOutputMode(m => m === "expanded" ? "normal" : "expanded")}
+                className="p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-slate-200 transition-colors cursor-pointer"
+                title={outputMode === "expanded" ? "Restore normal height" : "Expand console"}
+              >
+                {outputMode === "expanded" ? (
+                  <Minimize2 className="w-3 h-3" />
+                ) : (
+                  <Maximize2 className="w-3 h-3" />
+                )}
+              </button>
+            )}
+          </div>
         </div>
 
-        <div className="flex-1 p-3 overflow-y-auto font-mono text-xs text-slate-300 space-y-2">
-          {!outputResult && !isRunning && (
-            <div className="text-slate-500 italic">Click &quot;Run Code&quot; to execute your solution in the live Piston sandbox.</div>
-          )}
+        {outputMode !== "collapsed" && (
+          <div className="flex-1 min-h-0 p-3 overflow-y-auto font-mono text-xs text-slate-300 space-y-2">
+            {!outputResult && !isRunning && (
+              <div className="text-slate-500 italic">Click &quot;Run Code&quot; to execute your solution in the live Piston sandbox.</div>
+            )}
 
-          {isRunning && (
-            <div className="text-indigo-400 flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-indigo-400 animate-ping" />
-              Compiling and executing in isolated sandbox...
-            </div>
-          )}
+            {isRunning && (
+              <div className="text-indigo-400 flex items-center gap-2">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>Compiling and executing in isolated sandbox...</span>
+              </div>
+            )}
 
-          {outputResult && (
-            <>
-              {outputResult.stdout && (
-                <div className="whitespace-pre-wrap text-emerald-300">{outputResult.stdout}</div>
-              )}
-              {outputResult.stderr && (
-                <div className="text-rose-400 whitespace-pre-wrap">{outputResult.stderr}</div>
-              )}
-              {outputResult.testResults && outputResult.testResults.length > 0 && (
-                <div className="pt-2 border-t border-slate-800 space-y-1">
-                  <div className="text-[11px] font-bold text-slate-400">TEST CASES:</div>
-                  {outputResult.testResults.map((tc, idx) => (
-                    <div key={idx} className="flex items-center justify-between text-[11px] bg-slate-950 px-2 py-1 rounded border border-slate-800/80">
-                      <div className="flex items-center gap-1.5">
-                        {tc.passed ? (
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                        ) : (
-                          <XCircle className="w-3.5 h-3.5 text-rose-400" />
-                        )}
-                        <span>{tc.testName}</span>
+            {outputResult && (
+              <>
+                {outputResult.stdout && (
+                  <div className="whitespace-pre-wrap text-emerald-300 font-mono">{outputResult.stdout}</div>
+                )}
+                {outputResult.stderr && (
+                  <div className="text-rose-400 whitespace-pre-wrap font-mono">{outputResult.stderr}</div>
+                )}
+                {outputResult.testResults && outputResult.testResults.length > 0 && (
+                  <div className="pt-2 border-t border-slate-800 space-y-1">
+                    <div className="text-[11px] font-bold text-slate-400">TEST CASES:</div>
+                    {outputResult.testResults.map((tc, idx) => (
+                      <div key={idx} className="flex items-center justify-between text-[11px] bg-slate-950 px-2 py-1 rounded border border-slate-800/80">
+                        <div className="flex items-center gap-1.5">
+                          {tc.passed ? (
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                          ) : (
+                            <XCircle className="w-3.5 h-3.5 text-rose-400" />
+                          )}
+                          <span>{tc.testName}</span>
+                        </div>
+                        <span className="text-slate-400 font-mono">Expected: {tc.expected}</span>
                       </div>
-                      <span className="text-slate-400 font-mono">Expected: {tc.expected}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </>
-          )}
-        </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

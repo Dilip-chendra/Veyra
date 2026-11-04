@@ -431,7 +431,7 @@ export async function POST(req: NextRequest) {
     });
 
     // Attach reserved credit to interview (credit is finalized on turn 1 to protect users from losing trial at camera check)
-    if (reservedCredit?.id) {
+    if (reservedCredit?.id && !reservedCredit.id.startsWith("founder_")) {
       await db.interviewEntitlement.update({
         where: { id: reservedCredit.id },
         data: { interviewSessionId: interview.id },
@@ -604,7 +604,7 @@ export async function POST(req: NextRequest) {
       stack: err?.stack,
     });
 
-    if (reservedCredit?.id) {
+    if (reservedCredit?.id && !reservedCredit.id.startsWith("founder_")) {
       try {
         await EntitlementService.releaseCredit(reservedCredit.id);
         console.log(`[Interview Create] [${errorRefId}] Released reserved credit ${reservedCredit.id}`);

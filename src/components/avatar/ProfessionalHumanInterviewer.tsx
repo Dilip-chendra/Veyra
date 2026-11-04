@@ -74,7 +74,7 @@ export const ProfessionalHumanInterviewer: React.FC<ProfessionalHumanInterviewer
 
   return (
     <div
-      className={`relative w-full h-full min-h-[440px] rounded-3xl overflow-hidden bg-slate-950 border border-slate-800 shadow-2xl flex items-center justify-center ${className}`}
+      className={`relative w-full h-full min-h-0 rounded-3xl overflow-hidden bg-slate-950 border border-slate-800 shadow-2xl flex items-center justify-center ${className}`}
     >
       {/* 1. Ambient blurred background fill to match wide video conference viewport */}
       {/* eslint-disable-next-line @next/next/no-img-element */}

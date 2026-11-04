@@ -19,6 +19,34 @@ export interface FounderContext {
   name: string;
 }
 
+/**
+ * Checks whether a given email address strictly matches the platform founder account.
+ * Comparison is normalized (trimmed, lowercase) and server-authoritative.
+ */
+export function isFounderEmail(email?: string | null): boolean {
+  if (!email || typeof email !== "string") return false;
+  const normalized = normalizeEmail(email);
+  const founder = EnvConfig.getFounderAdminEmail();
+  return normalized === founder;
+}
+
+/**
+ * Server-side check resolving whether a given userId or email corresponds to the founder.
+ */
+export async function isFounderUser(userId?: string | null, email?: string | null): Promise<boolean> {
+  if (email && isFounderEmail(email)) return true;
+  if (!userId) return false;
+  try {
+    const user = await db.user.findUnique({
+      where: { id: userId },
+      select: { email: true },
+    });
+    return isFounderEmail(user?.email);
+  } catch {
+    return false;
+  }
+}
+
 export class FounderAuthorizationService {
   /**
    * Verifies that the current request is authenticated and strictly belongs to

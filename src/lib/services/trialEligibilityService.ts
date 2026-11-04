@@ -52,6 +52,26 @@ export class TrialEligibilityService {
     await ensureDatabaseSchema().catch(() => {});
 
     // -------------------------------------------------------------
+    // RULE 0: Founder Account Exemption
+    // dilip.madagari@gmail.com has permanent demonstration access with zero trial consumption
+    // -------------------------------------------------------------
+    const founderEmail = (process.env.FOUNDER_ADMIN_EMAIL || "dilip.madagari@gmail.com").trim().toLowerCase();
+    const userObj = await db.user.findUnique({
+      where: { id: userId },
+      select: { email: true },
+    }).catch(() => null);
+
+    if (userObj?.email && userObj.email.trim().toLowerCase() === founderEmail) {
+      return {
+        allowed: true,
+        reason: "TRIAL_ELIGIBLE",
+        deviceTrialAlreadyUsed: false,
+        requiresPayment: false,
+        freeRemaining: 9999,
+      };
+    }
+
+    // -------------------------------------------------------------
     // RULE 1: Paid access priority
     // Legitimate paying users with active subscriptions or purchased credits are NEVER blocked by trial limits.
     // -------------------------------------------------------------
@@ -266,6 +286,17 @@ export class TrialEligibilityService {
     req?: Request | null;
   }): Promise<void> {
     const { userId, installationId, interviewSessionId, req } = params;
+
+    // Never mark device or user trial consumed for the founder demonstration account
+    const founderEmail = (process.env.FOUNDER_ADMIN_EMAIL || "dilip.madagari@gmail.com").trim().toLowerCase();
+    const userObj = await db.user.findUnique({
+      where: { id: userId },
+      select: { email: true },
+    }).catch(() => null);
+
+    if (userObj?.email && userObj.email.trim().toLowerCase() === founderEmail) {
+      return;
+    }
 
     let userAgent = "";
     let ipAddress = "";

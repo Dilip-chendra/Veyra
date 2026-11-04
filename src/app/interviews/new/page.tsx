@@ -515,18 +515,26 @@ export default function NewInterviewPage() {
           ) : entitlements ? (
             <div
               className={`inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold border ${
-                entitlements.canStartInterview
+                entitlements.statusCode === "FOUNDER_UNLIMITED" || entitlements.accessType === "FOUNDER_UNLIMITED"
+                  ? "bg-purple-950/60 border-purple-700/80 text-purple-200"
+                  : entitlements.canStartInterview
                   ? "bg-emerald-950/50 border-emerald-800/80 text-emerald-300"
                   : "bg-amber-950/50 border-amber-800/80 text-amber-300"
               }`}
             >
               <span
                 className={`w-2 h-2 rounded-full ${
-                  entitlements.canStartInterview ? "bg-emerald-400 animate-pulse" : "bg-amber-400"
+                  entitlements.statusCode === "FOUNDER_UNLIMITED" || entitlements.accessType === "FOUNDER_UNLIMITED"
+                    ? "bg-purple-400 animate-pulse"
+                    : entitlements.canStartInterview
+                    ? "bg-emerald-400 animate-pulse"
+                    : "bg-amber-400"
                 }`}
               />
               <span>
-                {entitlements.freeRemaining > 0 && entitlements.canStartInterview
+                {entitlements.statusCode === "FOUNDER_UNLIMITED" || entitlements.accessType === "FOUNDER_UNLIMITED"
+                  ? "Founder Unlimited Demonstration Access Active • 100% Free • Unlimited Sessions"
+                  : entitlements.freeRemaining > 0 && entitlements.canStartInterview
                   ? "1 free interview available (1 Free Lifetime Calibration Session Available • 100% Free • No Credit Card Required)"
                   : entitlements.activeSubscription && entitlements.activeSubscription.interviewsRemaining > 0
                   ? `Subscription Allowance: ${entitlements.activeSubscription.interviewsRemaining} of ${entitlements.activeSubscription.interviewsIncluded} left (${entitlements.activeSubscription.plan})`
@@ -1128,14 +1136,22 @@ export default function NewInterviewPage() {
                   onClick={handleStartInterview}
                   isLoading={isSubmitting}
                   loadingText="Preparing Studio..."
-                  variant={entitlements.freeRemaining > 0 ? "emerald" : "primary"}
+                  variant={
+                    entitlements.statusCode === "FOUNDER_UNLIMITED" || entitlements.accessType === "FOUNDER_UNLIMITED"
+                      ? "primary"
+                      : entitlements.freeRemaining > 0
+                      ? "emerald"
+                      : "primary"
+                  }
                   size="md"
                   icon={ArrowRight}
                   iconPosition="right"
                   className="w-full sm:w-auto px-8 py-3.5 rounded-xl text-xs font-bold shadow-xl cursor-pointer"
                 >
                   <span>
-                    {entitlements.referralRemaining > 0
+                    {entitlements.statusCode === "FOUNDER_UNLIMITED" || entitlements.accessType === "FOUNDER_UNLIMITED"
+                      ? "Start Founder Demo Interview (Unlimited)"
+                      : entitlements.referralRemaining > 0
                       ? `Start AI Interview (${entitlements.referralRemaining} Free Available)`
                       : entitlements.freeRemaining > 0
                       ? "Start 1 Free Interview"

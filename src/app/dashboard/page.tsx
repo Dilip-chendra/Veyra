@@ -159,6 +159,8 @@ export default function DashboardPage() {
             className={`flex items-center gap-2 px-5 py-2.5 text-white font-bold rounded-xl text-xs shadow-lg transition-all ${
               !entitlements
                 ? "bg-indigo-600/80 hover:bg-indigo-600"
+                : entitlements.statusCode === "FOUNDER_UNLIMITED" || entitlements.accessType === "FOUNDER_UNLIMITED"
+                ? "bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 shadow-purple-600/25"
                 : entitlements.canStartInterview && entitlements.freeRemaining > 0
                 ? "bg-emerald-600 hover:bg-emerald-500 shadow-emerald-600/20"
                 : entitlements.canStartInterview
@@ -166,7 +168,9 @@ export default function DashboardPage() {
                 : "bg-amber-600 hover:bg-amber-500 shadow-amber-600/20"
             }`}
           >
-            {entitlements?.canStartInterview && entitlements?.freeRemaining > 0 ? (
+            {entitlements?.statusCode === "FOUNDER_UNLIMITED" || entitlements?.accessType === "FOUNDER_UNLIMITED" ? (
+              <Sparkles className="w-4 h-4 text-purple-200" />
+            ) : entitlements?.canStartInterview && entitlements?.freeRemaining > 0 ? (
               <Play className="w-4 h-4 fill-white" />
             ) : !entitlements?.canStartInterview && entitlements ? (
               <Sparkles className="w-4 h-4" />
@@ -176,6 +180,8 @@ export default function DashboardPage() {
             <span>
               {!entitlements
                 ? "Start Interview"
+                : entitlements.statusCode === "FOUNDER_UNLIMITED" || entitlements.accessType === "FOUNDER_UNLIMITED"
+                ? "Start Founder Demo Interview (Unlimited)"
                 : entitlements.activeSubscription && entitlements.activeSubscription.interviewsRemaining > 0
                 ? `Start Interview (${entitlements.activeSubscription.interviewsRemaining} Left)`
                 : entitlements.paidRemaining > 0
@@ -632,6 +638,8 @@ export default function DashboardPage() {
                 className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border flex items-center gap-1.5 ${
                   !entitlements
                     ? "bg-slate-800/80 text-slate-400 border-slate-700"
+                    : entitlements.statusCode === "FOUNDER_UNLIMITED" || entitlements.accessType === "FOUNDER_UNLIMITED"
+                    ? "bg-purple-950/70 text-purple-200 border-purple-700"
                     : entitlements.canStartInterview && entitlements.freeRemaining > 0
                     ? "bg-emerald-950/60 text-emerald-300 border-emerald-800"
                     : entitlements.activeSubscription && entitlements.activeSubscription.interviewsRemaining > 0
@@ -643,6 +651,11 @@ export default function DashboardPage() {
               >
                 {!entitlements ? (
                   <span>Checking Access...</span>
+                ) : entitlements.statusCode === "FOUNDER_UNLIMITED" || entitlements.accessType === "FOUNDER_UNLIMITED" ? (
+                  <>
+                    <span className="w-1.5 h-1.5 rounded-full bg-purple-400 animate-pulse" />
+                    <span>Founder Demo Access</span>
+                  </>
                 ) : entitlements.canStartInterview && entitlements.freeRemaining > 0 ? (
                   <>
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
@@ -663,7 +676,12 @@ export default function DashboardPage() {
             <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800/80 space-y-3">
               <div className="flex items-baseline justify-between">
                 <span className="text-xs text-slate-300 font-semibold flex items-center gap-1.5">
-                  {entitlements?.activeSubscription ? (
+                  {entitlements?.statusCode === "FOUNDER_UNLIMITED" || entitlements?.accessType === "FOUNDER_UNLIMITED" ? (
+                    <>
+                      <Sparkles className="w-3.5 h-3.5 text-purple-400" />
+                      <span>Founder Demonstration Allowance</span>
+                    </>
+                  ) : entitlements?.activeSubscription ? (
                     <>
                       <Crown className="w-3.5 h-3.5 text-amber-400" />
                       <span>Subscription Allowance</span>
@@ -685,6 +703,13 @@ export default function DashboardPage() {
                 <span className="text-2xl font-mono font-bold text-white">
                   {!entitlements ? (
                     <span className="text-slate-500 text-sm font-sans animate-pulse">Loading...</span>
+                  ) : entitlements.statusCode === "FOUNDER_UNLIMITED" || entitlements.accessType === "FOUNDER_UNLIMITED" ? (
+                    <span className="text-purple-400">
+                      Unlimited{" "}
+                      <span className="text-xs font-sans text-slate-400 font-normal">
+                        (Creator Access)
+                      </span>
+                    </span>
                   ) : entitlements.activeSubscription ? (
                     <span className="text-indigo-400">
                       {entitlements.activeSubscription.interviewsRemaining}{" "}
@@ -782,6 +807,20 @@ export default function DashboardPage() {
                   <span>Checking Interview Access...</span>
                 </div>
               </div>
+            ) : entitlements.statusCode === "FOUNDER_UNLIMITED" || entitlements.accessType === "FOUNDER_UNLIMITED" ? (
+              // CASE 0: Founder Demonstration Access (dilip.madagari@gmail.com)
+              <div className="space-y-2">
+                <Link
+                  href="/interviews/new"
+                  className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-lg shadow-purple-600/25 transition-all hover:scale-[1.02]"
+                >
+                  <Play className="w-3.5 h-3.5 fill-white" />
+                  <span>Start Founder Demo Interview (Unlimited)</span>
+                </Link>
+                <p className="text-[10px] text-center text-purple-300/80">
+                  Founder Privileges Active • Zero Credit Consumption • Unlimited Live Demos
+                </p>
+              </div>
             ) : entitlements.activeSubscription && entitlements.activeSubscription.interviewsRemaining > 0 ? (
               // CASE 1: Active Subscription with allowance
               <div className="space-y-2">
@@ -863,16 +902,31 @@ export default function DashboardPage() {
                 <History className="w-4 h-4 text-indigo-400" />
                 <span>Purchase History</span>
               </h3>
-              <button
-                type="button"
-                onClick={() => setIsPaywallOpen(true)}
-                className="text-[11px] text-indigo-400 hover:underline cursor-pointer"
-              >
-                Buy Credits
-              </button>
+              {entitlements?.statusCode === "FOUNDER_UNLIMITED" || entitlements?.accessType === "FOUNDER_UNLIMITED" ? (
+                <span className="text-[10px] text-purple-400 font-semibold px-2 py-0.5 rounded bg-purple-950/60 border border-purple-800/60">
+                  Founder Account
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setIsPaywallOpen(true)}
+                  className="text-[11px] text-indigo-400 hover:underline cursor-pointer"
+                >
+                  Buy Credits
+                </button>
+              )}
             </div>
 
-            {paymentOrders.length === 0 ? (
+            {entitlements?.statusCode === "FOUNDER_UNLIMITED" || entitlements?.accessType === "FOUNDER_UNLIMITED" ? (
+              <div className="p-3.5 rounded-2xl bg-purple-950/20 border border-purple-900/40 text-center space-y-1.5">
+                <p className="text-xs text-purple-300 font-medium">
+                  Demonstration Account Exemption Active
+                </p>
+                <p className="text-[11px] text-slate-400 leading-relaxed">
+                  Your founder account has unrestricted access to all interview modes with zero credit consumption.
+                </p>
+              </div>
+            ) : paymentOrders.length === 0 ? (
               <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-850 text-center space-y-2">
                 <p className="text-xs text-slate-400">
                   No purchases yet. Start with your 1 free interview or purchase one-time credit packs.

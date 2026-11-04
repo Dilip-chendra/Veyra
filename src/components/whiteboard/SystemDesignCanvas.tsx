@@ -334,7 +334,7 @@ export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
   const categories = Array.from(new Set(ALL_COMPONENTS.map(c => c.category)));
 
   return (
-    <div className={`flex flex-col h-full bg-slate-950 border border-slate-800 rounded-2xl overflow-hidden shadow-2xl relative ${className}`}>
+    <div className={`flex flex-col h-full w-full min-h-0 bg-slate-950 border border-slate-800 rounded-2xl overflow-hidden shadow-2xl relative ${className}`}>
       {/* Top Controls Bar */}
       <div className="flex flex-wrap items-center justify-between px-4 py-2.5 bg-slate-900 border-b border-slate-800 text-xs gap-2 z-20">
         {/* Quick Add Buttons + Component Catalog Opener */}
@@ -630,7 +630,7 @@ export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onClick={() => { setSelectedNodeId(null); setConnectSourceId(null); setIsCatalogOpen(false); }}
-        className="relative flex-1 min-h-[460px] bg-slate-950 p-6 overflow-auto bg-[radial-gradient(#1e293b_1px,transparent_1px)] [background-size:16px_16px] select-none"
+        className="relative flex-1 min-h-[220px] bg-slate-950 p-6 overflow-auto bg-[radial-gradient(#1e293b_1px,transparent_1px)] [background-size:16px_16px] select-none"
       >
         {/* Clean Canvas Empty State */}
         {nodes.length === 0 && (
