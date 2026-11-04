@@ -1,10 +1,23 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  compress: true,
   serverExternalPackages: ["@prisma/client", "bcryptjs"],
   experimental: {
     workerThreads: false,
     cpus: 1,
+    optimizePackageImports: ["lucide-react"],
+  },
+  outputFileTracingExcludes: {
+    "*": [
+      "node_modules/@swc/core-win32-x64-msvc",
+      "node_modules/@esbuild",
+      "node_modules/webpack",
+      "tests/**",
+      "docs/**",
+      "assets/**",
+      "scripts/**",
+    ],
   },
   images: {
     remotePatterns: [
@@ -17,6 +30,11 @@ const nextConfig = {
   output: process.env.BUILD_STANDALONE === "true" ? "standalone" : undefined,
   async redirects() {
     return [
+      {
+        source: "/gemini_generated_video_26e73ed5.mp4",
+        destination: "/videos/veyra_preview.mp4",
+        permanent: true,
+      },
       {
         source: "/jobs/category/ai-ml",
         destination: "/jobs/category/ai-ml-jobs",

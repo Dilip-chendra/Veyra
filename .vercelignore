@@ -1,0 +1,41 @@
+# Vercel Deployment Ignore Configuration for Veyrai
+# Reduces Vercel deployment storage consumption by preventing non-runtime
+# source files, local QA tests, audit documentation, and scratch artifacts
+# from being uploaded to Vercel build snapshots.
+
+# 1. QA Visual Regression & Node Test Suites (~20MB of screenshots)
+tests/
+test/
+__tests__/
+*.test.*
+*.spec.*
+
+# 2. Local Documentation, Threat Models & Audit Specifications
+*.md
+!README.md
+docs/
+SEO/
+
+# 3. Design Archives & Master Reference Files (Runtime SVGs and assets are in public/)
+assets/
+Logos/
+.agents/
+
+# 4. Local Maintenance, Database Backup & Seed Scripts
+scripts/
+neon.ts
+
+# 5. Local Media Generation Reports & Manifests
+avatar-video-generation-report.json
+video-generation-manifest.json
+
+# 6. Container & Local Infrastructure
+Dockerfile
+.dockerignore
+infra/
+
+# 7. Local Compilation & TypeScript Cache
+*.tsbuildinfo
+
+# 8. Scratch Videos in Root Directory
+/*.mp4
