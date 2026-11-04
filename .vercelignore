@@ -1,41 +1,45 @@
 # Vercel Deployment Ignore Configuration for Veyrai
-# Reduces Vercel deployment storage consumption by preventing non-runtime
-# source files, local QA tests, audit documentation, and scratch artifacts
-# from being uploaded to Vercel build snapshots.
+# Anchored with leading slashes to strictly target root directories
+# and never exclude application code in src/, public/, or prisma/.
 
-# 1. QA Visual Regression & Node Test Suites (~20MB of screenshots)
-tests/
-test/
-__tests__/
+# Critical Whitelist Safeguards: Never ignore application sources
+!src/**
+!public/**
+!prisma/**
+
+# 1. QA Visual Regression & Test Suites in Root (~20MB)
+/tests/
+/test/
+/__tests__/
 *.test.*
 *.spec.*
 
-# 2. Local Documentation, Threat Models & Audit Specifications
-*.md
-!README.md
-docs/
-SEO/
+# 2. Local Documentation, Threat Models & Audit Specifications in Root
+/*.md
+!/README.md
+/docs/
+/SEO/
 
-# 3. Design Archives & Master Reference Files (Runtime SVGs and assets are in public/)
-assets/
-Logos/
-.agents/
+# 3. Design Archives & Master Reference Files in Root
+/assets/
+/Logos/
+/.agents/
 
-# 4. Local Maintenance, Database Backup & Seed Scripts
-scripts/
-neon.ts
+# 4. Local Maintenance, Database Backup & Seed Scripts in Root
+/scripts/
+/neon.ts
 
-# 5. Local Media Generation Reports & Manifests
-avatar-video-generation-report.json
-video-generation-manifest.json
+# 5. Local Media Generation Reports & Manifests in Root
+/avatar-video-generation-report.json
+/video-generation-manifest.json
 
-# 6. Container & Local Infrastructure
-Dockerfile
-.dockerignore
-infra/
+# 6. Container & Local Infrastructure in Root
+/Dockerfile
+/.dockerignore
+/infra/
 
 # 7. Local Compilation & TypeScript Cache
-*.tsbuildinfo
+/*.tsbuildinfo
 
 # 8. Scratch Videos in Root Directory
 /*.mp4
