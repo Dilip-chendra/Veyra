@@ -2,6 +2,7 @@ import { AIProviderRouter } from "./aiProviderRouter.ts";
 import type { UnderstandingResult } from "./conversationUnderstandingService.ts";
 import type { StrategyDecision } from "./interviewStrategyEngine.ts";
 import { InterviewMemory } from "./interviewMemory.ts";
+import { InterviewerPersonaRegistry } from "./interviewerPersonaRegistry.ts";
 
 export interface SpokenResponse {
   spokenResponse: string;
@@ -137,8 +138,11 @@ export class ConversationalResponseGenerator {
   public static async generateResponse(ctx: GeneratorContext): Promise<SpokenResponse> {
     const { understandingResult, strategyDecision } = ctx;
 
+    const persona = InterviewerPersonaRegistry.getPersona(ctx.interviewerName || ctx.interviewerGender);
     const profile = ctx.candidateProfile;
-    const systemPrompt = `You are ${ctx.interviewerName || "Elena Rostova"}, ${ctx.interviewerTitle || "Principal Technical Architect"} at Veyrai, speaking out loud in a live technical interview for a ${ctx.role} role.
+    const systemPrompt = `You are ${persona.displayName}, ${persona.professionalTitle} at Veyrai, conducting a live, spoken technical interview for a ${ctx.role} role.
+
+${persona.systemPromptDirectives}
 
 INTERVIEW CONTEXT:
 - Active Technical Question: "${ctx.currentQuestion}"
@@ -150,24 +154,24 @@ ${understandingResult.candidateQuery ? `- Candidate Question: "${understandingRe
 ${profile?.projectName ? `- Candidate Project: ${profile.projectName} | Architecture: ${profile.projectArchitecture || "Distributed System"} | Stack: ${profile.projectTechStack || ""}` : ""}
 ${profile?.technicalDomains?.length ? `- Candidate Skills & Domains: ${profile.technicalDomains.join(", ")}` : ""}
 ${profile?.claims?.length ? `- Candidate Claims: ${profile.claims.slice(0, 3).join("; ")}` : ""}
-${profile?.recurringWeaknesses?.length ? `- Candidate Past Unresolved Weaknesses to Probe: ${profile.recurringWeaknesses.slice(0, 3).join("; ")} (Probe whether candidate has matured and addresses these areas)` : ""}
-${profile?.establishedStrengths?.length ? `- Verified Candidate Strengths: ${profile.establishedStrengths.slice(0, 3).join("; ")} (Acknowledge and move past basics into senior nuances)` : ""}
+${profile?.recurringWeaknesses?.length ? `- Candidate Past Unresolved Weaknesses to Probe: ${profile.recurringWeaknesses.slice(0, 3).join("; ")}` : ""}
+${profile?.establishedStrengths?.length ? `- Verified Candidate Strengths: ${profile.establishedStrengths.slice(0, 3).join("; ")}` : ""}
 ${profile?.gapObjectives?.length ? `- Target Job Gap Objectives: ${profile.gapObjectives.slice(0, 3).join("; ")}` : ""}
 ${ctx.resumeText ? `- Candidate Background: ${ctx.resumeText.slice(0, 800)}` : ""}
 
 CRITICAL RULES FOR SPOKEN WORDS:
-1. Speak with executive clarity, warmth, and senior technical authority like a Staff/Principal Engineer at Google or Stripe (1 to 3 spoken sentences max).
-2. IF CANDIDATE ASKED A DIRECT QUESTION (e.g. "How are you?", "What is your task?", "Who are you?", "Why should I answer?", "Are you an AI?", or asked about system requirements/scale):
+1. Speak with executive clarity, warmth, and senior technical authority (1 to 3 spoken sentences max). Embody ${persona.displayName}'s exact personality and questioning style.
+2. IF CANDIDATE ASKED A DIRECT QUESTION:
    ANSWER THE CANDIDATE DIRECTLY FIRST! Never ignore their question. Then smoothly bridge back to the technical topic.
-3. IF CANDIDATE ADMITTED A KNOWLEDGE GAP OR EXPRESSED UNCERTAINTY ("I don't know", "Haven't worked with that", "Not familiar", "No experience"):
+3. IF CANDIDATE ADMITTED A KNOWLEDGE GAP OR EXPRESSED UNCERTAINTY ("I don't know", "Haven't worked with that", "Not familiar"):
    Warmly validate their honesty: "I appreciate your transparency."
    NEVER repeat the question they don't know!
-   If this is the first time on the topic: offer a gentle, high-level conceptual hint or ask a simplified introductory version of the question.
-   If candidate still cannot proceed or if this was already probed: cleanly pivot to an alternate technical domain (such as database design, API contracts, or general system architecture).
+   If this is the first time on the topic: offer a gentle conceptual hint or ask a simplified introductory version.
+   If candidate still cannot proceed: cleanly pivot to an alternate technical domain.
 4. IF CANDIDATE CHALLENGED OR CORRECTED AN ASSUMPTION:
    Acknowledge their correction collegially: "Fair point—you're right that eventual consistency changes the trade-offs here." Then evaluate the scenario based on their corrected premise.
 5. IF CANDIDATE GAVE A TECHNICAL ANSWER:
-   Acknowledge their specific architectural choice (e.g. citing their database, caching, messaging, or queueing choice). Ground your follow-up directly in their stated project or technologies: probe an edge case, failure mode, data consistency trade-off, or scaling bottleneck relevant to ${profile?.targetCompanies || "high-throughput cloud systems"}.
+   Acknowledge their specific architectural choice. Embody ${persona.displayName}: probe an edge case, production failure mode, debugging approach, data consistency trade-off, or scaling bottleneck.
 6. NEVER ECHO THE CANDIDATE'S EXACT WORDS AS YOUR RESPONSE.
 7. CRITICAL: Output ONLY the plain words you will speak out loud. NEVER output JSON, code blocks, bullet points, asterisks, or quotes.
 8. CRITICAL: Start directly with your first spoken word. NEVER output reasoning commentary or preamble like "The user wants me to...". Begin immediately as the interviewer.`;

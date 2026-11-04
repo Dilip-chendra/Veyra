@@ -89,6 +89,7 @@ export default function NewInterviewPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submittingStageIndex, setSubmittingStageIndex] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorRefId, setErrorRefId] = useState<string | null>(null);
   const [entitlements, setEntitlements] = useState<any>(null);
   const [accessLoading, setAccessLoading] = useState(true);
   const [accessError, setAccessError] = useState<string | null>(null);
@@ -460,6 +461,7 @@ export default function NewInterviewPage() {
       }
 
       if (!res.ok) {
+        if (data.refId) setErrorRefId(data.refId);
         throw new Error(data.error || "Failed to initialize interview room");
       }
 
@@ -553,9 +555,26 @@ export default function NewInterviewPage() {
       </div>
 
       {errorMsg && (
-        <div className="flex items-center gap-3 p-4 bg-rose-950/70 border border-rose-800 rounded-2xl text-xs text-rose-200 shadow-xl">
-          <AlertCircle className="w-5 h-5 text-rose-400 shrink-0" />
-          <span>{errorMsg}</span>
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-4 bg-rose-950/70 border border-rose-800 rounded-2xl text-xs text-rose-200 shadow-xl">
+          <div className="flex items-start gap-3">
+            <AlertCircle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <span>{errorMsg}</span>
+              {errorRefId && (
+                <div className="text-[11px] text-rose-300/80 font-mono">
+                  Support Reference ID: <strong>{errorRefId}</strong>
+                </div>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={handleStartInterview}
+            disabled={isSubmitting}
+            className="px-4 py-2 bg-rose-800 hover:bg-rose-700 text-white rounded-xl font-semibold text-xs transition-colors shrink-0 shadow-sm cursor-pointer"
+          >
+            Retry Start
+          </button>
         </div>
       )}
 

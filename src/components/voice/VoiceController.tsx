@@ -29,6 +29,7 @@ interface VoiceControllerProps {
   isAiSpeaking?: boolean;
   isWelcomePlaying?: boolean; // protects welcome greeting from acoustic feedback
   isMicActive?: boolean; // when false, suppress STT from processing turns
+  onAiSpeechStart?: () => void;
   onAiSpeechEnd?: () => void;
   onAnalyserReady?: (analyser: AnalyserNode) => void;
   speechTextToPlay?: string | null;
@@ -73,6 +74,7 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
   isAiSpeaking = false,
   isWelcomePlaying = false,
   isMicActive = true,
+  onAiSpeechStart,
   onAiSpeechEnd,
   onAnalyserReady,
   speechTextToPlay = null,
@@ -103,7 +105,10 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
     useCallback(() => {
       lastAiSpeechEndTimeRef.current = Date.now();
       onAiSpeechEnd?.();
-    }, [onAiSpeechEnd])
+    }, [onAiSpeechEnd]),
+    useCallback(() => {
+      onAiSpeechStart?.();
+    }, [onAiSpeechStart])
   );
 
   // Sync TTS errors to state

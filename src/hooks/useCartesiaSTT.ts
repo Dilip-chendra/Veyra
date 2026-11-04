@@ -166,7 +166,9 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
           setPartialTranscript(interim);
           partialTranscriptRef.current = interim;
           onTranscriptUpdateRef.current?.(interim);
-          if (isAiSpeakingRef.current && interim.trim().length >= 3) {
+          const trimmed = interim.trim();
+          const words = trimmed.split(/\s+/).filter(Boolean);
+          if (isAiSpeakingRef.current && trimmed.length >= 12 && words.length >= 2) {
             onInterruptionRef.current?.();
           }
         }
@@ -379,8 +381,10 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
               partialTranscriptRef.current = msg.transcript;
               setPartialTranscript(msg.transcript);
               onTranscriptUpdateRef.current?.(msg.transcript);
-              // Smart Barge-in: interrupt AI when candidate speaks 3+ chars
-              if (isAiSpeakingRef.current && msg.transcript.trim().length >= 3) {
+              // Smart Barge-in: require meaningful speech (12+ chars and 2+ words) to avoid false interruptions on noise/echo
+              const trimmed = msg.transcript.trim();
+              const words = trimmed.split(/\s+/).filter(Boolean);
+              if (isAiSpeakingRef.current && trimmed.length >= 12 && words.length >= 2) {
                 onInterruptionRef.current?.();
               }
             }
@@ -399,9 +403,14 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
               setPartialTranscript("");
               partialTranscriptRef.current = "";
               setStatus("ready");
-              if (finalText.trim()) {
-                console.log("[CartesiaSTT] Turn ended with transcript:", finalText.trim());
-                onTurnEndRef.current?.(finalText.trim());
+              const cleanFinal = (finalText ?? "").trim();
+              if (cleanFinal) {
+                if (isAiSpeakingRef.current && cleanFinal.length < 8) {
+                  console.log("[CartesiaSTT] Ignored short noise turn during AI speech:", cleanFinal);
+                  break;
+                }
+                console.log("[CartesiaSTT] Turn ended with transcript:", cleanFinal);
+                onTurnEndRef.current?.(cleanFinal);
               }
             }
             break;

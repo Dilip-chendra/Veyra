@@ -595,13 +595,33 @@ export async function POST(req: NextRequest) {
     DeviceService.setDeviceCookies(res, deviceContext.signedToken, deviceContext.installationId);
     return res;
   } catch (err: any) {
+    const errorRefId = `ERR_IV_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    console.error(`[Interview Create] [${errorRefId}] Internal failure during interview creation:`, {
+      refId: errorRefId,
+      userId: session?.userId,
+      errorMessage: err?.message,
+      errorCode: err?.code,
+      stack: err?.stack,
+    });
+
     if (reservedCredit?.id) {
       try {
         await EntitlementService.releaseCredit(reservedCredit.id);
+        console.log(`[Interview Create] [${errorRefId}] Released reserved credit ${reservedCredit.id}`);
       } catch (releaseErr) {
-        console.error("[Interview Create] Failed to release reserved credit:", releaseErr);
+        console.error(`[Interview Create] [${errorRefId}] Failed to release reserved credit:`, releaseErr);
       }
     }
-    return NextResponse.json({ error: err.message || "Failed to create interview" }, { status: 500 });
+
+    // Never leak raw PostgreSQL/Prisma internal errors to the candidate UI
+    return NextResponse.json(
+      {
+        error:
+          "We couldn't start your interview right now. Your interview access has not been consumed unless the session was successfully initialized. Please try again or contact support if the issue continues.",
+        refId: errorRefId,
+        canRetry: true,
+      },
+      { status: 500 }
+    );
   }
 }

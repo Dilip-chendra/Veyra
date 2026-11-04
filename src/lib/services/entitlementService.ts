@@ -397,8 +397,6 @@ export class EntitlementService {
     userId: string,
     deviceContextOrInstallationId?: any
   ): Promise<InterviewAccessStatus> {
-    await ensureDatabaseSchema().catch(() => {});
-
     let installationId: string | null = null;
     if (typeof deviceContextOrInstallationId === "string") {
       installationId = deviceContextOrInstallationId;
@@ -856,12 +854,22 @@ export class EntitlementService {
    * Throws PaymentRequiredError or DeviceTrialLimitError if no credits are available.
    */
   public static async reserveCredit(userId: string, installationId?: string | null) {
-    await ensureDatabaseSchema().catch(() => {});
-
     try {
       const { ReviewerAccessService } = await import("./reviewerAccessService.ts");
       await ReviewerAccessService.ensureReviewerAccess(userId);
     } catch {}
+
+    // Ensure user initial entitlements and reconcile history OUTSIDE transaction to prevent pool contention
+    await this.ensureInitialEntitlements(userId, null, installationId);
+
+    // Pre-flight check: Account restriction
+    const preCheckUser = await db.user.findUnique({
+      where: { id: userId },
+      select: { trustState: true },
+    });
+    if (preCheckUser?.trustState === "RESTRICTED" || preCheckUser?.trustState === "SUSPENDED") {
+      throw new PaymentRequiredError("Account is currently restricted.");
+    }
 
     // Check if user has an active subscription with remaining allowance BEFORE starting the atomic transaction
     let activeSubId: string | null = null;
@@ -881,53 +889,35 @@ export class EntitlementService {
     }
 
     return await db.$transaction(async (tx) => {
-      await this.ensureInitialEntitlements(userId, tx, installationId);
-
-      // Check if user is restricted
-      const user = await tx.user.findUnique({
-        where: { id: userId },
-        select: { trustState: true },
-      });
-
-      const isRestricted = user?.trustState === "RESTRICTED" || user?.trustState === "SUSPENDED";
-      if (isRestricted) {
-        throw new PaymentRequiredError("Account is currently restricted.");
-      }
-
       // 1. Prioritize active SUBSCRIPTION allowance if found outside transaction
       if (activeSubId) {
-        try {
-          const updatedSub = await tx.subscription.updateMany({
-            where: {
-              id: activeSubId,
-              status: "ACTIVE",
-              currentPeriodEnd: { gt: new Date() },
-            },
+        const updatedSub = await tx.subscription.updateMany({
+          where: {
+            id: activeSubId,
+            status: "ACTIVE",
+            currentPeriodEnd: { gt: new Date() },
+          },
+          data: {
+            interviewsUsed: { increment: 1 },
+          },
+        });
+
+        if (updatedSub.count > 0) {
+          // Create an explicit SUBSCRIPTION entitlement marked as RESERVED
+          const subEntitlement = await tx.interviewEntitlement.create({
             data: {
-              interviewsUsed: { increment: 1 },
+              userId,
+              source: "SUBSCRIPTION",
+              status: "RESERVED",
+              reservedAt: new Date(),
             },
           });
 
-          if (updatedSub.count > 0) {
-            // Create an explicit SUBSCRIPTION entitlement marked as RESERVED
-            const subEntitlement = await tx.interviewEntitlement.create({
-              data: {
-                userId,
-                source: "SUBSCRIPTION",
-                status: "RESERVED",
-                reservedAt: new Date(),
-              },
-            });
-
-            return subEntitlement;
-          }
-        } catch (subErr: any) {
-          console.warn("[EntitlementService] Active subscription deduction warning:", subErr?.message);
+          return subEntitlement;
         }
       }
 
       // 2. Prioritize PURCHASE credits (One-time purchased credits)
-      // High-trust invariant: Device-level free trial restrictions NEVER block paid credits!
       let candidate = await tx.interviewEntitlement.findFirst({
         where: {
           userId,
@@ -938,7 +928,6 @@ export class EntitlementService {
       });
 
       // 3. Fall back to REFERRAL credits (Earned student referral credits)
-      // Invariant: Earned referral rewards are first-class entitlements!
       if (!candidate) {
         candidate = await tx.interviewEntitlement.findFirst({
           where: {
@@ -960,21 +949,13 @@ export class EntitlementService {
           },
           orderBy: { createdAt: "asc" },
         });
-
-        if (!candidate) {
-          const accessStatus = await this.getInterviewAccessStatus(userId, installationId);
-          if (accessStatus.statusCode === "DEVICE_TRIAL_ALREADY_USED") {
-            throw new DeviceTrialLimitError(accessStatus.supportingText || accessStatus.subtext);
-          }
-          throw new PaymentRequiredError(accessStatus.subtext || "Please choose a subscription plan to continue practicing.");
-        }
       }
 
       if (!candidate) {
-        throw new PaymentRequiredError();
+        throw new PaymentRequiredError("No available interview credits. Please purchase interview credits or choose a subscription plan to continue.");
       }
 
-      // 4. Mark as RESERVED atomically with conditional WHERE check
+      // 5. Mark as RESERVED atomically with conditional WHERE check
       const updateRes = await tx.interviewEntitlement.updateMany({
         where: {
           id: candidate.id,
@@ -995,7 +976,7 @@ export class EntitlementService {
         status: "RESERVED",
         reservedAt: new Date(),
       };
-    }, { timeout: 20000, maxWait: 10000 });
+    }, { timeout: 15000, maxWait: 8000 });
   }
 
   /**

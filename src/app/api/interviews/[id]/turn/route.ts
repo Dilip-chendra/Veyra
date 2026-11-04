@@ -43,6 +43,8 @@ export async function POST(
     const elapsedSeconds = typeof body.elapsedSeconds === "number" ? Math.max(0, body.elapsedSeconds) : 0;
     const codeState = body.codeState;
     const whiteboardState = body.whiteboardState;
+    const clientInterviewerGender = body.interviewerGender;
+    const clientInterviewerName = body.interviewerName;
 
     // Load interview with full relational context
     const interview = await db.interview.findUnique({
@@ -88,28 +90,35 @@ export async function POST(
     }
 
     // Server-authoritative transition to PROCESSING_INPUT
-    const transitionResult = await InterviewStateMachine.transition(
+    let transitionResult = await InterviewStateMachine.transition(
       interview.id,
       "PROCESSING_INPUT",
       { elapsedSeconds }
     );
     if (!transitionResult.success) {
-      return NextResponse.json(
-        { error: transitionResult.error || "Invalid session state transition" },
-        { status: 409 }
+      // Self-heal: recover state to WAITING_FOR_INPUT and retry to avoid freezing the interview
+      await db.interview.update({
+        where: { id: interview.id },
+        data: { status: "WAITING_FOR_INPUT" },
+      }).catch(() => {});
+      transitionResult = await InterviewStateMachine.transition(
+        interview.id,
+        "PROCESSING_INPUT",
+        { elapsedSeconds, recovered: true }
       );
     }
 
-    // Parse Blueprint for persona and initial question
+    // Parse Blueprint and active persona
+    const { InterviewerPersonaRegistry } = await import("@/lib/services/interviewerPersonaRegistry");
     let interviewerGender: "female" | "male" = "female";
     let interviewerName = "Elena Rostova";
     let initialQuestionText = "Welcome to our session. To start, give me a concise overview of your background and the most architecturally challenging project you've owned recently.";
     try {
       const parsedBp = JSON.parse(interview.blueprint || "{}");
-      if (parsedBp.interviewerGender === "male" || interview.title?.includes("Marcus")) {
-        interviewerGender = "male";
-      }
-      interviewerName = interviewerGender === "male" ? "Marcus Vance" : "Elena Rostova";
+      const activePersonaHint = clientInterviewerName || clientInterviewerGender || parsedBp.interviewerName || parsedBp.interviewerGender || interview.title;
+      const persona = InterviewerPersonaRegistry.getPersona(activePersonaHint);
+      interviewerGender = persona.gender;
+      interviewerName = persona.displayName;
       if (parsedBp.initialQuestion) initialQuestionText = parsedBp.initialQuestion;
     } catch {}
 

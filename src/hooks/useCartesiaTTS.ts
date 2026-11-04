@@ -26,7 +26,10 @@ export interface UseCartesiaTTSReturn {
  *
  * Interruption: stop() immediately halts all scheduled audio buffers and aborts the stream.
  */
-export function useCartesiaTTS(onSpeechEnd?: () => void): UseCartesiaTTSReturn {
+export function useCartesiaTTS(
+  onSpeechEnd?: () => void,
+  onSpeechStart?: () => void
+): UseCartesiaTTSReturn {
   const [status, setStatus] = useState<CartesiaTTSStatus>("idle");
   const [error, setError] = useState<string | null>(null);
 
@@ -37,6 +40,8 @@ export function useCartesiaTTS(onSpeechEnd?: () => void): UseCartesiaTTSReturn {
   const isPlayingRef = useRef(false);
   const onSpeechEndRef = useRef(onSpeechEnd);
   onSpeechEndRef.current = onSpeechEnd;
+  const onSpeechStartRef = useRef(onSpeechStart);
+  onSpeechStartRef.current = onSpeechStart;
 
   const isPlaying = status === "playing" || status === "loading";
 
@@ -72,6 +77,14 @@ export function useCartesiaTTS(onSpeechEnd?: () => void): UseCartesiaTTSReturn {
       } catch {}
     }
     activeSourcesRef.current = [];
+
+    // 4. Halt browser SpeechSynthesis fallback if speaking
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {}
+    }
+
     isPlayingRef.current = false;
     setStatus("stopped");
   }, []);
@@ -193,6 +206,7 @@ export function useCartesiaTTS(onSpeechEnd?: () => void): UseCartesiaTTSReturn {
 
                   if (chunksScheduled === 1) {
                     setStatus("playing");
+                    onSpeechStartRef.current?.();
                   }
 
                   // Cleanup completed source nodes
@@ -250,7 +264,56 @@ export function useCartesiaTTS(onSpeechEnd?: () => void): UseCartesiaTTSReturn {
           return;
         }
         const message = err instanceof Error ? err.message : "Voice synthesis failed.";
-        console.error("[useCartesiaTTS] Synthesis error:", message);
+        console.warn("[useCartesiaTTS] Synthesis error, attempting browser SpeechSynthesis fallback:", message);
+
+        // Fallback: Browser Web Speech API SpeechSynthesis
+        if (typeof window !== "undefined" && "speechSynthesis" in window) {
+          try {
+            const synth = window.speechSynthesis;
+            synth.cancel();
+            const utterance = new SpeechSynthesisUtterance(cleanText);
+            utterance.rate = 1.0;
+            utterance.pitch = gender === "male" ? 0.92 : 1.05;
+
+            const voices = synth.getVoices();
+            const matchingVoice =
+              voices.find((v) =>
+                gender === "male"
+                  ? v.name.toLowerCase().includes("male") ||
+                    v.name.toLowerCase().includes("david") ||
+                    v.name.toLowerCase().includes("george")
+                  : v.name.toLowerCase().includes("female") ||
+                    v.name.toLowerCase().includes("zira") ||
+                    v.name.toLowerCase().includes("samantha")
+              ) || voices.find((v) => v.lang.startsWith("en"));
+
+            if (matchingVoice) utterance.voice = matchingVoice;
+
+            utterance.onstart = () => {
+              if (isPlayingRef.current) {
+                setStatus("playing");
+                onSpeechStartRef.current?.();
+              }
+            };
+            utterance.onend = () => {
+              isPlayingRef.current = false;
+              setStatus("idle");
+              onSpeechEndRef.current?.();
+            };
+            utterance.onerror = () => {
+              isPlayingRef.current = false;
+              setStatus("idle");
+              onSpeechEndRef.current?.();
+            };
+
+            isPlayingRef.current = true;
+            synth.speak(utterance);
+            return;
+          } catch (synthErr) {
+            console.error("[useCartesiaTTS] SpeechSynthesis fallback failed:", synthErr);
+          }
+        }
+
         setError(message);
         setStatus("error");
         isPlayingRef.current = false;

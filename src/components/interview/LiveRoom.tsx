@@ -61,8 +61,30 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   const [gender, setGender] = useState<"female" | "male">(
     interviewerGender || (interviewerName?.toLowerCase().includes("marcus") ? "male" : "female")
   );
+  const [personaNotice, setPersonaNotice] = useState<string | null>(null);
   const currentInterviewerName = gender === "male" ? "Marcus Vance" : "Elena Rostova";
   const currentInterviewerTitle = gender === "male" ? "Senior Engineering Director" : "VP of Engineering & Principal Technical Architect";
+
+  const handlePersonaToggle = async () => {
+    const nextGender = gender === "female" ? "male" : "female";
+    setGender(nextGender);
+    const nextName = nextGender === "male" ? "Marcus Vance" : "Elena Rostova";
+    setPersonaNotice(`Switched interviewer to ${nextName}`);
+    setTimeout(() => setPersonaNotice(null), 3500);
+
+    try {
+      await fetch(`/api/interviews/${interviewId}/switch-interviewer`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          gender: nextGender,
+          targetPersona: nextGender === "male" ? "marcus" : "elena",
+        }),
+      });
+    } catch (e) {
+      console.warn("[LiveRoom] Persona switch persistence warning:", e);
+    }
+  };
 
   // Session Connection & Audio Unlocking
   const [hasStartedSession, setHasStartedSession] = useState<boolean>(false);
@@ -393,6 +415,8 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
             elapsedSeconds: realElapsedSeconds,
             codeState: extraContext?.codeState,
             whiteboardState: extraContext?.whiteboardState,
+            interviewerGender: gender,
+            interviewerName: currentInterviewerName,
           }),
         });
 
@@ -429,9 +453,8 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
         setGaze(data.behavior.gaze);
         setGesture(data.behavior.gesture);
 
-        // Speak immediately — no artificial delay
-        setPipelineState("TTS_PLAYING");
-        setIsAiSpeaking(true);
+        // Queue speech; speaking state activates when actual playback starts
+        setPipelineState("RESPONDING");
         setSpeechEvent({
           turnId,
           text: cleanSpokenText,
@@ -456,9 +479,13 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
           return;
         }
         console.error("[LiveRoom] Turn processing error:", err);
-        setBehaviorState("QUESTIONING");
-        setEmotion("curious");
-        const fallbackText = "I apologize, I had trouble processing that. Could you please repeat your response?";
+        setBehaviorState("LISTENING");
+        setEmotion("thoughtful");
+        setPipelineState("WAITING_FOR_CANDIDATE");
+        const fallbackText =
+          gender === "male"
+            ? "I didn't quite catch all of that. Could you clarify your approach or walk me through the key details?"
+            : "I wasn't able to catch all of that. Could you please elaborate on your thought or architectural design?";
         setSpeechEvent({
           turnId: `err_${Date.now()}`,
           text: fallbackText,
@@ -724,7 +751,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                 audioAnalyser={audioAnalyser}
                 isAiSpeaking={isAiSpeaking}
                 currentQuestionText={speechTextToPlay || transcript[transcript.length - 1]?.text}
-                onPersonaToggle={() => setGender(g => g === "female" ? "male" : "female")}
+                onPersonaToggle={handlePersonaToggle}
                 onReplayAudio={() => triggerReplayRef.current?.()}
                 className="w-full h-full max-w-5xl"
               />
@@ -963,6 +990,10 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
             isAiSpeaking={isAiSpeaking}
             isWelcomePlaying={isWelcomePlaying}
             isMicActive={isMicActive}
+            onAiSpeechStart={() => {
+              setIsAiSpeaking(true);
+              setPipelineState("TTS_PLAYING");
+            }}
             onAiSpeechEnd={() => {
               setIsAiSpeaking(false);
               setIsWelcomePlaying(false);
@@ -979,6 +1010,14 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
             interviewerGender={gender}
             onTriggerReplayRef={triggerReplayRef}
           />
+        </div>
+      )}
+
+      {/* Persona Switch Live Notification */}
+      {personaNotice && (
+        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2 bg-indigo-950/90 border border-indigo-500/80 rounded-full shadow-2xl text-xs font-semibold text-indigo-200 backdrop-blur-md animate-in fade-in slide-in-from-top-2 flex items-center gap-2">
+          <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
+          <span>{personaNotice}</span>
         </div>
       )}
 

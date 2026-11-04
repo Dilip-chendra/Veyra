@@ -54,6 +54,7 @@ export class InterviewStateMachine {
       "RECONNECTING",
     ],
     GENERATING_RESPONSE: [
+      "PROCESSING_INPUT", // candidate barge-in or new answer while previous turn response was generating
       "WAITING_FOR_INPUT",
       "COMPLETED",
       "FAILED",
@@ -200,7 +201,7 @@ export class InterviewStateMachine {
         ? new Date(interview.events[0].timestamp).getTime()
         : 0;
       const elapsed = Date.now() - lastTimestamp;
-      if (elapsed > 30000) {
+      if (elapsed > 8000) {
         console.warn(`[StateMachine] Auto-recovering interview ${interviewId} stuck in ${status} for ${elapsed}ms`);
         await this.transition(interviewId, "WAITING_FOR_INPUT", { reason: "STALE_TIMEOUT_AUTO_RECOVERY" });
         return "WAITING_FOR_INPUT";
