@@ -156,80 +156,86 @@ function SmartPasteJobModalContent({
 
   // Handle Parse Trigger (Deterministic Zero-AI execution)
   const handleParse = () => {
-    if (!rawText.trim()) {
-      setFormError("Please paste a job description first.");
-      return;
-    }
-    setFormError(null);
-
-    // 1. Deterministic Text Parsing
-    const parsed = parseJobDescription(rawText);
-
-    // 2. Deterministic Field Mapping
-    const mapped = mapParsedJobDescription(parsed);
-    setMappedData(mapped);
-
-    // 3. Match Company against existing database records
-    let matchedCompanyId = "";
-    let matchedNewCompanyName = mapped.companyName;
-    let matchedWebsiteUrl = mapped.websiteUrl;
-    let matchedLogoBg: "LIGHT" | "DARK" | "TRANSPARENT" = "LIGHT";
-
-    if (mapped.companyName) {
-      const existing = companies.find(
-        (c) => c.name.toLowerCase().trim() === mapped.companyName.toLowerCase().trim()
-      );
-      if (existing) {
-        matchedCompanyId = existing.id;
-        matchedNewCompanyName = "";
-        if (existing.websiteUrl) matchedWebsiteUrl = existing.websiteUrl;
+    try {
+      if (!rawText.trim()) {
+        setFormError("Please paste a job description first.");
+        return;
       }
+      setFormError(null);
+
+      // 1. Deterministic Text Parsing
+      const parsed = parseJobDescription(rawText);
+
+      // 2. Deterministic Field Mapping
+      const mapped = mapParsedJobDescription(parsed);
+      setMappedData(mapped);
+
+      // 3. Match Company against existing database records
+      let matchedCompanyId = "";
+      let matchedNewCompanyName = mapped.companyName || "";
+      let matchedWebsiteUrl = mapped.websiteUrl || "";
+      let matchedLogoBg: "LIGHT" | "DARK" | "TRANSPARENT" = "LIGHT";
+
+      if (mapped.companyName) {
+        const compNameNorm = mapped.companyName.toLowerCase().trim();
+        const existing = companies.find(
+          (c) => c?.name && c.name.toLowerCase().trim() === compNameNorm
+        );
+        if (existing) {
+          matchedCompanyId = existing.id;
+          matchedNewCompanyName = "";
+          if (existing.websiteUrl) matchedWebsiteUrl = existing.websiteUrl;
+        }
+      }
+
+      // 4. Intelligent Deterministic Category Detection
+      const categoryResult = matchJobCategories(
+        parsed.metadata?.category,
+        rawText,
+        categories || []
+      );
+
+      // 5. Duplicate Job Detection Check
+      const dupResult = detectDuplicateJob(
+        {
+          title: mapped.title || "",
+          companyId: matchedCompanyId || undefined,
+          companyName: mapped.companyName || undefined,
+          applicationUrl: mapped.applicationUrl || undefined,
+        },
+        existingJobs || []
+      );
+      setDuplicateWarning(dupResult.isDuplicate ? dupResult : null);
+
+      // Populate Editable Form
+      setForm({
+        title: mapped.title || "",
+        companyId: matchedCompanyId,
+        newCompanyName: matchedNewCompanyName,
+        websiteUrl: matchedWebsiteUrl,
+        location: mapped.location || "Bengaluru, India",
+        workMode: mapped.workMode,
+        employmentType: mapped.employmentType,
+        experienceLevel: mapped.experienceLevel,
+        salaryRange: mapped.salaryRange || "",
+        applicationType: mapped.applicationType,
+        applicationUrl: mapped.applicationUrl || "",
+        applicationEmail: mapped.applicationEmail || "",
+        aboutRole: mapped.aboutRole || "",
+        hasReferral: Boolean(mapped.hasReferral),
+        referralNote: mapped.referralNote || "",
+        logoBackground: matchedLogoBg,
+      });
+
+      setCategoryIds(categoryResult.matchedCategoryIds || []);
+      setSections(mapped.sections || []);
+
+      // Advance to Review screen
+      setStep("REVIEW");
+    } catch (err: any) {
+      console.error("[SMART_PASTE_PARSER_ERROR]", err);
+      setFormError(err.message || "An unexpected error occurred while parsing. Please check the text format.");
     }
-
-    // 4. Intelligent Deterministic Category Detection
-    const categoryResult = matchJobCategories(
-      parsed.metadata.category,
-      rawText,
-      categories
-    );
-
-    // 5. Duplicate Job Detection Check
-    const dupResult = detectDuplicateJob(
-      {
-        title: mapped.title,
-        companyId: matchedCompanyId || undefined,
-        companyName: mapped.companyName || undefined,
-        applicationUrl: mapped.applicationUrl || undefined,
-      },
-      existingJobs
-    );
-    setDuplicateWarning(dupResult.isDuplicate ? dupResult : null);
-
-    // Populate Editable Form
-    setForm({
-      title: mapped.title,
-      companyId: matchedCompanyId,
-      newCompanyName: matchedNewCompanyName,
-      websiteUrl: matchedWebsiteUrl,
-      location: mapped.location || "Bengaluru, India",
-      workMode: mapped.workMode,
-      employmentType: mapped.employmentType,
-      experienceLevel: mapped.experienceLevel,
-      salaryRange: mapped.salaryRange,
-      applicationType: mapped.applicationType,
-      applicationUrl: mapped.applicationUrl,
-      applicationEmail: mapped.applicationEmail,
-      aboutRole: mapped.aboutRole,
-      hasReferral: mapped.hasReferral,
-      referralNote: mapped.referralNote,
-      logoBackground: matchedLogoBg,
-    });
-
-    setCategoryIds(categoryResult.matchedCategoryIds);
-    setSections(mapped.sections);
-
-    // Advance to Review screen
-    setStep("REVIEW");
   };
 
   // Toggle Category selection

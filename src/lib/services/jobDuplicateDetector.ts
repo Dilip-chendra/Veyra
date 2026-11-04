@@ -8,13 +8,18 @@
 
 export interface ExistingJobSummary {
   id: string;
-  title: string;
-  slug: string;
-  companyId: string;
-  companyName: string;
+  title?: string;
+  slug?: string;
+  companyId?: string;
+  companyName?: string;
+  company?: {
+    id?: string;
+    name?: string;
+    slug?: string;
+  };
   applicationUrl?: string | null;
-  status: string;
-  createdAt: string | Date;
+  status?: string;
+  createdAt?: string | Date;
 }
 
 export interface DuplicateCheckResult {
@@ -91,29 +96,36 @@ export function detectDuplicateJob(
     }
 
     // 2. Company + Title Match
+    const existingCompId = existing.companyId || existing.company?.id;
+    const existingCompName = (existing.companyName || existing.company?.name || "").toLowerCase().trim();
+    const existingTitle = (existing.title || "").trim();
+    const prospectiveTitle = (prospective.title || "").trim();
+
     const companyMatches =
-      (prospective.companyId && existing.companyId === prospective.companyId) ||
-      (prospectiveCompanyName && existing.companyName.toLowerCase().trim() === prospectiveCompanyName);
+      Boolean(prospective.companyId && existingCompId === prospective.companyId) ||
+      Boolean(prospectiveCompanyName && existingCompName && existingCompName === prospectiveCompanyName);
 
     if (companyMatches) {
       // Exact title match
-      if (prospective.title.trim().toLowerCase() === existing.title.trim().toLowerCase()) {
+      if (prospectiveTitle && existingTitle && prospectiveTitle.toLowerCase() === existingTitle.toLowerCase()) {
+        const displayCompName = existing.companyName || existing.company?.name || "this company";
         return {
           isDuplicate: true,
           matchType: "EXACT_TITLE_AND_COMPANY",
           matchedJob: existing,
-          message: `"${existing.title}" is already posted for ${existing.companyName} (${existing.status}).`,
+          message: `"${existingTitle}" is already posted for ${displayCompName} (${existing.status || "ACTIVE"}).`,
         };
       }
 
       // Normalized title match
-      const existingTitleNorm = normalizeTitleForComparison(existing.title);
+      const existingTitleNorm = normalizeTitleForComparison(existingTitle);
       if (prospectiveTitleNorm && existingTitleNorm && prospectiveTitleNorm === existingTitleNorm) {
+        const displayCompName = existing.companyName || existing.company?.name || "this company";
         return {
           isDuplicate: true,
           matchType: "TITLE_AND_COMPANY_MATCH",
           matchedJob: existing,
-          message: `A very similar opening "${existing.title}" already exists for ${existing.companyName}.`,
+          message: `A very similar opening "${existingTitle}" already exists for ${displayCompName}.`,
         };
       }
     }

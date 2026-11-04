@@ -208,11 +208,11 @@ export function matchJobCategories(
     // Direct match by slug or exact name
     const found = availableCategories.find(
       (c) =>
-        c.slug.toLowerCase() === norm ||
-        c.name.toLowerCase() === norm ||
-        c.name.toLowerCase().replace(/\s+jobs$/i, "") === norm.replace(/\s+jobs$/i, "") ||
-        norm.includes(c.slug.toLowerCase()) ||
-        norm.includes(c.name.toLowerCase())
+        (c?.slug && c.slug.toLowerCase() === norm) ||
+        (c?.name && c.name.toLowerCase() === norm) ||
+        (c?.name && c.name.toLowerCase().replace(/\s+jobs$/i, "") === norm.replace(/\s+jobs$/i, "")) ||
+        (c?.slug && norm.includes(c.slug.toLowerCase())) ||
+        (c?.name && norm.includes(c.name.toLowerCase()))
     );
 
     if (found && !matchedCategoriesMap.has(found.id)) {
