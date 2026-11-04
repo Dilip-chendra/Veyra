@@ -253,15 +253,9 @@ export default function ProgressTrackerPage() {
                     <div className="flex items-center gap-2">
                       <Link
                         href={`/interviews/${int.id}/report`}
-                        className="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 transition-colors"
+                        className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white shadow-md shadow-indigo-600/20 transition-colors"
                       >
                         Scorecard
-                      </Link>
-                      <Link
-                        href={`/interviews/${int.id}/replay`}
-                        className="px-3.5 py-1.5 rounded-xl bg-indigo-950 hover:bg-indigo-900 text-xs font-semibold text-indigo-300 border border-indigo-800/60 transition-colors"
-                      >
-                        Replay
                       </Link>
                       <button
                         onClick={() => handleDeleteSession(int.id, int.role)}

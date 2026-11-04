@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { Video, Plus, Clock, ArrowRight, Play, FileText, CheckCircle2 } from "lucide-react";
+import { Video, Plus, Clock, ArrowRight, FileText, CheckCircle2 } from "lucide-react";
 
 export default function InterviewsListPage() {
   const [interviews, setInterviews] = useState<any[]>([]);
@@ -84,22 +84,13 @@ export default function InterviewsListPage() {
 
               <div className="flex items-center gap-2">
                 {int.status === "COMPLETED" ? (
-                  <>
-                    <Link
-                      href={`/interviews/${int.id}/report`}
-                      className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-semibold transition-colors flex items-center gap-1"
-                    >
-                      <FileText className="w-3.5 h-3.5" />
-                      <span>Evidence Report</span>
-                    </Link>
-                    <Link
-                      href={`/interviews/${int.id}/replay`}
-                      className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1"
-                    >
-                      <Play className="w-3.5 h-3.5" />
-                      <span>Replay</span>
-                    </Link>
-                  </>
+                  <Link
+                    href={`/interviews/${int.id}/report`}
+                    className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-semibold transition-colors flex items-center gap-1 shadow-sm"
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    <span>Evidence Report</span>
+                  </Link>
                 ) : (
                   <Link
                     href={`/interviews/${int.id}/live`}

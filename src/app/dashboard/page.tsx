@@ -332,7 +332,7 @@ export default function DashboardPage() {
                 </div>
                 <div className="text-xs font-bold text-slate-200">View All Sessions</div>
                 <p className="text-[11px] text-slate-400">
-                  Browse your complete interview history, replay transcripts, and view reports.
+                  Browse your complete interview history, review transcripts, and view scorecards.
                 </p>
               </Link>
             </div>
