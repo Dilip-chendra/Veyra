@@ -18,7 +18,9 @@ export interface CompanyLogoProps {
     name: string;
     logoUrl?: string | null;
     slug?: string;
+    logoBackground?: string | null;
   };
+  background?: "LIGHT" | "DARK" | "TRANSPARENT" | "white" | "black" | "dark" | string | null;
   size?: "xs" | "sm" | "md" | "lg" | "xl";
   className?: string;
   priority?: boolean;
@@ -34,6 +36,7 @@ const SIZE_CONFIGS = {
 
 export function CompanyLogo({
   company,
+  background,
   size = "md",
   className = "",
   priority = false,
@@ -44,10 +47,23 @@ export function CompanyLogo({
 
   const hasValidLogo = Boolean(company?.logoUrl && !imgError);
 
+  const bgTheme = (
+    background ||
+    company?.logoBackground ||
+    "LIGHT"
+  ).toUpperCase();
+
+  let containerBg = "bg-white border-slate-200/90 shadow-sm";
+  if (bgTheme === "DARK" || bgTheme === "BLACK") {
+    containerBg = "bg-[#090d16] border-white/10 shadow-sm";
+  } else if (bgTheme === "TRANSPARENT") {
+    containerBg = "bg-slate-900/40 border-white/5";
+  }
+
   return (
     <div
       className={`relative flex items-center justify-center ${
-        hasValidLogo ? "bg-white border-slate-200/90 shadow-sm" : "bg-slate-900 border-white/10"
+        hasValidLogo ? containerBg : "bg-slate-900 border-white/10"
       } border overflow-hidden shrink-0 select-none ${config.box} ${className}`}
     >
       {hasValidLogo ? (

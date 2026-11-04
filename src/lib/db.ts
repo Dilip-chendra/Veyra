@@ -529,6 +529,8 @@ const DDL_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS "ReferralPassRequest_jobId_idx" ON "ReferralPassRequest"("jobId")`,
   `ALTER TABLE "ReferralPassRequest" ADD COLUMN IF NOT EXISTS "grantedViaOffer" BOOLEAN NOT NULL DEFAULT false`,
   `ALTER TABLE "ReferralPassRequest" ADD COLUMN IF NOT EXISTS "campaignName" TEXT`,
+  `ALTER TABLE "Job" ADD COLUMN IF NOT EXISTS "logoBackground" TEXT NOT NULL DEFAULT 'LIGHT'`,
+  `ALTER TABLE "Company" ADD COLUMN IF NOT EXISTS "logoBackground" TEXT DEFAULT 'LIGHT'`,
 
   // Founder's Launch Offer Configuration
   `CREATE TABLE IF NOT EXISTS "LaunchOfferConfig" (

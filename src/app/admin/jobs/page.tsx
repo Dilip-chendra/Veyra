@@ -284,6 +284,7 @@ export default function FounderJobsDashboard() {
     hasReferral: false,
     referralNote: "",
     status: "PUBLISHED",
+    logoBackground: "LIGHT" as "LIGHT" | "DARK" | "TRANSPARENT",
   });
   const [createCategoryIds, setCreateCategoryIds] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
@@ -770,6 +771,7 @@ export default function FounderJobsDashboard() {
           hasReferral: createForm.applicationType === "REFERRAL_ONLY" ? true : createForm.hasReferral,
           referralNote: createForm.referralNote?.trim() || null,
           status: createForm.status,
+          logoBackground: createForm.logoBackground,
         }),
       });
 
@@ -2003,9 +2005,13 @@ export default function FounderJobsDashboard() {
                   <div className="sm:col-span-5 flex items-center gap-3">
                     <div className={`relative w-16 h-16 rounded-2xl ${
                       brandingState.logoUrl && !logoImgError
-                        ? "bg-white border-slate-200 shadow-sm"
+                        ? createForm.logoBackground === "DARK"
+                          ? "bg-[#090d16] border-white/10"
+                          : createForm.logoBackground === "TRANSPARENT"
+                          ? "bg-slate-900/40 border-white/5"
+                          : "bg-white border-slate-200 shadow-sm"
                         : "bg-slate-950 border-white/10"
-                    } border flex items-center justify-center p-2 shrink-0 overflow-hidden shadow-md`}>
+                    } border flex items-center justify-center p-2 shrink-0 overflow-hidden shadow-md transition-all duration-200`}>
                       {brandingState.logoUrl && !logoImgError ? (
                         <img
                           src={brandingState.logoUrl}
@@ -2014,7 +2020,7 @@ export default function FounderJobsDashboard() {
                           className="w-full h-full object-contain"
                         />
                       ) : (
-                        <span className="font-mono font-black text-sm text-slate-400">
+                        <span className={`font-mono font-black text-sm ${createForm.logoBackground === "LIGHT" ? "text-slate-800" : "text-slate-400"}`}>
                           {getCompanyInitials(selectedCompany?.name || createForm.newCompanyName || "CO")}
                         </span>
                       )}
@@ -2073,6 +2079,56 @@ export default function FounderJobsDashboard() {
                     >
                       <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
                       <span>Fetch Company Info</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Logo Background Contrast Toggle */}
+                <div className="pt-2.5 border-t border-white/5 space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <label className="text-[11px] font-semibold text-slate-300">
+                      Logo Card Background Contrast:
+                    </label>
+                    <span className="text-[10px] text-slate-400">
+                      White for dark logos, dark for white/bright logos
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setCreateForm((prev) => ({ ...prev, logoBackground: "LIGHT" }))}
+                      className={`px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                        createForm.logoBackground === "LIGHT"
+                          ? "bg-white text-slate-900 border-white shadow-md ring-2 ring-indigo-500/50"
+                          : "bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-700"
+                      }`}
+                    >
+                      <span className="w-2.5 h-2.5 rounded-full bg-white border border-slate-400" />
+                      <span>White (Default)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCreateForm((prev) => ({ ...prev, logoBackground: "DARK" }))}
+                      className={`px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                        createForm.logoBackground === "DARK"
+                          ? "bg-slate-950 text-white border-indigo-500 shadow-md ring-2 ring-indigo-500/50"
+                          : "bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-700"
+                      }`}
+                    >
+                      <span className="w-2.5 h-2.5 rounded-full bg-black border border-slate-600" />
+                      <span>Dark / Black</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCreateForm((prev) => ({ ...prev, logoBackground: "TRANSPARENT" }))}
+                      className={`px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                        createForm.logoBackground === "TRANSPARENT"
+                          ? "bg-indigo-950/60 text-indigo-300 border-indigo-500 shadow-md ring-2 ring-indigo-500/50"
+                          : "bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-700"
+                      }`}
+                    >
+                      <span className="w-2.5 h-2.5 rounded-full bg-transparent border border-dashed border-slate-400" />
+                      <span>Transparent</span>
                     </button>
                   </div>
                 </div>

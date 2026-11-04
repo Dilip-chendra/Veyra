@@ -37,6 +37,7 @@ export interface JobCardProps {
     createdAt: string;
     requiredSkills?: string;
     categories?: string | null;
+    logoBackground?: string | null;
     featured?: boolean;
     hasReferral?: boolean;
     referralNote?: string | null;
@@ -151,7 +152,7 @@ export function JobCard({
               href={`/jobs/company/${job.company.slug}`}
               className="shrink-0 group-hover:border-indigo-500/30 transition-colors"
             >
-              <CompanyLogo company={job.company} size="md" />
+              <CompanyLogo company={job.company} background={job.logoBackground} size="md" />
             </Link>
 
             <div>

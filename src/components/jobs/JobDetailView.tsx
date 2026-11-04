@@ -380,7 +380,7 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
               href={`/jobs/company/${job.company.slug}`}
               className="shrink-0 hover:opacity-90 transition-opacity"
             >
-              <CompanyLogo company={job.company} size="lg" priority />
+              <CompanyLogo company={job.company} background={job.logoBackground} size="lg" priority />
             </Link>
 
             <div className="space-y-1.5">
@@ -620,14 +620,12 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
               className={`rounded-3xl border p-6 sm:p-8 space-y-5 shadow-2xl relative overflow-hidden transition-all duration-300 ${
                 passData.existingRequest
                   ? "bg-gradient-to-br from-indigo-950/40 via-slate-900/50 to-[#090b14] border-indigo-500/30"
-                  : passData.isEligible
-                  ? "bg-gradient-to-br from-emerald-950/40 via-teal-950/20 to-[#090b14] border-emerald-500/40"
-                  : "bg-gradient-to-br from-slate-900/90 via-slate-950 to-[#090b14] border-amber-500/30"
+                  : "bg-gradient-to-br from-amber-500/10 via-violet-600/10 to-[#090b14] border-amber-400/30"
               }`}
             >
-              <div className="absolute top-0 right-0 w-64 h-64 bg-emerald-500/5 rounded-full blur-3xl pointer-events-none" />
+              <div className="absolute top-0 right-0 w-64 h-64 bg-amber-500/5 rounded-full blur-3xl pointer-events-none" />
 
-              {/* STATE C: User has already requested access */}
+              {/* User has already requested access */}
               {passData.existingRequest ? (
                 <div className="space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -712,49 +710,28 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
                     )}
                   </div>
                 </div>
-              ) : passData.isEligible ? (
-                /* STATE B: User is eligible (via Founder's Launch Offer or Paid Purchase) */
+              ) : (
+                /* Free Founder's Launch Offer - 100% Free for all referral jobs */
                 <div className="space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    {passData.reason === "LAUNCH_OFFER_ACTIVE" || (passData as any).isLaunchOffer ? (
-                      <div className="flex items-start sm:items-center gap-3.5">
-                        <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-500/20 via-violet-500/20 to-blue-500/20 border border-amber-400/40 flex items-center justify-center text-amber-400 shrink-0 shadow-[0_0_20px_rgba(245,158,11,0.25)]">
-                          <Sparkles className="w-6 h-6 animate-pulse" />
-                        </div>
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span className="text-[10px] font-mono uppercase font-black tracking-widest text-amber-400">
-                              VEYRAI FOUNDER&apos;S LAUNCH OFFER
-                            </span>
-                            <span className="px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500/20 via-violet-500/20 to-blue-500/20 border border-amber-400/40 text-amber-300 text-[10px] font-black tracking-wider uppercase">
-                              100% FREE — LAUNCH OFFER
-                            </span>
-                          </div>
-                          <h3 className="text-lg sm:text-xl font-black text-white tracking-tight mt-0.5">
-                            Your Next Opportunity Shouldn&apos;t Come With a Price Tag.
-                          </h3>
-                        </div>
+                    <div className="flex items-start sm:items-center gap-3.5">
+                      <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-500/20 via-violet-500/20 to-blue-500/20 border border-amber-400/40 flex items-center justify-center text-amber-400 shrink-0 shadow-[0_0_20px_rgba(245,158,11,0.25)]">
+                        <Sparkles className="w-6 h-6 animate-pulse" />
                       </div>
-                    ) : (
-                      <div className="flex items-start sm:items-center gap-3.5">
-                        <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0 shadow-[0_0_20px_rgba(16,185,129,0.25)]">
-                          <Bell className="w-6 h-6 animate-pulse" />
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10px] font-mono uppercase font-black tracking-widest text-amber-400">
+                            VEYRAI FOUNDER&apos;S LAUNCH OFFER
+                          </span>
+                          <span className="px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500/20 via-violet-500/20 to-blue-500/20 border border-amber-400/40 text-amber-300 text-[10px] font-black tracking-wider uppercase">
+                            100% FREE — LAUNCH OFFER
+                          </span>
                         </div>
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span className="text-[10px] font-mono uppercase font-black tracking-widest text-emerald-400">
-                              Veyrai Alumni &amp; Employee Network
-                            </span>
-                            <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
-                              PURCHASE VERIFIED ✓
-                            </span>
-                          </div>
-                          <h3 className="text-lg sm:text-xl font-black text-white tracking-tight mt-0.5">
-                            You&apos;re Eligible for the Internal Referral Pass!
-                          </h3>
-                        </div>
+                        <h3 className="text-lg sm:text-xl font-black text-white tracking-tight mt-0.5">
+                          Your Next Opportunity Shouldn&apos;t Come With a Price Tag.
+                        </h3>
                       </div>
-                    )}
+                    </div>
 
                     <button
                       onClick={handleReferralPassClick}
@@ -766,16 +743,14 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
                   </div>
 
                   <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                    {passData.reason === "LAUNCH_OFFER_ACTIVE" || (passData as any).isLaunchOffer
-                      ? "Special launch benefit: Access this eligible referral opportunity without paying a referral access fee."
-                      : `Your verified interview credit purchase makes you eligible to request access to selected internal employee referral opportunities with ${job.company.name}.`}
+                    Special launch benefit: Access this eligible referral opportunity with {job.company.name} without paying any referral access fees.
                   </p>
 
                   {passData.referralNote && (
-                    <div className="p-4 rounded-2xl bg-slate-900/90 border border-emerald-500/20 text-xs sm:text-sm text-slate-200 leading-relaxed flex items-start gap-3">
-                      <Sparkles className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                    <div className="p-4 rounded-2xl bg-slate-900/90 border border-amber-500/20 text-xs sm:text-sm text-slate-200 leading-relaxed flex items-start gap-3">
+                      <Sparkles className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
                       <div>
-                        <span className="font-semibold text-emerald-300 block mb-1">Referral Instructions &amp; Note:</span>
+                        <span className="font-semibold text-amber-300 block mb-1">Referral Instructions &amp; Note:</span>
                         <span className="text-slate-300">{passData.referralNote}</span>
                       </div>
                     </div>
@@ -783,49 +758,6 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
 
                   <div className="text-[11px] text-slate-400">
                     * Referral pass eligibility grants access to request an internal referral review. Approval does not constitute a guaranteed job interview or employment offer.
-                  </div>
-                </div>
-              ) : (
-                /* STATE A: User has not purchased an interview credit */
-                <div className="space-y-4">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div className="flex items-start sm:items-center gap-3.5">
-                      <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0 shadow-[0_0_20px_rgba(245,158,11,0.15)]">
-                        <Lock className="w-6 h-6" />
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-[10px] font-mono uppercase font-black tracking-widest text-amber-400">
-                            Premium Career Opportunity
-                          </span>
-                          <span className="px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-300 text-[10px] font-bold">
-                            PAID PURCHASE REQUIRED
-                          </span>
-                        </div>
-                        <h3 className="text-lg sm:text-xl font-black text-white tracking-tight">
-                          Unlock Exclusive Employee Referral Opportunities
-                        </h3>
-                      </div>
-                    </div>
-
-                    <Link
-                      href={isAuthenticated ? "/pricing" : `/login?returnUrl=${encodeURIComponent(`/jobs/${job.slug}#referral`)}`}
-                      className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-black text-xs shadow-lg shadow-amber-500/20 transition-all flex items-center justify-center gap-2 shrink-0 self-start sm:self-auto cursor-pointer"
-                    >
-                      <Sparkles className="w-4 h-4 fill-current" />
-                      <span>Buy Interview Credit to Unlock</span>
-                    </Link>
-                  </div>
-
-                  <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                    Purchase an AI interview credit to become eligible to request access to selected internal employee referral opportunities with {job.company.name}.
-                  </p>
-
-                  <div className="p-3.5 rounded-2xl bg-amber-950/20 border border-amber-500/20 text-xs text-amber-200/90 flex items-start gap-2.5">
-                    <Info className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-                    <span>
-                      Free credits received through Refer &amp; Earn, promotional campaigns or rewards do not qualify for Referral Pass access.
-                    </span>
                   </div>
                 </div>
               )}
@@ -953,7 +885,7 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
           {/* Company Profile Card */}
           <div className="rounded-3xl bg-[#090b14]/90 border border-white/10 p-6 space-y-4 shadow-xl">
             <div className="flex items-center gap-3 pb-3 border-b border-white/10">
-              <CompanyLogo company={job.company} size="md" />
+              <CompanyLogo company={job.company} background={job.logoBackground} size="md" />
               <div>
                 <h3 className="font-bold text-white text-base flex items-center gap-1.5">
                   <span>{job.company.name}</span>

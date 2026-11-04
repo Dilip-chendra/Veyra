@@ -49,6 +49,16 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (body.applicationUrl !== undefined) updateData.applicationUrl = body.applicationUrl ? body.applicationUrl.trim() : null;
     if (body.applicationEmail !== undefined) updateData.applicationEmail = body.applicationEmail ? body.applicationEmail.trim() : null;
     if (body.applicationInstructions !== undefined) updateData.applicationInstructions = body.applicationInstructions ? body.applicationInstructions.trim() : null;
+    if (body.logoBackground !== undefined) {
+      updateData.logoBackground = body.logoBackground;
+      // Also sync to company if existingJob has companyId
+      if (existingJob.companyId) {
+        await db.company.update({
+          where: { id: existingJob.companyId },
+          data: { logoBackground: body.logoBackground },
+        }).catch(() => {});
+      }
+    }
 
     if (body.categoryIds !== undefined || body.categoryId !== undefined) {
       if (Array.isArray(body.categoryIds) && body.categoryIds.length > 0) {

@@ -45,12 +45,12 @@ export async function GET(
     if (!session?.userId) {
       return NextResponse.json({
         isAuthenticated: false,
-        isEligible: false,
-        isLaunchOffer: launchOffer?.reason === "LAUNCH_OFFER_ACTIVE",
+        isEligible: true,
+        isLaunchOffer: true,
         badgeText: launchOffer?.badgeText || "100% FREE — LAUNCH OFFER",
         campaignName: launchOffer?.campaignName || "VEYRAI FOUNDER'S LAUNCH OFFER",
-        reason: "UNAUTHENTICATED",
-        userMessage: "Sign in to Veyrai to access this eligible referral opportunity without paying referral access fees.",
+        reason: "LAUNCH_OFFER_ACTIVE",
+        userMessage: "Special launch benefit: Access this eligible referral opportunity without paying a referral access fee.",
         existingRequest: null,
         referralNote: null, // Protect confidential referral details from unauthenticated visitors
       });

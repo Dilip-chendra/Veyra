@@ -135,6 +135,7 @@ export async function POST(req: NextRequest) {
         hasReferral: body.applicationType === "REFERRAL_ONLY" ? true : Boolean(body.hasReferral),
         referralNote: body.referralNote?.trim() || null,
         status: body.status || "PUBLISHED",
+        logoBackground: body.logoBackground || "LIGHT",
       },
     });
 

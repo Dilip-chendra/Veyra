@@ -1,8 +1,18 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { Search, MapPin, Briefcase, ChevronRight, X } from "lucide-react";
-import { LoadingButton } from "@/components/ui/loading";
+import {
+  Search,
+  MapPin,
+  Briefcase,
+  ChevronDown,
+  X,
+  Sparkles,
+  Layers,
+  ArrowRight,
+  Filter,
+  Check,
+} from "lucide-react";
 
 export interface JobSearchBarProps {
   initialSearch?: string;
@@ -35,7 +45,7 @@ export function JobSearchBar({
   const [experienceLevel, setExperienceLevel] = useState(initialExperience);
   const [category, setCategory] = useState(initialCategory);
 
-  // Synchronize internal state whenever incoming props change (e.g. from sidebar, pills, reset, or back/forward)
+  // Synchronize internal state when props change externally
   useEffect(() => {
     setSearch(initialSearch || "");
   }, [initialSearch]);
@@ -52,8 +62,8 @@ export function JobSearchBar({
     setCategory(initialCategory || "");
   }, [initialCategory]);
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     onSearch({
       search: search.trim() || undefined,
       location: location.trim() || undefined,
@@ -79,6 +89,38 @@ export function JobSearchBar({
     }
   };
 
+  const handleQuickFilter = (type: "referral" | "remote" | "internship" | "fresher" | "ai") => {
+    let nextSearch = search;
+    let nextLocation = location;
+    let nextExp = experienceLevel;
+    let nextCat = category;
+
+    if (type === "referral") {
+      nextSearch = "referral";
+    } else if (type === "remote") {
+      nextLocation = "Remote";
+    } else if (type === "internship") {
+      nextSearch = "Intern";
+      nextExp = "FRESHER";
+    } else if (type === "fresher") {
+      nextExp = "FRESHER";
+    } else if (type === "ai") {
+      nextSearch = "AI";
+    }
+
+    setSearch(nextSearch);
+    setLocation(nextLocation);
+    setExperienceLevel(nextExp);
+    setCategory(nextCat);
+
+    onSearch({
+      search: nextSearch.trim() || undefined,
+      location: nextLocation.trim() || undefined,
+      experienceLevel: nextExp && nextExp !== "ALL" ? nextExp : undefined,
+      category: nextCat || undefined,
+    });
+  };
+
   const hasActiveFilters = Boolean(
     search.trim() ||
     location.trim() ||
@@ -87,117 +129,182 @@ export function JobSearchBar({
   );
 
   return (
-    <form
-      onSubmit={handleSubmit}
-      className="w-full max-w-5xl mx-auto rounded-2xl bg-[#090b14]/90 border border-white/10 p-2 sm:p-2.5 shadow-2xl shadow-black/80 backdrop-blur-xl"
-    >
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-2 sm:gap-2.5 items-center">
-        {/* Search Input: Title / Keyword */}
-        <div className="md:col-span-4 relative flex items-center">
-          <Search className="absolute left-3.5 w-4 h-4 text-slate-400 pointer-events-none" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Role, skills (e.g. Full Stack, Python, SDE)..."
-            className="w-full pl-10 pr-3.5 py-3 rounded-xl bg-slate-900/90 border border-white/10 text-white placeholder-slate-400 text-xs sm:text-sm focus:outline-none focus:border-indigo-500 transition-colors"
-          />
-          {search && (
-            <button
-              type="button"
-              onClick={() => setSearch("")}
-              className="absolute right-3 p-1 rounded-full text-slate-500 hover:text-white"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
+    <div className="w-full max-w-5xl mx-auto space-y-3">
+      {/* Main Glassmorphic Command Search Bar */}
+      <form
+        onSubmit={handleSubmit}
+        className="relative rounded-2xl sm:rounded-3xl bg-slate-900/90 border border-slate-700/70 p-2 sm:p-2.5 shadow-2xl shadow-indigo-950/20 backdrop-blur-2xl ring-1 ring-white/10 hover:border-slate-600/80 transition-all duration-300"
+      >
+        {/* Subtle Ambient Top Glow */}
+        <div className="absolute -top-px left-8 right-8 h-px bg-gradient-to-r from-transparent via-indigo-500/50 to-transparent pointer-events-none" />
 
-        {/* Location Input */}
-        <div className="md:col-span-3 relative flex items-center">
-          <MapPin className="absolute left-3.5 w-4 h-4 text-slate-400 pointer-events-none" />
-          <input
-            type="text"
-            value={location}
-            onChange={(e) => setLocation(e.target.value)}
-            placeholder="Location (e.g. Hyderabad, Remote)..."
-            className="w-full pl-10 pr-3.5 py-3 rounded-xl bg-slate-900/90 border border-white/10 text-white placeholder-slate-400 text-xs sm:text-sm focus:outline-none focus:border-indigo-500 transition-colors"
-          />
-          {location && (
-            <button
-              type="button"
-              onClick={() => setLocation("")}
-              className="absolute right-3 p-1 rounded-full text-slate-500 hover:text-white"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
+        {/* Responsive Grid / Flex Container */}
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-2 items-center">
+          {/* Segment 1: Role / Keyword */}
+          <div className="md:col-span-4 relative flex items-center bg-slate-950/70 rounded-xl sm:rounded-2xl border border-slate-800/80 hover:border-slate-700/80 focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/20 transition-all px-3 py-2.5 sm:py-3">
+            <Search className="w-4 h-4 text-indigo-400 shrink-0 mr-2.5" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Role, skills (e.g. SDE, React, Python)..."
+              className="w-full bg-transparent text-white placeholder-slate-400 text-xs sm:text-sm font-medium focus:outline-none"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch("")}
+                className="p-1 rounded-full text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+                title="Clear role search"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
 
-        {/* Experience Dropdown */}
-        <div className="md:col-span-2 relative">
-          <select
-            value={experienceLevel}
-            onChange={(e) => setExperienceLevel(e.target.value)}
-            className="w-full px-3 py-3 rounded-xl bg-slate-900/90 border border-white/10 text-white text-xs sm:text-sm focus:outline-none focus:border-indigo-500 transition-colors cursor-pointer appearance-none"
-          >
-            <option value="ALL">All Experience</option>
-            <option value="FRESHER">Fresher / 2025/2026 Batch</option>
-            <option value="ZERO_TO_ONE">0 – 1 Years</option>
-            <option value="ONE_TO_THREE">1 – 3 Years</option>
-            <option value="THREE_TO_FIVE">3 – 5 Years</option>
-            <option value="ZERO_TO_FIVE">0 – 5 Years</option>
-            <option value="FIVE_PLUS">5+ Years</option>
-          </select>
-        </div>
+          {/* Segment 2: Location */}
+          <div className="md:col-span-3 relative flex items-center bg-slate-950/70 rounded-xl sm:rounded-2xl border border-slate-800/80 hover:border-slate-700/80 focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/20 transition-all px-3 py-2.5 sm:py-3">
+            <MapPin className="w-4 h-4 text-emerald-400 shrink-0 mr-2.5" />
+            <input
+              type="text"
+              value={location}
+              onChange={(e) => setLocation(e.target.value)}
+              placeholder="Location (e.g. Remote, Bengaluru)..."
+              className="w-full bg-transparent text-white placeholder-slate-400 text-xs sm:text-sm font-medium focus:outline-none"
+            />
+            {location && (
+              <button
+                type="button"
+                onClick={() => setLocation("")}
+                className="p-1 rounded-full text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+                title="Clear location"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
 
-        {/* Category Dropdown & Submit */}
-        <div className="md:col-span-3 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-          {categories.length > 0 && (
+          {/* Segment 3: Experience Dropdown */}
+          <div className="md:col-span-2 relative flex items-center bg-slate-950/70 rounded-xl sm:rounded-2xl border border-slate-800/80 hover:border-slate-700/80 focus-within:border-indigo-500 transition-all px-3 py-2.5 sm:py-3 cursor-pointer">
+            <Briefcase className="w-4 h-4 text-purple-400 shrink-0 mr-2" />
             <select
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              className="w-full min-w-0 px-3 py-3 rounded-xl bg-slate-900/90 border border-white/10 text-white text-xs sm:text-sm focus:outline-none focus:border-indigo-500 transition-colors cursor-pointer appearance-none truncate"
+              value={experienceLevel}
+              onChange={(e) => setExperienceLevel(e.target.value)}
+              className="w-full bg-transparent text-white text-xs sm:text-sm font-medium focus:outline-none cursor-pointer appearance-none pr-5 truncate"
             >
-              <option value="">All Categories</option>
-              {categories.map((c) => (
-                <option key={c.id} value={c.slug}>
-                  {c.name}
-                </option>
-              ))}
+              <option value="ALL" className="bg-slate-900 text-white">All Experience</option>
+              <option value="FRESHER" className="bg-slate-900 text-white">Fresher / 2025-26</option>
+              <option value="ZERO_TO_ONE" className="bg-slate-900 text-white">0 – 1 Years</option>
+              <option value="ONE_TO_THREE" className="bg-slate-900 text-white">1 – 3 Years</option>
+              <option value="THREE_TO_FIVE" className="bg-slate-900 text-white">3 – 5 Years</option>
+              <option value="ZERO_TO_FIVE" className="bg-slate-900 text-white">0 – 5 Years</option>
+              <option value="FIVE_PLUS" className="bg-slate-900 text-white">5+ Years</option>
             </select>
-          )}
+            <ChevronDown className="w-4 h-4 text-slate-400 pointer-events-none absolute right-3 shrink-0" />
+          </div>
 
-          {/* Submit Button */}
-          <LoadingButton
-            type="submit"
-            isLoading={isSearching}
-            loadingText="Searching..."
-            variant="primary"
-            className="w-full sm:w-auto px-5 py-3 rounded-xl text-xs sm:text-sm font-bold shadow-md shadow-indigo-600/30 transition-all flex items-center justify-center gap-1.5 shrink-0"
-          >
-            <span>Search</span>
-            <ChevronRight className="w-4 h-4" />
-          </LoadingButton>
+          {/* Segment 4: Category Dropdown & Submit Button */}
+          <div className="md:col-span-3 flex flex-col sm:flex-row items-stretch gap-2">
+            {categories.length > 0 && (
+              <div className="relative flex-1 flex items-center bg-slate-950/70 rounded-xl sm:rounded-2xl border border-slate-800/80 hover:border-slate-700/80 focus-within:border-indigo-500 transition-all px-3 py-2.5 sm:py-3 cursor-pointer min-w-0">
+                <Layers className="w-4 h-4 text-amber-400 shrink-0 mr-2" />
+                <select
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                  className="w-full bg-transparent text-white text-xs sm:text-sm font-medium focus:outline-none cursor-pointer appearance-none pr-5 truncate"
+                >
+                  <option value="" className="bg-slate-900 text-white">All Categories</option>
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.slug} className="bg-slate-900 text-white">
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="w-4 h-4 text-slate-400 pointer-events-none absolute right-3 shrink-0" />
+              </div>
+            )}
+
+            {/* Gradient Search Action CTA */}
+            <button
+              type="submit"
+              disabled={isSearching}
+              className="relative px-6 py-3 sm:py-3.5 rounded-xl sm:rounded-2xl bg-gradient-to-r from-indigo-600 via-indigo-500 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white font-bold text-xs sm:text-sm shadow-lg shadow-indigo-600/30 hover:shadow-indigo-500/40 hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center justify-center gap-2 shrink-0 disabled:opacity-60 cursor-pointer"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-amber-300 animate-pulse" />
+              <span>{isSearching ? "Searching..." : "Search"}</span>
+              <ArrowRight className="w-3.5 h-3.5 text-indigo-200" />
+            </button>
+          </div>
         </div>
+
+        {/* Active Filter Clear Bar */}
+        {hasActiveFilters && (
+          <div className="flex items-center justify-between px-3 pt-2.5 mt-2 border-t border-slate-800 text-xs text-slate-400">
+            <span className="flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              <span className="text-slate-300 font-medium">Filter active</span>
+              {search && <span className="text-slate-500 hidden sm:inline">&ldquo;{search}&rdquo;</span>}
+              {location && <span className="text-slate-500 hidden sm:inline">in {location}</span>}
+            </span>
+            <button
+              type="button"
+              onClick={handleClear}
+              className="text-indigo-400 hover:text-indigo-300 font-semibold flex items-center gap-1.5 transition-colors py-0.5 px-2 rounded-lg hover:bg-indigo-500/10"
+            >
+              <X className="w-3.5 h-3.5" />
+              <span>Clear filters</span>
+            </button>
+          </div>
+        )}
+      </form>
+
+      {/* Modern Quick-Discovery Filter Chips */}
+      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 px-1">
+        <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider flex items-center gap-1 mr-1">
+          <Filter className="w-3 h-3 text-indigo-400" />
+          <span>Quick:</span>
+        </span>
+
+        <button
+          type="button"
+          onClick={() => handleQuickFilter("referral")}
+          className="px-3 py-1 rounded-full text-xs font-semibold bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 shadow-sm flex items-center gap-1.5 transition-all hover:scale-[1.02]"
+        >
+          <span>✨ 100% Free Referrals</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleQuickFilter("remote")}
+          className="px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 shadow-sm flex items-center gap-1.5 transition-all hover:scale-[1.02]"
+        >
+          <span>🌐 Remote Roles</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleQuickFilter("internship")}
+          className="px-3 py-1 rounded-full text-xs font-semibold bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 shadow-sm flex items-center gap-1.5 transition-all hover:scale-[1.02]"
+        >
+          <span>⚡ SDE Internships</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleQuickFilter("fresher")}
+          className="px-3 py-1 rounded-full text-xs font-semibold bg-purple-500/10 hover:bg-purple-500/20 text-purple-300 border border-purple-500/30 shadow-sm flex items-center gap-1.5 transition-all hover:scale-[1.02]"
+        >
+          <span>🎓 Fresher (2025/2026)</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleQuickFilter("ai")}
+          className="px-3 py-1 rounded-full text-xs font-semibold bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 shadow-sm flex items-center gap-1.5 transition-all hover:scale-[1.02]"
+        >
+          <span>🤖 AI & ML</span>
+        </button>
       </div>
-
-      {hasActiveFilters && (
-        <div className="flex items-center justify-between px-2 pt-2.5 mt-1 border-t border-white/5 text-xs text-slate-400">
-          <span className="flex items-center gap-1.5">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-            <span>Active search filters applied</span>
-          </span>
-          <button
-            type="button"
-            onClick={handleClear}
-            className="text-indigo-400 hover:text-indigo-300 font-semibold flex items-center gap-1 transition-colors"
-          >
-            <X className="w-3.5 h-3.5" />
-            <span>Clear search filters</span>
-          </button>
-        </div>
-      )}
-    </form>
+    </div>
   );
 }

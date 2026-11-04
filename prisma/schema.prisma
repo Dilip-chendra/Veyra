@@ -1084,6 +1084,7 @@ model Company {
   headquarters          String?
   industry              String?   @default("Technology")
   size                  String?   @default("1,000+ employees")
+  logoBackground        String?   @default("LIGHT") // LIGHT (white box), DARK (black box), TRANSPARENT
   verified              Boolean   @default(true)
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
@@ -1147,6 +1148,7 @@ model Job {
   applicationType         String          @default("EXTERNAL") // EXTERNAL, DIRECT_VEYRAI, EMAIL, REFERRAL_ONLY
   applicationUrl          String?
   applicationEmail        String?
+  logoBackground          String          @default("LIGHT") // LIGHT, DARK, TRANSPARENT
   applicationInstructions String?
   applicationDeadline     DateTime?
   originalSource          String          @default("Official Company Career Portal")

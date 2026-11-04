@@ -69,6 +69,7 @@ export function EditJobModal({
     title: job.title || "",
     slug: job.slug || "",
     companyId: job.companyId || "",
+    logoBackground: job.logoBackground || job.company?.logoBackground || "LIGHT",
     categoryId: job.categoryId || "",
     location: job.location || "",
     workMode: job.workMode || "ONSITE",
@@ -115,6 +116,7 @@ export function EditJobModal({
       title: job.title || "",
       slug: job.slug || "",
       companyId: job.companyId || "",
+      logoBackground: job.logoBackground || job.company?.logoBackground || "LIGHT",
       categoryId: job.categoryId || "",
       location: job.location || "",
       workMode: job.workMode || "ONSITE",
@@ -197,6 +199,7 @@ export function EditJobModal({
         experienceRequirement: form.experienceRequirement.trim() || null,
         salaryRange: form.salaryRange.trim() || null,
         salaryCurrency: form.salaryCurrency,
+        logoBackground: form.logoBackground,
         applicationType: form.applicationType,
         applicationUrl: form.applicationType === "EXTERNAL" ? form.applicationUrl.trim() || null : null,
         applicationEmail: form.applicationType === "EMAIL" ? form.applicationEmail.trim() || null : null,
@@ -317,6 +320,95 @@ export function EditJobModal({
                 </option>
               ))}
             </select>
+          </div>
+
+          {/* Company Logo Background Setting */}
+          <div className="p-3.5 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <div>
+                <label className="text-slate-200 font-bold text-xs flex items-center gap-1.5">
+                  <Building2 className="w-3.5 h-3.5 text-indigo-400" />
+                  <span>Company Logo Background</span>
+                </label>
+                <p className="text-[11px] text-slate-400">
+                  Select background contrast to ensure logos are clearly visible (e.g. White for dark logos like BINOCS, Dark for white logos like Atlassian).
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 pt-1">
+              {/* 3-Option Toggle Buttons */}
+              <div className="grid grid-cols-3 gap-2 flex-1 w-full sm:w-auto">
+                <button
+                  type="button"
+                  onClick={() => setForm({ ...form, logoBackground: "LIGHT" })}
+                  className={`px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                    form.logoBackground === "LIGHT"
+                      ? "bg-white text-slate-900 border-white shadow-md ring-2 ring-indigo-500/50"
+                      : "bg-slate-900 text-slate-300 border-slate-700 hover:border-slate-500"
+                  }`}
+                >
+                  <span className="w-2.5 h-2.5 rounded-full bg-white border border-slate-400" />
+                  <span>White</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setForm({ ...form, logoBackground: "DARK" })}
+                  className={`px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                    form.logoBackground === "DARK"
+                      ? "bg-slate-950 text-white border-indigo-500 shadow-md ring-2 ring-indigo-500/50"
+                      : "bg-slate-900 text-slate-300 border-slate-700 hover:border-slate-500"
+                  }`}
+                >
+                  <span className="w-2.5 h-2.5 rounded-full bg-black border border-slate-600" />
+                  <span>Dark</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setForm({ ...form, logoBackground: "TRANSPARENT" })}
+                  className={`px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                    form.logoBackground === "TRANSPARENT"
+                      ? "bg-indigo-950/60 text-indigo-300 border-indigo-500 shadow-md ring-2 ring-indigo-500/50"
+                      : "bg-slate-900 text-slate-300 border-slate-700 hover:border-slate-500"
+                  }`}
+                >
+                  <span className="w-2.5 h-2.5 rounded-full bg-transparent border border-dashed border-slate-400" />
+                  <span>Glass</span>
+                </button>
+              </div>
+
+              {/* Live Preview of the Logo */}
+              <div className="flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 shrink-0">
+                <span className="text-[11px] text-slate-400 font-medium">Preview:</span>
+                <div
+                  className={`w-10 h-10 rounded-xl border flex items-center justify-center p-1.5 overflow-hidden transition-all duration-200 ${
+                    form.logoBackground === "DARK"
+                      ? "bg-[#090d16] border-white/10"
+                      : form.logoBackground === "TRANSPARENT"
+                      ? "bg-slate-900/40 border-white/5"
+                      : "bg-white border-slate-200 shadow-sm"
+                  }`}
+                >
+                  {(companies.find((c) => c.id === form.companyId)?.logoUrl || job.company?.logoUrl) ? (
+                    <img
+                      src={companies.find((c) => c.id === form.companyId)?.logoUrl || job.company?.logoUrl}
+                      alt={companies.find((c) => c.id === form.companyId)?.name || job.company?.name || "Logo"}
+                      className="w-full h-full object-contain"
+                    />
+                  ) : (
+                    <span
+                      className={`font-black text-xs ${
+                        form.logoBackground === "LIGHT" ? "text-slate-900" : "text-white"
+                      }`}
+                    >
+                      {(companies.find((c) => c.id === form.companyId)?.name || job.company?.name || "CO").slice(0, 2).toUpperCase()}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
           </div>
 
           {/* Multi-Category Selection */}
