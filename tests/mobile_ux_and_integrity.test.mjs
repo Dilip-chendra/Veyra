@@ -75,6 +75,10 @@ test("Mock Interview Contracts: Candidate PIP is 0px when camera is off", () => 
   assert.match(liveRoomContent, /cyclePipPosition/);
   assert.match(liveRoomContent, /top-right/);
   assert.match(liveRoomContent, /bottom-right/);
+  // Ensure End Interview confirmation modal is mounted in JSX
+  assert.match(liveRoomContent, /\{showEndModal && \(/);
+  assert.match(liveRoomContent, /handleConfirmEnd/);
+  assert.match(liveRoomContent, /End Interview Session\?/);
 });
 
 test("Voice Interruption & Acoustic Bleed Contracts: Self-interruption and echo bleed protection", () => {
