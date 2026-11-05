@@ -98,65 +98,62 @@ export const ProfessionalHumanInterviewer: React.FC<ProfessionalHumanInterviewer
       {/* 3. Professional Executive Lighting Vignette (Dark borders, clear face) */}
       <div className="absolute inset-0 pointer-events-none bg-gradient-to-t from-slate-950/90 via-transparent to-slate-950/40 z-15" />
 
-      {/* 3. Top-Left Executive Persona HUD Badge */}
-      <div className="absolute top-4 left-4 z-20 flex items-center gap-3 backdrop-blur-md bg-slate-950/85 border border-slate-800/80 px-4 py-2.5 rounded-2xl shadow-xl">
-        <div className="relative">
-          <div className="w-10 h-10 rounded-full overflow-hidden border border-slate-700 bg-slate-900 shadow-md">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={photoSrc}
-              alt={displayName}
-              className="w-full h-full object-cover object-top"
+      {/* 4. Unified Responsive Top HUD Bar (Single flex container prevents elements from ever colliding or overlapping) */}
+      <div className="absolute top-2.5 sm:top-4 left-2.5 sm:left-4 right-2.5 sm:right-4 z-20 flex items-center justify-between gap-2 pointer-events-none">
+        {/* Persona Identity Badge */}
+        <div className="pointer-events-auto flex items-center gap-2 sm:gap-3 backdrop-blur-md bg-slate-950/90 border border-slate-800/90 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl sm:rounded-2xl shadow-xl shrink-0 max-w-[70%] sm:max-w-none">
+          <div className="relative shrink-0">
+            <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-full overflow-hidden border border-slate-700 bg-slate-900 shadow-md">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={photoSrc}
+                alt={displayName}
+                className="w-full h-full object-cover object-top"
+              />
+            </div>
+            <span
+              className={`absolute -bottom-0.5 -right-0.5 w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full border-2 border-slate-950 ${
+                isAiSpeaking ? "bg-emerald-400 animate-pulse" : "bg-sky-400"
+              }`}
             />
           </div>
-          <span
-            className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-slate-950 ${
-              isAiSpeaking ? "bg-emerald-400 animate-pulse" : "bg-sky-400"
-            }`}
-          />
-        </div>
-        <div>
-          <div className="flex items-center gap-1.5">
-            <span className="text-xs font-bold text-white tracking-tight">
-              {displayName}
-            </span>
-            <ShieldCheck className="w-3.5 h-3.5 text-indigo-400" />
+          <div className="min-w-0">
+            <div className="flex items-center gap-1 sm:gap-1.5">
+              <span className="text-xs font-bold text-white tracking-tight truncate">
+                {displayName}
+              </span>
+              <ShieldCheck className="w-3 h-3 text-indigo-400 shrink-0" />
+            </div>
+            <p className="text-[10px] text-slate-400 font-medium truncate hidden sm:block">
+              {displayTitle}
+            </p>
           </div>
-          <p className="text-[10px] text-slate-400 font-medium">{displayTitle}</p>
-        </div>
-      </div>
-
-      {/* 4. Top-Right Status Badge & Optional Persona Switcher */}
-      <div className="absolute top-4 right-4 z-20 flex items-center gap-2">
-        <div
-          className={`px-3 py-1.5 rounded-xl border text-[11px] font-semibold backdrop-blur-md flex items-center gap-2 shadow-lg ${badge.color}`}
-        >
-          <span
-            className={`w-2 h-2 rounded-full ${
-              isAiSpeaking ? "bg-emerald-400 animate-ping" : "bg-current"
-            }`}
-          />
-          <span>{badge.label}</span>
         </div>
 
-        {onPersonaToggle && (
-          <button
-            onClick={onPersonaToggle}
-            type="button"
-            className="px-3 py-1.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700/80 text-[11px] font-semibold text-slate-200 backdrop-blur-md transition-all hover:scale-105 shadow-md flex items-center gap-1.5"
-            title="Switch between Male & Female Executive Personas"
+        {/* Status Badge */}
+        <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
+          <div
+            className={`px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-xl border text-[10px] sm:text-[11px] font-semibold backdrop-blur-md flex items-center gap-1.5 shadow-lg ${badge.color}`}
           >
-            <RefreshCw className="w-3 h-3 text-indigo-400" />
-            <span>{isMale ? "Switch to Elena" : "Switch to Marcus"}</span>
-          </button>
-        )}
+            <span
+              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                isAiSpeaking ? "bg-emerald-400 animate-ping" : "bg-current"
+              }`}
+            />
+            <span className="whitespace-nowrap">{badge.label}</span>
+          </div>
+        </div>
       </div>
 
-      {/* Active Live Question / Spoken Subtitle Banner */}
+      {/* 5. Active Live Question / Spoken Subtitle Banner (Centered, high-contrast, never blocked by PIP) */}
       {currentQuestionText && (
-        <div className="absolute bottom-6 left-4 right-4 z-20 flex justify-center pointer-events-none">
-          <div className="max-w-2xl px-5 py-2.5 rounded-2xl bg-slate-950/90 backdrop-blur-md border border-slate-700/80 shadow-2xl text-center animate-in fade-in slide-in-from-bottom-2">
-            <p className="text-xs text-slate-100 font-medium leading-relaxed">
+        <div className="absolute bottom-3 sm:bottom-5 left-2.5 sm:left-4 right-2.5 sm:right-4 z-25 flex justify-center pointer-events-none">
+          <div className="max-w-2xl w-full max-h-[38vh] sm:max-h-[32vh] overflow-y-auto px-4 sm:px-6 py-2.5 sm:py-3.5 rounded-2xl bg-slate-950/95 backdrop-blur-xl border border-indigo-500/30 shadow-2xl text-center pointer-events-auto animate-in fade-in slide-in-from-bottom-2">
+            <div className="flex items-center justify-center gap-1.5 mb-1.5 text-[10px] font-mono uppercase tracking-wider text-indigo-400 font-bold">
+              <Volume2 className="w-3 h-3 text-indigo-400 shrink-0" />
+              <span>Interviewer Question</span>
+            </div>
+            <p className="text-xs sm:text-sm text-slate-100 font-medium leading-relaxed">
               &ldquo;{currentQuestionText}&rdquo;
             </p>
           </div>

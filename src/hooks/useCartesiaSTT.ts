@@ -14,6 +14,7 @@ export interface UseCartesiaSTTOptions {
   onTurnEnd?: (finalTranscript: string) => void;
   onInterruption?: () => void; // candidate started speaking while AI was speaking
   isAiSpeaking?: boolean; // when true, detect interruptions
+  interviewerSpokenText?: string | null; // used to prevent self-interruption from acoustic speaker bleed
 }
 
 export interface UseCartesiaSTTReturn {
@@ -40,7 +41,7 @@ export interface UseCartesiaSTTReturn {
  * 7. Gracefully falls back to browser Web Speech API if WebSocket is blocked by network proxies.
  */
 export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesiaSTTReturn {
-  const { onTurnStart, onTranscriptUpdate, onTurnEnd, onInterruption, isAiSpeaking } = options;
+  const { onTurnStart, onTranscriptUpdate, onTurnEnd, onInterruption, isAiSpeaking, interviewerSpokenText } = options;
 
   const [status, setStatus] = useState<"idle" | "connecting" | "ready" | "listening" | "reconnecting" | "error" | "disconnected">("idle");
   const [partialTranscript, setPartialTranscript] = useState("");
@@ -52,16 +53,35 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
   const processorRef = useRef<ScriptProcessorNode | null>(null);
   const isConnectedRef = useRef(false);
   const isAiSpeakingRef = useRef(isAiSpeaking ?? false);
+  const interviewerSpokenTextRef = useRef<string | null>(interviewerSpokenText ?? null);
   const isManualDisconnectRef = useRef(false);
   const reconnectAttemptsRef = useRef(0);
   const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const partialTranscriptRef = useRef("");
   const fallbackRecognitionRef = useRef<any>(null);
 
-  // Track current AI speaking state
+  // Track current AI speaking state and spoken text
   useEffect(() => {
     isAiSpeakingRef.current = isAiSpeaking ?? false;
   }, [isAiSpeaking]);
+
+  useEffect(() => {
+    interviewerSpokenTextRef.current = interviewerSpokenText ?? null;
+  }, [interviewerSpokenText]);
+
+  // Robust check for speaker acoustic feedback into mic
+  const isAcousticEchoBleed = (text: string): boolean => {
+    if (!interviewerSpokenTextRef.current) return false;
+    const spokenClean = interviewerSpokenTextRef.current.toLowerCase().replace(/[^a-z0-9\s]/g, " ");
+    const spokenWords = new Set(spokenClean.split(/\s+/).filter((w) => w.length > 2));
+    const textWords = text.toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w.length > 2);
+    if (textWords.length === 0) return true;
+    let matchCount = 0;
+    for (const w of textWords) {
+      if (spokenWords.has(w)) matchCount++;
+    }
+    return matchCount / textWords.length >= 0.35;
+  };
 
   // Keep callback refs fresh without causing reconnects
   const onTurnStartRef = useRef(onTurnStart);
@@ -381,10 +401,16 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
               partialTranscriptRef.current = msg.transcript;
               setPartialTranscript(msg.transcript);
               onTranscriptUpdateRef.current?.(msg.transcript);
-              // Smart Barge-in: require meaningful speech (12+ chars and 2+ words) to avoid false interruptions on noise/echo
+              // Smart Barge-in: only interrupt if candidate speech is NOT acoustic echo bleed
               const trimmed = msg.transcript.trim();
               const words = trimmed.split(/\s+/).filter(Boolean);
-              if (isAiSpeakingRef.current && trimmed.length >= 12 && words.length >= 2) {
+              if (
+                isAiSpeakingRef.current &&
+                trimmed.length >= 12 &&
+                words.length >= 2 &&
+                !isAcousticEchoBleed(trimmed)
+              ) {
+                console.log("[CartesiaSTT] Verified candidate barge-in intent (not acoustic bleed)");
                 onInterruptionRef.current?.();
               }
             }
@@ -405,6 +431,11 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
               setStatus("ready");
               const cleanFinal = (finalText ?? "").trim();
               if (cleanFinal) {
+                // If AI is speaking or recently finished, reject any acoustic bleed of question
+                if (isAiSpeakingRef.current && isAcousticEchoBleed(cleanFinal)) {
+                  console.log("[CartesiaSTT] Discarded acoustic echo bleed during AI speech:", cleanFinal);
+                  break;
+                }
                 if (isAiSpeakingRef.current && cleanFinal.length < 8) {
                   console.log("[CartesiaSTT] Ignored short noise turn during AI speech:", cleanFinal);
                   break;

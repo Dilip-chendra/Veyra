@@ -19,7 +19,22 @@ const MEMBER_AVATARS: MemberAvatar[] = [
 
 export function SocialProofSection() {
   const [isVisible, setIsVisible] = useState(false);
+  const [metrics, setMetrics] = useState<{ users: number; interviewsCompleted: number } | null>(null);
   const sectionRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    fetch("/api/system/public-metrics")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && typeof data.users === "number") {
+          setMetrics({
+            users: data.users,
+            interviewsCompleted: data.interviewsCompleted || 0,
+          });
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     const el = sectionRef.current;
@@ -39,19 +54,22 @@ export function SocialProofSection() {
     return () => observer.disconnect();
   }, []);
 
+  const displayUsers = metrics?.users ? `${metrics.users.toLocaleString()}+` : "Active";
+  const displayInterviews = metrics?.interviewsCompleted ? `${metrics.interviewsCompleted.toLocaleString()}+` : "Live";
+
   return (
     <section
       ref={sectionRef}
       aria-label="Platform Trust & Social Proof Metrics"
       className="relative z-20 w-full max-w-5xl mx-auto px-4 sm:px-6 pt-3 pb-8 sm:pb-10 bg-transparent"
     >
-      {/* Trendy Modern Social Proof Strip (Image 3 Style: Avatars + Uniform Cohesive Baseline) */}
+      {/* Trendy Modern Social Proof Strip: Avatars + Uniform Cohesive Baseline */}
       <div
         className={`flex flex-wrap md:flex-nowrap items-center justify-center gap-y-3.5 gap-x-5 sm:gap-x-7 md:gap-x-8 lg:gap-x-10 text-xs sm:text-[13px] md:text-sm font-mono tracking-tight transition-all duration-700 ease-out ${
           isVisible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-3"
         }`}
       >
-        {/* Metric 1: Avatar Stack + Trusted by 1,000+ registered members */}
+        {/* Metric 1: Avatar Stack + Real Registered Members */}
         <div className="flex items-center gap-3 shrink-0">
           {/* Overlapping User Avatars Cluster */}
           <div className="flex -space-x-2.5 sm:-space-x-3 overflow-hidden shrink-0 py-0.5">
@@ -76,7 +94,7 @@ export function SocialProofSection() {
           <span className="text-slate-400">
             Trusted by{" "}
             <span className="font-bold text-white tracking-normal">
-              1,000+
+              {displayUsers}
             </span>{" "}
             registered members
           </span>
@@ -88,11 +106,11 @@ export function SocialProofSection() {
           aria-hidden="true"
         />
 
-        {/* Metric 2: AI Interviews Completed */}
+        {/* Metric 2: Real AI Interviews Completed */}
         <div className="flex items-center gap-1.5 shrink-0 text-slate-400">
           <span>
             <span className="font-bold text-white tracking-normal">
-              800+
+              {displayInterviews}
             </span>{" "}
             AI interviews completed
           </span>

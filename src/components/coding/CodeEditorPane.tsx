@@ -17,9 +17,10 @@ import {
   ChevronUp,
   Maximize2,
   Minimize2,
-  Trash2,
   Copy,
   Check,
+  ArrowLeft,
+  Sparkles,
 } from "lucide-react";
 import { CodeRunResult } from "@/types";
 
@@ -94,6 +95,29 @@ func main() {
 `,
 };
 
+const MOBILE_SYMBOLS = [
+  { label: "Tab", insert: "    " },
+  { label: "def", insert: "def " },
+  { label: "return", insert: "return " },
+  { label: ":", insert: ":" },
+  { label: "( )", insert: "()" },
+  { label: "{ }", insert: "{}" },
+  { label: "[ ]", insert: "[]" },
+  { label: "=", insert: " = " },
+  { label: '" "', insert: '""' },
+  { label: "' '", insert: "''" },
+  { label: ";", insert: ";" },
+  { label: ",", insert: ", " },
+  { label: ".", insert: "." },
+  { label: "+", insert: " + " },
+  { label: "-", insert: " - " },
+  { label: "*", insert: " * " },
+  { label: "/", insert: " / " },
+  { label: "<", insert: " < " },
+  { label: ">", insert: " > " },
+  { label: "_", insert: "_" },
+];
+
 export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
   onCodeExecuted,
   onRequestCodeReview,
@@ -107,8 +131,10 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
   const [editorMode, setEditorMode] = useState<"monaco" | "text">("monaco");
   const [outputMode, setOutputMode] = useState<"collapsed" | "normal" | "expanded">("normal");
   const [isCopied, setIsCopied] = useState<boolean>(false);
+  const [mobileTab, setMobileTab] = useState<"editor" | "output">("editor");
 
   const editorRef = useRef<any>(null);
+  const monacoRef = useRef<any>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -167,6 +193,10 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
 
       const data: CodeRunResult = await res.json();
       setOutputResult(data);
+      // On mobile viewports, automatically show output tab when run completes
+      if (typeof window !== "undefined" && window.innerWidth < 768) {
+        setMobileTab("output");
+      }
       if (onCodeExecuted) {
         onCodeExecuted(code, language, data);
       }
@@ -177,6 +207,9 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
         exitCode: 1,
         executionTimeMs: 0,
       });
+      if (typeof window !== "undefined" && window.innerWidth < 768) {
+        setMobileTab("output");
+      }
     } finally {
       setIsRunning(false);
     }
@@ -188,9 +221,11 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
     }
   };
 
-  const handleEditorDidMount = useCallback((editor: any) => {
+  const handleEditorDidMount = useCallback((editor: any, monaco: any) => {
     editorRef.current = editor;
+    monacoRef.current = monaco;
     setMonacoLoaded(true);
+
     const update = () => {
       if (containerRef.current) {
         const { width, height } = containerRef.current.getBoundingClientRect();
@@ -206,6 +241,45 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
     setTimeout(update, 200);
     setTimeout(update, 600);
   }, []);
+
+  // Quick Symbol Insertion (One-touch coding for mobile students)
+  const insertSymbol = (sym: string) => {
+    if (editorMode === "monaco" && editorRef.current && monacoRef.current) {
+      const editor = editorRef.current;
+      const monaco = monacoRef.current;
+      const selection = editor.getSelection();
+      if (selection) {
+        const id = { major: 1, minor: 1 };
+        const text = sym;
+        const op = {
+          identifier: id,
+          range: selection,
+          text: text,
+          forceMoveMarkers: true,
+        };
+        editor.executeEdits("symbol-bar", [op]);
+        if (["()", "{}", "[]", '""', "''"].includes(sym)) {
+          const pos = editor.getPosition();
+          if (pos) {
+            editor.setPosition({ lineNumber: pos.lineNumber, column: pos.column - 1 });
+          }
+        }
+        editor.focus();
+      }
+    } else if (textareaRef.current) {
+      const ta = textareaRef.current;
+      const start = ta.selectionStart;
+      const end = ta.selectionEnd;
+      const newCode = code.substring(0, start) + sym + code.substring(end);
+      setCode(newCode);
+      const isBracket = ["()", "{}", "[]", '""', "''"].includes(sym);
+      const targetPos = isBracket ? start + 1 : start + sym.length;
+      setTimeout(() => {
+        ta.focus();
+        ta.setSelectionRange(targetPos, targetPos);
+      }, 0);
+    }
+  };
 
   // Handle Tab key in fallback textarea for natural code indentation
   const handleTextareaKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -233,13 +307,12 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
   return (
     <div className={`flex flex-col h-full w-full min-h-0 bg-slate-950 border border-slate-800 rounded-2xl overflow-hidden shadow-2xl relative ${className}`}>
       {/* Top Bar: Language Picker & Actions */}
-      <div className="flex flex-wrap items-center justify-between px-3 sm:px-4 py-2 bg-slate-900 border-b border-slate-800 text-xs shrink-0 gap-2">
-        <div className="flex items-center gap-2 sm:gap-3">
-          <span className="font-semibold text-slate-300">Language:</span>
+      <div className="flex items-center justify-between px-2.5 sm:px-4 py-2 bg-slate-900 border-b border-slate-800 text-xs shrink-0 gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
           <select
             value={language}
             onChange={(e) => handleLanguageChange(e.target.value)}
-            className="bg-slate-800 text-slate-200 border border-slate-700 rounded-lg px-2.5 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 font-medium cursor-pointer"
+            className="bg-slate-800 text-slate-200 border border-slate-700 rounded-lg px-2 sm:px-2.5 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 font-medium cursor-pointer max-w-[130px] sm:max-w-none truncate"
           >
             <option value="python">Python 3.10</option>
             <option value="javascript">JavaScript (Node 18)</option>
@@ -247,9 +320,9 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
             <option value="go">Go 1.16</option>
           </select>
 
-          {/* Toggle between Monaco Pro and Fast Text mode */}
+          {/* Toggle between Monaco and Fast Text mode */}
           <button
-            onClick={() => setEditorMode(m => m === "monaco" ? "text" : "monaco")}
+            onClick={() => setEditorMode((m) => (m === "monaco" ? "text" : "monaco"))}
             className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] border border-slate-700 transition-colors"
             title="Switch editor mode"
           >
@@ -258,37 +331,103 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
           </button>
         </div>
 
-        <div className="flex items-center gap-1.5 sm:gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
-            onClick={() => { setCode(STARTER_CODE[language] || ""); setOutputResult(null); }}
-            className="flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800 transition-colors cursor-pointer"
+            onClick={() => {
+              setCode(STARTER_CODE[language] || "");
+              setOutputResult(null);
+            }}
+            className="p-1.5 sm:px-2.5 sm:py-1 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800 transition-colors cursor-pointer"
             title="Reset to starter problem"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Reset</span>
+            <span className="hidden sm:inline ml-1">Reset</span>
           </button>
 
           <button
             onClick={handleRunCode}
             disabled={isRunning || !code.trim()}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-medium rounded-lg transition-colors disabled:opacity-50 cursor-pointer shadow-sm shadow-emerald-600/20"
+            className="flex items-center gap-1 sm:gap-1.5 px-3 sm:px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg transition-all active:scale-95 disabled:opacity-50 cursor-pointer shadow-sm shadow-emerald-600/30 text-xs"
           >
-            {isRunning ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5 fill-current" />}
-            <span>{isRunning ? "Running..." : "Run Code"}</span>
+            {isRunning ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Play className="w-3.5 h-3.5 fill-current" />
+            )}
+            <span>{isRunning ? "Running" : "Run"}</span>
           </button>
 
           <button
             onClick={handleReviewCode}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-medium rounded-lg transition-colors cursor-pointer shadow-sm shadow-indigo-600/20"
+            className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded-lg transition-all active:scale-95 cursor-pointer shadow-sm shadow-indigo-600/30 text-xs"
           >
             <Send className="w-3.5 h-3.5" />
-            <span>Submit for Review</span>
+            <span className="hidden xs:inline">Review</span>
           </button>
         </div>
       </div>
 
+      {/* Mobile-First Segmented Workspace Tabs (< md) */}
+      <div className="flex md:hidden items-center bg-slate-900 border-b border-slate-800 p-1 gap-1 shrink-0">
+        <button
+          type="button"
+          onClick={() => setMobileTab("editor")}
+          className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+            mobileTab === "editor"
+              ? "bg-indigo-600 text-white shadow-sm"
+              : "text-slate-400 hover:text-slate-200 bg-slate-950/60"
+          }`}
+        >
+          <Code2 className="w-3.5 h-3.5" />
+          <span>Code Editor</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobileTab("output")}
+          className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+            mobileTab === "output"
+              ? "bg-indigo-600 text-white shadow-sm"
+              : "text-slate-400 hover:text-slate-200 bg-slate-950/60"
+          }`}
+        >
+          <Terminal className="w-3.5 h-3.5" />
+          <span>Execution Output</span>
+          {outputResult && (
+            <span
+              className={`w-2 h-2 rounded-full ${
+                outputResult.exitCode === 0 ? "bg-emerald-400 animate-pulse" : "bg-rose-400 animate-pulse"
+              }`}
+            />
+          )}
+        </button>
+      </div>
+
+      {/* Mobile Quick-Code Symbol Bar (< md, visible when in editor tab) */}
+      {mobileTab === "editor" && (
+        <div className="flex md:hidden items-center gap-1 px-2 py-1.5 bg-slate-900/90 border-b border-slate-800/80 overflow-x-auto shrink-0 scrollbar-none select-none">
+          {MOBILE_SYMBOLS.map((sym) => (
+            <button
+              key={sym.label}
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                insertSymbol(sym.insert);
+              }}
+              className="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 active:bg-indigo-600 text-slate-200 active:text-white font-mono text-xs font-semibold shrink-0 border border-slate-700/80 transition-colors"
+            >
+              {sym.label}
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Code Editor Body */}
-      <div ref={containerRef} className="relative flex-1 min-h-[160px] w-full bg-[#1e1e1e] overflow-hidden">
+      <div
+        ref={containerRef}
+        className={`relative flex-1 min-h-[220px] w-full bg-[#1e1e1e] overflow-hidden ${
+          mobileTab === "editor" ? "flex" : "hidden md:flex"
+        }`}
+      >
         {editorMode === "monaco" ? (
           <>
             <div className="absolute inset-0">
@@ -305,12 +444,19 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
                   fontSize: 13,
                   fontFamily: "JetBrains Mono, Menlo, Monaco, 'Courier New', monospace",
                   lineNumbers: "on",
+                  lineNumbersMinChars: 3,
+                  glyphMargin: false,
+                  folding: false,
                   scrollBeyondLastLine: false,
                   automaticLayout: true,
                   tabSize: 4,
                   wordWrap: "on",
                   readOnly: false,
                   formatOnPaste: true,
+                  scrollbar: {
+                    verticalScrollbarSize: 6,
+                    horizontalScrollbarSize: 6,
+                  },
                 }}
               />
             </div>
@@ -355,131 +501,166 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
         )}
       </div>
 
-      {/* Output Console / Test Results - Collapsible, Resizable, Independently Scrollable */}
+      {/* Output Console / Test Results - Dedicated Tab on Mobile (< md), Resizable Drawer on Desktop (md+) */}
       <div
-        className={`bg-slate-900 border-t border-slate-800 flex flex-col shrink-0 transition-all duration-200 ${
+        className={`bg-slate-900 border-t border-slate-800 flex-col transition-all duration-200 ${
+          mobileTab === "output" ? "flex flex-1 min-h-[260px] h-full" : "hidden md:flex md:shrink-0"
+        } ${
           outputMode === "collapsed"
-            ? "h-9"
+            ? "md:h-9"
             : outputMode === "expanded"
-            ? "h-80 sm:h-96 max-h-[60%]"
-            : "h-44 sm:h-52"
+            ? "md:h-80 lg:h-96 md:max-h-[60%]"
+            : "md:h-48 lg:h-56"
         }`}
       >
         <div className="flex items-center justify-between px-3 py-1.5 bg-slate-950/80 border-b border-slate-800 text-[11px] text-slate-400 shrink-0 select-none">
           {/* Left: Title & Status */}
           <div className="flex items-center gap-2 min-w-0">
-            <button
-              type="button"
-              onClick={() => setOutputMode(m => m === "collapsed" ? "normal" : "collapsed")}
-              className="flex items-center gap-1.5 hover:text-slate-200 cursor-pointer font-semibold"
-              title={outputMode === "collapsed" ? "Expand output console" : "Collapse output console"}
-            >
-              <Terminal className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
-              <span className="text-slate-200">Execution Output</span>
-              {outputMode === "collapsed" ? (
-                <ChevronUp className="w-3 h-3 text-slate-400" />
-              ) : (
-                <ChevronDown className="w-3 h-3 text-slate-400" />
-              )}
-            </button>
-
+            <Terminal className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+            <span className="font-semibold text-slate-300">Execution Output</span>
             {outputResult && (
-              <div className="flex items-center gap-2">
-                <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${outputResult.exitCode === 0 ? "bg-emerald-950 text-emerald-400 border border-emerald-800/60" : "bg-rose-950 text-rose-400 border border-rose-800/60"}`}>
-                  {outputResult.exitCode === 0 ? "Passed (Exit 0)" : `Exit ${outputResult.exitCode}`}
-                </span>
-                <span className="hidden sm:flex items-center gap-1 text-slate-400 text-[10px]">
-                  <Clock className="w-3 h-3" />
-                  {outputResult.executionTimeMs}ms
-                </span>
-              </div>
+              <span
+                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono ${
+                  outputResult.exitCode === 0
+                    ? "bg-emerald-950 text-emerald-400 border border-emerald-800"
+                    : "bg-rose-950 text-rose-400 border border-rose-800"
+                }`}
+              >
+                {outputResult.exitCode === 0 ? (
+                  <CheckCircle2 className="w-3 h-3" />
+                ) : (
+                  <XCircle className="w-3 h-3" />
+                )}
+                <span>Exit {outputResult.exitCode}</span>
+                {outputResult.executionTimeMs > 0 && (
+                  <span>• {outputResult.executionTimeMs}ms</span>
+                )}
+              </span>
             )}
           </div>
 
           {/* Right: Actions */}
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1">
             {outputResult && (
-              <>
-                <button
-                  type="button"
-                  onClick={handleCopyOutput}
-                  className="px-2 py-0.5 rounded hover:bg-slate-800 text-slate-400 hover:text-slate-200 flex items-center gap-1 transition-colors cursor-pointer"
-                  title="Copy console output"
-                >
-                  {isCopied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                  <span className="hidden sm:inline">{isCopied ? "Copied" : "Copy"}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setOutputResult(null)}
-                  className="px-2 py-0.5 rounded hover:bg-slate-800 text-slate-400 hover:text-rose-300 flex items-center gap-1 transition-colors cursor-pointer"
-                  title="Clear output"
-                >
-                  <Trash2 className="w-3 h-3" />
-                  <span className="hidden sm:inline">Clear</span>
-                </button>
-              </>
-            )}
-
-            {outputMode !== "collapsed" && (
               <button
                 type="button"
-                onClick={() => setOutputMode(m => m === "expanded" ? "normal" : "expanded")}
-                className="p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-slate-200 transition-colors cursor-pointer"
-                title={outputMode === "expanded" ? "Restore normal height" : "Expand console"}
+                onClick={handleCopyOutput}
+                className="p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-slate-200 transition-colors flex items-center gap-1 text-[10px] cursor-pointer"
+                title="Copy output"
               >
-                {outputMode === "expanded" ? (
-                  <Minimize2 className="w-3 h-3" />
+                {isCopied ? (
+                  <Check className="w-3 h-3 text-emerald-400" />
                 ) : (
-                  <Maximize2 className="w-3 h-3" />
+                  <Copy className="w-3 h-3" />
                 )}
+                <span className="hidden sm:inline">{isCopied ? "Copied" : "Copy"}</span>
               </button>
             )}
+
+            {/* Desktop Expand / Collapse Toggles */}
+            <button
+              type="button"
+              onClick={() =>
+                setOutputMode((m) =>
+                  m === "expanded" ? "normal" : m === "normal" ? "collapsed" : "normal"
+                )
+              }
+              className="hidden md:inline-flex p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-slate-200 transition-colors cursor-pointer"
+              title="Toggle output height"
+            >
+              {outputMode === "collapsed" ? (
+                <ChevronUp className="w-3.5 h-3.5" />
+              ) : outputMode === "expanded" ? (
+                <Minimize2 className="w-3.5 h-3.5" />
+              ) : (
+                <Maximize2 className="w-3.5 h-3.5" />
+              )}
+            </button>
           </div>
         </div>
 
-        {outputMode !== "collapsed" && (
-          <div className="flex-1 min-h-0 p-3 overflow-y-auto font-mono text-xs text-slate-300 space-y-2">
-            {!outputResult && !isRunning && (
-              <div className="text-slate-500 italic">Click &quot;Run Code&quot; to execute your solution in the live Piston sandbox.</div>
-            )}
+        {/* Console Content */}
+        <div className="flex-1 p-3 overflow-auto font-mono text-xs leading-relaxed min-h-0 bg-slate-950/60 select-text">
+          {isRunning ? (
+            <div className="flex items-center gap-2 text-indigo-400 animate-pulse py-2">
+              <Loader2 className="w-4 h-4 animate-spin" />
+              <span>Executing solution in isolated Piston sandbox...</span>
+            </div>
+          ) : outputResult ? (
+            <div className="space-y-3">
+              {outputResult.stdout && (
+                <div>
+                  <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+                    Standard Output (stdout):
+                  </div>
+                  <pre className="text-emerald-300 whitespace-pre-wrap font-mono bg-slate-900/80 p-2.5 rounded-lg border border-slate-800/80 overflow-x-auto">
+                    {outputResult.stdout}
+                  </pre>
+                </div>
+              )}
 
-            {isRunning && (
-              <div className="text-indigo-400 flex items-center gap-2">
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>Compiling and executing in isolated sandbox...</span>
-              </div>
-            )}
+              {outputResult.stderr && (
+                <div>
+                  <div className="text-[10px] font-bold text-rose-400 uppercase tracking-wider mb-1">
+                    Standard Error (stderr):
+                  </div>
+                  <pre className="text-rose-300 whitespace-pre-wrap font-mono bg-rose-950/30 p-2.5 rounded-lg border border-rose-800/50 overflow-x-auto">
+                    {outputResult.stderr}
+                  </pre>
+                </div>
+              )}
 
-            {outputResult && (
-              <>
-                {outputResult.stdout && (
-                  <div className="whitespace-pre-wrap text-emerald-300 font-mono">{outputResult.stdout}</div>
-                )}
-                {outputResult.stderr && (
-                  <div className="text-rose-400 whitespace-pre-wrap font-mono">{outputResult.stderr}</div>
-                )}
-                {outputResult.testResults && outputResult.testResults.length > 0 && (
-                  <div className="pt-2 border-t border-slate-800 space-y-1">
-                    <div className="text-[11px] font-bold text-slate-400">TEST CASES:</div>
+              {/* Automated Test Cases Summary if present */}
+              {outputResult.testResults && outputResult.testResults.length > 0 && (
+                <div className="space-y-1.5 pt-1">
+                  <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                    Automated Test Verification:
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                     {outputResult.testResults.map((tc, idx) => (
-                      <div key={idx} className="flex items-center justify-between text-[11px] bg-slate-950 px-2 py-1 rounded border border-slate-800/80">
-                        <div className="flex items-center gap-1.5">
+                      <div
+                        key={idx}
+                        className={`p-2 rounded-lg border text-xs flex items-center justify-between gap-2 ${
+                          tc.passed
+                            ? "bg-emerald-950/30 border-emerald-800/50 text-emerald-300"
+                            : "bg-rose-950/30 border-rose-800/50 text-rose-300"
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5 min-w-0">
                           {tc.passed ? (
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                           ) : (
-                            <XCircle className="w-3.5 h-3.5 text-rose-400" />
+                            <XCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
                           )}
-                          <span>{tc.testName}</span>
+                          <span className="font-semibold truncate">{tc.testName}</span>
                         </div>
-                        <span className="text-slate-400 font-mono">Expected: {tc.expected}</span>
+                        <span className="font-mono text-[10px] shrink-0">
+                          {tc.passed ? "PASSED" : "FAILED"}
+                        </span>
                       </div>
                     ))}
                   </div>
-                )}
-              </>
-            )}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="text-slate-500 py-4 text-center">
+              Click &ldquo;Run&rdquo; to execute your solution in the live Piston sandbox.
+            </div>
+          )}
+        </div>
+
+        {/* Mobile "Back to Editor" Docked Button (< md) */}
+        {mobileTab === "output" && (
+          <div className="md:hidden p-2 bg-slate-900 border-t border-slate-800 shrink-0">
+            <button
+              type="button"
+              onClick={() => setMobileTab("editor")}
+              className="w-full py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Back to Code Editor</span>
+            </button>
           </div>
         )}
       </div>

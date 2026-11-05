@@ -1160,7 +1160,7 @@ export default function NewInterviewPage() {
                       : entitlements.referralRemaining > 0
                       ? `Start AI Interview (${entitlements.referralRemaining} Free Available)`
                       : entitlements.freeRemaining > 0
-                      ? "Start 1 Free Interview"
+                      ? "Start Free Interview (1 Available)"
                       : entitlements.paidRemaining > 0
                       ? `Start Interview (${entitlements.paidRemaining} Available)`
                       : entitlements.activeSubscription && entitlements.activeSubscription.interviewsRemaining > 0

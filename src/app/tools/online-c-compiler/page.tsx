@@ -93,7 +93,7 @@ export default async function OnlineCCompilerPage() {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(softwareAppSchema) }}
       />
-      <main className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-24 pb-16">
+      <main className="flex-1 max-w-7xl mx-auto w-full px-2.5 sm:px-6 lg:px-8 pt-18 sm:pt-20 md:pt-24 pb-12 sm:pb-16">
         <OnlineCompilerView languageConfig={config} isAuthenticated={Boolean(session?.userId)} />
       </main>
       <Footer />

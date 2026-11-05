@@ -41,8 +41,9 @@ export default async function LiveInterviewPage({
     `Welcome to our session for the ${interview.role} position. To start, give me a concise overview of your background and the most architecturally challenging project you've owned recently.`;
 
   const isEmployerReview =
-    session.role === "ADMIN" ||
-    (session.role === "EMPLOYER" && Boolean(session.orgId) && session.orgId === interview.orgId && session.userId !== interview.userId);
+    session.userId !== interview.userId &&
+    (session.role === "ADMIN" ||
+      (session.role === "EMPLOYER" && Boolean(session.orgId) && session.orgId === interview.orgId));
 
   const bp = JSON.parse(interview.blueprint || "{}");
   const interviewerGender: "female" | "male" =

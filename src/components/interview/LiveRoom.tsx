@@ -27,7 +27,15 @@ import {
   Volume2,
   AlertTriangle,
   CheckCircle,
+  Minimize2,
+  Maximize2,
+  Move,
+  SlidersHorizontal,
+  ShieldCheck,
+  X,
+  Check,
 } from "lucide-react";
+import { AiIntegrityAuditor } from "@/lib/services/aiIntegrityAuditor";
 import { BehaviorState, Emotion, GazeTarget, GestureType, InterviewTurnResponse, CodeRunResult, WhiteboardGraph } from "@/types";
 
 interface LiveRoomProps {
@@ -62,16 +70,12 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   const [gender, setGender] = useState<"female" | "male">(
     interviewerGender || (interviewerName?.toLowerCase().includes("marcus") ? "male" : "female")
   );
-  const [personaNotice, setPersonaNotice] = useState<string | null>(null);
   const currentInterviewerName = gender === "male" ? "Marcus Vance" : "Elena Rostova";
   const currentInterviewerTitle = gender === "male" ? "Senior Engineering Director" : "VP of Engineering & Principal Technical Architect";
 
   const handlePersonaToggle = async () => {
     const nextGender = gender === "female" ? "male" : "female";
     setGender(nextGender);
-    const nextName = nextGender === "male" ? "Marcus Vance" : "Elena Rostova";
-    setPersonaNotice(`Switched interviewer to ${nextName}`);
-    setTimeout(() => setPersonaNotice(null), 3500);
 
     try {
       await fetch(`/api/interviews/${interviewId}/switch-interviewer`, {
@@ -192,6 +196,53 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   // End Interview Confirmation Modal
   const [showEndModal, setShowEndModal] = useState<boolean>(false);
   const [isEnding, setIsEnding] = useState<boolean>(false);
+
+  // Settings & Controls Drawer
+  const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
+
+  // Candidate PIP Corner Positioning & Minimization
+  const [isPipMinimized, setIsPipMinimized] = useState<boolean>(false);
+  const [pipPosition, setPipPosition] = useState<"top-right" | "top-left" | "bottom-right" | "bottom-left">("top-right");
+
+  const cyclePipPosition = () => {
+    setPipPosition((prev) => {
+      if (prev === "top-right") return "top-left";
+      if (prev === "top-left") return "bottom-left";
+      if (prev === "bottom-left") return "bottom-right";
+      return "top-right";
+    });
+  };
+
+  const lastCandidateAnswerRef = useRef<string | null>(null);
+  const textInputStartTimeRef = useRef<number>(0);
+  const wasPastedRef = useRef<boolean>(false);
+
+  // Answer Delivery Mode: "voice_first" | "allow_text"
+  const [answerMode, setAnswerMode] = useState<"voice_first" | "allow_text">("voice_first");
+
+  // Realtime Direct Paste Integrity Detection
+  const [pasteIntegrityWarning, setPasteIntegrityWarning] = useState<{
+    detected: boolean;
+    charCount: number;
+    wordCount: number;
+    timestamp: number;
+  } | null>(null);
+
+  const handlePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    wasPastedRef.current = true;
+    const pastedData = e.clipboardData.getData("text");
+    if (pastedData && pastedData.trim().length > 15) {
+      const words = pastedData.trim().split(/\s+/).length;
+      const chars = pastedData.trim().length;
+      setPasteIntegrityWarning({
+        detected: true,
+        charCount: chars,
+        wordCount: words,
+        timestamp: Date.now(),
+      });
+      console.warn(`[Integrity Audit] Clipboard paste detected: ${chars} chars, ${words} words`);
+    }
+  };
 
   // Transcript state
   const isResumedSession = Boolean(initialTranscript && initialTranscript.length > 1);
@@ -358,10 +409,43 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
       extraContext?: {
         codeState?: { code?: string; testResults?: string; language?: string; hasErrors?: boolean };
         whiteboardState?: { nodes?: any[]; edges?: any[] };
+        pasteIntegrity?: { detected: boolean; charCount: number; wordCount: number; timestamp: number };
       }
     ) => {
       const trimmed = answerText.trim();
-      if (!trimmed || isProcessingTurn) return;
+      if (!trimmed || isProcessingTurn || isAiSpeaking) {
+        return;
+      }
+
+      // Filter filler words and ambient noise fragments so they never advance a turn
+      const cleanLower = trimmed.toLowerCase().replace(/[^a-z0-9\s]/g, "").trim();
+      const words = cleanLower.split(/\s+/).filter(Boolean);
+      const FILLERS = new Set(["uh", "um", "ah", "okay", "ok", "yeah", "yes", "no", "nope", "yep", "hello", "hi", "testing"]);
+      if (words.length < 2 || trimmed.length < 6 || FILLERS.has(cleanLower)) {
+        console.log("[LiveRoom] Discarded filler/sub-threshold response:", trimmed);
+        return;
+      }
+
+      // Prevent duplicate turn submission
+      if (lastCandidateAnswerRef.current === trimmed) {
+        console.log("[LiveRoom] Ignored duplicate candidate answer:", trimmed);
+        return;
+      }
+      lastCandidateAnswerRef.current = trimmed;
+
+      // Audit response for LLM copying or rapid insertion
+      const typingDuration = textInputStartTimeRef.current > 0 ? Date.now() - textInputStartTimeRef.current : 0;
+      const integrityAudit = AiIntegrityAuditor.auditResponse(trimmed, typingDuration, wasPastedRef.current);
+      wasPastedRef.current = false;
+      textInputStartTimeRef.current = 0;
+
+      const currentPasteWarning = extraContext?.pasteIntegrity || (integrityAudit.flagged ? {
+        detected: true,
+        charCount: integrityAudit.metrics.charCount,
+        wordCount: integrityAudit.metrics.wordCount,
+        timestamp: Date.now(),
+      } : undefined);
+      setPasteIntegrityWarning(null);
 
       // Abort any in-flight turn fetch to prevent stale responses
       if (currentAbortControllerRef.current) {
@@ -419,6 +503,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
             whiteboardState: extraContext?.whiteboardState,
             interviewerGender: gender,
             interviewerName: currentInterviewerName,
+            pasteIntegrity: currentPasteWarning,
           }),
         });
 
@@ -612,30 +697,34 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   }
 
   return (
-    <div className="flex flex-col h-screen bg-slate-950 text-slate-100 overflow-hidden select-none">
-      {/* Human Recruiter Takeover Bar if authorized */}
+    <div className="flex flex-col h-screen h-[100dvh] max-h-[100dvh] bg-slate-950 text-slate-100 overflow-hidden select-none">
+      {/* Human Recruiter Takeover Bar if authorized (Desktop only, never crowds mobile) */}
       {isEmployerReview && (
-        <HumanTakeoverBar
-          interviewId={interviewId}
-          isHumanControl={isHumanInControl}
-          onTakeoverToggled={setIsHumanInControl}
-        />
+        <div className="hidden md:block">
+          <HumanTakeoverBar
+            interviewId={interviewId}
+            isHumanControl={isHumanInControl}
+            onTakeoverToggled={setIsHumanInControl}
+          />
+        </div>
       )}
 
-      {/* Top Header Bar */}
-      <header className="flex items-center justify-between px-3 sm:px-6 py-2 sm:py-3 bg-slate-900 border-b border-slate-800 z-20 flex-wrap gap-2">
-        <div className="flex items-center gap-2 sm:gap-3">
-          <div className="flex items-center gap-2 font-bold text-sm text-slate-100 tracking-tight">
-            <span className="w-2 h-2 rounded-full bg-indigo-500 animate-pulse" />
-            <span className="hidden sm:inline">Veyrai Live</span>
-            <span className="sm:hidden">Live</span>
-          </div>
-          <span className="text-slate-700 hidden sm:inline">|</span>
-          <span className="text-xs text-slate-300 font-medium truncate max-w-[120px] sm:max-w-[280px]">{roleTitle}</span>
+      {/* Streamlined Minimalist Top Header (Single Row, Zero Overlap across all devices) */}
+      <header className="flex items-center justify-between px-2.5 sm:px-6 py-2 bg-slate-900 border-b border-slate-800 z-20 shrink-0 gap-2">
+        {/* Left: Live Status & Role Title */}
+        <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 shrink">
+          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+          <span className="font-bold text-xs sm:text-sm text-slate-100 tracking-tight shrink-0 hidden xs:inline">
+            Veyrai Live
+          </span>
+          <span className="text-slate-700 hidden sm:inline">•</span>
+          <span className="text-[11px] sm:text-xs text-slate-300 font-medium truncate max-w-[100px] xs:max-w-[150px] sm:max-w-[240px]">
+            {roleTitle}
+          </span>
         </div>
 
-        {/* Center Workspace Mode Switcher */}
-        <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800 order-3 sm:order-2 w-full sm:w-auto">
+        {/* Center: Clean Workspace Mode Switcher */}
+        <div className="flex items-center gap-0.5 sm:gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800 shrink-0">
           {[
             { id: "avatar", label: "Face-to-Face", shortLabel: "Face", icon: User },
             { id: "coding", label: "Live Coding", shortLabel: "Code", icon: Code },
@@ -646,7 +735,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
               <button
                 key={tab.id}
                 onClick={() => setActiveMode(tab.id as any)}
-                className={`flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex-1 sm:flex-initial justify-center ${
+                className={`flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer ${
                   activeMode === tab.id
                     ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/30"
                     : "text-slate-400 hover:text-slate-200"
@@ -660,8 +749,8 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
           })}
         </div>
 
-        {/* Right Tools: Timer & End Session */}
-        <div className="flex items-center gap-2 sm:gap-4 order-2 sm:order-3">
+        {/* Right Tools: Timer, Settings, Transcript & End Session */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <TimerDisplay
             initialMinutes={durationMinutes}
             isActive={hasStartedSession}
@@ -670,121 +759,32 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
           />
 
           <button
+            onClick={() => setIsSettingsOpen(true)}
+            className="p-1.5 sm:p-2 rounded-xl border bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white transition-colors cursor-pointer"
+            title="Interview Settings & Persona"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+          </button>
+
+          <button
             onClick={() => setIsTranscriptOpen(!isTranscriptOpen)}
-            className={`p-2 rounded-xl border transition-colors ${
+            className={`p-1.5 sm:p-2 rounded-xl border transition-colors cursor-pointer ${
               isTranscriptOpen ? "bg-indigo-950 border-indigo-600 text-indigo-300" : "bg-slate-800 border-slate-700 text-slate-400 hover:text-slate-200"
             }`}
             title="Toggle Live Transcript Drawer"
           >
-            <MessageSquare className="w-4 h-4" />
+            <MessageSquare className="w-3.5 h-3.5" />
           </button>
 
           <button
             onClick={() => setShowEndModal(true)}
-            className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3.5 py-1.5 bg-rose-600/20 hover:bg-rose-600 border border-rose-500/40 text-rose-300 hover:text-white rounded-xl text-xs font-bold transition-all"
+            className="flex items-center gap-1 px-2.5 sm:px-3 py-1.5 bg-rose-600/20 hover:bg-rose-600 border border-rose-500/40 text-rose-300 hover:text-white rounded-xl text-xs font-bold transition-all cursor-pointer"
           >
             <PhoneOff className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">End Interview</span>
+            <span className="hidden sm:inline">End</span>
           </button>
         </div>
       </header>
-
-      {/* Dedicated Non-Overlapping Interview Status & Audio Telemetry Bar */}
-      <div className="px-3 sm:px-6 py-2 bg-slate-950/95 border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-2.5 z-10 shrink-0">
-        {/* Left: Active Interviewer Persona Badge & Quick Switch */}
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 text-xs">
-            <span className="w-2 h-2 rounded-full bg-emerald-400" />
-            <span className="font-semibold text-slate-200">{currentInterviewerName}</span>
-            <span className="text-slate-500 hidden md:inline">• {currentInterviewerTitle}</span>
-          </div>
-
-          <button
-            type="button"
-            onClick={handlePersonaToggle}
-            className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-950/40 hover:bg-indigo-900/50 border border-indigo-800/50 text-[11px] font-medium text-indigo-300 transition-colors cursor-pointer"
-            title="Switch interviewer persona"
-          >
-            <Users className="w-3 h-3" />
-            <span>Switch Persona</span>
-          </button>
-        </div>
-
-        {/* Center: Dedicated Microphone & Conversational State Indicator (Never hovers over tools or code) */}
-        <div className="flex items-center">
-          {!hasStartedSession ? (
-            <div className="px-3 py-1 rounded-full bg-slate-900 border border-slate-800 text-slate-400 text-xs font-semibold flex items-center gap-2 shadow-sm">
-              <span className="w-2 h-2 rounded-full bg-slate-500" />
-              <span className="font-mono text-[11px] tracking-wide uppercase">Studio Initializing • Click Start When Ready</span>
-            </div>
-          ) : !isMicActive ? (
-            <div className="px-3.5 py-1 rounded-full bg-rose-950/80 border border-rose-800/70 text-rose-300 text-xs font-semibold flex items-center gap-2 shadow-sm">
-              <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
-              <span className="font-mono text-[11px] tracking-wide uppercase">Microphone Muted</span>
-            </div>
-          ) : micPermissionState === "DENIED" ? (
-            <div className="px-3.5 py-1 rounded-full bg-amber-950/80 border border-amber-800/70 text-amber-300 text-xs font-semibold flex items-center gap-2 shadow-sm">
-              <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
-              <span className="font-mono text-[11px] tracking-wide uppercase">Microphone Blocked By Browser</span>
-            </div>
-          ) : (
-            <div
-              className={`px-3.5 py-1 rounded-full border shadow-sm flex items-center gap-2 text-xs font-semibold transition-all duration-300 ${
-                pipelineState === "CANDIDATE_SPEAKING"
-                  ? "bg-sky-950/80 border-sky-500/60 text-sky-200 shadow-sky-500/20"
-                  : pipelineState === "UNDERSTANDING" || pipelineState === "RESPONDING"
-                  ? "bg-amber-950/80 border-amber-500/60 text-amber-200 shadow-amber-500/20"
-                  : pipelineState === "TTS_PLAYING"
-                  ? "bg-emerald-950/80 border-emerald-500/60 text-emerald-200 shadow-emerald-500/20"
-                  : pipelineState === "INTERRUPTED"
-                  ? "bg-rose-950/80 border-rose-500/60 text-rose-200 shadow-rose-500/20"
-                  : "bg-slate-900/90 border-slate-700/70 text-slate-300"
-              }`}
-            >
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  pipelineState === "CANDIDATE_SPEAKING"
-                    ? "bg-sky-400 animate-ping"
-                    : pipelineState === "UNDERSTANDING" || pipelineState === "RESPONDING"
-                    ? "bg-amber-400 animate-pulse"
-                    : pipelineState === "TTS_PLAYING"
-                    ? "bg-emerald-400 animate-pulse"
-                    : pipelineState === "INTERRUPTED"
-                    ? "bg-rose-400"
-                    : "bg-emerald-500"
-                }`}
-              />
-              <span className="font-mono text-[11px] uppercase tracking-wider">
-                {pipelineState === "CANDIDATE_SPEAKING"
-                  ? "Listening to You • Speak Freely"
-                  : pipelineState === "UNDERSTANDING"
-                  ? "Analyzing Your Response..."
-                  : pipelineState === "RESPONDING"
-                  ? "Formulating Next Probe..."
-                  : pipelineState === "TTS_PLAYING"
-                  ? `${currentInterviewerName} Speaking`
-                  : pipelineState === "INTERRUPTED"
-                  ? "Interruption Detected"
-                  : "Microphone Active • Ready"}
-              </span>
-            </div>
-          )}
-        </div>
-
-        {/* Right: Environment & Audio Pipeline Health */}
-        <div className="hidden md:flex items-center gap-2 text-[11px] text-slate-400">
-          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-slate-900/80 border border-slate-800 font-mono">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-            <span>Voice & Audio Synced</span>
-          </div>
-          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-slate-900/80 border border-slate-800 font-mono">
-            <span className="text-slate-500">Mode:</span>
-            <span className="text-slate-300 uppercase font-semibold">
-              {activeMode === "avatar" ? "Face-to-Face" : activeMode === "coding" ? "Live Coding" : "System Design"}
-            </span>
-          </div>
-        </div>
-      </div>
 
       {/* Main Studio Viewport */}
       <main className="flex-1 relative flex overflow-hidden min-h-0">
@@ -813,37 +813,9 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
 
           {/* Mode 2: Live Coding Split-Screen */}
           {activeMode === "coding" && (
-            <div className="flex-1 flex flex-col lg:grid lg:grid-cols-12 h-full min-h-0 overflow-hidden p-2 sm:p-3 gap-2 sm:gap-3">
-              {/* Responsive Sub-Toggle on mobile/tablet screens (< lg) */}
-              <div className="lg:hidden flex items-center justify-center p-1 bg-slate-900 rounded-xl border border-slate-800 shrink-0 gap-1">
-                <button
-                  type="button"
-                  onClick={() => setMobileWorkspaceTab("workspace")}
-                  className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 ${
-                    mobileWorkspaceTab === "workspace"
-                      ? "bg-indigo-600 text-white shadow-sm"
-                      : "text-slate-400 hover:text-slate-200"
-                  }`}
-                >
-                  <Code className="w-3.5 h-3.5" />
-                  <span>Code Editor</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMobileWorkspaceTab("avatar")}
-                  className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 ${
-                    mobileWorkspaceTab === "avatar"
-                      ? "bg-indigo-600 text-white shadow-sm"
-                      : "text-slate-400 hover:text-slate-200"
-                  }`}
-                >
-                  <User className="w-3.5 h-3.5" />
-                  <span>Interviewer Video</span>
-                </button>
-              </div>
-
+            <div className="flex-1 flex flex-col lg:grid lg:grid-cols-12 h-full min-h-0 overflow-hidden p-1.5 sm:p-3 gap-2 sm:gap-3">
               {/* Left 4 Cols on lg+: Avatar Preview for Continuous Eye Contact */}
-              <div className={`lg:col-span-4 h-full min-h-0 flex-col gap-3 ${mobileWorkspaceTab === "avatar" ? "flex" : "hidden lg:flex"}`}>
+              <div className="hidden lg:flex lg:col-span-4 h-full min-h-0 flex-col gap-3">
                 <div className="flex-1 min-h-0 rounded-2xl overflow-hidden border border-slate-800 shadow-xl bg-slate-950">
                   <PhotorealisticAvatar
                     gender={gender}
@@ -861,8 +833,8 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                 </div>
               </div>
 
-              {/* Right 8 Cols on lg+: Monaco Code Editor */}
-              <div className={`lg:col-span-8 h-full min-h-0 rounded-2xl overflow-hidden border border-slate-800 bg-slate-900 shadow-2xl flex-col ${mobileWorkspaceTab === "workspace" ? "flex" : "hidden lg:flex"}`}>
+              {/* Right 8 Cols on lg+, Full width on < lg: Monaco Code Editor */}
+              <div className="flex-1 lg:col-span-8 h-full min-h-0 rounded-2xl overflow-hidden border border-slate-800 bg-slate-900 shadow-2xl flex flex-col">
                 <CodeEditorPane
                   onCodeExecuted={(_code: string, _lang: string, res: CodeRunResult) => {
                     handleCandidateAnswer(`I executed my code. Output: ${res.stdout || res.stderr}`, {
@@ -881,37 +853,9 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
 
           {/* Mode 3: System Design Whiteboard */}
           {activeMode === "whiteboard" && (
-            <div className="flex-1 flex flex-col lg:grid lg:grid-cols-12 h-full min-h-0 overflow-hidden p-2 sm:p-3 gap-2 sm:gap-3">
-              {/* Responsive Sub-Toggle on mobile/tablet screens (< lg) */}
-              <div className="lg:hidden flex items-center justify-center p-1 bg-slate-900 rounded-xl border border-slate-800 shrink-0 gap-1">
-                <button
-                  type="button"
-                  onClick={() => setMobileWorkspaceTab("workspace")}
-                  className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 ${
-                    mobileWorkspaceTab === "workspace"
-                      ? "bg-indigo-600 text-white shadow-sm"
-                      : "text-slate-400 hover:text-slate-200"
-                  }`}
-                >
-                  <Layers className="w-3.5 h-3.5" />
-                  <span>Whiteboard Canvas</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMobileWorkspaceTab("avatar")}
-                  className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 ${
-                    mobileWorkspaceTab === "avatar"
-                      ? "bg-indigo-600 text-white shadow-sm"
-                      : "text-slate-400 hover:text-slate-200"
-                  }`}
-                >
-                  <User className="w-3.5 h-3.5" />
-                  <span>Interviewer Video</span>
-                </button>
-              </div>
-
+            <div className="flex-1 flex flex-col lg:grid lg:grid-cols-12 h-full min-h-0 overflow-hidden p-1.5 sm:p-3 gap-2 sm:gap-3">
               {/* Left 4 Cols on lg+: Avatar Preview */}
-              <div className={`lg:col-span-4 h-full min-h-0 flex-col gap-3 ${mobileWorkspaceTab === "avatar" ? "flex" : "hidden lg:flex"}`}>
+              <div className="hidden lg:flex lg:col-span-4 h-full min-h-0 flex-col gap-3">
                 <div className="flex-1 min-h-0 rounded-2xl overflow-hidden border border-slate-800 shadow-xl bg-slate-950">
                   <PhotorealisticAvatar
                     gender={gender}
@@ -929,8 +873,8 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                 </div>
               </div>
 
-              {/* Right 8 Cols on lg+: Whiteboard Canvas */}
-              <div className={`lg:col-span-8 h-full min-h-0 rounded-2xl overflow-hidden border border-slate-800 bg-slate-900 shadow-2xl flex-col ${mobileWorkspaceTab === "workspace" ? "flex" : "hidden lg:flex"}`}>
+              {/* Right 8 Cols on lg+, Full width on < lg: Whiteboard Canvas */}
+              <div className="flex-1 lg:col-span-8 h-full min-h-0 rounded-2xl overflow-hidden border border-slate-800 bg-slate-900 shadow-2xl flex flex-col">
                 <SystemDesignCanvas
                   onArchitectureSubmitted={(_graph: WhiteboardGraph) => {
                     handleCandidateAnswer("I have updated and submitted my system architecture diagram.", {
@@ -954,25 +898,73 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
             </div>
           )}
 
-          {/* Candidate PIP Video (Bottom Left) */}
-          <div className="absolute bottom-3 left-3 sm:bottom-6 sm:left-6 z-20 w-32 sm:w-44 aspect-video bg-slate-900/90 backdrop-blur-md rounded-xl sm:rounded-2xl border border-slate-800 overflow-hidden shadow-2xl group transition-all hover:scale-105 pointer-events-auto">
-            <video
-              ref={candidateVideoRef}
-              autoPlay
-              playsInline
-              muted
-              className={`w-full h-full object-cover ${!isCameraActive ? "hidden" : ""}`}
-            />
-            {!isCameraActive && (
-              <div className="w-full h-full flex flex-col items-center justify-center text-slate-500 gap-1">
-                <VideoOff className="w-4 h-4 sm:w-5 sm:h-5" />
-                <span className="text-[9px] sm:text-[10px]">Camera Disabled</span>
-              </div>
-            )}
-            <div className="absolute bottom-1.5 left-1.5 sm:bottom-2 sm:left-2 px-1.5 sm:px-2 py-0.5 rounded-md bg-slate-950/80 text-[9px] sm:text-[10px] text-slate-300 font-medium">
-              You
+          {/* Candidate Video PIP: Repositionable to any of 4 corners. Never blocks question text. */}
+          {isCameraActive && (
+            <div
+              className={`absolute z-30 pointer-events-auto transition-all duration-300 ${
+                {
+                  "top-right": "top-3 right-3 sm:top-4 sm:right-4",
+                  "top-left": "top-3 left-3 sm:top-4 sm:left-4",
+                  "bottom-right": "bottom-20 right-3 sm:bottom-24 sm:right-4",
+                  "bottom-left": "bottom-20 left-3 sm:bottom-24 sm:left-4",
+                }[pipPosition]
+              }`}
+            >
+              {isPipMinimized ? (
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setIsPipMinimized(false)}
+                    className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-950/90 border border-indigo-500/60 text-indigo-300 text-[10px] font-medium backdrop-blur-md shadow-xl hover:bg-slate-900 transition-colors cursor-pointer"
+                    title="Expand camera view"
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                    <span>You</span>
+                    <Maximize2 className="w-3 h-3 text-indigo-400 ml-0.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={cyclePipPosition}
+                    className="p-1 rounded-full bg-slate-950/90 border border-slate-700/80 text-slate-400 hover:text-white transition-colors cursor-pointer shadow-md"
+                    title={`Move camera to other corner (currently ${pipPosition})`}
+                  >
+                    <Move className="w-2.5 h-2.5" />
+                  </button>
+                </div>
+              ) : (
+                <div className="w-24 xs:w-28 sm:w-36 aspect-video bg-slate-950 rounded-xl sm:rounded-2xl border border-slate-700/80 overflow-hidden shadow-2xl relative group">
+                  <video
+                    ref={candidateVideoRef}
+                    autoPlay
+                    playsInline
+                    muted
+                    className="w-full h-full object-cover"
+                  />
+                  <div className="absolute top-1 right-1 flex items-center gap-1 bg-slate-950/70 rounded-md p-0.5">
+                    <button
+                      type="button"
+                      onClick={cyclePipPosition}
+                      className="p-1 rounded bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white transition-colors cursor-pointer"
+                      title={`Move camera corner (currently ${pipPosition})`}
+                    >
+                      <Move className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsPipMinimized(true)}
+                      className="p-1 rounded bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-slate-200 transition-colors cursor-pointer"
+                      title="Minimize camera preview"
+                    >
+                      <Minimize2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                  <div className="absolute bottom-1 left-1.5 px-1.5 py-0.5 rounded bg-slate-950/80 text-[9px] text-slate-300 font-medium">
+                    You
+                  </div>
+                </div>
+              )}
             </div>
-          </div>
+          )}
         </div>
 
         {/* Live Transcript Drawer */}
@@ -984,112 +976,147 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
       </main>
 
       {/* Bottom Communication & Media Control Bar */}
-      <footer className="px-3 sm:px-6 py-2.5 sm:py-3.5 bg-slate-900/95 backdrop-blur-md border-t border-slate-800 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 sm:gap-4 z-20 shrink-0">
-        {/* Left: AV Device Toggles */}
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setIsMicActive(!isMicActive)}
-            className={`p-2.5 rounded-xl border transition-colors ${
-              isMicActive ? "bg-slate-800 border-slate-700 text-slate-200" : "bg-rose-950 border-rose-800 text-rose-300"
-            }`}
-            title={isMicActive ? "Mute Microphone" : "Unmute Microphone"}
-          >
-            {isMicActive ? <Mic className="w-4 h-4" /> : <MicOff className="w-4 h-4" />}
-          </button>
+      <footer className="px-2.5 sm:px-6 py-2 sm:py-2.5 bg-slate-900/95 backdrop-blur-md border-t border-slate-800 z-20 shrink-0 pb-safe">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 max-w-7xl mx-auto w-full">
+          {/* Row 1 / Center on desktop: Answer Input / Voice-First Mode Dock */}
+          <div className="flex-1 w-full sm:order-2 sm:max-w-2xl min-w-0">
+            {answerMode === "voice_first" ? (
+              <div className="flex items-center justify-between gap-2 px-3 sm:px-4 py-2 rounded-xl bg-slate-950 border border-slate-800 shadow-inner">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className={`w-2 h-2 rounded-full shrink-0 ${
+                      !isMicActive
+                        ? "bg-rose-500 animate-pulse"
+                        : pipelineState === "CANDIDATE_SPEAKING"
+                        ? "bg-sky-400 animate-ping"
+                        : "bg-emerald-400 animate-pulse"
+                    }`}
+                  />
+                  <span className="text-[11px] sm:text-xs font-medium text-slate-300 truncate">
+                    {!isMicActive
+                      ? "Microphone is muted — click unmute to speak your response"
+                      : pipelineState === "CANDIDATE_SPEAKING"
+                      ? "Listening to your spoken answer..."
+                      : "Voice-First Mode • Speak naturally into your microphone to answer"}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAnswerMode("allow_text")}
+                  className="text-[11px] font-semibold text-indigo-400 hover:text-indigo-300 whitespace-nowrap shrink-0 px-2.5 py-1 rounded-lg bg-indigo-950/50 border border-indigo-800/50 cursor-pointer transition-colors"
+                >
+                  Type Answer
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                {pasteIntegrityWarning?.detected && (
+                  <div className="flex items-center justify-between text-[11px] px-2.5 py-1 rounded-lg bg-amber-950/70 border border-amber-800/60 text-amber-300 animate-in fade-in">
+                    <div className="flex items-center gap-1.5 truncate">
+                      <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                      <span className="truncate">
+                        Clipboard paste detected ({pasteIntegrityWarning.wordCount} words) — flagged for integrity review
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setPasteIntegrityWarning(null)}
+                      className="text-[10px] text-amber-400 hover:text-amber-200 underline ml-2 shrink-0 cursor-pointer"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                )}
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    handleCandidateAnswer(textInput);
+                  }}
+                  className="flex items-center gap-1.5 sm:gap-2"
+                >
+                  <input
+                    type="text"
+                    value={textInput}
+                    onChange={(e) => {
+                      if (!textInputStartTimeRef.current) textInputStartTimeRef.current = Date.now();
+                      setTextInput(e.target.value);
+                    }}
+                    onPaste={handlePaste}
+                    placeholder="Speak naturally via mic, or type your response..."
+                    disabled={isProcessingTurn}
+                    className="flex-1 min-w-0 bg-slate-950 border border-slate-700 rounded-xl px-3 sm:px-4 py-2 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500 placeholder-slate-500 disabled:opacity-50"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!textInput.trim() || isProcessingTurn}
+                    className="px-3 sm:px-4 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-indigo-600/20 flex items-center gap-1.5 shrink-0 cursor-pointer"
+                  >
+                    <span className="hidden xs:inline">Send</span>
+                    <Send className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAnswerMode("voice_first")}
+                    className="px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-[11px] font-semibold shrink-0 cursor-pointer transition-colors"
+                    title="Switch to Voice-Only Answering"
+                  >
+                    Voice Mode
+                  </button>
+                </form>
+              </div>
+            )}
+          </div>
 
-          <button
-            onClick={() => setIsCameraActive(!isCameraActive)}
-            className={`p-2.5 rounded-xl border transition-colors ${
-              isCameraActive ? "bg-slate-800 border-slate-700 text-slate-200" : "bg-rose-950 border-rose-800 text-rose-300"
-            }`}
-            title={isCameraActive ? "Disable Camera" : "Enable Camera"}
-          >
-            {isCameraActive ? <Video className="w-4 h-4" /> : <VideoOff className="w-4 h-4" />}
-          </button>
-
-          <button
-            onClick={toggleScreenShare}
-            className={`p-2.5 rounded-xl border transition-colors ${
-              isScreenSharing ? "bg-indigo-600 border-indigo-500 text-white" : "bg-slate-800 border-slate-700 text-slate-300"
-            }`}
-            title="Share Screen"
-          >
-            <Share2 className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Center: Live Text / Speech Input */}
-        <div className="flex-1 max-w-2xl">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              handleCandidateAnswer(textInput);
-            }}
-            className="flex items-center gap-2"
-          >
-            <input
-              type="text"
-              value={textInput}
-              onChange={(e) => setTextInput(e.target.value)}
-              placeholder="Speak naturally via microphone, or type your response here..."
-              disabled={isProcessingTurn}
-              className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-4 py-2.5 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500 placeholder-slate-500 disabled:opacity-50"
-            />
+          {/* Row 2 / Left on desktop: Media Device Controls */}
+          <div className="flex items-center justify-between sm:justify-start gap-1.5 sm:gap-2 sm:order-1 shrink-0">
             <button
-              type="submit"
-              disabled={!textInput.trim() || isProcessingTurn}
-              className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-indigo-600/20 flex items-center gap-1.5"
-            >
-              <span>Send</span>
-              <Send className="w-3.5 h-3.5" />
-            </button>
-          </form>
-        </div>
-
-        {/* Right: Speaking Status Indicator & Quick Replay */}
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => triggerReplayRef.current?.()}
-            type="button"
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 transition-colors shadow-sm"
-            title="Replay or test the interviewer's voice out loud"
-          >
-            <Volume2 className="w-3.5 h-3.5 text-indigo-400" />
-            <span>Replay Voice</span>
-          </button>
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono text-slate-300">
-            <span
-              className={`w-2 h-2 rounded-full ${
-                pipelineState === "TTS_PLAYING"
-                  ? "bg-emerald-400 animate-ping"
-                  : pipelineState === "UNDERSTANDING" || pipelineState === "RESPONDING"
-                  ? "bg-amber-400 animate-pulse"
-                  : pipelineState === "CANDIDATE_SPEAKING"
-                  ? "bg-sky-400 animate-ping"
-                  : "bg-slate-600"
+              onClick={() => setIsMicActive(!isMicActive)}
+              className={`p-2 rounded-xl border transition-colors cursor-pointer ${
+                isMicActive ? "bg-slate-800 border-slate-700 text-slate-200" : "bg-rose-950 border-rose-800 text-rose-300"
               }`}
-            />
-            <span>
-              {pipelineState === "TTS_PLAYING"
-                ? "Interviewer Speaking"
-                : pipelineState === "UNDERSTANDING"
-                ? "Understanding Response..."
-                : pipelineState === "RESPONDING"
-                ? "Formulating Next Probe..."
-                : pipelineState === "CANDIDATE_SPEAKING"
-                ? "Listening to You..."
-                : pipelineState === "INTERRUPTED"
-                ? "Interrupted"
-                : "Waiting for Candidate"}
-            </span>
+              title={isMicActive ? "Mute Microphone" : "Unmute Microphone"}
+            >
+              {isMicActive ? <Mic className="w-4 h-4" /> : <MicOff className="w-4 h-4" />}
+            </button>
+
+            <button
+              onClick={toggleCameraPreview}
+              className={`p-2 rounded-xl border transition-colors cursor-pointer ${
+                isCameraActive ? "bg-slate-800 border-slate-700 text-slate-200" : "bg-rose-950 border-rose-800 text-rose-300"
+              }`}
+              title={isCameraActive ? "Disable Camera" : "Enable Camera"}
+            >
+              {isCameraActive ? <Video className="w-4 h-4" /> : <VideoOff className="w-4 h-4" />}
+            </button>
+
+            <button
+              onClick={toggleScreenShare}
+              className={`p-2 rounded-xl border transition-colors cursor-pointer ${
+                isScreenSharing ? "bg-indigo-600 border-indigo-500 text-white" : "bg-slate-800 border-slate-700 text-slate-300"
+              }`}
+              title="Share Screen"
+            >
+              <Share2 className="w-4 h-4" />
+            </button>
+
+            <button
+              onClick={() => triggerReplayRef.current?.()}
+              type="button"
+              className="flex items-center gap-1 px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-semibold text-slate-200 transition-colors shadow-sm cursor-pointer shrink-0"
+              title="Replay the interviewer's voice out loud"
+            >
+              <Volume2 className="w-3.5 h-3.5 text-indigo-400" />
+              <span className="hidden xs:inline">Replay</span>
+            </button>
           </div>
         </div>
       </footer>
 
-      {/* Cartesia Realtime Audio & Speech Recognition HUD */}
+      {/* Cartesia Realtime Audio & Speech Recognition Engine */}
       {hasStartedSession && (
-        <div className="px-6 py-2 bg-slate-950/90 border-t border-slate-800/80 z-20">
+        <div className="px-3 sm:px-6 py-0.5 bg-slate-950/90 border-t border-slate-800/80 z-20">
           <VoiceController
+            minimal={true}
             onCandidateSpeechStart={() => setPipelineState("CANDIDATE_SPEAKING")}
             onCandidateSpeechEnd={handleCandidateAnswer}
             onInterruptionDetected={() => {
@@ -1119,14 +1146,6 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
             interviewerGender={gender}
             onTriggerReplayRef={triggerReplayRef}
           />
-        </div>
-      )}
-
-      {/* Persona Switch Live Notification */}
-      {personaNotice && (
-        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2 bg-indigo-950/90 border border-indigo-500/80 rounded-full shadow-2xl text-xs font-semibold text-indigo-200 backdrop-blur-md animate-in fade-in slide-in-from-top-2 flex items-center gap-2">
-          <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
-          <span>{personaNotice}</span>
         </div>
       )}
 
@@ -1234,35 +1253,177 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
         </div>
       )}
 
-      {/* End Interview Confirmation Modal */}
-      {showEndModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="max-w-sm w-full bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl space-y-5 animate-in fade-in zoom-in-95">
-            <div className="w-12 h-12 rounded-2xl bg-rose-500/20 border border-rose-500/30 flex items-center justify-center text-rose-400">
-              <AlertTriangle className="w-6 h-6" />
-            </div>
-
-            <div className="space-y-1">
-              <h3 className="text-base font-bold text-white">End this interview session?</h3>
-              <p className="text-xs text-slate-400 leading-relaxed">
-                Ending will conclude the live dialogue and generate your comprehensive evidence-based scorecard and personalized remediation curriculum.
-              </p>
-            </div>
-
-            <div className="flex items-center justify-end gap-3 pt-2">
+      {/* Session Controls & Settings Modal */}
+      {isSettingsOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+          <div className="max-w-lg w-full bg-slate-900 border border-slate-800 rounded-3xl p-5 sm:p-6 shadow-2xl space-y-5 animate-in fade-in zoom-in-95 max-h-[90vh] overflow-y-auto">
+            {/* Modal Header */}
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div className="flex items-center gap-2">
+                <SlidersHorizontal className="w-4 h-4 text-indigo-400" />
+                <h3 className="text-sm sm:text-base font-bold text-white">Interview Controls & Configuration</h3>
+              </div>
               <button
-                onClick={() => setShowEndModal(false)}
-                disabled={isEnding}
-                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold"
+                type="button"
+                onClick={() => setIsSettingsOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
               >
-                Continue Interview
+                <X className="w-4 h-4" />
               </button>
+            </div>
+
+            {/* Section 1: Interviewer Persona Selection */}
+            <div className="space-y-2.5">
+              <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+                <User className="w-3.5 h-3.5 text-indigo-400" />
+                <span>Interviewer Persona & Specialization</span>
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {/* Elena Rostova */}
+                <div
+                  onClick={() => {
+                    if (gender !== "female") handlePersonaToggle();
+                  }}
+                  className={`p-3 rounded-2xl border transition-all cursor-pointer ${
+                    gender === "female"
+                      ? "bg-indigo-950/60 border-indigo-500 shadow-md shadow-indigo-600/20"
+                      : "bg-slate-950 border-slate-800 hover:border-slate-700 opacity-75 hover:opacity-100"
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 mb-1.5">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src="/avatars/interviewer_female.jpg"
+                      alt="Elena Rostova"
+                      className="w-8 h-8 rounded-full object-cover object-top border border-slate-700"
+                    />
+                    <div>
+                      <div className="text-xs font-bold text-white flex items-center gap-1">
+                        <span>Elena Rostova</span>
+                        {gender === "female" && <Check className="w-3.5 h-3.5 text-emerald-400" />}
+                      </div>
+                      <p className="text-[10px] text-indigo-300 font-medium">Female Executive Voice</p>
+                    </div>
+                  </div>
+                  <p className="text-[10px] text-slate-400 leading-relaxed">
+                    VP of Engineering & Principal Architect. Deep focus on distributed systems, data models, fault tolerance & design boundaries.
+                  </p>
+                </div>
+
+                {/* Marcus Vance */}
+                <div
+                  onClick={() => {
+                    if (gender !== "male") handlePersonaToggle();
+                  }}
+                  className={`p-3 rounded-2xl border transition-all cursor-pointer ${
+                    gender === "male"
+                      ? "bg-indigo-950/60 border-indigo-500 shadow-md shadow-indigo-600/20"
+                      : "bg-slate-950 border-slate-800 hover:border-slate-700 opacity-75 hover:opacity-100"
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 mb-1.5">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src="/avatars/interviewer_male.jpg"
+                      alt="Marcus Vance"
+                      className="w-8 h-8 rounded-full object-cover object-top border border-slate-700"
+                    />
+                    <div>
+                      <div className="text-xs font-bold text-white flex items-center gap-1">
+                        <span>Marcus Vance</span>
+                        {gender === "male" && <Check className="w-3.5 h-3.5 text-emerald-400" />}
+                      </div>
+                      <p className="text-[10px] text-indigo-300 font-medium">Male Executive Voice</p>
+                    </div>
+                  </div>
+                  <p className="text-[10px] text-slate-400 leading-relaxed">
+                    Senior Engineering Director. Emphasizes operational execution, concurrency, scalability, team leadership & technical tradeoffs.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Section 2: Answer Delivery Mode */}
+            <div className="space-y-2 pt-2 border-t border-slate-800">
+              <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+                <Mic className="w-3.5 h-3.5 text-indigo-400" />
+                <span>Response Delivery Mode</span>
+              </label>
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={() => setAnswerMode("voice_first")}
+                  className={`w-full text-left p-3 rounded-xl border transition-all cursor-pointer flex items-start gap-2.5 ${
+                    answerMode === "voice_first"
+                      ? "bg-emerald-950/40 border-emerald-500/60 text-slate-200"
+                      : "bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-300"
+                  }`}
+                >
+                  <div className={`w-4 h-4 rounded-full border mt-0.5 flex items-center justify-center shrink-0 ${
+                    answerMode === "voice_first" ? "border-emerald-400 bg-emerald-500/20" : "border-slate-700"
+                  }`}>
+                    {answerMode === "voice_first" && <div className="w-2 h-2 rounded-full bg-emerald-400" />}
+                  </div>
+                  <div>
+                    <span className="text-xs font-bold text-white block">Voice-First Mode (Recommended)</span>
+                    <span className="text-[10px] text-slate-400 block mt-0.5">
+                      Answers are given verbally through your microphone. Disables chat typing to test genuine conversational clarity.
+                    </span>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setAnswerMode("allow_text")}
+                  className={`w-full text-left p-3 rounded-xl border transition-all cursor-pointer flex items-start gap-2.5 ${
+                    answerMode === "allow_text"
+                      ? "bg-indigo-950/40 border-indigo-500/60 text-slate-200"
+                      : "bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-300"
+                  }`}
+                >
+                  <div className={`w-4 h-4 rounded-full border mt-0.5 flex items-center justify-center shrink-0 ${
+                    answerMode === "allow_text" ? "border-indigo-400 bg-indigo-500/20" : "border-slate-700"
+                  }`}>
+                    {answerMode === "allow_text" && <div className="w-2 h-2 rounded-full bg-indigo-400" />}
+                  </div>
+                  <div>
+                    <span className="text-xs font-bold text-white block">Allow Keyboard Typing</span>
+                    <span className="text-[10px] text-slate-400 block mt-0.5">
+                      Allows typing answers in text box. Note: Clipboard paste events are automatically recorded in your integrity audit.
+                    </span>
+                  </div>
+                </button>
+              </div>
+            </div>
+
+            {/* Section 3: Telemetry & Pipeline Diagnostics */}
+            <div className="pt-2 border-t border-slate-800 space-y-2 text-[11px] text-slate-400">
+              <div className="flex justify-between items-center py-1">
+                <span>Microphone Status:</span>
+                <span className={`font-mono font-semibold ${isMicActive ? "text-emerald-400" : "text-rose-400"}`}>
+                  {isMicActive ? "Active" : "Muted"}
+                </span>
+              </div>
+              <div className="flex justify-between items-center py-1">
+                <span>Camera Status:</span>
+                <span className={`font-mono font-semibold ${isCameraActive ? "text-emerald-400" : "text-slate-400"}`}>
+                  {isCameraActive ? "Streaming" : "Off"}
+                </span>
+              </div>
+              <div className="flex justify-between items-center py-1">
+                <span>Voice Pipeline:</span>
+                <span className="font-mono text-emerald-400 font-semibold">Sonic-3.6 Ultra-Low Latency</span>
+              </div>
+            </div>
+
+            {/* Modal Footer */}
+            <div className="pt-2">
               <button
-                onClick={handleConfirmEnd}
-                disabled={isEnding}
-                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold transition-all shadow-lg shadow-rose-600/20"
+                type="button"
+                onClick={() => setIsSettingsOpen(false)}
+                className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition-colors cursor-pointer"
               >
-                {isEnding ? "Generating Report..." : "End Interview"}
+                Close Settings
               </button>
             </div>
           </div>

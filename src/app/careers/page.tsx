@@ -51,12 +51,18 @@ export default function CareersPage() {
             <span>CAREERS AT VEYRAI • AGENTIC AI INITIATIVE</span>
           </div>
 
+          {/* Applications Closed Alert */}
+          <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs sm:text-sm flex items-center gap-3">
+            <span className="w-2 h-2 rounded-full bg-amber-400" />
+            <span>Applications for the Agentic AI Engineer Intern role have concluded. Visit the Jobs portal for new opportunities.</span>
+          </div>
+
           <h1 className="text-3xl sm:text-5xl lg:text-6xl font-bold tracking-tight text-white leading-[1.1] break-words">
             Build the intelligence behind better interviews.
           </h1>
 
           <p className="text-lg sm:text-xl text-slate-300 leading-relaxed max-w-3xl">
-            Join Veyrai as an Agentic AI Engineer Intern and help us discover how an AI interviewer can become more adaptive, reliable, and human.
+            Veyrai is exploring how AI interviewers can become more adaptive, reliable, and human.
           </p>
 
           {/* Hero Metadata Badges */}
@@ -64,30 +70,27 @@ export default function CareersPage() {
             <span className="px-3 py-1.5 rounded-lg bg-slate-900/80 border border-white/5 font-medium">
               {CAREER_CONFIG.location}
             </span>
-            <span className="px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 font-medium">
-              Open to students &amp; freshers
-            </span>
-            <span className="px-3 py-1.5 rounded-lg bg-indigo-500/10 border border-indigo-500/20 text-indigo-300 font-medium">
-              No prior experience required
+            <span className="px-3 py-1.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-300 font-medium">
+              Internship Cohort Closed
             </span>
           </div>
 
           {/* Hero CTAs */}
           <div className="flex flex-wrap items-center gap-4 pt-4">
             <Link
-              href="/careers/agentic-ai-engineer-intern"
+              href="/jobs"
               className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-sm transition-all shadow-lg shadow-indigo-600/25 hover:shadow-indigo-600/40"
             >
-              <span>Explore the Internship</span>
+              <span>Explore Tech Jobs &amp; Internships</span>
               <ArrowRight className="w-4 h-4" />
             </Link>
 
-            <a
-              href="#selection-process"
+            <Link
+              href="/careers/agentic-ai-engineer-intern"
               className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-slate-300 hover:text-white border border-white/10 font-semibold text-sm transition-all"
             >
-              <span>How Selection Works</span>
-            </a>
+              <span>View Closed Role Details</span>
+            </Link>
           </div>
         </div>
 
@@ -322,17 +325,17 @@ export default function CareersPage() {
             </p>
             <div className="flex flex-wrap items-center justify-center gap-4 pt-2">
               <Link
-                href="/careers/agentic-ai-engineer-intern"
+                href="/jobs"
                 className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-sm transition-all shadow-lg shadow-indigo-600/25"
               >
-                <span>Apply for Agentic AI Engineer Intern</span>
+                <span>Browse Verified Jobs &amp; Internships</span>
                 <ArrowRight className="w-4 h-4" />
               </Link>
               <Link
                 href="/dashboard"
                 className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border border-white/10 font-semibold text-sm transition-all"
               >
-                <span>Explore Veyrai First</span>
+                <span>Explore Veyrai Platform</span>
               </Link>
             </div>
           </div>

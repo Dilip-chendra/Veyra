@@ -30,7 +30,7 @@ Veyrai is an enterprise-grade autonomous interview platform engineered to simula
 - AI Interview for Developers: https://veyrai.world/ai-interview-for-developers
 - AI Interview for AI/ML Engineers: https://veyrai.world/ai-interview-for-ai-ml-engineers
 - Careers & Internships: https://veyrai.world/careers
-- Agentic AI Engineer Intern: https://veyrai.world/careers/agentic-ai-engineer-intern
+- Agentic AI Engineer Intern (Applications Closed): https://veyrai.world/careers/agentic-ai-engineer-intern
 - Pricing Plans: https://veyrai.world/pricing
 - About Veyrai: https://veyrai.world/about
 - Engineering Blog: https://veyrai.world/blog

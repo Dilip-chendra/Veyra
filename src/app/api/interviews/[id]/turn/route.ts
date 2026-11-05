@@ -45,6 +45,7 @@ export async function POST(
     const whiteboardState = body.whiteboardState;
     const clientInterviewerGender = body.interviewerGender;
     const clientInterviewerName = body.interviewerName;
+    const pasteIntegrity = body.pasteIntegrity;
 
     // Load interview with full relational context
     const interview = await db.interview.findUnique({
@@ -562,6 +563,22 @@ export async function POST(
         }),
       },
     });
+
+    if (pasteIntegrity?.detected) {
+      await db.interviewEvent.create({
+        data: {
+          interviewId: interview.id,
+          eventType: "INTEGRITY_FLAG",
+          payload: JSON.stringify({
+            reason: "EXTERNAL_CLIPBOARD_PASTE",
+            charCount: pasteIntegrity.charCount || candidateAnswer.length,
+            wordCount: pasteIntegrity.wordCount || candidateAnswer.split(/\s+/).length,
+            sequence: nextSequence,
+            timestamp: elapsedSeconds,
+          }),
+        },
+      });
+    }
 
     await db.interviewEvent.create({
       data: {

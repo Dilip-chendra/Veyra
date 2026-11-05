@@ -37,6 +37,7 @@ interface VoiceControllerProps {
   interviewerPace?: "slow" | "medium" | "fast";
   interviewerGender?: "female" | "male";
   onTriggerReplayRef?: React.MutableRefObject<(() => void) | null>;
+  minimal?: boolean;
 }
 
 export function playWebAudioChime() {
@@ -81,6 +82,7 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
   speechEvent = null,
   interviewerGender = "female",
   onTriggerReplayRef,
+  minimal = false,
 }) => {
   const [micError, setMicError] = useState<string | null>(null);
   const [ttsError, setTtsError] = useState<string | null>(null);
@@ -144,10 +146,15 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
   // Helper to detect if transcribed speech is just audio bleed of interviewer's voice
   const isInterviewerAcousticBleed = (candidateText: string): boolean => {
     if (!lastSpokenTextRef.current) return false;
-    const spokenLower = lastSpokenTextRef.current.toLowerCase().replace(/[^a-z0-9\s]/g, "");
-    const candLower = candidateText.toLowerCase().replace(/[^a-z0-9\s]/g, "");
-    // If the candidate transcript is 4+ words that are identical to a fragment of the AI question:
-    return candLower.length > 12 && spokenLower.includes(candLower);
+    const spokenClean = lastSpokenTextRef.current.toLowerCase().replace(/[^a-z0-9\s]/g, " ");
+    const spokenWords = new Set(spokenClean.split(/\s+/).filter((w) => w.length > 2));
+    const candWords = candidateText.toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w.length > 2);
+    if (candWords.length === 0) return true;
+    let matchCount = 0;
+    for (const w of candWords) {
+      if (spokenWords.has(w)) matchCount++;
+    }
+    return matchCount / candWords.length >= 0.35;
   };
 
   // ── Cartesia STT ──────────────────────────────────────────────────────
@@ -161,6 +168,7 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
     status: sttStatus,
   } = useCartesiaSTT({
     isAiSpeaking,
+    interviewerSpokenText: speechEvent?.text || speechTextToPlay || lastSpokenTextRef.current,
     onTurnStart: useCallback(() => {
       if (!isMicActiveRef.current) return;
       onCandidateSpeechStartRef.current?.();
@@ -182,20 +190,35 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
       console.log(`[VoiceController] Candidate turn finalized: "${trimmed}" (isAiSpeaking: ${isAiSpeakingRef.current})`);
 
       // 1. Check for genuine acoustic echo bleed from laptop speakers
-      if (isAiSpeakingRef.current && isInterviewerAcousticBleed(trimmed)) {
-        console.log("[VoiceController] Discarded confirmed speaker audio bleed during AI speech:", trimmed);
-        return;
+      if (isAiSpeakingRef.current || (Date.now() - lastAiSpeechEndTimeRef.current < 800)) {
+        if (isInterviewerAcousticBleed(trimmed)) {
+          console.log("[VoiceController] Discarded confirmed speaker audio bleed during/immediately after AI speech:", trimmed);
+          return;
+        }
       }
 
       // 2. Candidate spoke while AI was speaking (Barge-in / Interruption)
       if (isAiSpeakingRef.current) {
-        console.log("[VoiceController] Candidate barged in during AI speech. Halting TTS and processing turn.");
+        console.log("[VoiceController] Candidate barged in during AI speech. Halting TTS.");
         stopTTS();
         isAiSpeakingRef.current = false;
         onInterruptionDetectedRef.current?.();
       }
 
-      // 3. Process genuine candidate turn
+      // 3. Filter filler words / ambient mutterings so they don't prematurely trigger an AI turn
+      const cleanCand = trimmed.toLowerCase().replace(/[^a-z0-9\s]/g, "").trim();
+      const words = cleanCand.split(/\s+/).filter(Boolean);
+      const FILLER_PHRASES = new Set([
+        "uh", "um", "ah", "okay", "ok", "yeah", "yes", "no", "nope", "yep",
+        "can you hear me", "hello", "hi", "testing", "one two three",
+      ]);
+
+      if (words.length < 2 || trimmed.length < 6 || FILLER_PHRASES.has(cleanCand)) {
+        console.log("[VoiceController] Discarded transient filler utterance:", trimmed);
+        return;
+      }
+
+      // 4. Process genuine candidate turn
       wasInterruptedRef.current = false;
       onCandidateSpeechEndRef.current?.(trimmed);
     }, [stopTTS]),
@@ -285,69 +308,71 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
         </div>
       )}
 
-      {/* Status indicators */}
-      <div className="flex items-center gap-3 text-xs text-slate-400 px-1">
-        {/* STT status */}
-        <div className="flex items-center gap-1.5">
-          {sttStatus === "connecting" && (
-            <>
-              <Loader2 className="w-3 h-3 animate-spin text-indigo-400" />
-              <span>Connecting mic…</span>
-            </>
+      {/* Status indicators (Hidden in minimal mode to prevent double footer dock) */}
+      {!minimal && (
+        <div className="flex items-center gap-3 text-xs text-slate-400 px-1">
+          {/* STT status */}
+          <div className="flex items-center gap-1.5">
+            {sttStatus === "connecting" && (
+              <>
+                <Loader2 className="w-3 h-3 animate-spin text-indigo-400" />
+                <span>Connecting mic…</span>
+              </>
+            )}
+            {sttStatus === "reconnecting" && (
+              <>
+                <Loader2 className="w-3 h-3 animate-spin text-amber-400" />
+                <span className="text-amber-300">Reconnecting mic…</span>
+              </>
+            )}
+            {sttStatus === "ready" && !isListening && (
+              <>
+                <Mic className="w-3 h-3 text-sky-400" />
+                <span className="text-sky-300">Mic active</span>
+              </>
+            )}
+            {isListening && (
+              <>
+                <Mic className="w-3 h-3 text-emerald-400 animate-pulse" />
+                <span className="text-emerald-300 font-medium">Listening…</span>
+              </>
+            )}
+            {!isMicActive && (
+              <>
+                <MicOff className="w-3 h-3 text-amber-400" />
+                <span className="text-amber-300">Mic muted</span>
+              </>
+            )}
+            {(sttStatus === "error" || sttStatus === "disconnected") && isMicActive && (
+              <div className="flex items-center gap-2">
+                <MicOff className="w-3 h-3 text-rose-400" />
+                <span className="text-rose-300">Mic offline</span>
+                <button
+                  type="button"
+                  onClick={() => connectSTT()}
+                  className="px-2 py-0.5 rounded bg-indigo-600 hover:bg-indigo-500 text-[10px] font-bold text-white transition-colors"
+                >
+                  Retry Mic
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* TTS status */}
+          {isTtsPlaying && (
+            <div className="flex items-center gap-1.5">
+              <Volume2 className="w-3 h-3 text-emerald-400 animate-pulse" />
+              <span className="text-emerald-300">Speaking…</span>
+            </div>
           )}
-          {sttStatus === "reconnecting" && (
-            <>
-              <Loader2 className="w-3 h-3 animate-spin text-amber-400" />
-              <span className="text-amber-300">Reconnecting mic…</span>
-            </>
-          )}
-          {sttStatus === "ready" && !isListening && (
-            <>
-              <Mic className="w-3 h-3 text-sky-400" />
-              <span className="text-sky-300">Mic active</span>
-            </>
-          )}
-          {isListening && (
-            <>
-              <Mic className="w-3 h-3 text-emerald-400 animate-pulse" />
-              <span className="text-emerald-300 font-medium">Listening…</span>
-            </>
-          )}
-          {!isMicActive && (
-            <>
-              <MicOff className="w-3 h-3 text-amber-400" />
-              <span className="text-amber-300">Mic muted</span>
-            </>
-          )}
-          {(sttStatus === "error" || sttStatus === "disconnected") && isMicActive && (
-            <div className="flex items-center gap-2">
-              <MicOff className="w-3 h-3 text-rose-400" />
-              <span className="text-rose-300">Mic offline</span>
-              <button
-                type="button"
-                onClick={() => connectSTT()}
-                className="px-2 py-0.5 rounded bg-indigo-600 hover:bg-indigo-500 text-[10px] font-bold text-white transition-colors"
-              >
-                Retry Mic
-              </button>
+          {ttsStatus === "loading" && (
+            <div className="flex items-center gap-1.5">
+              <Loader2 className="w-3 h-3 text-indigo-400 animate-spin" />
+              <span>Synthesizing voice…</span>
             </div>
           )}
         </div>
-
-        {/* TTS status */}
-        {isTtsPlaying && (
-          <div className="flex items-center gap-1.5">
-            <Volume2 className="w-3 h-3 text-emerald-400 animate-pulse" />
-            <span className="text-emerald-300">Speaking…</span>
-          </div>
-        )}
-        {ttsStatus === "loading" && (
-          <div className="flex items-center gap-1.5">
-            <Loader2 className="w-3 h-3 text-indigo-400 animate-spin" />
-            <span>Synthesizing voice…</span>
-          </div>
-        )}
-      </div>
+      )}
 
       {/* Partial transcript */}
       {partialTranscript && (

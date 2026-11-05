@@ -122,6 +122,10 @@ export function useCartesiaTTS(
 
       const controller = new AbortController();
       abortControllerRef.current = controller;
+      // 6-second timeout to prevent multi-minute audio hangs if Cartesia network stalls
+      const timeoutId = setTimeout(() => {
+        controller.abort();
+      }, 6000);
 
       try {
         const response = await fetch("/api/cartesia/tts", {
@@ -130,6 +134,8 @@ export function useCartesiaTTS(
           body: JSON.stringify({ text: cleanText, gender }),
           signal: controller.signal,
         });
+
+        clearTimeout(timeoutId);
 
         if (!response.ok) {
           let errorMsg = `Voice synthesis failed (HTTP ${response.status})`;
@@ -186,7 +192,10 @@ export function useCartesiaTTS(
 
                 const sampleCount = Math.floor(bytes.byteLength / 4);
                 if (sampleCount > 0 && isPlayingRef.current) {
-                  const floatArray = new Float32Array(bytes.buffer, 0, sampleCount);
+                  // Guarantee 4-byte alignment to prevent RangeError across all browsers
+                  const pcmBuffer = new ArrayBuffer(sampleCount * 4);
+                  new Uint8Array(pcmBuffer).set(bytes.subarray(0, sampleCount * 4));
+                  const floatArray = new Float32Array(pcmBuffer);
                   const audioBuffer = ctx.createBuffer(1, floatArray.length, 44100);
                   audioBuffer.getChannelData(0).set(floatArray);
 
@@ -271,6 +280,9 @@ export function useCartesiaTTS(
           try {
             const synth = window.speechSynthesis;
             synth.cancel();
+            if (synth.paused) {
+              synth.resume();
+            }
             const utterance = new SpeechSynthesisUtterance(cleanText);
             utterance.rate = 1.0;
             utterance.pitch = gender === "male" ? 0.92 : 1.05;

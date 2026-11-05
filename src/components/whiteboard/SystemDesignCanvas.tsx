@@ -27,6 +27,7 @@ import {
   X,
   Radio,
   Smartphone,
+  SlidersHorizontal,
 } from "lucide-react";
 
 interface SystemDesignCanvasProps {
@@ -125,6 +126,9 @@ export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
   const [customLabel, setCustomLabel] = useState("");
   const [customType, setCustomType] = useState<WhiteboardNode["type"]>("service");
   const [isCustomModalOpen, setIsCustomModalOpen] = useState(false);
+  const [isMobileToolsOpen, setIsMobileToolsOpen] = useState(false);
+  const [catalogSearch, setCatalogSearch] = useState("");
+  const [zoomLevel, setZoomLevel] = useState<number>(1);
 
   // Dragging state
   const draggingNodeRef = useRef<{ id: string; startX: number; startY: number; nodeStartX: number; nodeStartY: number } | null>(null);
@@ -335,8 +339,50 @@ export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
 
   return (
     <div className={`flex flex-col h-full w-full min-h-0 bg-slate-950 border border-slate-800 rounded-2xl overflow-hidden shadow-2xl relative ${className}`}>
-      {/* Top Controls Bar */}
-      <div className="flex flex-wrap items-center justify-between px-4 py-2.5 bg-slate-900 border-b border-slate-800 text-xs gap-2 z-20">
+      {/* Mobile-First Compact Bar (< md) */}
+      <div className="flex md:hidden items-center justify-between px-3 py-2 bg-slate-900 border-b border-slate-800 text-xs gap-2 z-20 shrink-0">
+        <button
+          type="button"
+          onClick={() => {
+            setIsMobileToolsOpen(false);
+            setIsCatalogOpen(!isCatalogOpen);
+          }}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-md shadow-indigo-600/30 transition-all active:scale-95 cursor-pointer"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          <span>Add Node</span>
+        </button>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              setIsCatalogOpen(false);
+              setIsMobileToolsOpen(!isMobileToolsOpen);
+            }}
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+              isMobileToolsOpen
+                ? "bg-indigo-950 border-indigo-500 text-indigo-300"
+                : "bg-slate-800 border-slate-700 text-slate-300 hover:text-white"
+            }`}
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-400" />
+            <span>Tools</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleSubmitArchitecture}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs rounded-xl shadow-md shadow-emerald-900/30 transition-all active:scale-95 cursor-pointer"
+          >
+            <Send className="w-3.5 h-3.5" />
+            <span>Submit</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Desktop Controls Bar (md+) */}
+      <div className="hidden md:flex flex-wrap items-center justify-between px-4 py-2.5 bg-slate-900 border-b border-slate-800 text-xs gap-2 z-20">
         {/* Quick Add Buttons + Component Catalog Opener */}
         <div className="flex items-center gap-1.5 flex-wrap">
           <span className="font-semibold text-slate-300 mr-1">Quick Add:</span>
@@ -490,9 +536,142 @@ export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
         </div>
       </div>
 
+      {/* Mobile Tools Drawer Sheet (< md) */}
+      {isMobileToolsOpen && (
+        <div className="md:hidden bg-slate-900 border-b border-slate-800 p-3 space-y-2.5 animate-in slide-in-from-top-2 duration-150 z-20">
+          <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            <span>Canvas Actions &amp; Stress Tests</span>
+            <button
+              onClick={() => setIsMobileToolsOpen(false)}
+              className="p-1 text-slate-400 hover:text-white"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 text-xs">
+            <button
+              onClick={() => {
+                handleSaveDiagram();
+                setIsMobileToolsOpen(false);
+              }}
+              className="p-2 rounded-xl bg-slate-800 border border-slate-700 text-slate-200 flex items-center gap-2"
+            >
+              <Save className="w-3.5 h-3.5 text-emerald-400" />
+              <span>{saveSuccess ? "Saved!" : "Save Diagram"}</span>
+            </button>
+
+            <button
+              onClick={() => {
+                handleLoadExample();
+                setIsMobileToolsOpen(false);
+              }}
+              className="p-2 rounded-xl bg-slate-800 border border-slate-700 text-slate-200 flex items-center gap-2"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
+              <span>Load Template</span>
+            </button>
+
+            <button
+              onClick={() => {
+                handleResetDiagram();
+                setIsMobileToolsOpen(false);
+              }}
+              className="p-2 rounded-xl bg-slate-800 border border-slate-700 text-rose-300 flex items-center gap-2"
+            >
+              <RotateCcw className="w-3.5 h-3.5 text-rose-400" />
+              <span>Clear Canvas</span>
+            </button>
+
+            <button
+              onClick={() => {
+                handleExportJSON();
+                setIsMobileToolsOpen(false);
+              }}
+              className="p-2 rounded-xl bg-slate-800 border border-slate-700 text-slate-200 flex items-center gap-2"
+            >
+              <Download className="w-3.5 h-3.5 text-sky-400" />
+              <span>Export JSON</span>
+            </button>
+
+            <button
+              onClick={() => {
+                setIsCustomModalOpen(true);
+                setIsMobileToolsOpen(false);
+              }}
+              className="p-2 rounded-xl bg-purple-950/70 border border-purple-800 text-purple-200 flex items-center gap-2 col-span-2"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-purple-400" />
+              <span>+ Add Custom Component</span>
+            </button>
+
+            <button
+              onClick={() => {
+                handleSimulate10x();
+                setIsMobileToolsOpen(false);
+              }}
+              className="p-2 rounded-xl bg-amber-950/60 border border-amber-600/60 text-amber-300 flex items-center gap-2"
+            >
+              <Zap className="w-3.5 h-3.5 text-amber-400" />
+              <span>10x Load Surge</span>
+            </button>
+
+            <button
+              onClick={() => {
+                handleSimulateOutage();
+                setIsMobileToolsOpen(false);
+              }}
+              className="p-2 rounded-xl bg-rose-950/60 border border-rose-600/60 text-rose-300 flex items-center gap-2"
+            >
+              <AlertTriangle className="w-3.5 h-3.5 text-rose-400" />
+              <span>Failover Test</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Floating Selection Action Pill (Mobile & Desktop contextual dock) */}
+      {selectedNodeId && (
+        <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 p-1.5 rounded-2xl bg-slate-900/95 backdrop-blur-xl border border-indigo-500/50 shadow-2xl animate-in fade-in slide-in-from-bottom-2 duration-150">
+          <button
+            type="button"
+            onClick={() => setConnectSourceId(selectedNodeId === connectSourceId ? null : selectedNodeId)}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+              connectSourceId === selectedNodeId
+                ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/40"
+                : "bg-slate-800 text-indigo-300 hover:text-white"
+            }`}
+          >
+            <Link2 className="w-3.5 h-3.5" />
+            <span>{connectSourceId === selectedNodeId ? "Tap target node..." : "Connect"}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleDeleteSelected}
+            className="px-3 py-1.5 rounded-xl bg-rose-950/80 hover:bg-rose-900 border border-rose-800/80 text-rose-300 hover:text-white text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>Remove</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedNodeId(null);
+              setConnectSourceId(null);
+            }}
+            className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+            title="Deselect"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Floating Complete Component Catalog Modal/Dropdown */}
       {isCatalogOpen && (
-        <div className="absolute top-14 left-4 z-30 w-full max-w-2xl bg-slate-900/95 backdrop-blur-xl border border-slate-700 rounded-2xl p-5 shadow-2xl space-y-4 animate-in fade-in zoom-in-95 max-h-[80vh] overflow-y-auto">
+        <div className="absolute top-12 sm:top-14 left-2 right-2 sm:left-4 sm:right-auto z-30 w-auto sm:max-w-2xl bg-slate-900/95 backdrop-blur-xl border border-slate-700 rounded-2xl p-4 sm:p-5 shadow-2xl space-y-3 animate-in fade-in zoom-in-95 max-h-[75vh] overflow-y-auto">
           <div className="flex items-center justify-between border-b border-slate-800 pb-3">
             <div className="space-y-0.5">
               <h3 className="text-sm font-bold text-white flex items-center gap-2">
@@ -504,40 +683,62 @@ export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
               </p>
             </div>
             <button
-              onClick={() => setIsCatalogOpen(false)}
+              onClick={() => { setIsCatalogOpen(false); setCatalogSearch(""); }}
               className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
 
+          {/* Quick Search */}
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              placeholder="Search components (e.g. Postgres, Kafka, Redis, API Gateway)..."
+              value={catalogSearch}
+              onChange={(e) => setCatalogSearch(e.target.value)}
+              className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-8 pr-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
+            />
+          </div>
+
           <div className="space-y-4">
-            {categories.map((cat) => (
-              <div key={cat} className="space-y-1.5">
-                <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">{cat}</div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  {ALL_COMPONENTS.filter(c => c.category === cat).map((comp) => (
-                    <button
-                      key={comp.label}
-                      onClick={() => handleAddPreset(comp)}
-                      className="p-2.5 rounded-xl bg-slate-950/80 hover:bg-indigo-950/50 border border-slate-800 hover:border-indigo-600 text-left transition-all group flex items-start gap-2 cursor-pointer"
-                    >
-                      <div className="p-1 rounded bg-slate-900 border border-slate-800 group-hover:border-indigo-500/50">
-                        {getNodeIcon(comp.type)}
-                      </div>
-                      <div className="space-y-0.5 min-w-0">
-                        <div className="text-xs font-semibold text-slate-200 group-hover:text-white truncate">
-                          {comp.label}
+            {categories.map((cat) => {
+              const filtered = ALL_COMPONENTS.filter(
+                (c) =>
+                  c.category === cat &&
+                  (!catalogSearch.trim() ||
+                    c.label.toLowerCase().includes(catalogSearch.toLowerCase()) ||
+                    c.type.toLowerCase().includes(catalogSearch.toLowerCase()))
+              );
+              if (filtered.length === 0) return null;
+              return (
+                <div key={cat} className="space-y-1.5">
+                  <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">{cat}</div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {filtered.map((comp) => (
+                      <button
+                        key={comp.label}
+                        onClick={() => { handleAddPreset(comp); setCatalogSearch(""); }}
+                        className="p-2.5 rounded-xl bg-slate-950/80 hover:bg-indigo-950/50 border border-slate-800 hover:border-indigo-600 text-left transition-all group flex items-start gap-2 cursor-pointer"
+                      >
+                        <div className="p-1 rounded bg-slate-900 border border-slate-800 group-hover:border-indigo-500/50">
+                          {getNodeIcon(comp.type)}
                         </div>
-                        <div className="text-[10px] text-slate-500 font-mono">
-                          {comp.type}
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="text-xs font-semibold text-slate-200 group-hover:text-white truncate">
+                            {comp.label}
+                          </div>
+                          <div className="text-[10px] text-slate-500 font-mono">
+                            {comp.type}
+                          </div>
                         </div>
-                      </div>
-                    </button>
-                  ))}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
@@ -624,14 +825,69 @@ export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
         </div>
       )}
 
+      {/* Connection Mode Active Prompt */}
+      {connectSourceId && (
+        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 rounded-full bg-indigo-950/95 border border-indigo-500 text-indigo-200 text-xs font-semibold backdrop-blur-md shadow-2xl flex items-center gap-2 animate-pulse">
+          <Link2 className="w-3.5 h-3.5 text-indigo-400" />
+          <span>Tap target component to complete connection</span>
+          <button
+            type="button"
+            onClick={(e) => { e.stopPropagation(); setConnectSourceId(null); }}
+            className="ml-1 text-[11px] underline text-indigo-300 hover:text-white"
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+
+      {/* Floating Zoom Controls */}
+      <div className="absolute bottom-4 right-4 z-20 flex items-center gap-1 p-1 rounded-xl bg-slate-900/90 border border-slate-800 shadow-xl backdrop-blur-md text-xs">
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); setZoomLevel(z => Math.max(0.6, Math.round((z - 0.15) * 100) / 100)); }}
+          className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 transition-colors font-bold"
+          title="Zoom Out"
+        >
+          -
+        </button>
+        <span className="font-mono text-[11px] text-slate-400 px-1 min-w-[36px] text-center">
+          {Math.round(zoomLevel * 100)}%
+        </span>
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); setZoomLevel(z => Math.min(1.6, Math.round((z + 0.15) * 100) / 100)); }}
+          className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 transition-colors font-bold"
+          title="Zoom In"
+        >
+          +
+        </button>
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); setZoomLevel(1); }}
+          className="px-1.5 py-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 text-[10px] font-mono transition-colors"
+          title="Reset Zoom"
+        >
+          Fit
+        </button>
+      </div>
+
       {/* Interactive System Design Diagram Canvas */}
       <div
         ref={canvasRef}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onClick={() => { setSelectedNodeId(null); setConnectSourceId(null); setIsCatalogOpen(false); }}
-        className="relative flex-1 min-h-[220px] bg-slate-950 p-6 overflow-auto bg-[radial-gradient(#1e293b_1px,transparent_1px)] [background-size:16px_16px] select-none"
+        className="relative flex-1 min-h-[220px] bg-slate-950 p-6 overflow-auto bg-[radial-gradient(#1e293b_1px,transparent_1px)] [background-size:16px_16px] select-none touch-none"
       >
+        <div
+          style={{
+            transform: `scale(${zoomLevel})`,
+            transformOrigin: "top left",
+            minWidth: "1200px",
+            minHeight: "800px",
+            position: "relative",
+          }}
+        >
         {/* Clean Canvas Empty State */}
         {nodes.length === 0 && (
           <div className="absolute inset-0 flex flex-col items-center justify-center text-slate-500 space-y-3 z-0 pointer-events-none">
@@ -751,6 +1007,7 @@ export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
             </div>
           );
         })}
+        </div>
       </div>
     </div>
   );

@@ -885,7 +885,7 @@ export default function DashboardPage() {
                   <span>
                     {entitlements.referralRemaining > 0
                       ? `Start AI Interview (${entitlements.referralRemaining} Free Credit${entitlements.referralRemaining > 1 ? "s" : ""})`
-                      : "Start 1 Free Interview"}
+                      : "Start Free Interview"}
                   </span>
                 </Link>
                 <p className="text-[10px] text-center text-slate-400 flex items-center justify-center gap-1.5">

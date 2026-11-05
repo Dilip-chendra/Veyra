@@ -53,13 +53,24 @@ export class CodeExecutionService {
    * 2. Piston remote sandbox (supports custom self-hosted PISTON_API_URL if configured)
    * 3. Fallback to SANDBOX_UNAVAILABLE if all sandboxes are unreachable
    */
+  private static normalizeLanguage(lang: string): string {
+    const raw = (lang || "").toLowerCase().trim();
+    if (raw === "c++") return "cpp";
+    if (raw === "py") return "python";
+    if (raw === "js") return "javascript";
+    if (raw === "ts") return "typescript";
+    if (raw === "golang") return "go";
+    if (raw === "rs") return "rust";
+    return raw;
+  }
+
   public static async executeCode(
     language: string,
     sourceCode: string,
     stdin: string = "",
     testCases?: TestCase[]
   ): Promise<CodeRunResult> {
-    const langKey = language.toLowerCase();
+    const langKey = this.normalizeLanguage(language);
     if (!this.ALLOWED_LANGUAGES.has(langKey)) {
       return {
         stdout: "",

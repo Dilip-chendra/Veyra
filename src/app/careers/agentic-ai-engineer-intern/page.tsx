@@ -64,10 +64,19 @@ export default function InternshipDetailPage() {
             <span className="text-slate-200 font-medium">Agentic AI Engineer Intern</span>
           </nav>
 
+          {/* Applications Closed Notice */}
+          <div className="p-4 sm:p-5 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center gap-3.5 text-amber-300">
+            <AlertCircle className="w-5 h-5 shrink-0 text-amber-400" />
+            <div className="text-xs sm:text-sm">
+              <span className="font-bold">Applications Closed: </span>
+              This internship role is no longer accepting new applications. Thank you to everyone who applied.
+            </div>
+          </div>
+
           <div className="space-y-4">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>SPECIALIZATION: {CAREER_CONFIG.specialization.toUpperCase()}</span>
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-rose-500/10 text-rose-300 border border-rose-500/20">
+              <span className="w-2 h-2 rounded-full bg-rose-400" />
+              <span>STATUS: APPLICATIONS PERMANENTLY CLOSED</span>
             </div>
 
             <h1 className="text-3xl sm:text-5xl font-bold tracking-tight text-white leading-tight">
@@ -82,12 +91,12 @@ export default function InternshipDetailPage() {
           {/* Quick Specifications Grid */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 p-6 rounded-2xl bg-slate-900/60 border border-white/5 backdrop-blur-sm">
             <div>
-              <div className="text-[11px] font-mono uppercase tracking-wider text-slate-500">Department</div>
-              <div className="text-xs sm:text-sm font-semibold text-slate-200 mt-1">{CAREER_CONFIG.department}</div>
+              <div className="text-[11px] font-mono uppercase tracking-wider text-slate-500">Status</div>
+              <div className="text-xs sm:text-sm font-semibold text-rose-400 mt-1">Closed</div>
             </div>
             <div>
-              <div className="text-[11px] font-mono uppercase tracking-wider text-slate-500">Experience</div>
-              <div className="text-xs sm:text-sm font-semibold text-slate-200 mt-1">0–1 years (None required)</div>
+              <div className="text-[11px] font-mono uppercase tracking-wider text-slate-500">Department</div>
+              <div className="text-xs sm:text-sm font-semibold text-slate-200 mt-1">{CAREER_CONFIG.department}</div>
             </div>
             <div>
               <div className="text-[11px] font-mono uppercase tracking-wider text-slate-500">Employment</div>
@@ -101,19 +110,19 @@ export default function InternshipDetailPage() {
 
           {/* Action Bar */}
           <div className="flex flex-wrap items-center gap-4 pt-2">
-            <Link
-              href="/careers/agentic-ai-engineer-intern/apply"
-              className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-sm transition-all shadow-lg shadow-indigo-600/25"
+            <button
+              disabled
+              className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-slate-800 text-slate-500 font-semibold text-sm cursor-not-allowed border border-white/5"
             >
-              <span>Apply for Internship</span>
-              <ArrowRight className="w-4 h-4" />
-            </Link>
+              <span>Applications Closed</span>
+            </button>
 
             <Link
-              href="/dashboard"
-              className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border border-white/10 font-semibold text-sm transition-all"
+              href="/jobs"
+              className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-sm transition-all shadow-lg shadow-indigo-600/25"
             >
-              <span>Explore Veyrai Platform</span>
+              <span>Explore Tech Jobs &amp; Internships</span>
+              <ArrowRight className="w-4 h-4" />
             </Link>
           </div>
         </div>
@@ -455,19 +464,19 @@ export default function InternshipDetailPage() {
         </section>
 
         {/* Sticky Apply Banner */}
-        <div className="p-8 rounded-2xl bg-gradient-to-r from-indigo-950/60 to-slate-900/80 border border-indigo-500/30 flex flex-col sm:flex-row items-center justify-between gap-6">
+        <div className="p-8 rounded-2xl bg-gradient-to-r from-slate-900/90 to-slate-950/90 border border-white/10 flex flex-col sm:flex-row items-center justify-between gap-6">
           <div className="space-y-1 text-center sm:text-left">
-            <h3 className="text-xl font-bold text-white">Ready to submit your investigation?</h3>
-            <p className="text-xs text-slate-300">
-              Complete your Veyrai interview and share your insights.
+            <h3 className="text-xl font-bold text-white">Applications are now closed</h3>
+            <p className="text-xs text-slate-400">
+              The application window for the Agentic AI Engineer Internship has officially concluded.
             </p>
           </div>
 
           <Link
-            href="/careers/agentic-ai-engineer-intern/apply"
+            href="/jobs"
             className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-sm transition-all shadow-lg shrink-0"
           >
-            <span>Start Your Application</span>
+            <span>View Open Opportunities</span>
             <ArrowRight className="w-4 h-4" />
           </Link>
         </div>

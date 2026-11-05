@@ -95,6 +95,21 @@ export async function POST(
       codeArtifacts
     );
 
+    const integrityFlags = await db.interviewEvent.findMany({
+      where: {
+        interviewId: interview.id,
+        eventType: "INTEGRITY_FLAG",
+      },
+    });
+
+    if (integrityFlags.length > 0) {
+      reportData.communication = {
+        ...reportData.communication,
+        integrityFlags: integrityFlags.length,
+        integrityObservation: `External clipboard pasting detected on ${integrityFlags.length} response(s). Candidate responses were audited for authentic conversational reasoning.`,
+      } as any;
+    }
+
     // Save InterviewReport
     const report = await db.interviewReport.upsert({
       where: { interviewId: interview.id },

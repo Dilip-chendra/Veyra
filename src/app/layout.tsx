@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
 import { Navbar } from "@/components/layout/Navbar";
@@ -10,6 +10,14 @@ import { GlobalLoadingProvider, ToastProvider, PageNavigationIndicator } from "@
 import { getSession } from "@/lib/auth";
 
 const inter = Inter({ subsets: ["latin"], display: "swap" });
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  maximumScale: 5,
+  viewportFit: "cover",
+  themeColor: "#06070d",
+};
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://veyrai.world"),
@@ -345,7 +353,7 @@ export default async function RootLayout({
           }}
         />
       </head>
-      <body className={`${inter.className} min-h-screen text-slate-100 flex flex-col antialiased`}>
+      <body className={`${inter.className} min-h-screen overflow-x-hidden text-slate-100 flex flex-col antialiased`}>
         <GlobalClientErrorMonitoring />
         <GlobalLoadingProvider>
           <ToastProvider>

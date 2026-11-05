@@ -771,6 +771,70 @@ Check it out if you're preparing for tech interviews: https://veyrai.world
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Back to Role Details</span>
           </Link>
+          <div className="text-xs font-mono text-rose-400 font-semibold">
+            STATUS: PERMANENTLY CLOSED
+          </div>
+        </div>
+
+        {/* Permanent Closure Notice Card */}
+        <div className="p-8 sm:p-12 rounded-3xl bg-slate-900/80 border border-white/10 text-center space-y-6 shadow-2xl backdrop-blur-md mb-8">
+          <div className="w-16 h-16 mx-auto rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400 shadow-lg shadow-amber-500/10">
+            <Lock className="w-8 h-8" />
+          </div>
+
+          <div className="space-y-3 max-w-xl mx-auto">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-rose-500/10 text-rose-300 border border-rose-500/20">
+              <span className="w-2 h-2 rounded-full bg-rose-400" />
+              <span>APPLICATIONS PERMANENTLY CLOSED</span>
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+              Applications for this Role are Permanently Closed
+            </h1>
+            <p className="text-slate-300 text-sm sm:text-base leading-relaxed">
+              The application window for the Agentic AI Engineer Intern position has officially concluded. We are not accepting further applications or inquiries for this role.
+            </p>
+          </div>
+
+          <div className="p-4 rounded-xl bg-slate-950/60 border border-white/5 max-w-lg mx-auto text-xs text-slate-400 leading-relaxed text-left space-y-2">
+            <div className="font-semibold text-slate-200">What does this mean?</div>
+            <p>• The application gateway has been locked and incoming submissions are rejected.</p>
+            <p>• Candidate submissions are no longer received via email or database queues.</p>
+            <p>• You can discover active opportunities on the Veyrai Jobs &amp; Internships portal.</p>
+          </div>
+
+          <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
+            <Link
+              href="/jobs"
+              className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-sm transition-all shadow-lg shadow-indigo-600/25"
+            >
+              <span>Explore Tech Jobs &amp; Internships</span>
+              <ArrowRight className="w-4 h-4" />
+            </Link>
+            <Link
+              href="/"
+              className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-white/10 font-semibold text-sm transition-all"
+            >
+              <span>Return Home</span>
+            </Link>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  // Unreachable fallback for unused variables below
+  return (
+    <div className="min-h-screen bg-[#06070d] text-slate-100 selection:bg-indigo-500/30 selection:text-indigo-200">
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 pt-28 pb-24">
+        {/* Navigation Breadcrumb */}
+        <div className="flex items-center justify-between gap-4 mb-8">
+          <Link
+            href="/careers/agentic-ai-engineer-intern"
+            className="inline-flex items-center gap-1.5 text-xs font-mono text-slate-400 hover:text-white transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Back to Role Details</span>
+          </Link>
           <div className="text-xs font-mono text-indigo-400 font-semibold">
             STAGE 01 • APPLICATION &amp; INVESTIGATION
           </div>
