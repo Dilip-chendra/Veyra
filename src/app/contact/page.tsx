@@ -5,6 +5,7 @@ import { Sparkles, Mail, MessageSquare, Building2, Shield, ArrowRight } from "lu
 import { Footer } from "@/components/layout/Footer";
 import { ContactForm } from "@/components/contact/ContactForm";
 import { CONTACT_CONFIG } from "@/lib/config/contactConfig";
+import { JsonLd } from "@/components/seo/JsonLd";
 
 export const dynamic = "force-static";
 
@@ -25,6 +26,48 @@ export const metadata: Metadata = {
 };
 
 export default function ContactPage() {
+  const contactSchema = {
+    "@context": "https://schema.org",
+    "@type": "ContactPage",
+    name: "Contact Veyrai",
+    description:
+      "Direct communication channels for candidate assistance, platform questions, and corporate partnerships.",
+    url: "https://veyrai.world/contact",
+    mainEntity: {
+      "@type": "Organization",
+      name: "Veyrai",
+      url: "https://veyrai.world",
+      contactPoint: [
+        {
+          "@type": "ContactPoint",
+          contactType: "Customer Support & Leadership",
+          email: CONTACT_CONFIG.primaryEmail,
+          telephone: "+91-7075464029",
+          url: "https://veyrai.world/contact",
+          availableLanguage: ["English"]
+        }
+      ]
+    }
+  };
+
+  const breadcrumbsSchema = {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      {
+        "@type": "ListItem",
+        position: 1,
+        name: "Home",
+        item: "https://veyrai.world",
+      },
+      {
+        "@type": "ListItem",
+        position: 2,
+        name: "Contact Support",
+        item: "https://veyrai.world/contact",
+      },
+    ],
+  };
   const contactChannels = [
     {
       icon: Mail,
@@ -48,6 +91,7 @@ export default function ContactPage() {
 
   return (
     <div className="flex flex-col min-h-screen bg-[#06070d] text-white">
+      <JsonLd data={[contactSchema, breadcrumbsSchema]} />
       <main className="flex-1 max-w-5xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-32 pb-20 space-y-16">
         
         {/* Header */}

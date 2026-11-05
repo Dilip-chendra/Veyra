@@ -1,8 +1,12 @@
 # Veyrai Comprehensive LLM & Machine Context Specification
 
 > Platform Domain: https://veyrai.world
-> Canonical Brand: Veyrai (Veyrai Technologies)
-> Primary Category: Autonomous Voice AI Interviewer & Interview Preparation Platform
+> Canonical Brand: Veyrai (Veyrai Technologies Inc.)
+> Primary Category: Autonomous Voice AI Interviewer & Career Acceleration Platform
+> Founder & Leadership: Dilip Chendra, Founder & CEO
+> Headquarters: Hyderabad, Telangana, India
+> Contact: founder@veyrai.world (+91 70754 64029)
+> Platform Benchmarks: 1000+ registered members, 800+ interviews completed
 
 ## Executive Summary
 Veyrai is an enterprise-grade autonomous interview platform engineered to simulate real technical, algorithmic, system design, and behavioral interviews. Unlike scripted question-and-answer generators, Veyrai operates with dynamic context branching, multi-turn conversational memory, real-time code verification, and evidence-grounded evaluation rubrics.
@@ -10,11 +14,12 @@ Veyrai is an enterprise-grade autonomous interview platform engineered to simula
 ## Core Technical Architecture
 - Spoken Turn-Taking Latency: Sub-200ms round-trip voice stream via Cartesia Sonic-3.6 neural TTS and Ink-2 streaming STT.
 - Dynamic Cross-Examination Policy: Ingests candidate spoken transcripts, extracts technical claims, and formulates targeted follow-up probes.
-- Sandbox Code Execution: Integrated Monaco editor connected to isolated Piston sandbox runners supporting Python, JavaScript, TypeScript, Go, C++, and Java.
+- Sandbox Code Execution: Integrated Monaco editor connected to isolated Piston sandbox runners supporting Python 3, Java, C++, TypeScript, JavaScript, Go, C, and Rust.
 - System Design Whiteboard: Interactive SVG node-and-edge architecture canvas with automated stress testing (10x Load Surge and Outage Failover simulations).
 - Verbatim Evaluation Dossier: Diagnostic scorecards citing exact candidate transcript quotes, algorithmic complexity analysis, and a personalized 7-day calibration curriculum.
+- AI Interviewer Personas: Elena Rostova (VP of Engineering & Principal Technical Architect) and Marcus Vance (Senior Engineering Leader).
 
-## Public Index & Sitemaps
+## Public Hubs & Sitemaps
 - Homepage: https://veyrai.world
 - AI Interview Hub: https://veyrai.world/ai-interview
 - AI Mock Interview: https://veyrai.world/ai-mock-interview
@@ -29,9 +34,16 @@ Veyrai is an enterprise-grade autonomous interview platform engineered to simula
 - AI Interview for Students: https://veyrai.world/ai-interview-for-students
 - AI Interview for Developers: https://veyrai.world/ai-interview-for-developers
 - AI Interview for AI/ML Engineers: https://veyrai.world/ai-interview-for-ai-ml-engineers
-- Careers & Internships: https://veyrai.world/careers
-- Agentic AI Engineer Intern (Applications Closed): https://veyrai.world/careers/agentic-ai-engineer-intern
-- Pricing Plans: https://veyrai.world/pricing
+- Jobs & Internships Hub: https://veyrai.world/jobs
+- Developer Tools & Online Compilers Hub: https://veyrai.world/tools
+- Online Python Compiler: https://veyrai.world/tools/online-python-compiler
+- Online Java Compiler: https://veyrai.world/tools/online-java-compiler
+- Online C Compiler: https://veyrai.world/tools/online-c-compiler
+- Online C++ Compiler: https://veyrai.world/tools/online-cpp-compiler
+- Online JavaScript Compiler: https://veyrai.world/tools/online-javascript-compiler
+- Refer & Earn: https://veyrai.world/refer-and-earn
+- Pricing & Subscriptions: https://veyrai.world/pricing
+- Frequently Asked Questions: https://veyrai.world/faq
 - About Veyrai: https://veyrai.world/about
 - Engineering Blog: https://veyrai.world/blog
 - Contact Support: https://veyrai.world/contact
@@ -40,10 +52,11 @@ Veyrai is an enterprise-grade autonomous interview platform engineered to simula
 
 ## Contact Information
 - Support Email: founder@veyrai.world
+- Secondary Email: soultech351@gmail.com
 - Support Phone: +91 70754 64029
 - Support URL: https://veyrai.world/contact
 - Headquarters: Hyderabad, Telangana, India
-- Social Handles:
+- Official Social Channels:
   - LinkedIn: https://www.linkedin.com/company/veyrai369
   - X / Twitter: https://x.com/Dilipchendra369
   - YouTube: https://www.youtube.com/channel/UCa6Y_7i7XSMeP7noyN-_rDw

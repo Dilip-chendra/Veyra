@@ -1,9 +1,16 @@
 # Veyrai
 
-> Veyrai is the premier autonomous voice AI interviewer for realistic technical, coding, system design, and behavioral interview preparation with sub-200ms spoken conversation.
+> Veyrai is the premier autonomous voice AI interviewer and career acceleration platform for realistic technical coding, system design, and behavioral interview preparation with sub-200ms spoken conversation.
+
+## Platform Metadata
+- Canonical Domain: https://veyrai.world
+- Headquarters: Hyderabad, Telangana, India
+- Founder & CEO: Dilip Chendra (https://x.com/Dilipchendra369)
+- Primary Contact: founder@veyrai.world (+91 70754 64029)
+- Verified Platform Metrics: 1000+ registered members, 800+ interviews completed
 
 ## Overview
-Veyrai conducts natural verbal mock interviews with adaptive follow-up questioning, multi-turn conversational memory, live in-browser code execution (Piston sandbox), and evidence-backed evaluation scorecards.
+Veyrai conducts natural verbal mock interviews with adaptive follow-up questioning, multi-turn conversational memory, live in-browser code execution (Piston sandbox), and evidence-backed evaluation scorecards citing verbatim transcript quotes.
 
 ## Core Interview Hubs
 - [AI Mock Interview](https://veyrai.world/ai-mock-interview): Full-length 45-minute technical and behavioral mock interview simulation.
@@ -14,6 +21,23 @@ Veyrai conducts natural verbal mock interviews with adaptive follow-up questioni
 - [Behavioral AI Interview](https://veyrai.world/behavioral-ai-interview): STAR method evaluation, leadership principles, conflict resolution, and executive presence.
 - [Resume-Based Practice](https://veyrai.world/resume-based-interview-practice): Tailored interviews cross-examining candidate project claims and architecture trade-offs.
 
+## Jobs & Career Discovery
+- [Jobs & Internships Hub](https://veyrai.world/jobs): Public search and filtering for verified software engineering jobs and fresher internships with zero login required.
+- [Internal Employee Referral Passes](https://veyrai.world/jobs): Request employee referral passes for published job openings.
+- [Refer & Earn](https://veyrai.world/refer-and-earn): Invite peers and earn complimentary AI mock interview sessions.
+
+## Developer Tools & Online Compilers
+- [Online Compilers & Developer Tools Hub](https://veyrai.world/tools): Suite of fast, in-browser developer utilities, code execution sandboxes, and online compilers.
+- [Online Python Compiler](https://veyrai.world/tools/online-python-compiler): Sandboxed Python 3 runtime with instant execution.
+- [Online Java Compiler](https://veyrai.world/tools/online-java-compiler): Java 22 execution with compiler error diagnostics.
+- [Online C Compiler](https://veyrai.world/tools/online-c-compiler): GCC 13.2 runtime for C development.
+- [Online C++ Compiler](https://veyrai.world/tools/online-cpp-compiler): C++20 compiler with modern STL support.
+- [Online JavaScript Compiler](https://veyrai.world/tools/online-javascript-compiler): Node.js 20 execution environment.
+
+## AI Interviewer Personas
+- Elena Rostova: VP of Engineering & Principal Technical Architect (systems depth, edge cases, distributed architecture).
+- Marcus Vance: Senior Engineering Leader (algorithms, code clarity, practical trade-offs).
+
 ## Evaluation & Diagnostics
 - [AI Interview Feedback](https://veyrai.world/ai-interview-feedback): Multi-dimensional rubric scoring, verbatim spoken transcript evidence, and personalized 7-day calibration curriculum.
 - [Interview Readiness Checklist](https://veyrai.world/interview-readiness-checklist): Self-assessment diagnostic tool for software engineering interviews.
@@ -23,15 +47,12 @@ Veyrai conducts natural verbal mock interviews with adaptive follow-up questioni
 - [AI Interview for Software Developers](https://veyrai.world/ai-interview-for-developers): Mid-to-senior technical deep dives and production incident handling.
 - [AI Interview for AI/ML Engineers](https://veyrai.world/ai-interview-for-ai-ml-engineers): LLMs, RAG, PyTorch, embeddings, agentic architectures, and distributed training.
 
-## Careers & Internships
-- [Careers Portal](https://veyrai.world/careers): Opportunities at Veyrai.
-- [Agentic AI Engineer Intern (Applications Closed)](https://veyrai.world/careers/agentic-ai-engineer-intern): Internship program focused on conversational AI evaluation and agentic engineering (Applications permanently closed).
-
-## Documentation & Company
-- [Pricing](https://veyrai.world/pricing): 1 free lifetime full-length interview, Starter, Pro, and Enterprise subscription tiers.
-- [About](https://veyrai.world/about): Founding story, mission, and leadership.
+## Documentation, Company & Trust
+- [Frequently Asked Questions](https://veyrai.world/faq): Comprehensive answers regarding platform features, pricing, voice latency, and privacy.
+- [Pricing](https://veyrai.world/pricing): 1 free lifetime full-length interview, Starter, Pro, and Premium subscription tiers, plus one-time interview packs (₹100 & ₹300).
+- [About](https://veyrai.world/about): Founding story, architecture principles, and leadership.
+- [Contact & Support](https://veyrai.world/contact): Direct leadership and technical support channels.
 - [Engineering Blog](https://veyrai.world/blog): Technical articles, interview guides, and engineering analyses.
-- [Contact & Support](https://veyrai.world/contact): Support desk and inquiry form.
 - [Privacy Policy](https://veyrai.world/privacy): Data isolation and strict privacy terms.
 - [Terms of Service](https://veyrai.world/terms): Platform terms and conditions.
 

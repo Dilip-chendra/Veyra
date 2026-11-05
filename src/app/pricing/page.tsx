@@ -4,6 +4,7 @@ import { Sparkles, HelpCircle, Zap } from "lucide-react";
 import { Footer } from "@/components/layout/Footer";
 import { RazorpayPricingCards } from "@/components/checkout/RazorpayPricingCards";
 import { OneTimeInterviewCards } from "@/components/checkout/OneTimeInterviewCards";
+import { JsonLd } from "@/components/seo/JsonLd";
 
 export const metadata: Metadata = {
   title: "Pricing Plans — Free Calibration & Subscriptions",
@@ -49,8 +50,41 @@ const PRICING_FAQS = [
 ];
 
 export default function PricingPage() {
+  const faqSchema = {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    mainEntity: PRICING_FAQS.map((f) => ({
+      "@type": "Question",
+      name: f.q,
+      acceptedAnswer: {
+        "@type": "Answer",
+        text: f.a,
+      },
+    })),
+  };
+
+  const breadcrumbsSchema = {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      {
+        "@type": "ListItem",
+        position: 1,
+        name: "Home",
+        item: "https://veyrai.world",
+      },
+      {
+        "@type": "ListItem",
+        position: 2,
+        name: "Pricing Plans",
+        item: "https://veyrai.world/pricing",
+      },
+    ],
+  };
+
   return (
     <div className="flex flex-col min-h-screen">
+      <JsonLd data={[faqSchema, breadcrumbsSchema]} />
       <div className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-28 pb-16 space-y-16">
         {/* Header */}
         <div className="text-center space-y-3 max-w-3xl mx-auto">

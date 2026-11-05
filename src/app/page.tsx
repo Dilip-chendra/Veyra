@@ -52,8 +52,65 @@ import { InterviewMemoryTimeline } from "@/components/landing/InterviewMemoryTim
 import { InterviewTypeExplorer } from "@/components/landing/InterviewTypeExplorer";
 import { ReportPreview } from "@/components/landing/ReportPreview";
 import { HumanCinematicMoment } from "@/components/landing/HumanCinematicMoment";
+import { LandingFaqSection } from "@/components/landing/LandingFaqSection";
 import { FinalCTA } from "@/components/landing/FinalCTA";
 import { Footer } from "@/components/layout/Footer";
+import { JsonLd } from "@/components/seo/JsonLd";
+
+const homeFaqSchema = {
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  mainEntity: [
+    {
+      "@type": "Question",
+      name: "What is Veyrai and how does it conduct realistic mock interviews?",
+      acceptedAnswer: {
+        "@type": "Answer",
+        text: "Veyrai is an autonomous AI human interviewer engineered for true conversational realism. Featuring sub-200ms spoken dialogue powered by Cartesia Sonic-3.6 and Ink-2 streaming speech recognition, Veyrai interacts verbally, allows natural interruptions, challenges claims in your code or architecture, and generates evidence-backed diagnostic scorecards citing verbatim transcript timestamps.",
+      },
+    },
+    {
+      "@type": "Question",
+      name: "Can students and candidates practice interviews for free?",
+      acceptedAnswer: {
+        "@type": "Answer",
+        text: "Yes. Every candidate receives 1 free lifetime full-length adaptive interview calibration upon sign-up with 100% platform access (including voice, Monaco code sandbox, and system design whiteboard). No credit card is required. Candidates can also earn complimentary interview credits via the Refer & Earn program.",
+      },
+    },
+    {
+      "@type": "Question",
+      name: "Does Veyrai support live coding interviews with test execution?",
+      acceptedAnswer: {
+        "@type": "Answer",
+        text: "Yes. The live coding arena features a full Monaco editor integrated with sandboxed Piston runtimes supporting Python 3, Java, C++, TypeScript, JavaScript, Go, C, and Rust. You can execute code against test cases in under 300ms while discussing your algorithmic approach and time/space complexity out loud.",
+      },
+    },
+    {
+      "@type": "Question",
+      name: "How does the system design whiteboard interview work?",
+      acceptedAnswer: {
+        "@type": "Answer",
+        text: "Candidates sketch distributed architectures on an interactive node-and-edge SVG canvas with microservices, databases, caches, load balancers, and message queues. You can trigger live stress tests, such as 10x traffic spikes and primary database failovers, while the AI interviewer evaluates your disaster recovery and partitioning strategies.",
+      },
+    },
+    {
+      "@type": "Question",
+      name: "Where can freshers and software engineers discover verified jobs and internships?",
+      acceptedAnswer: {
+        "@type": "Answer",
+        text: "Explore verified tech jobs, fresher openings, and internships on the Veyrai Jobs & Internships Hub at https://veyrai.world/jobs with zero login required. Eligible candidates who practice interviews on Veyrai can also request Internal Employee Referral Passes to stand out directly to hiring teams.",
+      },
+    },
+    {
+      "@type": "Question",
+      name: "How does Veyrai evaluate performance without arbitrary fake scores?",
+      acceptedAnswer: {
+        "@type": "Answer",
+        text: "Veyrai enforces a strict Zero Fake Data policy. Instead of generic single-number ratings, our evaluation dossier breaks down algorithmic efficiency, distributed systems depth, communication clarity, and problem decomposition with direct citations from your interview transcript and a tailored 7-day calibration roadmap.",
+      },
+    },
+  ],
+};
 
 export default async function LandingPage() {
   const session = await getSession();
@@ -115,6 +172,10 @@ export default async function LandingPage() {
 
       {/* 14. The Human Cinematic Moment: Marcus Vance & Elena Rostova */}
       <HumanCinematicMoment />
+
+      {/* 14b. High-Quality AEO FAQ Section with FAQPage Structured Data */}
+      <JsonLd data={homeFaqSchema} />
+      <LandingFaqSection />
 
       {/* 15. Monolithic Final CTA: Calibration Launch */}
       <FinalCTA />

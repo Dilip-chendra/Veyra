@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Sparkles, Shield, Cpu, Brain, CheckCircle2, ArrowRight } from "lucide-react";
 import { Footer } from "@/components/layout/Footer";
+import { JsonLd } from "@/components/seo/JsonLd";
 import { CONTACT_CONFIG } from "@/lib/config/contactConfig";
 
 export const dynamic = "force-static";
@@ -24,8 +25,59 @@ export const metadata: Metadata = {
 };
 
 export default function AboutPage() {
+  const aboutSchema = {
+    "@context": "https://schema.org",
+    "@type": "AboutPage",
+    name: "About Veyrai",
+    description:
+      "Veyrai is an autonomous AI human interviewer engineered for conversational realism, sub-200ms voice dialogue, live code execution, and verified tech opportunities.",
+    url: "https://veyrai.world/about",
+    mainEntity: {
+      "@type": "Organization",
+      name: "Veyrai Technologies",
+      url: "https://veyrai.world",
+      logo: "https://veyrai.world/logo.png",
+      founder: {
+        "@type": "Person",
+        name: "Dilip Chendra",
+        jobTitle: "Founder & CEO",
+        url: "https://x.com/Dilipchendra369",
+        sameAs: [
+          "https://x.com/Dilipchendra369",
+          "https://www.linkedin.com/company/veyrai369"
+        ]
+      },
+      foundingLocation: {
+        "@type": "PostalAddress",
+        addressLocality: "Hyderabad",
+        addressRegion: "Telangana",
+        addressCountry: "IN"
+      }
+    }
+  };
+
+  const breadcrumbsSchema = {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      {
+        "@type": "ListItem",
+        position: 1,
+        name: "Home",
+        item: "https://veyrai.world",
+      },
+      {
+        "@type": "ListItem",
+        position: 2,
+        name: "About Veyrai",
+        item: "https://veyrai.world/about",
+      },
+    ],
+  };
+
   return (
     <div className="flex flex-col min-h-screen bg-[#06070d] text-white">
+      <JsonLd data={[aboutSchema, breadcrumbsSchema]} />
       <main className="flex-1 max-w-4xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-32 pb-20 space-y-12 text-slate-300 text-xs sm:text-sm leading-relaxed">
         
         {/* Header */}

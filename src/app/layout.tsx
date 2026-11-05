@@ -132,11 +132,25 @@ const jsonLdData = [
       "Veyrai is an intelligent voice-based AI interviewer for realistic interview practice, adaptive follow-up questions, and AI-powered interview evaluation.",
     "email": "founder@veyrai.world",
     "telephone": "+91-7075464029",
+    "foundingDate": "2026",
+    "founder": {
+      "@type": "Person",
+      "name": "Dilip Chendra",
+      "jobTitle": "Founder & CEO",
+      "url": "https://x.com/Dilipchendra369"
+    },
     "sameAs": [
       "https://www.linkedin.com/company/veyrai369",
       "https://x.com/Dilipchendra369",
       "https://twitter.com/Dilipchendra369",
       "https://www.youtube.com/channel/UCa6Y_7i7XSMeP7noyN-_rDw"
+    ],
+    "knowsAbout": [
+      "Voice AI Interview Practice",
+      "Technical Coding Interviews",
+      "System Design Architecture Defense",
+      "Behavioral STAR Interviews",
+      "Student & Fresher Job Preparation"
     ],
     "address": {
       "@type": "PostalAddress",
@@ -184,6 +198,14 @@ const jsonLdData = [
     "url": "https://veyrai.world",
     "description":
       "Official website of Veyrai — Intelligent voice-based AI interviewer and interview practice platform.",
+    "potentialAction": {
+      "@type": "SearchAction",
+      "target": {
+        "@type": "EntryPoint",
+        "urlTemplate": "https://veyrai.world/jobs?q={search_term_string}"
+      },
+      "query-input": "required name=search_term_string"
+    },
     "hasPart": [
       {
         "@type": "WebPage",

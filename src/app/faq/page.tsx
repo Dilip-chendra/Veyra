@@ -1,22 +1,23 @@
 import React from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Sparkles, ArrowRight, HelpCircle, ChevronDown } from "lucide-react";
+import { Sparkles, ArrowRight, HelpCircle } from "lucide-react";
+import { JsonLd } from "@/components/seo/JsonLd";
 import { Footer } from "@/components/layout/Footer";
 
 export const dynamic = "force-static";
 
 export const metadata: Metadata = {
-  title: "Frequently Asked Questions — Platform & Pricing",
+  title: "Frequently Asked Questions — Platform, Interviews & Jobs",
   description:
-    "Common questions about Veyrai: voice latency, supported programming languages, system design evaluations, privacy safeguards, and pricing plans.",
+    "Get clear answers about Veyrai: voice AI mock interviews, sub-200ms spoken conversation, free student calibration, live coding execution, system design whiteboarding, and verified jobs.",
   alternates: {
     canonical: "https://veyrai.world/faq",
   },
   openGraph: {
-    title: "Frequently Asked Questions — Platform & Pricing",
+    title: "Frequently Asked Questions — Platform, Interviews & Jobs",
     description:
-      "Common questions about Veyrai: voice latency, supported programming languages, system design evaluations, privacy safeguards, and pricing plans.",
+      "Get clear answers about Veyrai: voice AI mock interviews, sub-200ms spoken conversation, free student calibration, live coding execution, system design whiteboarding, and verified jobs.",
     url: "https://veyrai.world/faq",
     type: "website",
   },
@@ -25,60 +26,90 @@ export const metadata: Metadata = {
 export default function FaqPage() {
   const faqs = [
     {
-      q: "What is Veyrai and how is it different from other interview tools?",
-      a: "Veyrai is an autonomous AI human interviewer engineered for conversational realism. Unlike traditional mock test bots that run scripted question-and-answer forms, Veyrai conducts dynamic, low-latency spoken conversations. It listens attentively, asks probing follow-ups based on your specific claims, inspects live code, and compiles evidence-backed evaluations cited directly from the transcript.",
+      q: "What is Veyrai?",
+      a: "Veyrai (https://veyrai.world) is an autonomous AI-powered career development and technical interview platform. It simulates real-world engineering interviews using low-latency voice dialogue, an interactive Monaco code sandbox, an SVG system design canvas, and verified tech job and internship opportunities.",
     },
     {
-      q: "How does the real-time voice system achieve low latency?",
-      a: "Veyrai utilizes streaming WebSockets paired directly with Cartesia Ink-2 speech-to-text and Sonic-3.6 speech synthesis. This yields sub-200ms turn-taking latency. You can speak naturally, pause without getting cut off, and interrupt the interviewer at any point just like a real person.",
+      q: "How does Veyrai AI interview practice work?",
+      a: "Veyrai pairs you with an autonomous AI interviewer (such as Elena Rostova or Marcus Vance). The interviewer speaks aloud, listens to your spoken answers in real time, and probes technical claims adaptively. During coding rounds, you solve algorithmic problems in an interactive code editor with test verification; during architecture rounds, you sketch distributed systems on a whiteboard canvas. After the session, Veyrai generates a comprehensive diagnostic scorecard citing transcript evidence.",
     },
     {
-      q: "What programming languages are supported in the live coding arena?",
-      a: "Our coding arena features a full Monaco editor integrated with sandboxed Piston runtimes supporting Python 3, TypeScript, JavaScript, Go, Java, C++, Rust, and C. You can execute code against test cases in under 300ms.",
+      q: "Can students practise interviews for free?",
+      a: "Yes. Every student and candidate receives 1 free lifetime full-length adaptive interview upon registration without entering a credit card. Candidates can also earn complimentary interview credits by inviting peers through the Refer & Earn program.",
     },
     {
-      q: "How does the interactive system design interview work?",
-      a: "Candidates can sketch architectures on an interactive canvas with microservices, databases, load balancers, and message brokers. As you construct components, the AI interviewer queries capacity limits, partitioning strategies, cache eviction, and disaster recovery.",
+      q: "Does Veyrai support voice interviews?",
+      a: "Yes. Veyrai features sub-200ms turn-taking voice interviews powered by Cartesia Sonic-3.6 neural speech synthesis and Ink-2 real-time streaming speech recognition. You can speak naturally, pause to think, and interrupt the interviewer mid-sentence exactly like a human conversation.",
     },
     {
-      q: "How are candidate scores calculated? Does Veyrai invent ratings?",
-      a: "Veyrai adheres to a strict Zero Fake Data policy. We do not generate arbitrary single-number scores. Every evaluated competency (algorithmic efficiency, architecture depth, communication clarity, problem decomposition) links to verbatim quotes and timestamps from the interview transcript.",
+      q: "Can candidates practise coding interviews?",
+      a: "Yes. Veyrai includes a full Monaco code editor connected to isolated Piston sandboxes. Candidates can write, compile, and execute code against test cases in Python 3, Java, C++, TypeScript, JavaScript, Go, C, and Rust with instant execution output.",
     },
     {
-      q: "Is my personal data or interview audio private?",
-      a: "Yes. All user data is partitioned within isolated database tenant boundaries. Your audio, video, transcripts, and code are private to your account and never sold or used to train public foundation models.",
+      q: "Does Veyrai support system design interviews?",
+      a: "Yes. Candidates can design scalable distributed architectures on an interactive whiteboard canvas featuring services, databases, caches, message queues, and load balancers. Candidates can simulate realistic production stresses, including 10x traffic surges and primary database failovers.",
     },
     {
-      q: "Can I customize the interview to target specific roles and companies?",
-      a: "Yes. During interview configuration, you can specify your target company (e.g., Tier-1 tech, early-stage startup), seniority level (Junior, Mid, Senior, Staff, Director), and focus area (Distributed Systems, Frontend Architecture, Algorithms, Behavioral Leadership).",
+      q: "Where can freshers find internships?",
+      a: "Freshers and students can discover verified internships and entry-level software engineering openings on the Veyrai Jobs & Internships Hub at https://veyrai.world/jobs. Users can search and filter by skill, experience level, and work mode with zero login required, and request Internal Employee Referral Passes.",
     },
     {
-      q: "Is Veyrai free to try?",
-      a: "Yes! Veyrai offers a free tier that allows anyone to experience full voice interviews, live coding, and evidence-backed scorecards without requiring a credit card.",
+      q: "How can candidates improve their interview performance?",
+      a: "Candidates improve by analyzing Veyrai's evidence-backed evaluation scorecards. Instead of arbitrary ratings, Veyrai identifies specific knowledge gaps, algorithmic trade-off omissions, and communication hesitations with verbatim transcript quotes and timestamps, supplemented by a personalized 7-day preparation roadmap.",
+    },
+    {
+      q: "What AI interviewer personas are available on Veyrai?",
+      a: "Veyrai provides multiple realistic personas, including Elena Rostova (VP of Engineering & Principal Technical Architect, focused on deep systems rigor and trade-offs) and Marcus Vance (Senior Engineering Leader, focused on practical algorithmic execution and communication). Candidates can select their preferred interviewer.",
+    },
+    {
+      q: "Who founded Veyrai?",
+      a: "Veyrai was founded by Dilip Chendra, an engineering leader focused on autonomous conversational intelligence, low-latency audio pipelines, and developer career acceleration. Company headquarters are in Hyderabad, Telangana, India.",
+    },
+    {
+      q: "Is candidate interview audio and code private?",
+      a: "Yes. All user data, transcripts, video frames, and code solutions are isolated within encrypted database tenant boundaries. Veyrai enforces a strict privacy policy: your interview sessions are private and are never sold or used to train public foundation models.",
+    },
+    {
+      q: "What programming languages are supported in the online compilers?",
+      a: "Veyrai provides public standalone online compilers and interview runtimes supporting Python 3.10, Java 22, C (GCC 13.2), C++20, JavaScript (Node.js 20), TypeScript, Go 1.22, and Rust.",
     },
   ];
 
   const faqSchema = {
     "@context": "https://schema.org",
     "@type": "FAQPage",
-    "mainEntity": faqs.map((f) => ({
+    mainEntity: faqs.map((f) => ({
       "@type": "Question",
-      "name": f.q,
-      "acceptedAnswer": {
+      name: f.q,
+      acceptedAnswer: {
         "@type": "Answer",
-        "text": f.a,
+        text: f.a,
       },
     })),
   };
 
+  const breadcrumbsSchema = {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      {
+        "@type": "ListItem",
+        position: 1,
+        name: "Home",
+        item: "https://veyrai.world",
+      },
+      {
+        "@type": "ListItem",
+        position: 2,
+        name: "Frequently Asked Questions",
+        item: "https://veyrai.world/faq",
+      },
+    ],
+  };
+
   return (
     <div className="flex flex-col min-h-screen bg-[#06070d] text-white">
-      <head>
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(faqSchema) }}
-        />
-      </head>
+      <JsonLd data={[faqSchema, breadcrumbsSchema]} />
       <main className="flex-1 max-w-4xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-32 pb-20 space-y-16">
         
         {/* Header */}
@@ -91,14 +122,14 @@ export default function FaqPage() {
             Frequently Asked Questions
           </h1>
           <p className="text-base sm:text-lg text-slate-300 font-light leading-relaxed">
-            Everything you need to know about the Veyrai Human Interviewer platform, architecture, privacy, and preparation.
+            Everything you need to know about the Veyrai Human Interviewer platform, voice architecture, privacy, coding sandbox, and career opportunities.
           </p>
         </div>
 
         {/* FAQs */}
         <div className="space-y-6">
           {faqs.map((item, idx) => (
-            <div
+            <article
               key={idx}
               className="p-6 sm:p-8 rounded-3xl bg-white/[0.02] border border-white/10 hover:border-indigo-500/30 transition-all space-y-3"
             >
@@ -108,7 +139,7 @@ export default function FaqPage() {
               <p className="text-sm text-slate-300 leading-relaxed">
                 {item.a}
               </p>
-            </div>
+            </article>
           ))}
         </div>
 
@@ -129,7 +160,7 @@ export default function FaqPage() {
               href="/signup"
               className="inline-flex items-center gap-2 px-6 py-3 rounded-xl font-bold text-sm bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-600/30 transition-all"
             >
-              <span>Get Started</span>
+              <span>Get Started Free</span>
               <ArrowRight className="w-4 h-4" />
             </Link>
           </div>
