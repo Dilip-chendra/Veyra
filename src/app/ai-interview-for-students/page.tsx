@@ -8,16 +8,16 @@ import { Footer } from "@/components/layout/Footer";
 export const dynamic = "force-static";
 
 export const metadata: Metadata = {
-  title: "AI Interview for Students & Freshers — Campus Placement Prep",
+  title: "AI Interview for Students & Freshers — Placement Prep",
   description:
-    "Prepare for campus placements and software engineering internships with Veyrai. Learn to defend college projects, master core CS fundamentals, and build interview confidence.",
+    "Prepare for campus placements and tech internships with Veyrai. Defend college projects, master core CS, and build spoken interview confidence.",
   alternates: {
     canonical: "https://veyrai.world/ai-interview-for-students",
   },
   openGraph: {
-    title: "AI Interview for Students & Freshers — Campus Placement Prep",
+    title: "AI Interview for Students & Freshers — Placement Prep",
     description:
-      "Prepare for campus placements and software engineering internships with Veyrai. Learn to defend college projects, master core CS fundamentals, and build interview confidence.",
+      "Prepare for campus placements and tech internships with Veyrai. Defend college projects, master core CS, and build spoken interview confidence.",
     url: "https://veyrai.world/ai-interview-for-students",
     type: "website",
   },

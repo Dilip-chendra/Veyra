@@ -8,16 +8,16 @@ import { Footer } from "@/components/layout/Footer";
 export const dynamic = "force-static";
 
 export const metadata: Metadata = {
-  title: "Behavioral AI Interview Practice — Master the STAR Method",
+  title: "Behavioral AI Interview Practice — STAR Method",
   description:
-    "Practice behavioral and leadership mock interviews with an autonomous voice AI interviewer. Master the STAR framework, handle tough follow-ups, and get actionable communication feedback.",
+    "Practice behavioral mock interviews with voice AI. Master the STAR framework, handle probing questions, and get actionable communication rubrics.",
   alternates: {
     canonical: "https://veyrai.world/behavioral-ai-interview",
   },
   openGraph: {
-    title: "Behavioral AI Interview Practice — Master the STAR Method",
+    title: "Behavioral AI Interview Practice — STAR Method",
     description:
-      "Practice behavioral and leadership mock interviews with an autonomous voice AI interviewer. Master the STAR framework, handle tough follow-ups, and get actionable communication feedback.",
+      "Practice behavioral mock interviews with voice AI. Master the STAR framework, handle probing questions, and get actionable communication rubrics.",
     url: "https://veyrai.world/behavioral-ai-interview",
     type: "website",
   },

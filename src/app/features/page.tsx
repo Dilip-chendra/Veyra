@@ -21,14 +21,14 @@ export const dynamic = "force-static";
 export const metadata: Metadata = {
   title: "Platform Features — Voice AI & Code Sandbox",
   description:
-    "Explore Veyrai features: low-latency voice turn-taking, contextual memory, Monaco code editor, system design whiteboard, and evidence-backed evaluation scorecards.",
+    "Explore Veyrai features: low-latency voice turn-taking, contextual memory, Monaco editor, system design canvas, and evidence-backed evaluation.",
   alternates: {
     canonical: "https://veyrai.world/features",
   },
   openGraph: {
     title: "Platform Features — Voice AI & Code Sandbox",
     description:
-      "Explore Veyrai features: low-latency voice turn-taking, contextual memory, Monaco code editor, system design whiteboard, and evidence-backed evaluation scorecards.",
+      "Explore Veyrai features: low-latency voice turn-taking, contextual memory, Monaco editor, system design canvas, and evidence-backed evaluation.",
     url: "https://veyrai.world/features",
     type: "website",
   },

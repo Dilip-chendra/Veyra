@@ -9,14 +9,14 @@ import { JsonLd } from "@/components/seo/JsonLd";
 export const metadata: Metadata = {
   title: "Pricing Plans — Free Calibration & Subscriptions",
   description:
-    "Explore Veyrai pricing: start with 1 free lifetime AI interview with 100% full features, or choose an affordable Starter, Pro, or Premium subscription for ongoing interview preparation.",
+    "Veyrai pricing: start with 1 free lifetime full-length AI mock interview, or select an affordable subscription or credit pack for interview practice.",
   alternates: {
     canonical: "https://veyrai.world/pricing",
   },
   openGraph: {
     title: "Pricing Plans — Free Calibration & Subscriptions",
     description:
-      "Explore Veyrai pricing: start with 1 free lifetime AI interview with 100% full features, or choose an affordable Starter, Pro, or Premium subscription for ongoing interview preparation.",
+      "Veyrai pricing: start with 1 free lifetime full-length AI mock interview, or select an affordable subscription or credit pack for interview practice.",
     url: "https://veyrai.world/pricing",
     type: "website",
   },

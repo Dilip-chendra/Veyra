@@ -8,16 +8,16 @@ import { JobsPortalClient } from "./JobsPortalClient";
 export const revalidate = 60; // ISR cache revalidation every minute
 
 export const metadata: Metadata = {
-  title: "Veyrai Jobs — Discover Internships, Fresher & Software Engineering Jobs",
+  title: "Veyrai Jobs — Tech Internships & Fresher Openings",
   description:
-    "Explore verified internships, fresher openings, and tech jobs at top companies. Search by skills, location, and experience with zero login required. Prepare with voice AI interviews.",
+    "Explore verified tech jobs, internships, and fresher engineering openings at top companies. Search with zero login required and prepare with voice AI.",
   alternates: {
     canonical: "https://veyrai.world/jobs",
   },
   openGraph: {
-    title: "Veyrai Jobs — Discover Tech Opportunities & Prepare with AI",
+    title: "Veyrai Jobs — Tech Internships & Fresher Openings",
     description:
-      "Explore verified internships, fresher openings, and tech jobs at leading technology companies. No login required to browse. Calibrate your skills with AI mock interviews.",
+      "Explore verified tech jobs, internships, and fresher engineering openings at top companies. Search with zero login required and prepare with voice AI.",
     url: "https://veyrai.world/jobs",
     siteName: "Veyrai",
     type: "website",
@@ -32,9 +32,9 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "Veyrai Jobs — Discover Internships & Software Engineering Roles",
+    title: "Veyrai Jobs — Tech Internships & Fresher Openings",
     description:
-      "Search and browse genuine internships, fresher jobs, and remote engineering positions. Free public access with voice AI interview preparation.",
+      "Explore verified tech jobs, internships, and fresher engineering openings at top companies. Search with zero login required and prepare with voice AI.",
     images: ["https://veyrai.world/veyrai-og-2026.png"],
     creator: "@Dilipchendra369",
   },

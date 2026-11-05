@@ -117,3 +117,49 @@ test("GEO: Machine context files (llms.txt and llms-full.txt) exist and contain 
   assert.ok(text2.includes("Elena Rostova"), "llms-full.txt must document Elena Rostova persona");
   assert.ok(text2.includes("Marcus Vance"), "llms-full.txt must document Marcus Vance persona");
 });
+
+test("IndexNow & Bing Quality: Key file is hosted at root and metadata lengths satisfy search guidelines", () => {
+  const keyPath = path.join(ROOT, "public/aba0f6d003a7494398d42609ff3e17a7.txt");
+  assert.ok(fs.existsSync(keyPath), "IndexNow key file must exist in public/ directory");
+  const keyContent = fs.readFileSync(keyPath, "utf-8").trim();
+  assert.equal(keyContent, "aba0f6d003a7494398d42609ff3e17a7", "Key file must contain exact API key");
+
+  // Verify robots.ts allows the key file
+  const robotsPath = path.join(ROOT, "src/app/robots.ts");
+  const robotsContent = fs.readFileSync(robotsPath, "utf-8");
+  assert.ok(
+    robotsContent.includes("/aba0f6d003a7494398d42609ff3e17a7.txt"),
+    "robots.ts must allow the IndexNow verification key file"
+  );
+
+  // Check critical URLs for Bing description bounds (25 <= length <= 160)
+  const filesToCheck = [
+    "src/app/jobs/page.tsx",
+    "src/app/pricing/page.tsx",
+    "src/app/faq/page.tsx",
+    "src/app/about/page.tsx",
+    "src/app/contact/page.tsx",
+    "src/app/page.tsx",
+  ];
+
+  for (const f of filesToCheck) {
+    const content = fs.readFileSync(path.join(ROOT, f), "utf-8");
+    const descMatch = content.match(/description:\s*["'`]([\s\S]*?)["'`]/);
+    assert.ok(descMatch, `${f} must have meta description`);
+    const cleanDesc = descMatch[1].replace(/\n/g, " ").replace(/\s+/g, " ").trim();
+    assert.ok(
+      cleanDesc.length >= 25 && cleanDesc.length <= 160,
+      `${f} description length (${cleanDesc.length}) violates search limits (25-160): "${cleanDesc}"`
+    );
+
+    const titleMatch = content.match(/title:\s*["'`]([^"'`]+)["'`]/);
+    if (titleMatch) {
+      const cleanTitle = titleMatch[1].trim();
+      assert.ok(
+        cleanTitle.length <= 60,
+        `${f} title length (${cleanTitle.length}) exceeds 60 characters: "${cleanTitle}"`
+      );
+    }
+  }
+});
+

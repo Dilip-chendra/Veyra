@@ -6,7 +6,7 @@ export const metadata: Metadata = {
     default: "Jobs & Internships in Tech | Veyrai",
   },
   description:
-    "Explore verified internships, fresher openings, and software engineering jobs at top tech companies. Free public access with voice AI technical interview preparation.",
+    "Explore verified tech jobs, internships, and fresher engineering openings at top companies. Search with zero login required and prepare with voice AI.",
   robots: {
     index: true,
     follow: true,

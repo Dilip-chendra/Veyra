@@ -4,15 +4,16 @@ import { getSession } from "@/lib/auth";
 import { ReferAndEarnClient } from "./ReferAndEarnClient";
 
 export const metadata: Metadata = {
-  title: "Refer & Earn Free AI Interviews | Veyrai Student Career Program",
+  title: "Refer & Earn Free AI Interviews | Veyrai",
   description:
-    "Invite your engineering friends to Veyrai. Both get a free full-length AI technical mock interview with sub-200ms voice dialogue and live code execution.",
+    "Invite engineering peers to Veyrai: both receive a free full-length AI mock interview with low-latency voice dialogue and live code execution.",
   alternates: {
     canonical: "https://veyrai.world/refer-and-earn",
   },
   openGraph: {
-    title: "Refer & Earn Free AI Interviews — Veyrai",
-    description: "Invite a friend. Both get a free full-length AI mock interview with code execution. Climb milestones for bonus credits.",
+    title: "Refer & Earn Free AI Interviews | Veyrai",
+    description:
+      "Invite engineering peers to Veyrai: both receive a free full-length AI mock interview with low-latency voice dialogue and live code execution.",
     url: "https://veyrai.world/refer-and-earn",
     siteName: "Veyrai",
     type: "website",

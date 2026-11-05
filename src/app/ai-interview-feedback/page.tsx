@@ -8,16 +8,16 @@ import { Footer } from "@/components/layout/Footer";
 export const dynamic = "force-static";
 
 export const metadata: Metadata = {
-  title: "AI Interview Feedback & Scorecards — Evidence-Based Analytics",
+  title: "AI Interview Feedback & Scorecards — Analytics",
   description:
-    "Explore Veyrai's comprehensive AI interview feedback engine. Multi-dimensional rubric scoring, verbatim transcript evidence, code execution verification, and personalized improvement plans.",
+    "Explore Veyrai's AI interview feedback: multi-dimensional rubric scoring, verbatim transcript evidence, and personalized calibration roadmaps.",
   alternates: {
     canonical: "https://veyrai.world/ai-interview-feedback",
   },
   openGraph: {
-    title: "AI Interview Feedback & Scorecards — Evidence-Based Analytics",
+    title: "AI Interview Feedback & Scorecards — Analytics",
     description:
-      "Explore Veyrai's comprehensive AI interview feedback engine. Multi-dimensional rubric scoring, verbatim transcript evidence, code execution verification, and personalized improvement plans.",
+      "Explore Veyrai's AI interview feedback: multi-dimensional rubric scoring, verbatim transcript evidence, and personalized calibration roadmaps.",
     url: "https://veyrai.world/ai-interview-feedback",
     type: "website",
   },

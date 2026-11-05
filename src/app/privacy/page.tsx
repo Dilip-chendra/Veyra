@@ -6,16 +6,16 @@ import { Footer } from "@/components/layout/Footer";
 export const dynamic = "force-static";
 
 export const metadata: Metadata = {
-  title: "Privacy Policy — Candidate Data Protection & Zero Public Training",
+  title: "Privacy Policy — Candidate Data Protection",
   description:
-    "Read the Veyrai Privacy Policy: our commitment to multi-tenant database isolation, transparent media permissions, and zero public model training on candidate data.",
+    "Read Veyrai's Privacy Policy: multi-tenant database isolation, transparent media permissions, and zero public model training on candidate data.",
   alternates: {
     canonical: "https://veyrai.world/privacy",
   },
   openGraph: {
-    title: "Privacy Policy — Candidate Data Protection & Zero Public Training",
+    title: "Privacy Policy — Candidate Data Protection",
     description:
-      "Read the Veyrai Privacy Policy: our commitment to multi-tenant database isolation, transparent media permissions, and zero public model training on candidate data.",
+      "Read Veyrai's Privacy Policy: multi-tenant database isolation, transparent media permissions, and zero public model training on candidate data.",
     url: "https://veyrai.world/privacy",
     type: "website",
   },

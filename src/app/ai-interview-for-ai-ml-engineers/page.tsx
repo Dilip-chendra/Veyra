@@ -8,16 +8,16 @@ import { Footer } from "@/components/layout/Footer";
 export const dynamic = "force-static";
 
 export const metadata: Metadata = {
-  title: "AI Interview for AI/ML Engineers — LLMs, RAG & System Defense",
+  title: "AI Interview for AI/ML Engineers — LLMs & Systems",
   description:
-    "Prepare for Machine Learning and Generative AI interviews. Defend transformer attention, fine-tuning (LoRA), vector search, and agentic workflows under live voice evaluation.",
+    "Prepare for Machine Learning and GenAI interviews. Defend transformer attention, fine-tuning, vector search, and agentic workflows with voice AI.",
   alternates: {
     canonical: "https://veyrai.world/ai-interview-for-ai-ml-engineers",
   },
   openGraph: {
-    title: "AI Interview for AI/ML Engineers — LLMs, RAG & System Defense",
+    title: "AI Interview for AI/ML Engineers — LLMs & Systems",
     description:
-      "Prepare for Machine Learning and Generative AI interviews. Defend transformer attention, fine-tuning (LoRA), vector search, and agentic workflows under live voice evaluation.",
+      "Prepare for Machine Learning and GenAI interviews. Defend transformer attention, fine-tuning, vector search, and agentic workflows with voice AI.",
     url: "https://veyrai.world/ai-interview-for-ai-ml-engineers",
     type: "website",
   },

@@ -30,16 +30,16 @@ import {
 export const dynamic = "force-static";
 
 export const metadata: Metadata = {
-  title: "Agentic AI Engineer Intern at Veyrai | No Experience Required",
+  title: "Agentic AI Engineer Intern | Careers at Veyrai",
   description:
-    "Join Veyrai as an Agentic AI Engineer Intern. Zero professional experience required. Conduct product analysis, evaluate conversational AI, and help engineer autonomous interview agents.",
+    "Join Veyrai as an Agentic AI Engineer Intern: analyze product metrics, evaluate conversational AI models, and engineer autonomous interview systems.",
   alternates: {
     canonical: "https://veyrai.world/careers/agentic-ai-engineer-intern",
   },
   openGraph: {
-    title: "Agentic AI Engineer Intern at Veyrai | No Experience Required",
+    title: "Agentic AI Engineer Intern | Careers at Veyrai",
     description:
-      "Join Veyrai as an Agentic AI Engineer Intern. Zero professional experience required. Conduct product analysis, evaluate conversational AI, and help engineer autonomous interview agents.",
+      "Join Veyrai as an Agentic AI Engineer Intern: analyze product metrics, evaluate conversational AI models, and engineer autonomous interview systems.",
     url: "https://veyrai.world/careers/agentic-ai-engineer-intern",
     type: "website",
   },

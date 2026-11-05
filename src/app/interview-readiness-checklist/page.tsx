@@ -9,16 +9,16 @@ import { InterviewReadinessTool } from "@/components/seo/InterviewReadinessTool"
 export const dynamic = "force-static";
 
 export const metadata: Metadata = {
-  title: "Technical Interview Readiness Checklist & Diagnostic Tool",
+  title: "Interview Readiness Checklist & Diagnostic Tool",
   description:
-    "Evaluate your technical, system design, and behavioral interview readiness with our interactive diagnostic checklist. Get instant scoring and identify preparation gaps.",
+    "Assess your engineering interview readiness with our interactive checklist. Measure CS foundations, architecture depth, and identify knowledge gaps.",
   alternates: {
     canonical: "https://veyrai.world/interview-readiness-checklist",
   },
   openGraph: {
-    title: "Technical Interview Readiness Checklist & Diagnostic Tool",
+    title: "Interview Readiness Checklist & Diagnostic Tool",
     description:
-      "Evaluate your technical, system design, and behavioral interview readiness with our interactive diagnostic checklist. Get instant scoring and identify preparation gaps.",
+      "Assess your engineering interview readiness with our interactive checklist. Measure CS foundations, architecture depth, and identify knowledge gaps.",
     url: "https://veyrai.world/interview-readiness-checklist",
     type: "website",
   },

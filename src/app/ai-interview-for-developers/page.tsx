@@ -8,16 +8,16 @@ import { Footer } from "@/components/layout/Footer";
 export const dynamic = "force-static";
 
 export const metadata: Metadata = {
-  title: "AI Interview for Developers — Senior Engineering Rigor",
+  title: "AI Interview for Developers — Senior Practice",
   description:
-    "Interview practice designed for experienced software engineers. Defend distributed systems architectures, debug production concurrency, and master Staff-level technical rounds.",
+    "Practice technical interviews for software engineers: defend distributed architectures, debug production concurrency, and master Staff-level rounds.",
   alternates: {
     canonical: "https://veyrai.world/ai-interview-for-developers",
   },
   openGraph: {
-    title: "AI Interview for Developers — Senior Engineering Rigor",
+    title: "AI Interview for Developers — Senior Practice",
     description:
-      "Interview practice designed for experienced software engineers. Defend distributed systems architectures, debug production concurrency, and master Staff-level technical rounds.",
+      "Practice technical interviews for software engineers: defend distributed architectures, debug production concurrency, and master Staff-level rounds.",
     url: "https://veyrai.world/ai-interview-for-developers",
     type: "website",
   },

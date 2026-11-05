@@ -19,7 +19,7 @@ import { Footer } from "@/components/layout/Footer";
 export const metadata: Metadata = {
   title: "Online Compilers & Developer Tools | Veyrai",
   description:
-    "Free online compilers and developer tools for Java, Python, C, C++, and JavaScript. Write, compile, and run code in isolated cloud containers with standard input support.",
+    "Free online compilers and developer tools for Java, Python, C, C++, and JavaScript. Write, compile, and run code in isolated cloud environments.",
   keywords: [
     "online compiler",
     "online code runner",

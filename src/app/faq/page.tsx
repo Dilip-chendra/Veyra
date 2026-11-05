@@ -10,14 +10,14 @@ export const dynamic = "force-static";
 export const metadata: Metadata = {
   title: "Frequently Asked Questions — Platform, Interviews & Jobs",
   description:
-    "Get clear answers about Veyrai: voice AI mock interviews, sub-200ms spoken conversation, free student calibration, live coding execution, system design whiteboarding, and verified jobs.",
+    "Clear answers about Veyrai: voice AI mock interviews, sub-200ms spoken dialogue, free student calibration, live code execution, and verified tech jobs.",
   alternates: {
     canonical: "https://veyrai.world/faq",
   },
   openGraph: {
     title: "Frequently Asked Questions — Platform, Interviews & Jobs",
     description:
-      "Get clear answers about Veyrai: voice AI mock interviews, sub-200ms spoken conversation, free student calibration, live coding execution, system design whiteboarding, and verified jobs.",
+      "Clear answers about Veyrai: voice AI mock interviews, sub-200ms spoken dialogue, free student calibration, live code execution, and verified tech jobs.",
     url: "https://veyrai.world/faq",
     type: "website",
   },

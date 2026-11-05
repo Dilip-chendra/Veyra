@@ -8,16 +8,16 @@ import { Footer } from "@/components/layout/Footer";
 export const dynamic = "force-static";
 
 export const metadata: Metadata = {
-  title: "AI Interview Practice — Spoken Technical Preparation",
+  title: "AI Interview Practice — Spoken Preparation",
   description:
-    "Practice coding, system design, and behavioral interviews out loud with an intelligent voice AI interviewer. Get instant feedback on your reasoning, delivery, and trade-offs.",
+    "Practice coding, system design, and behavioral interviews out loud with voice AI. Receive instant feedback on your technical reasoning and trade-offs.",
   alternates: {
     canonical: "https://veyrai.world/ai-interview-practice",
   },
   openGraph: {
-    title: "AI Interview Practice — Spoken Technical Preparation",
+    title: "AI Interview Practice — Spoken Preparation",
     description:
-      "Practice coding, system design, and behavioral interviews out loud with an intelligent voice AI interviewer. Get instant feedback on your reasoning, delivery, and trade-offs.",
+      "Practice coding, system design, and behavioral interviews out loud with voice AI. Receive instant feedback on your technical reasoning and trade-offs.",
     url: "https://veyrai.world/ai-interview-practice",
     type: "website",
   },

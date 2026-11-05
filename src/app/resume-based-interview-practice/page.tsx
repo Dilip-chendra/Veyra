@@ -8,16 +8,16 @@ import { Footer } from "@/components/layout/Footer";
 export const dynamic = "force-static";
 
 export const metadata: Metadata = {
-  title: "Resume-Based AI Interview Practice — Defend Your Projects",
+  title: "Resume-Based AI Interview Practice — Project Defense",
   description:
-    "Practice realistic mock interviews tailored to your exact resume. Veyrai parses your tech stack, past work, and GitHub projects to ask challenging, role-specific technical questions.",
+    "Practice mock interviews tailored to your resume. Veyrai parses your tech stack, past roles, and projects to ask challenging, role-specific questions.",
   alternates: {
     canonical: "https://veyrai.world/resume-based-interview-practice",
   },
   openGraph: {
-    title: "Resume-Based AI Interview Practice — Defend Your Projects",
+    title: "Resume-Based AI Interview Practice — Project Defense",
     description:
-      "Practice realistic mock interviews tailored to your exact resume. Veyrai parses your tech stack, past work, and GitHub projects to ask challenging, role-specific technical questions.",
+      "Practice mock interviews tailored to your resume. Veyrai parses your tech stack, past roles, and projects to ask challenging, role-specific questions.",
     url: "https://veyrai.world/resume-based-interview-practice",
     type: "website",
   },

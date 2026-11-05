@@ -7,16 +7,16 @@ import { Footer } from "@/components/layout/Footer";
 export const dynamic = "force-static";
 
 export const metadata: Metadata = {
-  title: "Technical Interview Preparation — The Practice Playbook",
+  title: "Technical Interview Preparation — Practice Playbook",
   description:
-    "Comprehensive engineering interview preparation with Veyrai: practice coding rounds, system design defense, and behavioral leadership with immediate evidence-backed feedback.",
+    "Prepare for engineering interviews with Veyrai: practice coding rounds, system design defense, and behavioral leadership with immediate feedback.",
   alternates: {
     canonical: "https://veyrai.world/interview-prep",
   },
   openGraph: {
-    title: "Technical Interview Preparation — The Practice Playbook",
+    title: "Technical Interview Preparation — Practice Playbook",
     description:
-      "Comprehensive engineering interview preparation with Veyrai: practice coding rounds, system design defense, and behavioral leadership with immediate evidence-backed feedback.",
+      "Prepare for engineering interviews with Veyrai: practice coding rounds, system design defense, and behavioral leadership with immediate feedback.",
     url: "https://veyrai.world/interview-prep",
     type: "website",
   },

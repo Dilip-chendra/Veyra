@@ -9,14 +9,14 @@ import { Footer } from "@/components/layout/Footer";
 export const dynamic = "force-static";
 
 export const metadata: Metadata = {
-  title: "Veyrai Insights & Blog — Engineering & AI Interview Intelligence",
+  title: "Veyrai Blog — Engineering & AI Interview Guides",
   description:
     "Authoritative guides, architectural breakdowns, and deliberate practice strategies for voice AI interviews, coding evaluations, and system design screenings.",
   alternates: {
     canonical: "https://veyrai.world/blog",
   },
   openGraph: {
-    title: "Veyrai Insights & Blog — Engineering & AI Interview Intelligence",
+    title: "Veyrai Blog — Engineering & AI Interview Guides",
     description:
       "Authoritative guides, architectural breakdowns, and deliberate practice strategies for voice AI interviews, coding evaluations, and system design screenings.",
     url: "https://veyrai.world/blog",

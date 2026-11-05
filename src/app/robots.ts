@@ -41,6 +41,7 @@ export default function robots(): MetadataRoute.Robots {
     "/interview-readiness-checklist",
     "/llms.txt",
     "/llms-full.txt",
+    "/aba0f6d003a7494398d42609ff3e17a7.txt",
   ];
 
   const commonDisallows = [

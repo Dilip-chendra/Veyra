@@ -9,14 +9,14 @@ export const dynamic = "force-static";
 export const metadata: Metadata = {
   title: "Product Overview — Autonomous Spoken Interviewing",
   description:
-    "Explore Veyrai: the premier autonomous AI human interviewer platform featuring sub-200ms spoken conversation, adaptive follow-ups, live coding, and evidence-backed scoring.",
+    "Explore Veyrai: the autonomous voice AI interviewer featuring sub-200ms spoken conversation, adaptive follow-ups, live coding, and rubric scoring.",
   alternates: {
     canonical: "https://veyrai.world/product",
   },
   openGraph: {
     title: "Product Overview — Autonomous Spoken Interviewing",
     description:
-      "Explore Veyrai: the premier autonomous AI human interviewer platform featuring sub-200ms spoken conversation, adaptive follow-ups, live coding, and evidence-backed scoring.",
+      "Explore Veyrai: the autonomous voice AI interviewer featuring sub-200ms spoken conversation, adaptive follow-ups, live coding, and rubric scoring.",
     url: "https://veyrai.world/product",
     type: "website",
   },

@@ -8,16 +8,16 @@ import { Footer } from "@/components/layout/Footer";
 export const dynamic = "force-static";
 
 export const metadata: Metadata = {
-  title: "Veyrai Human Interviewer — Next-Gen Autonomous Voice Interviewing",
+  title: "Veyrai Human Interviewer — Autonomous Voice AI",
   description:
-    "Veyrai is the autonomous AI human interviewer that listens, probes, and challenges you like a senior engineering leader with sub-200ms voice response times.",
+    "Veyrai is the autonomous AI interviewer that listens, probes, and challenges you like a senior engineer with sub-200ms voice response times.",
   alternates: {
     canonical: "https://veyrai.world/ai-interviewer",
   },
   openGraph: {
-    title: "Veyrai Human Interviewer — Autonomous Voice Technical Interviews",
+    title: "Veyrai Human Interviewer — Autonomous Voice AI",
     description:
-      "Veyrai is the autonomous AI human interviewer that listens, probes, and challenges you like a senior engineering leader with sub-200ms voice response times.",
+      "Veyrai is the autonomous AI interviewer that listens, probes, and challenges you like a senior engineer with sub-200ms voice response times.",
     url: "https://veyrai.world/ai-interviewer",
     type: "website",
   },

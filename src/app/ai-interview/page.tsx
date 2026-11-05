@@ -23,16 +23,16 @@ import { Footer } from "@/components/layout/Footer";
 export const dynamic = "force-static";
 
 export const metadata: Metadata = {
-  title: "AI Interview: Complete Guide to AI Interviewers & Practice (2026)",
+  title: "AI Interview: Complete Guide to AI Mock Interviews",
   description:
-    "Master the modern AI interview. Learn how voice AI interviewers work, adaptive questioning, real-time code execution, evaluation scoring rubrics, and deliberate practice strategies.",
+    "Master the modern AI interview: explore voice AI interviewers, adaptive follow-ups, real-time code sandboxes, and evidence-backed evaluation rubrics.",
   alternates: {
     canonical: "https://veyrai.world/ai-interview",
   },
   openGraph: {
-    title: "AI Interview: Complete Guide to AI Interviewers & Practice (2026)",
+    title: "AI Interview: Complete Guide to AI Mock Interviews",
     description:
-      "Master the modern AI interview. Learn how voice AI interviewers work, adaptive questioning, real-time code execution, evaluation scoring rubrics, and deliberate practice strategies.",
+      "Master the modern AI interview: explore voice AI interviewers, adaptive follow-ups, real-time code sandboxes, and evidence-backed evaluation rubrics.",
     url: "https://veyrai.world/ai-interview",
     type: "website",
   },

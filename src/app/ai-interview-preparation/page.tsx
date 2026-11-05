@@ -8,16 +8,16 @@ import { Footer } from "@/components/layout/Footer";
 export const dynamic = "force-static";
 
 export const metadata: Metadata = {
-  title: "AI Interview Preparation — How to Ace AI-Led Screenings",
+  title: "AI Interview Preparation — Ace AI Screenings",
   description:
-    "Complete preparation guide for AI-led interviews and technical screenings. Learn what AI evaluators listen for, how to structure responses, and how to avoid critical errors.",
+    "Complete guide for AI-led interviews: understand what AI evaluators listen for, how to structure responses, and avoid algorithmic pitfalls.",
   alternates: {
     canonical: "https://veyrai.world/ai-interview-preparation",
   },
   openGraph: {
-    title: "AI Interview Preparation — How to Ace AI-Led Screenings",
+    title: "AI Interview Preparation — Ace AI Screenings",
     description:
-      "Complete preparation guide for AI-led interviews and technical screenings. Learn what AI evaluators listen for, how to structure responses, and how to avoid critical errors.",
+      "Complete guide for AI-led interviews: understand what AI evaluators listen for, how to structure responses, and avoid algorithmic pitfalls.",
     url: "https://veyrai.world/ai-interview-preparation",
     type: "website",
   },
