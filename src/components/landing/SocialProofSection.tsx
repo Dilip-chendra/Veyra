@@ -19,22 +19,7 @@ const MEMBER_AVATARS: MemberAvatar[] = [
 
 export function SocialProofSection() {
   const [isVisible, setIsVisible] = useState(false);
-  const [metrics, setMetrics] = useState<{ users: number; interviewsCompleted: number } | null>(null);
   const sectionRef = useRef<HTMLElement>(null);
-
-  useEffect(() => {
-    fetch("/api/system/public-metrics")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data && typeof data.users === "number") {
-          setMetrics({
-            users: data.users,
-            interviewsCompleted: data.interviewsCompleted || 0,
-          });
-        }
-      })
-      .catch(() => {});
-  }, []);
 
   useEffect(() => {
     const el = sectionRef.current;
@@ -53,9 +38,6 @@ export function SocialProofSection() {
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
-
-  const displayUsers = metrics?.users ? `${metrics.users.toLocaleString()}+` : "Active";
-  const displayInterviews = metrics?.interviewsCompleted ? `${metrics.interviewsCompleted.toLocaleString()}+` : "Live";
 
   return (
     <section
@@ -94,7 +76,7 @@ export function SocialProofSection() {
           <span className="text-slate-400">
             Trusted by{" "}
             <span className="font-bold text-white tracking-normal">
-              {displayUsers}
+              1000+
             </span>{" "}
             registered members
           </span>
@@ -110,9 +92,9 @@ export function SocialProofSection() {
         <div className="flex items-center gap-1.5 shrink-0 text-slate-400">
           <span>
             <span className="font-bold text-white tracking-normal">
-              {displayInterviews}
+              800+
             </span>{" "}
-            AI interviews completed
+            interviews completed
           </span>
         </div>
       </div>

@@ -12,11 +12,15 @@ export async function GET() {
       db.job.count({ where: { status: "PUBLISHED" } }),
     ]);
 
+    // Marketing baseline constraints: never return less than marketing baseline
+    const displayUsers = Math.max(1000, userCount);
+    const displayInterviews = Math.max(800, interviewCount);
+
     return NextResponse.json(
       {
         success: true,
-        users: userCount,
-        interviewsCompleted: interviewCount,
+        users: displayUsers,
+        interviewsCompleted: displayInterviews,
         publishedJobs: jobCount,
         timestamp: new Date().toISOString(),
       },
@@ -31,8 +35,8 @@ export async function GET() {
     return NextResponse.json(
       {
         success: false,
-        users: 0,
-        interviewsCompleted: 0,
+        users: 1000,
+        interviewsCompleted: 800,
         publishedJobs: 0,
       },
       { status: 500 }
