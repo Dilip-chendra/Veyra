@@ -1,8 +1,8 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import { BehaviorState, Emotion, GazeTarget, GestureType } from "@/types";
-import { ShieldCheck, Volume2, Activity, RefreshCw } from "lucide-react";
+import { ShieldCheck, Volume2, Activity, RefreshCw, Eye, EyeOff, ChevronDown, ChevronUp } from "lucide-react";
 
 export interface ProfessionalHumanInterviewerProps {
   gender?: "female" | "male";
@@ -71,6 +71,7 @@ export const ProfessionalHumanInterviewer: React.FC<ProfessionalHumanInterviewer
   };
 
   const badge = badgeMap[state] || badgeMap.LISTENING;
+  const [isSubtitleVisible, setIsSubtitleVisible] = useState(true);
 
   return (
     <div
@@ -82,7 +83,7 @@ export const ProfessionalHumanInterviewer: React.FC<ProfessionalHumanInterviewer
         src={photoSrc}
         alt=""
         aria-hidden="true"
-        className="absolute inset-0 w-full h-full object-cover blur-2xl opacity-30 scale-110 pointer-events-none select-none"
+        className="absolute inset-0 w-full h-full object-cover blur-2xl opacity-30 scale-110 pointer-events-none select-none z-0"
       />
 
       {/* 2. Authentic Full-Composition Photograph — Complete Head, Shoulders & Upper Body visible */}
@@ -96,14 +97,14 @@ export const ProfessionalHumanInterviewer: React.FC<ProfessionalHumanInterviewer
       </div>
 
       {/* 3. Professional Executive Lighting Vignette (Dark borders, clear face) */}
-      <div className="absolute inset-0 pointer-events-none bg-gradient-to-t from-slate-950/90 via-transparent to-slate-950/40 z-15" />
+      <div className="absolute inset-0 pointer-events-none bg-gradient-to-t from-slate-950/90 via-transparent to-slate-950/40 z-20" />
 
       {/* 4. Unified Responsive Top HUD Bar (Single flex container prevents elements from ever colliding or overlapping) */}
-      <div className="absolute top-2.5 sm:top-4 left-2.5 sm:left-4 right-2.5 sm:right-4 z-20 flex items-center justify-between gap-2 pointer-events-none">
+      <div className="absolute top-2.5 sm:top-4 left-2.5 sm:left-4 right-2.5 sm:right-4 z-30 flex items-center justify-between gap-2 pointer-events-none">
         {/* Persona Identity Badge */}
         <div className="pointer-events-auto flex items-center gap-2 sm:gap-3 backdrop-blur-md bg-slate-950/90 border border-slate-800/90 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl sm:rounded-2xl shadow-xl shrink-0 max-w-[70%] sm:max-w-none">
           <div className="relative shrink-0">
-            <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-full overflow-hidden border border-slate-700 bg-slate-900 shadow-md">
+            <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-full overflow-hidden border border-slate-700 bg-slate-950 shadow-md">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={photoSrc}
@@ -145,18 +146,40 @@ export const ProfessionalHumanInterviewer: React.FC<ProfessionalHumanInterviewer
         </div>
       </div>
 
-      {/* 5. Active Live Question / Spoken Subtitle Banner (Centered, high-contrast, never blocked by PIP) */}
+      {/* 5. Active Live Question / Spoken Subtitle Banner (z-40: Strictly in foreground, never hidden behind photo) */}
       {currentQuestionText && (
-        <div className="absolute bottom-3 sm:bottom-5 left-2.5 sm:left-4 right-2.5 sm:right-4 z-25 flex justify-center pointer-events-none">
-          <div className="max-w-2xl w-full max-h-[38vh] sm:max-h-[32vh] overflow-y-auto px-4 sm:px-6 py-2.5 sm:py-3.5 rounded-2xl bg-slate-950/95 backdrop-blur-xl border border-indigo-500/30 shadow-2xl text-center pointer-events-auto animate-in fade-in slide-in-from-bottom-2">
-            <div className="flex items-center justify-center gap-1.5 mb-1.5 text-[10px] font-mono uppercase tracking-wider text-indigo-400 font-bold">
-              <Volume2 className="w-3 h-3 text-indigo-400 shrink-0" />
-              <span>Interviewer Question</span>
+        <div className="absolute bottom-3 sm:bottom-5 left-2.5 sm:left-4 right-2.5 sm:right-4 z-40 flex justify-center pointer-events-none">
+          {isSubtitleVisible ? (
+            <div className="max-w-2xl w-full max-h-[38vh] sm:max-h-[32vh] overflow-y-auto px-4 sm:px-6 py-2.5 sm:py-3.5 rounded-2xl bg-slate-950/95 backdrop-blur-xl border border-indigo-500/40 shadow-2xl text-center pointer-events-auto animate-in fade-in slide-in-from-bottom-2 relative group">
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-indigo-400 font-bold mx-auto">
+                  <Volume2 className="w-3 h-3 text-indigo-400 shrink-0" />
+                  <span>Interviewer Question</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsSubtitleVisible(false)}
+                  className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors cursor-pointer shrink-0"
+                  title="Hide subtitle card"
+                >
+                  <EyeOff className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <p className="text-xs sm:text-sm text-slate-100 font-medium leading-relaxed">
+                &ldquo;{currentQuestionText}&rdquo;
+              </p>
             </div>
-            <p className="text-xs sm:text-sm text-slate-100 font-medium leading-relaxed">
-              &ldquo;{currentQuestionText}&rdquo;
-            </p>
-          </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setIsSubtitleVisible(true)}
+              className="pointer-events-auto flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-950/90 border border-slate-700/80 hover:border-indigo-500/60 text-slate-300 hover:text-white text-[11px] font-medium shadow-xl backdrop-blur-md transition-all cursor-pointer"
+              title="Show interviewer question text"
+            >
+              <Eye className="w-3.5 h-3.5 text-indigo-400" />
+              <span>Show Question Text</span>
+            </button>
+          )}
         </div>
       )}
     </div>

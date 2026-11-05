@@ -901,7 +901,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
           {/* Candidate Video PIP: Repositionable to any of 4 corners. Never blocks question text. */}
           {isCameraActive && (
             <div
-              className={`absolute z-30 pointer-events-auto transition-all duration-300 ${
+              className={`absolute z-50 pointer-events-auto transition-all duration-300 ${
                 {
                   "top-right": "top-3 right-3 sm:top-4 sm:right-4",
                   "top-left": "top-3 left-3 sm:top-4 sm:left-4",
