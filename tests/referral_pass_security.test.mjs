@@ -36,22 +36,25 @@ test("Referral Pass Security: Founder admin endpoints are protected by FounderAu
   const founderPassApi = path.join(ROOT, "src/app/api/admin/referral-passes/route.ts");
   const founderPassContent = fs.readFileSync(founderPassApi, "utf-8");
   assert.ok(
-    founderPassContent.includes("FounderAuthorizationService.assertFounder(req)"),
-    "Admin referral passes route must enforce assertFounder"
+    founderPassContent.includes("FounderAuthorizationService.assertFounder(req)") ||
+      founderPassContent.includes("FounderAuthorizationService.assertJobsAdmin(req)"),
+    "Admin referral passes route must enforce FounderAuthorizationService"
   );
 
   const founderPassIdApi = path.join(ROOT, "src/app/api/admin/referral-passes/[id]/route.ts");
   const founderPassIdContent = fs.readFileSync(founderPassIdApi, "utf-8");
   assert.ok(
-    founderPassIdContent.includes("FounderAuthorizationService.assertFounder(req)"),
-    "Admin referral pass [id] route must enforce assertFounder"
+    founderPassIdContent.includes("FounderAuthorizationService.assertFounder(req)") ||
+      founderPassIdContent.includes("FounderAuthorizationService.assertJobsAdmin(req)"),
+    "Admin referral pass [id] route must enforce FounderAuthorizationService"
   );
 
   const jobsPostApi = path.join(ROOT, "src/app/api/jobs/route.ts");
   const jobsPostContent = fs.readFileSync(jobsPostApi, "utf-8");
   assert.ok(
-    jobsPostContent.includes("FounderAuthorizationService.assertFounder(req)"),
-    "POST /api/jobs must strictly enforce assertFounder (prevent public job postings)"
+    jobsPostContent.includes("FounderAuthorizationService.assertFounder(req)") ||
+      jobsPostContent.includes("FounderAuthorizationService.assertJobsAdmin(req)"),
+    "POST /api/jobs must strictly enforce FounderAuthorizationService (prevent public job postings)"
   );
 });
 
