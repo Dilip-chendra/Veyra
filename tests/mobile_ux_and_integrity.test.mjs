@@ -140,3 +140,18 @@ test("Subtitle Role Contracts: Clearly labels Candidate Response vs Interviewer 
   assert.match(liveRoomContent, /subtitleRole/);
   assert.match(liveRoomContent, /lastTurn\?\.role === "candidate"/);
 });
+
+test("Interviewer Circular Badge Contracts: Compact circle by default, expands full card on click for Elena and Marcus", () => {
+  const avatarContent = fs.readFileSync(
+    path.join(process.cwd(), "src/components/avatar/ProfessionalHumanInterviewer.tsx"),
+    "utf-8"
+  );
+
+  // Ensures compact circular button toggle exists
+  assert.match(avatarContent, /isPersonaExpanded/);
+  assert.match(avatarContent, /setIsPersonaExpanded/);
+  assert.match(avatarContent, /rounded-full overflow-hidden border-2/);
+
+  // Ensures switch button is rendered for both Elena and Marcus
+  assert.match(avatarContent, /Switch to \{isMale \? "Elena Rostova" : "Marcus Vance"\}/);
+});
