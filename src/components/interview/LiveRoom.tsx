@@ -791,25 +791,36 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
         {/* Workspace Canvas (Full width or split) */}
         <div className="flex-1 relative bg-slate-950 flex min-h-0 overflow-hidden">
           {/* Mode 1: Face-to-Face Photorealistic Human Interviewer */}
-          {activeMode === "avatar" && (
-            <div className="flex-1 min-h-0 relative w-full h-full p-2 sm:p-4 flex flex-col justify-center items-center overflow-hidden">
-              <PhotorealisticAvatar
-                gender={gender}
-                interviewerName={currentInterviewerName}
-                interviewerTitle={currentInterviewerTitle}
-                state={behaviorState}
-                emotion={emotion}
-                gaze={gaze}
-                gesture={gesture}
-                audioAnalyser={audioAnalyser}
-                isAiSpeaking={isAiSpeaking}
-                currentQuestionText={speechTextToPlay || transcript[transcript.length - 1]?.text}
-                onPersonaToggle={handlePersonaToggle}
-                onReplayAudio={() => triggerReplayRef.current?.()}
-                className="w-full h-full max-w-5xl"
-              />
-            </div>
-          )}
+          {activeMode === "avatar" && (() => {
+            const lastTurn = transcript.length > 0 ? transcript[transcript.length - 1] : null;
+            const subtitleRole: "interviewer" | "candidate" = speechTextToPlay
+              ? "interviewer"
+              : lastTurn?.role === "candidate"
+              ? "candidate"
+              : "interviewer";
+            const subtitleText = speechTextToPlay || lastTurn?.text || null;
+
+            return (
+              <div className="flex-1 min-h-0 relative w-full h-full p-2 sm:p-4 flex flex-col justify-center items-center overflow-hidden">
+                <PhotorealisticAvatar
+                  gender={gender}
+                  interviewerName={currentInterviewerName}
+                  interviewerTitle={currentInterviewerTitle}
+                  state={behaviorState}
+                  emotion={emotion}
+                  gaze={gaze}
+                  gesture={gesture}
+                  audioAnalyser={audioAnalyser}
+                  isAiSpeaking={isAiSpeaking}
+                  currentQuestionText={subtitleText}
+                  subtitleRole={subtitleRole}
+                  onPersonaToggle={handlePersonaToggle}
+                  onReplayAudio={() => triggerReplayRef.current?.()}
+                  className="w-full h-full max-w-5xl"
+                />
+              </div>
+            );
+          })()}
 
           {/* Mode 2: Live Coding Split-Screen */}
           {activeMode === "coding" && (

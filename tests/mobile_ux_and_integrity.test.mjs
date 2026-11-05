@@ -119,3 +119,24 @@ test("Compiler Contracts: Language alias normalization in CodeExecutionService",
   assert.match(codeExecContent, /c\+\+/);
   assert.match(codeExecContent, /golang/);
 });
+
+test("Subtitle Role Contracts: Clearly labels Candidate Response vs Interviewer Question", () => {
+  const avatarContent = fs.readFileSync(
+    path.join(process.cwd(), "src/components/avatar/ProfessionalHumanInterviewer.tsx"),
+    "utf-8"
+  );
+  const liveRoomContent = fs.readFileSync(
+    path.join(process.cwd(), "src/components/interview/LiveRoom.tsx"),
+    "utf-8"
+  );
+
+  // ProfessionalHumanInterviewer has distinct candidate and interviewer badges
+  assert.match(avatarContent, /subtitleRole/);
+  assert.match(avatarContent, /Candidate Response/);
+  assert.match(avatarContent, /Interviewer Question/);
+  assert.match(avatarContent, /Show Candidate Answer/);
+
+  // LiveRoom passes subtitleRole based on transcript role
+  assert.match(liveRoomContent, /subtitleRole/);
+  assert.match(liveRoomContent, /lastTurn\?\.role === "candidate"/);
+});

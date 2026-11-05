@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { BehaviorState, Emotion, GazeTarget, GestureType } from "@/types";
-import { ShieldCheck, Volume2, Activity, RefreshCw, Eye, EyeOff, ChevronDown, ChevronUp } from "lucide-react";
+import { ShieldCheck, Volume2, Activity, RefreshCw, Eye, EyeOff, ChevronDown, ChevronUp, Mic } from "lucide-react";
 
 export interface ProfessionalHumanInterviewerProps {
   gender?: "female" | "male";
@@ -15,6 +15,7 @@ export interface ProfessionalHumanInterviewerProps {
   audioAnalyser?: AnalyserNode | null;
   isAiSpeaking?: boolean;
   currentQuestionText?: string | null;
+  subtitleRole?: "interviewer" | "candidate";
   className?: string;
   onPersonaToggle?: () => void;
   onReplayAudio?: () => void;
@@ -40,6 +41,7 @@ export const ProfessionalHumanInterviewer: React.FC<ProfessionalHumanInterviewer
   state = "LISTENING",
   isAiSpeaking = false,
   currentQuestionText = null,
+  subtitleRole = "interviewer",
   className = "",
   onPersonaToggle,
   onReplayAudio,
@@ -146,15 +148,34 @@ export const ProfessionalHumanInterviewer: React.FC<ProfessionalHumanInterviewer
         </div>
       </div>
 
-      {/* 5. Active Live Question / Spoken Subtitle Banner (z-40: Strictly in foreground, never hidden behind photo) */}
+      {/* 5. Active Live Subtitle Banner (z-40: Strictly in foreground, distinguishes Interviewer Question vs Candidate Answer) */}
       {currentQuestionText && (
         <div className="absolute bottom-3 sm:bottom-5 left-2.5 sm:left-4 right-2.5 sm:right-4 z-40 flex justify-center pointer-events-none">
           {isSubtitleVisible ? (
-            <div className="max-w-2xl w-full max-h-[38vh] sm:max-h-[32vh] overflow-y-auto px-4 sm:px-6 py-2.5 sm:py-3.5 rounded-2xl bg-slate-950/95 backdrop-blur-xl border border-indigo-500/40 shadow-2xl text-center pointer-events-auto animate-in fade-in slide-in-from-bottom-2 relative group">
+            <div
+              className={`max-w-2xl w-full max-h-[38vh] sm:max-h-[32vh] overflow-y-auto px-4 sm:px-6 py-2.5 sm:py-3.5 rounded-2xl bg-slate-950/95 backdrop-blur-xl border shadow-2xl text-center pointer-events-auto animate-in fade-in slide-in-from-bottom-2 relative group ${
+                subtitleRole === "candidate"
+                  ? "border-emerald-500/50"
+                  : "border-indigo-500/40"
+              }`}
+            >
               <div className="flex items-center justify-between gap-2 mb-1.5">
-                <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-indigo-400 font-bold mx-auto">
-                  <Volume2 className="w-3 h-3 text-indigo-400 shrink-0" />
-                  <span>Interviewer Question</span>
+                <div
+                  className={`flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider font-bold mx-auto ${
+                    subtitleRole === "candidate" ? "text-emerald-400" : "text-indigo-400"
+                  }`}
+                >
+                  {subtitleRole === "candidate" ? (
+                    <>
+                      <Mic className="w-3 h-3 text-emerald-400 shrink-0 animate-pulse" />
+                      <span>Candidate Response</span>
+                    </>
+                  ) : (
+                    <>
+                      <Volume2 className="w-3 h-3 text-indigo-400 shrink-0" />
+                      <span>Interviewer Question</span>
+                    </>
+                  )}
                 </div>
                 <button
                   type="button"
@@ -174,10 +195,19 @@ export const ProfessionalHumanInterviewer: React.FC<ProfessionalHumanInterviewer
               type="button"
               onClick={() => setIsSubtitleVisible(true)}
               className="pointer-events-auto flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-950/90 border border-slate-700/80 hover:border-indigo-500/60 text-slate-300 hover:text-white text-[11px] font-medium shadow-xl backdrop-blur-md transition-all cursor-pointer"
-              title="Show interviewer question text"
+              title={subtitleRole === "candidate" ? "Show candidate answer text" : "Show interviewer question text"}
             >
-              <Eye className="w-3.5 h-3.5 text-indigo-400" />
-              <span>Show Question Text</span>
+              {subtitleRole === "candidate" ? (
+                <>
+                  <Mic className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Show Candidate Answer</span>
+                </>
+              ) : (
+                <>
+                  <Eye className="w-3.5 h-3.5 text-indigo-400" />
+                  <span>Show Question Text</span>
+                </>
+              )}
             </button>
           )}
         </div>
