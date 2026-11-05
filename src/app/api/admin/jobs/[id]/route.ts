@@ -8,7 +8,7 @@ export const runtime = "nodejs";
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const founder = await FounderAuthorizationService.assertFounder(req);
+    const founder = await FounderAuthorizationService.assertJobsAdmin(req);
     const { id } = await params;
     const body = await req.json();
 
@@ -199,7 +199,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
 export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const founder = await FounderAuthorizationService.assertFounder(req);
+    const founder = await FounderAuthorizationService.assertJobsAdmin(req);
     const { id } = await params;
     const { searchParams } = new URL(req.url);
     const mode = searchParams.get("mode") || "trash"; // "trash" (soft delete) or "permanent"

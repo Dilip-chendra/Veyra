@@ -6,7 +6,7 @@ export const runtime = "nodejs";
 
 export async function GET(req: NextRequest) {
   try {
-    await FounderAuthorizationService.assertFounder(req);
+    await FounderAuthorizationService.assertJobsAdmin(req);
 
     const [companies, categories] = await Promise.all([
       db.company.findMany({
@@ -42,7 +42,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    await FounderAuthorizationService.assertFounder(req);
+    await FounderAuthorizationService.assertJobsAdmin(req);
     const body = await req.json();
 
     if (!body.name || !body.name.trim()) {
@@ -109,7 +109,7 @@ export async function POST(req: NextRequest) {
 
 export async function PATCH(req: NextRequest) {
   try {
-    await FounderAuthorizationService.assertFounder(req);
+    await FounderAuthorizationService.assertJobsAdmin(req);
     const body = await req.json();
 
     if (!body.companyId) {

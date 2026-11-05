@@ -73,12 +73,21 @@ export default function AdminDashboardPage() {
   if (errorStatus === 403) {
     return (
       <div className="min-h-[70vh] flex items-center justify-center px-4">
-        <div className="max-w-md w-full p-8 rounded-3xl bg-slate-900 border border-red-900/50 text-center space-y-4">
-          <ShieldAlert className="w-12 h-12 text-red-400 mx-auto" />
-          <h2 className="text-xl font-bold text-white">Admin Privileges Required</h2>
+        <div className="max-w-md w-full p-8 rounded-3xl bg-slate-900 border border-slate-800 text-center space-y-4">
+          <ShieldAlert className="w-12 h-12 text-amber-400 mx-auto" />
+          <h2 className="text-xl font-bold text-white">Access Restricted</h2>
           <p className="text-xs text-slate-400">
-            This console is restricted to administrators and the founder account (dilip.madagari@gmail.com).
+            You don&apos;t have permission to access this section.
           </p>
+          <div className="pt-2">
+            <Link
+              href="/admin/jobs"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-md shadow-indigo-600/20"
+            >
+              <span>Go to Jobs Command Center</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
         </div>
       </div>
     );

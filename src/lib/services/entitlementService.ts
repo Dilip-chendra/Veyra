@@ -253,14 +253,15 @@ export class EntitlementService {
   public static async reconcileHistoricalEntitlements(userId: string, tx?: any): Promise<void> {
     const client = tx || db;
     try {
-      // Exemption: Platform founder account demonstrations never consume or invalidate trial status
+      // Exemption: Platform founder and co-founder demonstrations never consume or invalidate trial status
       const founderEmail = (process.env.FOUNDER_ADMIN_EMAIL || "dilip.madagari@gmail.com").trim().toLowerCase();
       const user = await client.user.findUnique({
         where: { id: userId },
-        select: { email: true },
+        select: { email: true, role: true },
       }).catch(() => null);
 
-      if (user?.email && user.email.trim().toLowerCase() === founderEmail) {
+      const userNormalized = user?.email?.trim().toLowerCase();
+      if (userNormalized === founderEmail || userNormalized === "sudhavalli.ommurali@gmail.com" || user?.role === "COFOUNDER") {
         return;
       }
 
@@ -449,11 +450,14 @@ export class EntitlementService {
       select: { id: true, email: true, trustState: true, role: true },
     }).catch(() => null);
 
-    // FOUNDER ACCOUNT EXEMPTION: Unrestricted access for dilip.madagari@gmail.com
+    // FOUNDER & CO-FOUNDER EXEMPTION: Unrestricted access for dilip.madagari@gmail.com and sudhavalli.ommurali@gmail.com
     const founderEmail = (process.env.FOUNDER_ADMIN_EMAIL || "dilip.madagari@gmail.com").trim().toLowerCase();
-    const isFounder = Boolean(user?.email && user.email.trim().toLowerCase() === founderEmail);
+    const userEmailNorm = user?.email?.trim().toLowerCase();
+    const isFounder = Boolean(userEmailNorm && userEmailNorm === founderEmail);
+    const isCoFounder = Boolean(userEmailNorm && userEmailNorm === "sudhavalli.ommurali@gmail.com") || user?.role === "COFOUNDER";
+    const isLeadershipDemo = isFounder || isCoFounder;
 
-    if (isFounder) {
+    if (isLeadershipDemo) {
       const activeInterview = await db.interview.findFirst({
         where: {
           userId,
@@ -476,9 +480,11 @@ export class EntitlementService {
         freeConsumed: 0,
         paidConsumed: 0,
         subscriptionConsumed: 0,
-        headline: "Founder Unlimited Access",
-        subtext: "Platform creator & demonstration privileges active. Unrestricted access to all interview modes with zero credit consumption.",
-        ctaLabel: "Start Demo Interview (Unlimited)",
+        headline: isCoFounder ? "Co-Founder Unlimited Access" : "Founder Unlimited Access",
+        subtext: isCoFounder
+          ? "Platform co-founder demonstration privileges active. Unrestricted access to all interview modes with zero credit consumption."
+          : "Platform creator & demonstration privileges active. Unrestricted access to all interview modes with zero credit consumption.",
+        ctaLabel: isCoFounder ? "Start Interview (Co-Founder Unlimited)" : "Start Demo Interview (Unlimited)",
         ctaAction: "START_FOUNDER",
         isDeviceLimit: false,
         deviceTrialAlreadyUsed: false,
@@ -1014,14 +1020,20 @@ export class EntitlementService {
       await DemoAccountService.ensureLifetimeDemoGrant(userId);
     } catch {}
 
-    // Founder Exemption: Platform creator & demonstration account bypasses all credit checks
+    // Founder & Co-Founder Exemption: Platform leadership demonstration accounts bypass all credit checks
     const founderEmail = (process.env.FOUNDER_ADMIN_EMAIL || "dilip.madagari@gmail.com").trim().toLowerCase();
     const userAccount = await db.user.findUnique({
       where: { id: userId },
-      select: { email: true },
+      select: { email: true, role: true },
     }).catch(() => null);
 
-    if (userAccount?.email && userAccount.email.trim().toLowerCase() === founderEmail) {
+    const userEmailNormalized = userAccount?.email?.trim().toLowerCase();
+    const isExemptLeader =
+      userEmailNormalized === founderEmail ||
+      userEmailNormalized === "sudhavalli.ommurali@gmail.com" ||
+      userAccount?.role === "COFOUNDER";
+
+    if (isExemptLeader) {
       return {
         id: "founder_unlimited_demo_credit",
         userId,

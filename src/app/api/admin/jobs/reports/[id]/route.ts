@@ -6,7 +6,7 @@ export const runtime = "nodejs";
 
 export async function PATCH(req: NextRequest, props: { params: Promise<{ id: string }> }) {
   try {
-    await FounderAuthorizationService.assertFounder(req);
+    await FounderAuthorizationService.assertJobsAdmin(req);
     const { id } = await props.params;
     const body = await req.json();
     const action = body.action || "RESOLVE"; // RESOLVE | DISMISS | EXPIRE_JOB

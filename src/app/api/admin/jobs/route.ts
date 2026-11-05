@@ -9,7 +9,7 @@ export const runtime = "nodejs";
 
 export async function GET(req: NextRequest) {
   try {
-    await FounderAuthorizationService.assertFounder(req);
+    await FounderAuthorizationService.assertJobsAdmin(req);
 
     const { searchParams } = new URL(req.url);
     const status = searchParams.get("status") || "ALL";
@@ -27,7 +27,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const founder = await FounderAuthorizationService.assertFounder(req);
+    const founder = await FounderAuthorizationService.assertJobsAdmin(req);
     const body = await req.json();
 
     const primaryCatId = (Array.isArray(body.categoryIds) && body.categoryIds.length > 0)

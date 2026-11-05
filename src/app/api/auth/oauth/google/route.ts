@@ -138,13 +138,21 @@ export async function POST(req: NextRequest) {
         targetUser = existingUser;
       } else {
         isNewAccount = true;
+        const normalizedOAuthEmail = email.toLowerCase().trim();
+        const initialOAuthRole =
+          normalizedOAuthEmail === "dilip.madagari@gmail.com"
+            ? "ADMIN"
+            : normalizedOAuthEmail === "sudhavalli.ommurali@gmail.com"
+            ? "COFOUNDER"
+            : "CANDIDATE";
+
         targetUser = await db.$transaction(async (tx) => {
           const newUser = await tx.user.create({
             data: {
               name,
               email,
               passwordHash: "oauth_google_managed",
-              role: "CANDIDATE",
+              role: initialOAuthRole,
               emailVerified: new Date(),
               trustState: "EMAIL_VERIFIED",
             },
@@ -210,11 +218,18 @@ export async function POST(req: NextRequest) {
     }
 
     // Generate session token and record active session
+    const effectiveRole =
+      targetUser.email.toLowerCase().trim() === "dilip.madagari@gmail.com"
+        ? "ADMIN"
+        : targetUser.email.toLowerCase().trim() === "sudhavalli.ommurali@gmail.com" || targetUser.role === "COFOUNDER"
+        ? "COFOUNDER"
+        : targetUser.role;
+
     const token = await createSessionToken({
       userId: targetUser.id,
       email: targetUser.email,
       name: targetUser.name,
-      role: targetUser.role as any,
+      role: effectiveRole as any,
     });
 
     await SessionSecurityService.registerSession({

@@ -21,9 +21,12 @@ export async function POST(
       const session = await getSessionFromRequest(req);
       if (session?.userId) {
         userId = session.userId;
+        const emailLower = typeof session.email === "string" ? session.email.toLowerCase().trim() : "";
         if (
           session.role === "ADMIN" ||
-          (typeof session.email === "string" && session.email.toLowerCase() === "dilip.madagari@gmail.com")
+          session.role === "COFOUNDER" ||
+          emailLower === "dilip.madagari@gmail.com" ||
+          emailLower === "sudhavalli.ommurali@gmail.com"
         ) {
           isAdmin = true;
         }

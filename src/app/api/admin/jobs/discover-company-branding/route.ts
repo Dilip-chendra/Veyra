@@ -7,8 +7,8 @@ export const runtime = "nodejs";
 
 export async function POST(req: NextRequest) {
   try {
-    // 1. Founder / Admin Authorization Check
-    await FounderAuthorizationService.assertFounder(req);
+    // 1. Leadership Admin Authorization Check (Founder & Co-Founder)
+    await FounderAuthorizationService.assertJobsAdmin(req);
 
     // 2. Parse payload
     const body = await req.json();

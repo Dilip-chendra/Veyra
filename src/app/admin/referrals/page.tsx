@@ -285,19 +285,21 @@ export default function FounderReferralsDashboard() {
             <ShieldAlert className="w-8 h-8" />
           </div>
           <div className="space-y-2">
-            <h1 className="text-2xl font-bold text-white">Founder Console Restricted</h1>
+            <h1 className="text-2xl font-bold text-white">
+              {authError.status === 401 ? "Authentication Required" : "Access Restricted"}
+            </h1>
             <p className="text-sm text-slate-400 leading-relaxed">
               {authError.status === 401
-                ? "You must be signed in to access the founder referral console."
-                : "This console is strictly restricted to the verified platform founder account (dilip.madagari@gmail.com)."}
+                ? "You must be signed in to access this console."
+                : "You don't have permission to access this section."}
             </p>
           </div>
-          <div className="pt-2">
+          <div className="pt-2 flex flex-col gap-2">
             <Link
-              href="/login?callbackUrl=/admin/referrals"
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-600 hover:to-purple-700 text-white font-medium text-sm transition shadow-lg shadow-indigo-500/25"
+              href="/admin/jobs"
+              className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-medium text-sm transition shadow-lg shadow-indigo-600/25"
             >
-              <span>Authenticate as Founder</span>
+              <span>Go to Jobs Command Center</span>
               <ArrowRight className="w-4 h-4" />
             </Link>
           </div>

@@ -7,7 +7,7 @@ export const runtime = "nodejs";
 
 export async function POST(req: NextRequest) {
   try {
-    const founder = await FounderAuthorizationService.assertFounder(req);
+    const founder = await FounderAuthorizationService.assertJobsAdmin(req);
     const body = await req.json();
 
     const { action, jobIds } = body as {

@@ -581,6 +581,12 @@ export async function ensureDatabaseSchema(): Promise<void> {
       where: { email: "dilip.madagari@gmail.com" },
       data: { role: "ADMIN", trustState: "EMAIL_VERIFIED" },
     }).catch(() => {});
+
+    // Guarantee co-founder privileges for sudhavalli.ommurali@gmail.com
+    await db.user.updateMany({
+      where: { email: "sudhavalli.ommurali@gmail.com" },
+      data: { role: "COFOUNDER", trustState: "EMAIL_VERIFIED" },
+    }).catch(() => {});
   } catch (err: any) {
     console.warn("[DB Schema Sync]:", err?.message);
   }

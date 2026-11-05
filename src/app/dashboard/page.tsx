@@ -95,9 +95,10 @@ export default function DashboardPage() {
   const completedInterviews = interviewsList.filter((i: any) => i?.status === "COMPLETED").length;
   const activeInterviews = interviewsList.filter((i: any) => i?.status === "IN_PROGRESS" || i?.status === "SCHEDULED").length;
   const recentSession = interviewsList[0];
-  const isFounderOrAdmin =
-    session?.role === "ADMIN" ||
-    (typeof session?.email === "string" && session.email.toLowerCase() === "dilip.madagari@gmail.com");
+  const emailLower = typeof session?.email === "string" ? session.email.toLowerCase().trim() : "";
+  const isFounder = emailLower === "dilip.madagari@gmail.com";
+  const isCoFounder = emailLower === "sudhavalli.ommurali@gmail.com" || session?.role === "COFOUNDER";
+  const isFounderOrAdmin = session?.role === "ADMIN" || isFounder || isCoFounder;
 
   if (loading) {
     return (
@@ -833,17 +834,23 @@ export default function DashboardPage() {
                 </div>
               </div>
             ) : entitlements.statusCode === "FOUNDER_UNLIMITED" || entitlements.accessType === "FOUNDER_UNLIMITED" ? (
-              // CASE 0: Founder Demonstration Access (dilip.madagari@gmail.com)
+              // CASE 0: Founder & Co-Founder Demonstration Access
               <div className="space-y-2">
                 <Link
                   href="/interviews/new"
                   className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-lg shadow-purple-600/25 transition-all hover:scale-[1.02]"
                 >
                   <Play className="w-3.5 h-3.5 fill-white" />
-                  <span>Start Founder Demo Interview (Unlimited)</span>
+                  <span>
+                    {isCoFounder
+                      ? "Start Co-Founder Interview (Unlimited)"
+                      : "Start Founder Demo Interview (Unlimited)"}
+                  </span>
                 </Link>
                 <p className="text-[10px] text-center text-purple-300/80">
-                  Founder Privileges Active • Zero Credit Consumption • Unlimited Live Demos
+                  {isCoFounder
+                    ? "Co-Founder Privileges Active • Zero Credit Consumption • Unlimited Live Sessions"
+                    : "Founder Privileges Active • Zero Credit Consumption • Unlimited Live Demos"}
                 </p>
               </div>
             ) : entitlements.activeSubscription && entitlements.activeSubscription.interviewsRemaining > 0 ? (

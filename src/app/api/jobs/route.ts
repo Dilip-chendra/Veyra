@@ -23,8 +23,8 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    // Strictly restrict all job creation & posting to the verified platform founder (dilip.madagari@gmail.com)
-    await FounderAuthorizationService.assertFounder(req);
+    // Restrict all job creation & posting to platform leadership (Founder & Co-Founder)
+    await FounderAuthorizationService.assertJobsAdmin(req);
 
     const clientIp = RateLimitService.getClientIp(req);
     const isAllowed = await RateLimitService.checkRateLimit(`job_submit_${clientIp}`, 10, 3600);

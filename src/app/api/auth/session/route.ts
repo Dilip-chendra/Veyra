@@ -22,10 +22,18 @@ export async function GET(req: NextRequest) {
     },
   });
 
-  if (user && user.email.toLowerCase() === "dilip.madagari@gmail.com") {
-    user.role = "ADMIN";
-    if (!user.emailVerified) {
-      user.emailVerified = new Date();
+  if (user) {
+    const normalizedEmail = user.email.toLowerCase().trim();
+    if (normalizedEmail === "dilip.madagari@gmail.com") {
+      user.role = "ADMIN";
+      if (!user.emailVerified) {
+        user.emailVerified = new Date();
+      }
+    } else if (normalizedEmail === "sudhavalli.ommurali@gmail.com" || user.role === "COFOUNDER") {
+      user.role = "COFOUNDER";
+      if (!user.emailVerified) {
+        user.emailVerified = new Date();
+      }
     }
   }
 

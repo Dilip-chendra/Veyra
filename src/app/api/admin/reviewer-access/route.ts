@@ -6,7 +6,7 @@ export const runtime = "nodejs";
 
 export async function GET(req: NextRequest) {
   try {
-    await FounderAuthorizationService.assertFounder(req);
+    await FounderAuthorizationService.assertJobsAdmin(req);
     const record = await ReviewerAccessService.getReviewerAccessRecord();
     return NextResponse.json({
       success: true,

@@ -9,7 +9,7 @@ export async function PATCH(
   props: { params: Promise<{ id: string }> }
 ) {
   try {
-    const founder = await FounderAuthorizationService.assertFounder(req);
+    const founder = await FounderAuthorizationService.assertJobsAdmin(req);
     const { id } = await props.params;
     const body = await req.json().catch(() => ({}));
 

@@ -3,6 +3,24 @@ import { getSessionFromRequest, getSession, normalizeEmail } from "../auth.ts";
 import { EnvConfig } from "../config/env.ts";
 import { db } from "../db.ts";
 import { RiskService } from "../services/riskService.ts";
+import {
+  FOUNDER_EMAIL,
+  COFOUNDER_EMAIL,
+  hasPermission,
+  isFounderEmail,
+  isCoFounderEmail,
+  isFounderOrCoFounderEmail,
+  PlatformPermission,
+} from "./rbac.ts";
+
+export {
+  FOUNDER_EMAIL,
+  COFOUNDER_EMAIL,
+  isFounderEmail,
+  isCoFounderEmail,
+  isFounderOrCoFounderEmail,
+  hasPermission,
+};
 
 export class FounderAuthorizationError extends Error {
   public statusCode: number;
@@ -13,22 +31,14 @@ export class FounderAuthorizationError extends Error {
   }
 }
 
-export interface FounderContext {
+export interface AdminAuthContext {
   userId: string;
   email: string;
   name: string;
+  role: string;
 }
 
-/**
- * Checks whether a given email address strictly matches the platform founder account.
- * Comparison is normalized (trimmed, lowercase) and server-authoritative.
- */
-export function isFounderEmail(email?: string | null): boolean {
-  if (!email || typeof email !== "string") return false;
-  const normalized = normalizeEmail(email);
-  const founder = EnvConfig.getFounderAdminEmail();
-  return normalized === founder;
-}
+export type FounderContext = AdminAuthContext;
 
 /**
  * Server-side check resolving whether a given userId or email corresponds to the founder.
@@ -49,14 +59,9 @@ export async function isFounderUser(userId?: string | null, email?: string | nul
 
 export class FounderAuthorizationService {
   /**
-   * Verifies that the current request is authenticated and strictly belongs to
-   * the verified founder account (dilip.madagari@gmail.com).
-   *
-   * Rejects any non-founder user (including standard ADMIN role accounts) with 403 Forbidden.
-   * Rejects unauthenticated requests with 401 Unauthorized.
-   * Logs unauthorized intrusion attempts to the persistent abuse event store.
+   * Helper to retrieve and authenticate user session from NextRequest or cookie store.
    */
-  public static async assertFounder(req?: NextRequest | Request | any): Promise<FounderContext> {
+  private static async getAuthenticatedUser(req?: NextRequest | Request | any) {
     let session = null;
     if (req) {
       session = await getSessionFromRequest(req);
@@ -69,7 +74,6 @@ export class FounderAuthorizationService {
       throw new FounderAuthorizationError("Unauthorized: Authentication required.", 401);
     }
 
-    // Always fetch fresh user state from PostgreSQL to guarantee email verification status
     const user = await db.user.findUnique({
       where: { id: session.userId },
       select: {
@@ -85,11 +89,27 @@ export class FounderAuthorizationService {
       throw new FounderAuthorizationError("Unauthorized: Account does not exist.", 401);
     }
 
+    return user;
+  }
+
+  /**
+   * Verifies that the current request is authenticated and strictly belongs to
+   * the verified founder account (dilip.madagari@gmail.com).
+   *
+   * Used for the 3 restricted admin modules:
+   * 1. Referrals & Affiliates
+   * 2. Member Announcements
+   * 3. Platform Observability
+   *
+   * Rejects any non-founder user (including COFOUNDER) with 403 Forbidden.
+   */
+  public static async assertFounder(req?: NextRequest | Request | any): Promise<FounderContext> {
+    const user = await this.getAuthenticatedUser(req);
     const founderEmail = EnvConfig.getFounderAdminEmail();
     const normalizedUserEmail = normalizeEmail(user.email);
 
     if (normalizedUserEmail !== founderEmail) {
-      // Record security incident for unauthorized access to founder resources
+      // Record security incident for unauthorized access to founder-only restricted resources
       await RiskService.logAbuseEvent({
         userId: user.id,
         eventType: "UNAUTHORIZED_FOUNDER_ACCESS_ATTEMPT",
@@ -98,13 +118,13 @@ export class FounderAuthorizationService {
           attemptedByEmail: user.email,
           attemptedRole: user.role,
           targetFounderEmail: founderEmail,
-          path: req?.url || "admin/referrals",
+          path: req?.url || "admin/restricted-module",
         },
         actionTaken: "BLOCKED",
-      });
+      }).catch(() => {});
 
       throw new FounderAuthorizationError(
-        "Forbidden: Access to the referral management console is strictly restricted to the platform founder.",
+        "Forbidden: You don't have permission to access this section.",
         403
       );
     }
@@ -118,13 +138,93 @@ export class FounderAuthorizationService {
           role: "ADMIN",
           trustState: "EMAIL_VERIFIED",
         },
-      });
+      }).catch(() => {});
     }
 
     return {
       userId: user.id,
       email: user.email,
       name: user.name || "Founder",
+      role: "ADMIN",
+    };
+  }
+
+  /**
+   * Verifies that the current request has permission for operational admin features
+   * such as Jobs & Internships management, referral pass requests, company branding, etc.
+   *
+   * Permits BOTH:
+   * 1. Platform Founder (dilip.madagari@gmail.com)
+   * 2. Platform Co-Founder (sudhavalli.ommurali@gmail.com / COFOUNDER role)
+   */
+  public static async assertJobsAdmin(req?: NextRequest | Request | any): Promise<AdminAuthContext> {
+    return this.assertPermission(req, "jobs_admin");
+  }
+
+  /**
+   * Alias for operational administrative access
+   */
+  public static async assertAdminOrCoFounder(req?: NextRequest | Request | any): Promise<AdminAuthContext> {
+    return this.assertJobsAdmin(req);
+  }
+
+  /**
+   * General RBAC permission assertion
+   */
+  public static async assertPermission(
+    req: NextRequest | Request | any,
+    permission: PlatformPermission
+  ): Promise<AdminAuthContext> {
+    const user = await this.getAuthenticatedUser(req);
+    const normalizedEmail = normalizeEmail(user.email);
+
+    const allowed = hasPermission(user, permission);
+    if (!allowed) {
+      await RiskService.logAbuseEvent({
+        userId: user.id,
+        eventType: "UNAUTHORIZED_PERMISSION_ATTEMPT",
+        severity: "MEDIUM",
+        metadata: {
+          attemptedByEmail: user.email,
+          attemptedRole: user.role,
+          requiredPermission: permission,
+          path: req?.url || "admin/action",
+        },
+        actionTaken: "BLOCKED",
+      }).catch(() => {});
+
+      throw new FounderAuthorizationError(
+        "Forbidden: You don't have permission to access this section.",
+        403
+      );
+    }
+
+    // Auto-guarantee role persistence and verification for co-founder and founder
+    if (normalizedEmail === COFOUNDER_EMAIL && (user.role !== "COFOUNDER" || !user.emailVerified)) {
+      await db.user.update({
+        where: { id: user.id },
+        data: {
+          role: "COFOUNDER",
+          trustState: "EMAIL_VERIFIED",
+          emailVerified: user.emailVerified || new Date(),
+        },
+      }).catch(() => {});
+    } else if (normalizedEmail === FOUNDER_EMAIL && (user.role !== "ADMIN" || !user.emailVerified)) {
+      await db.user.update({
+        where: { id: user.id },
+        data: {
+          role: "ADMIN",
+          trustState: "EMAIL_VERIFIED",
+          emailVerified: user.emailVerified || new Date(),
+        },
+      }).catch(() => {});
+    }
+
+    return {
+      userId: user.id,
+      email: user.email,
+      name: user.name || (normalizedEmail === COFOUNDER_EMAIL ? "Co-Founder" : "Founder"),
+      role: normalizedEmail === COFOUNDER_EMAIL ? "COFOUNDER" : user.role,
     };
   }
 
@@ -135,7 +235,7 @@ export class FounderAuthorizationService {
     adminUserId: string;
     adminEmail: string;
     action: string;
-    targetType: "PARTNER" | "COMMISSION" | "PAYOUT" | "ATTRIBUTION" | "SYSTEM";
+    targetType: "PARTNER" | "COMMISSION" | "PAYOUT" | "ATTRIBUTION" | "SYSTEM" | "JOB";
     targetId?: string | null;
     metadata?: Record<string, any>;
   }): Promise<void> {
@@ -145,7 +245,7 @@ export class FounderAuthorizationService {
           adminUserId: params.adminUserId,
           adminEmail: params.adminEmail,
           action: params.action,
-          targetType: params.targetType,
+          targetType: params.targetType as any,
           targetId: params.targetId || null,
           metadata: JSON.stringify(params.metadata || {}),
         },

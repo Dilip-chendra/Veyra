@@ -19,6 +19,7 @@ import {
   FileText,
   Lock,
   ArrowLeft,
+  ArrowRight,
   Loader2,
   Globe,
   RotateCcw,
@@ -80,7 +81,7 @@ export default function AdminCampaignsPage() {
       const res = await fetch("/api/admin/campaigns");
       if (!res.ok) {
         if (res.status === 401 || res.status === 403) {
-          setError("Access restricted to platform founder (dilip.madagari@gmail.com).");
+          setError("You don't have permission to access this section.");
           return;
         }
         throw new Error(`Failed to load campaign data (HTTP ${res.status})`);
@@ -214,14 +215,17 @@ export default function AdminCampaignsPage() {
       <div className="min-h-[70vh] flex items-center justify-center p-6">
         <div className="max-w-md w-full p-8 rounded-3xl bg-slate-900 border border-red-900/40 text-center space-y-4">
           <ShieldAlert className="w-12 h-12 text-red-400 mx-auto" />
-          <h2 className="text-xl font-bold text-white">Access Denied</h2>
+          <h2 className="text-xl font-bold text-white">Access Restricted</h2>
           <p className="text-xs text-slate-400">{error}</p>
-          <Link
-            href="/admin"
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-800 text-white text-xs font-semibold"
-          >
-            <ArrowLeft className="w-4 h-4" /> Return to Admin
-          </Link>
+          <div className="pt-2">
+            <Link
+              href="/admin/jobs"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-md shadow-indigo-600/20"
+            >
+              <span>Go to Jobs Command Center</span>
+              <ArrowRight className="w-4 h-4" />
+            </Link>
+          </div>
         </div>
       </div>
     );

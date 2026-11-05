@@ -1017,9 +1017,9 @@ export default function FounderJobsDashboard() {
           <div className="w-14 h-14 mx-auto rounded-2xl bg-rose-950/80 border border-rose-800 flex items-center justify-center">
             <ShieldAlert className="w-7 h-7 text-rose-400" />
           </div>
-          <h1 className="text-xl font-bold text-white">Founder Authentication Required</h1>
+          <h1 className="text-xl font-bold text-white">Leadership Authentication Required</h1>
           <p className="text-xs text-slate-400 leading-relaxed">
-            {authError.message}. Access to Veyrai Jobs moderation and publishing is restricted to the platform founder.
+            {authError.message}. Access to Veyrai Jobs moderation and publishing is restricted to platform leadership (Founder &amp; Co-Founder).
           </p>
           <div className="pt-2">
             <Link
@@ -1042,7 +1042,7 @@ export default function FounderJobsDashboard() {
         <div className="space-y-1.5">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-950 border border-emerald-800/80 text-[11px] font-mono text-emerald-300">
             <ShieldCheck className="w-3.5 h-3.5" />
-            <span>Founder Job Management Center</span>
+            <span>Leadership Job Management Center</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight flex items-center gap-2.5">
             <span>Veyrai Jobs Command Console</span>

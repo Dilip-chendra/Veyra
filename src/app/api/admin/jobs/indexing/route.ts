@@ -7,7 +7,7 @@ export const runtime = "nodejs";
 
 export async function GET(req: NextRequest) {
   try {
-    await FounderAuthorizationService.assertFounder(req);
+    await FounderAuthorizationService.assertJobsAdmin(req);
 
     const now = new Date();
     const baseUrl = "https://veyrai.world";
@@ -126,7 +126,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const founder = await FounderAuthorizationService.assertFounder(req);
+    const founder = await FounderAuthorizationService.assertJobsAdmin(req);
     const body = await req.json();
     const action = body.action as string;
 

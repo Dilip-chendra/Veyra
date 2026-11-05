@@ -7,9 +7,9 @@ export const runtime = "nodejs";
 
 function isAuthorizedAdmin(session: any): boolean {
   if (!session?.userId) return false;
-  if (session.role === "ADMIN") return true;
-  const email = (session.email || "").toLowerCase();
-  return email === "dilip.madagari@gmail.com";
+  if (session.role === "ADMIN" || session.role === "COFOUNDER") return true;
+  const email = (session.email || "").toLowerCase().trim();
+  return email === "dilip.madagari@gmail.com" || email === "sudhavalli.ommurali@gmail.com";
 }
 
 export async function GET(req: NextRequest) {
