@@ -11,7 +11,6 @@ import {
   Layers,
   ArrowRight,
   Filter,
-  Check,
 } from "lucide-react";
 
 export interface JobSearchBarProps {
@@ -19,6 +18,9 @@ export interface JobSearchBarProps {
   initialLocation?: string;
   initialExperience?: string;
   initialCategory?: string;
+  initialWorkMode?: string;
+  initialEmploymentType?: string;
+  initialHasReferral?: boolean;
   categories?: { id: string; name: string; slug: string }[];
   isSearching?: boolean;
   onSearch: (filters: {
@@ -26,6 +28,9 @@ export interface JobSearchBarProps {
     location?: string;
     experienceLevel?: string;
     category?: string;
+    workMode?: string;
+    employmentType?: string;
+    hasReferral?: boolean;
   }) => void;
   onClear?: () => void;
 }
@@ -35,15 +40,21 @@ export function JobSearchBar({
   initialLocation = "",
   initialExperience = "ALL",
   initialCategory = "",
+  initialWorkMode = "ALL",
+  initialEmploymentType = "ALL",
+  initialHasReferral = false,
   categories = [],
   isSearching = false,
   onSearch,
   onClear,
 }: JobSearchBarProps) {
-  const [search, setSearch] = useState(initialSearch);
-  const [location, setLocation] = useState(initialLocation);
-  const [experienceLevel, setExperienceLevel] = useState(initialExperience);
-  const [category, setCategory] = useState(initialCategory);
+  const [search, setSearch] = useState(initialSearch || "");
+  const [location, setLocation] = useState(initialLocation || "");
+  const [experienceLevel, setExperienceLevel] = useState(initialExperience || "ALL");
+  const [category, setCategory] = useState(initialCategory || "");
+  const [workMode, setWorkMode] = useState(initialWorkMode || "ALL");
+  const [employmentType, setEmploymentType] = useState(initialEmploymentType || "ALL");
+  const [hasReferral, setHasReferral] = useState(Boolean(initialHasReferral));
 
   // Synchronize internal state when props change externally
   useEffect(() => {
@@ -62,6 +73,18 @@ export function JobSearchBar({
     setCategory(initialCategory || "");
   }, [initialCategory]);
 
+  useEffect(() => {
+    setWorkMode(initialWorkMode || "ALL");
+  }, [initialWorkMode]);
+
+  useEffect(() => {
+    setEmploymentType(initialEmploymentType || "ALL");
+  }, [initialEmploymentType]);
+
+  useEffect(() => {
+    setHasReferral(Boolean(initialHasReferral));
+  }, [initialHasReferral]);
+
   const handleSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     onSearch({
@@ -69,6 +92,9 @@ export function JobSearchBar({
       location: location.trim() || undefined,
       experienceLevel: experienceLevel && experienceLevel !== "ALL" ? experienceLevel : undefined,
       category: category || undefined,
+      workMode: workMode && workMode !== "ALL" ? workMode : undefined,
+      employmentType: employmentType && employmentType !== "ALL" ? employmentType : undefined,
+      hasReferral: hasReferral ? true : undefined,
     });
   };
 
@@ -77,6 +103,10 @@ export function JobSearchBar({
     setLocation("");
     setExperienceLevel("ALL");
     setCategory("");
+    setWorkMode("ALL");
+    setEmploymentType("ALL");
+    setHasReferral(false);
+
     if (onClear) {
       onClear();
     } else {
@@ -85,6 +115,9 @@ export function JobSearchBar({
         location: undefined,
         experienceLevel: undefined,
         category: undefined,
+        workMode: undefined,
+        employmentType: undefined,
+        hasReferral: undefined,
       });
     }
   };
@@ -94,39 +127,65 @@ export function JobSearchBar({
     let nextLocation = location;
     let nextExp = experienceLevel;
     let nextCat = category;
+    let nextWorkMode = workMode;
+    let nextEmpType = employmentType;
+    let nextRef = hasReferral;
 
     if (type === "referral") {
-      nextSearch = "referral";
+      // Toggle referral flag cleanly without polluting text search
+      nextRef = !hasReferral;
+      setHasReferral(nextRef);
     } else if (type === "remote") {
-      nextLocation = "Remote";
+      // Toggle remote workMode cleanly
+      nextWorkMode = workMode === "REMOTE" ? "ALL" : "REMOTE";
+      setWorkMode(nextWorkMode);
     } else if (type === "internship") {
-      nextSearch = "Intern";
-      nextExp = "FRESHER";
+      // Toggle internship employment type
+      const isCurrentlyIntern = employmentType === "INTERNSHIP";
+      nextEmpType = isCurrentlyIntern ? "ALL" : "INTERNSHIP";
+      setEmploymentType(nextEmpType);
     } else if (type === "fresher") {
-      nextExp = "FRESHER";
+      // Toggle fresher experience level
+      nextExp = experienceLevel === "FRESHER" ? "ALL" : "FRESHER";
+      setExperienceLevel(nextExp);
     } else if (type === "ai") {
-      nextSearch = "AI";
+      // Find AI/ML category or toggle AI keyword
+      const aiCat = categories.find((c) => c.slug.includes("ai") || c.slug.includes("ml"));
+      if (aiCat) {
+        nextCat = category === aiCat.slug ? "" : aiCat.slug;
+        setCategory(nextCat);
+      } else {
+        const isAiSearch = search.trim().toLowerCase() === "ai" || search.trim().toLowerCase() === "ai/ml";
+        nextSearch = isAiSearch ? "" : "AI";
+        setSearch(nextSearch);
+      }
     }
-
-    setSearch(nextSearch);
-    setLocation(nextLocation);
-    setExperienceLevel(nextExp);
-    setCategory(nextCat);
 
     onSearch({
       search: nextSearch.trim() || undefined,
       location: nextLocation.trim() || undefined,
       experienceLevel: nextExp && nextExp !== "ALL" ? nextExp : undefined,
       category: nextCat || undefined,
+      workMode: nextWorkMode && nextWorkMode !== "ALL" ? nextWorkMode : undefined,
+      employmentType: nextEmpType && nextEmpType !== "ALL" ? nextEmpType : undefined,
+      hasReferral: nextRef ? true : undefined,
     });
   };
 
   const hasActiveFilters = Boolean(
     search.trim() ||
-    location.trim() ||
-    (experienceLevel && experienceLevel !== "ALL") ||
-    category
+      location.trim() ||
+      (experienceLevel && experienceLevel !== "ALL") ||
+      category ||
+      (workMode && workMode !== "ALL") ||
+      (employmentType && employmentType !== "ALL") ||
+      hasReferral
   );
+
+  const isAiActive =
+    (category && (category.includes("ai") || category.includes("ml"))) ||
+    search.trim().toLowerCase() === "ai" ||
+    search.trim().toLowerCase() === "ai/ml";
 
   return (
     <div className="w-full max-w-5xl mx-auto space-y-3">
@@ -169,7 +228,7 @@ export function JobSearchBar({
               type="text"
               value={location}
               onChange={(e) => setLocation(e.target.value)}
-              placeholder="Location (e.g. Remote, Bengaluru)..."
+              placeholder="Location (e.g. Bengaluru, Remote)..."
               className="w-full bg-transparent text-white placeholder-slate-400 text-xs sm:text-sm font-medium focus:outline-none"
             />
             {location && (
@@ -245,11 +304,14 @@ export function JobSearchBar({
               <span className="text-slate-300 font-medium">Filter active</span>
               {search && <span className="text-slate-500 hidden sm:inline">&ldquo;{search}&rdquo;</span>}
               {location && <span className="text-slate-500 hidden sm:inline">in {location}</span>}
+              {hasReferral && <span className="text-amber-400 font-semibold">• Referral Only</span>}
+              {workMode === "REMOTE" && <span className="text-emerald-400 font-semibold">• Remote</span>}
+              {employmentType === "INTERNSHIP" && <span className="text-indigo-400 font-semibold">• Internship</span>}
             </span>
             <button
               type="button"
               onClick={handleClear}
-              className="text-indigo-400 hover:text-indigo-300 font-semibold flex items-center gap-1.5 transition-colors py-0.5 px-2 rounded-lg hover:bg-indigo-500/10"
+              className="text-indigo-400 hover:text-indigo-300 font-semibold flex items-center gap-1.5 transition-colors py-0.5 px-2 rounded-lg hover:bg-indigo-500/10 cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
               <span>Clear filters</span>
@@ -258,7 +320,7 @@ export function JobSearchBar({
         )}
       </form>
 
-      {/* Modern Quick-Discovery Filter Chips */}
+      {/* Modern Quick-Discovery Filter Chips with Toggle & Active State */}
       <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 px-1">
         <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider flex items-center gap-1 mr-1">
           <Filter className="w-3 h-3 text-indigo-400" />
@@ -268,41 +330,66 @@ export function JobSearchBar({
         <button
           type="button"
           onClick={() => handleQuickFilter("referral")}
-          className="px-3 py-1 rounded-full text-xs font-semibold bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 shadow-sm flex items-center gap-1.5 transition-all hover:scale-[1.02]"
+          className={`px-3 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all hover:scale-[1.02] cursor-pointer ${
+            hasReferral
+              ? "bg-amber-400 text-slate-950 font-bold border border-amber-300 ring-2 ring-amber-400/50 shadow-md shadow-amber-500/30"
+              : "bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 shadow-sm"
+          }`}
         >
           <span>✨ 100% Free Referrals</span>
+          {hasReferral && <span className="text-[10px] ml-0.5">✓</span>}
         </button>
 
         <button
           type="button"
           onClick={() => handleQuickFilter("remote")}
-          className="px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 shadow-sm flex items-center gap-1.5 transition-all hover:scale-[1.02]"
+          className={`px-3 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all hover:scale-[1.02] cursor-pointer ${
+            workMode === "REMOTE"
+              ? "bg-emerald-400 text-slate-950 font-bold border border-emerald-300 ring-2 ring-emerald-400/50 shadow-md shadow-emerald-500/30"
+              : "bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 shadow-sm"
+          }`}
         >
           <span>🌐 Remote Roles</span>
+          {workMode === "REMOTE" && <span className="text-[10px] ml-0.5">✓</span>}
         </button>
 
         <button
           type="button"
           onClick={() => handleQuickFilter("internship")}
-          className="px-3 py-1 rounded-full text-xs font-semibold bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 shadow-sm flex items-center gap-1.5 transition-all hover:scale-[1.02]"
+          className={`px-3 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all hover:scale-[1.02] cursor-pointer ${
+            employmentType === "INTERNSHIP"
+              ? "bg-indigo-500 text-white font-bold border border-indigo-400 ring-2 ring-indigo-400/50 shadow-md shadow-indigo-500/30"
+              : "bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 shadow-sm"
+          }`}
         >
           <span>⚡ SDE Internships</span>
+          {employmentType === "INTERNSHIP" && <span className="text-[10px] ml-0.5">✓</span>}
         </button>
 
         <button
           type="button"
           onClick={() => handleQuickFilter("fresher")}
-          className="px-3 py-1 rounded-full text-xs font-semibold bg-purple-500/10 hover:bg-purple-500/20 text-purple-300 border border-purple-500/30 shadow-sm flex items-center gap-1.5 transition-all hover:scale-[1.02]"
+          className={`px-3 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all hover:scale-[1.02] cursor-pointer ${
+            experienceLevel === "FRESHER"
+              ? "bg-purple-500 text-white font-bold border border-purple-400 ring-2 ring-purple-400/50 shadow-md shadow-purple-500/30"
+              : "bg-purple-500/10 hover:bg-purple-500/20 text-purple-300 border border-purple-500/30 shadow-sm"
+          }`}
         >
           <span>🎓 Fresher (2025/2026)</span>
+          {experienceLevel === "FRESHER" && <span className="text-[10px] ml-0.5">✓</span>}
         </button>
 
         <button
           type="button"
           onClick={() => handleQuickFilter("ai")}
-          className="px-3 py-1 rounded-full text-xs font-semibold bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 shadow-sm flex items-center gap-1.5 transition-all hover:scale-[1.02]"
+          className={`px-3 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all hover:scale-[1.02] cursor-pointer ${
+            isAiActive
+              ? "bg-cyan-400 text-slate-950 font-bold border border-cyan-300 ring-2 ring-cyan-400/50 shadow-md shadow-cyan-500/30"
+              : "bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 shadow-sm"
+          }`}
         >
           <span>🤖 AI & ML</span>
+          {isAiActive && <span className="text-[10px] ml-0.5">✓</span>}
         </button>
       </div>
     </div>

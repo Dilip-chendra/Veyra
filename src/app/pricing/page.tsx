@@ -7,14 +7,16 @@ import { OneTimeInterviewCards } from "@/components/checkout/OneTimeInterviewCar
 import { JsonLd } from "@/components/seo/JsonLd";
 
 export const metadata: Metadata = {
-  title: "Pricing Plans — Free Calibration & Subscriptions",
+  title: {
+    absolute: "Veyrai Pricing — Free AI Mock Interview & Plans",
+  },
   description:
     "Veyrai pricing: start with 1 free lifetime full-length AI mock interview, or select an affordable subscription or credit pack for interview practice.",
   alternates: {
     canonical: "https://veyrai.world/pricing",
   },
   openGraph: {
-    title: "Pricing Plans — Free Calibration & Subscriptions",
+    title: "Veyrai Pricing — Free AI Mock Interview & Plans",
     description:
       "Veyrai pricing: start with 1 free lifetime full-length AI mock interview, or select an affordable subscription or credit pack for interview practice.",
     url: "https://veyrai.world/pricing",

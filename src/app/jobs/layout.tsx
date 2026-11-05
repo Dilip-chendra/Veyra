@@ -1,10 +1,7 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: {
-    template: "%s | Veyrai Jobs",
-    default: "Jobs & Internships in Tech | Veyrai",
-  },
+  title: "Veyrai Jobs — Tech Internships & Openings",
   description:
     "Explore verified tech jobs, internships, and fresher engineering openings at top companies. Search with zero login required and prepare with voice AI.",
   robots: {

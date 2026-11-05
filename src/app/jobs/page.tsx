@@ -8,14 +8,16 @@ import { JobsPortalClient } from "./JobsPortalClient";
 export const revalidate = 60; // ISR cache revalidation every minute
 
 export const metadata: Metadata = {
-  title: "Veyrai Jobs — Tech Internships & Fresher Openings",
+  title: {
+    absolute: "Veyrai Jobs — Tech Internships & Openings",
+  },
   description:
     "Explore verified tech jobs, internships, and fresher engineering openings at top companies. Search with zero login required and prepare with voice AI.",
   alternates: {
     canonical: "https://veyrai.world/jobs",
   },
   openGraph: {
-    title: "Veyrai Jobs — Tech Internships & Fresher Openings",
+    title: "Veyrai Jobs — Tech Internships & Openings",
     description:
       "Explore verified tech jobs, internships, and fresher engineering openings at top companies. Search with zero login required and prepare with voice AI.",
     url: "https://veyrai.world/jobs",
@@ -32,7 +34,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "Veyrai Jobs — Tech Internships & Fresher Openings",
+    title: "Veyrai Jobs — Tech Internships & Openings",
     description:
       "Explore verified tech jobs, internships, and fresher engineering openings at top companies. Search with zero login required and prepare with voice AI.",
     images: ["https://veyrai.world/veyrai-og-2026.png"],

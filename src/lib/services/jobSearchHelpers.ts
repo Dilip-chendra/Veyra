@@ -153,8 +153,8 @@ export function buildSearchCondition(searchRaw: string): {
     phrases.push("software development engineer", "software engineer", "sde");
   }
 
-  const matchFieldsForTerm = (term: string): Prisma.JobWhereInput => ({
-    OR: [
+  const matchFieldsForTerm = (term: string): Prisma.JobWhereInput => {
+    const fields: Prisma.JobWhereInput[] = [
       { title: { contains: term, mode: INSENSITIVE } },
       { aboutRole: { contains: term, mode: INSENSITIVE } },
       { aboutCompany: { contains: term, mode: INSENSITIVE } },
@@ -165,8 +165,24 @@ export function buildSearchCondition(searchRaw: string): {
       { preferredQualifications: { contains: term, mode: INSENSITIVE } },
       { company: { name: { contains: term, mode: INSENSITIVE } } },
       { category: { name: { contains: term, mode: INSENSITIVE } } },
-    ],
-  });
+    ];
+
+    // Semantic query handling: match boolean and enum attributes when keywords are typed
+    if (term === "referral" || term === "referrals" || term === "refer") {
+      fields.push({ hasReferral: true });
+    }
+    if (term === "remote") {
+      fields.push({ workMode: "REMOTE" });
+    }
+    if (term === "intern" || term === "internship" || term === "internships") {
+      fields.push({ employmentType: "INTERNSHIP" });
+    }
+    if (term === "fresher" || term === "freshers") {
+      fields.push({ experienceLevel: "FRESHER" });
+    }
+
+    return { OR: fields };
+  };
 
   const phraseConditions = phrases.map((p) => matchFieldsForTerm(p));
   const allTokensCondition: Prisma.JobWhereInput = {
@@ -307,15 +323,10 @@ export function buildExperienceCondition(expLevel: NormalizedJobFilters["experie
         OR: [
           { experienceLevel: "FRESHER" },
           { experienceLevel: "ZERO_TO_ONE" },
+          { employmentType: "INTERNSHIP" },
           { experienceRequirement: { contains: "fresher", mode: INSENSITIVE } },
           { experienceRequirement: { contains: "graduate", mode: INSENSITIVE } },
           { experienceRequirement: { contains: "intern", mode: INSENSITIVE } },
-        ],
-        NOT: [
-          { experienceLevel: "ZERO_TO_FIVE" },
-          { experienceLevel: "ONE_TO_THREE" },
-          { experienceLevel: "THREE_TO_FIVE" },
-          { experienceLevel: "FIVE_PLUS" },
         ],
       };
 

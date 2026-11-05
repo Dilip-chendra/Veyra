@@ -82,6 +82,10 @@ export function JobsPortalClient({
   });
 
   const swrCache = React.useRef<Record<string, any>>({});
+  const totalBaseCountRef = React.useRef(initialData?.total || 0);
+  if (typeof data?.total === "number" && data.total > totalBaseCountRef.current) {
+    totalBaseCountRef.current = data.total;
+  }
   const [isDegraded, setIsDegraded] = useState(Boolean(initialData?.initialFetchFailed));
   const [fetchError, setFetchError] = useState<string | null>(null);
 
@@ -378,6 +382,9 @@ export function JobsPortalClient({
           initialLocation={filters.location}
           initialExperience={filters.experienceLevel}
           initialCategory={filters.category}
+          initialWorkMode={filters.workMode}
+          initialEmploymentType={filters.employmentType}
+          initialHasReferral={filters.hasReferral}
           categories={safeData.categories}
           isSearching={isLoading}
           onSearch={(newSearch) => updateFilters({ ...newSearch, page: 1 })}
@@ -402,7 +409,11 @@ export function JobsPortalClient({
             href="/jobs"
             onClick={(e) => {
               e.preventDefault();
-              updateFilters({ category: undefined, page: 1 });
+              if (filters.category) {
+                updateFilters({ category: undefined, page: 1 });
+              } else if (activeFilterChips.length > 0) {
+                handleResetAll();
+              }
             }}
             className={`px-3.5 py-2 rounded-xl text-xs font-semibold shrink-0 transition-all ${
               !filters.category
@@ -410,7 +421,7 @@ export function JobsPortalClient({
                 : "bg-[#090b14] border border-white/10 text-slate-400 hover:text-white hover:border-white/20"
             }`}
           >
-            All Openings ({safeData.total})
+            All Openings ({!filters.category && activeFilterChips.length === 0 ? safeData.total : (totalBaseCountRef.current || safeData.total)})
           </Link>
 
           {safeData.categories.map((c) => (
