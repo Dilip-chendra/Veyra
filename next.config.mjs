@@ -10,13 +10,20 @@ const nextConfig = {
   },
   outputFileTracingExcludes: {
     "*": [
-      "node_modules/@swc/core-win32-x64-msvc",
-      "node_modules/@esbuild",
-      "node_modules/webpack",
+      "node_modules/@swc/**",
+      "node_modules/@esbuild/**",
+      "node_modules/webpack/**",
+      "node_modules/terser/**",
+      "node_modules/typescript/**",
+      "node_modules/prettier/**",
+      "node_modules/eslint/**",
+      "node_modules/@next/swc*/**",
       "tests/**",
       "docs/**",
       "assets/**",
       "scripts/**",
+      "Logos/**",
+      "SEO/**",
     ],
   },
   images: {
