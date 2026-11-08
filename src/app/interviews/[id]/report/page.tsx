@@ -140,17 +140,24 @@ export default function InterviewReportPage() {
     doc.setFont("helvetica", "normal");
     doc.setFontSize(10);
     doc.text(`Date: ${new Date().toLocaleDateString()} | Duration: ${interview.durationMinutes} minutes`, 14, 28);
-    doc.text(`Evaluation Methodology: Multi-dimensional transcript evidence extraction`, 14, 34);
+    doc.text(`Evaluation Methodology: Multi-dimensional transcript evidence extraction (v3.0)`, 14, 34);
+
+    const rubricScores = report.rubricScores;
+    const scoreText = rubricScores?.overallScore !== null && rubricScores?.overallScore !== undefined
+      ? `Composite Rubric Score: ${rubricScores.overallScore}/100`
+      : `Composite Rubric Score: Not Available (Insufficient Evidence)`;
+    doc.setFont("helvetica", "bold");
+    doc.text(scoreText, 14, 40);
 
     doc.setFont("helvetica", "bold");
     doc.setFontSize(12);
-    doc.text("Executive Summary:", 14, 46);
+    doc.text("Executive Summary:", 14, 48);
     doc.setFont("helvetica", "normal");
     doc.setFontSize(9);
     const splitSummary = doc.splitTextToSize(report.overallSummary, 180);
-    doc.text(splitSummary, 14, 52);
+    doc.text(splitSummary, 14, 54);
 
-    let y = 75;
+    let y = 78;
     doc.setFont("helvetica", "bold");
     doc.setFontSize(12);
     doc.text("Technical Evidence Demonstrations (Verbatim Quotes):", 14, y);
@@ -234,19 +241,80 @@ export default function InterviewReportPage() {
     } catch {}
   }
 
+  const rubricScores = report.rubricScores || prob.rubricScores || null;
+  const evidenceSufficiency = report.evidenceSufficiency || comm.evidenceSufficiency || prob.evidenceSufficiency || null;
+  const assessmentStatus = report.assessmentStatus || comm.assessmentStatus || null;
+
+  const isInsufficientEvidence =
+    evidenceSufficiency?.gateStatus === "INSUFFICIENT_EVIDENCE" ||
+    assessmentStatus === "INCOMPLETE_INSUFFICIENT_EVIDENCE" ||
+    rubricScores?.overallScore === null ||
+    report.overallScore === null;
+
+  const isLimitedEvidence =
+    !isInsufficientEvidence &&
+    (evidenceSufficiency?.gateStatus === "LIMITED_EVIDENCE" ||
+      assessmentStatus === "PARTIALLY_COMPLETED_LIMITED_EVIDENCE");
+
+  const rubricDimensions = rubricScores ? [
+    { key: "technicalCorrectness", name: "Technical Correctness & Foundations", data: rubricScores.technicalCorrectness },
+    { key: "problemDecomposition", name: "Problem Decomposition & Structure", data: rubricScores.problemDecomposition },
+    { key: "edgeCaseHandling", name: "Edge-Case & Resilience Handling", data: rubricScores.edgeCaseHandling },
+    { key: "algorithmicEfficiency", name: "Algorithmic & Resource Efficiency", data: rubricScores.algorithmicEfficiency },
+    { key: "architecturalTradeoffs", name: "Architectural & Operational Trade-Offs", data: rubricScores.architecturalTradeoffs },
+    { key: "reliabilityAndSecurity", name: "Reliability & Security Foundations", data: rubricScores.reliabilityAndSecurity },
+    { key: "communicationClarity", name: "Communication Clarity & Pacing", data: rubricScores.communicationClarity },
+  ] : [];
+
   return (
     <div className="flex-1 max-w-5xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-28 pb-16 space-y-8">
       {/* Top Banner */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-xl">
-        <div className="space-y-1.5">
-          <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-emerald-950 border border-emerald-800/80 text-[11px] font-mono text-emerald-300">
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Evidence Verification Complete</span>
+        <div className="space-y-2">
+          {isInsufficientEvidence ? (
+            <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-rose-950/90 border border-rose-800 text-[11px] font-mono text-rose-300">
+              <AlertTriangle className="w-3.5 h-3.5 text-rose-400" />
+              <span>Assessment Incomplete — Insufficient Technical Evidence</span>
+            </div>
+          ) : isLimitedEvidence ? (
+            <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-amber-950/90 border border-amber-800 text-[11px] font-mono text-amber-300">
+              <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
+              <span>Partial Assessment — Limited Technical Evidence</span>
+            </div>
+          ) : (
+            <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-emerald-950 border border-emerald-800/80 text-[11px] font-mono text-emerald-300">
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Evidence Verification Complete</span>
+            </div>
+          )}
+
+          <div className="flex flex-col sm:flex-row sm:items-baseline gap-2">
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
+              {interview?.role} Scorecard
+            </h1>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-            {interview?.role} Scorecard
-          </h1>
-          <p className="text-xs text-slate-400">
+
+          <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
+            <span className="text-xs font-mono px-3 py-1 rounded-xl bg-slate-950 border border-slate-800 text-slate-300 flex items-center gap-1.5">
+              <Award className="w-3.5 h-3.5 text-indigo-400" />
+              <span>Composite Score:</span>
+              {rubricScores?.overallScore !== null && rubricScores?.overallScore !== undefined ? (
+                <strong className="text-emerald-400 font-bold">{rubricScores.overallScore}/100</strong>
+              ) : (
+                <strong className="text-amber-400 font-bold">Not Available (Insufficient Evidence)</strong>
+              )}
+            </span>
+            {evidenceSufficiency?.overallResult && (
+              <span className="text-xs font-mono px-3 py-1 rounded-xl bg-slate-950 border border-slate-800 text-slate-400">
+                Outcome:{" "}
+                <strong className={isInsufficientEvidence ? "text-rose-400 font-bold" : "text-emerald-400 font-bold"}>
+                  {evidenceSufficiency.overallResult}
+                </strong>
+              </span>
+            )}
+          </div>
+
+          <p className="text-xs text-slate-400 pt-1">
             Session ID: <strong className="text-slate-200">{id}</strong> • Mode: <strong className="text-slate-200">{interview?.interviewType}</strong> • Zero Unexplained Scores Policy
           </p>
         </div>
@@ -272,6 +340,89 @@ export default function InterviewReportPage() {
           <strong>Methodology:</strong> {report.methodology}
         </div>
       </div>
+
+      {/* Evidence-Grounded Competency Rubric (v3.0) Grid */}
+      {rubricDimensions.length > 0 && (
+        <div className="p-6 sm:p-8 rounded-3xl bg-slate-900 border border-slate-800 space-y-6 shadow-xl">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <Award className="w-5 h-5 text-indigo-400" />
+                <h2 className="text-base font-bold text-white tracking-tight">
+                  Evidence-Grounded Competency Rubric (v3.0)
+                </h2>
+              </div>
+              <p className="text-xs text-slate-400">
+                Rigorous evaluation across 7 core engineering competencies. Scores require transcript citations; unassessed or skipped areas receive no points.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-mono px-3 py-1 rounded-full bg-indigo-950 border border-indigo-700 text-indigo-300">
+                Rubric v3.0 Evidence Grounded
+              </span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {rubricDimensions.map((dim) => {
+              const d = dim.data;
+              if (!d) return null;
+              const status = d.status || "NOT_ASSESSED";
+              const isAssessed = d.score !== null && d.score !== undefined;
+
+              return (
+                <div
+                  key={dim.key}
+                  className="p-4 rounded-2xl bg-slate-950 border border-slate-800/90 space-y-3 text-xs flex flex-col justify-between"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="font-bold text-slate-200 leading-tight">{dim.name}</span>
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold shrink-0 border ${
+                          status === "DEMONSTRATED"
+                            ? "bg-emerald-950/80 border-emerald-800 text-emerald-300"
+                            : status === "PARTIALLY_DEMONSTRATED"
+                            ? "bg-blue-950/80 border-blue-800 text-blue-300"
+                            : status === "NOT_DEMONSTRATED"
+                            ? "bg-amber-950/80 border-amber-800 text-amber-300"
+                            : status === "INSUFFICIENT_EVIDENCE"
+                            ? "bg-rose-950/80 border-rose-800 text-rose-300"
+                            : "bg-slate-900 border-slate-800 text-slate-400"
+                        }`}
+                      >
+                        {status.replace(/_/g, " ")}
+                      </span>
+                    </div>
+
+                    <div className="flex items-baseline gap-2">
+                      <span className="text-lg font-bold text-white">
+                        {isAssessed ? `${d.score}/100` : "Not Assessed"}
+                      </span>
+                      {!isAssessed && (
+                        <span className="text-[10px] text-slate-500 font-mono">(No valid technical turn)</span>
+                      )}
+                    </div>
+
+                    <p className="text-[11px] text-slate-400 leading-relaxed">
+                      {d.rationale}
+                    </p>
+                  </div>
+
+                  {d.evidenceQuotes && d.evidenceQuotes.length > 0 && (
+                    <div className="pt-2 border-t border-slate-900 space-y-1">
+                      <span className="text-[10px] font-mono text-indigo-400 uppercase font-semibold">Verbatim Evidence:</span>
+                      <div className="text-[10.5px] text-emerald-300/90 font-mono italic bg-emerald-950/30 p-2 rounded-xl border border-emerald-900/40 line-clamp-3">
+                        {d.evidenceQuotes[0]?.quote}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Deep Project Defense & Intelligence Card */}
       {projectEvaluation && (
@@ -407,15 +558,21 @@ export default function InterviewReportPage() {
             <span>Demonstrated Technical Evidence</span>
           </h3>
           <div className="space-y-3">
-            {technicalEvidence.map((item: any, idx: number) => (
-              <div key={idx} className="p-3 rounded-2xl bg-slate-950 border border-slate-800/80 space-y-1.5 text-xs">
-                <div className="font-bold text-slate-200">{item.competency}</div>
-                <div className="text-[11px] text-emerald-300/90 font-mono italic bg-emerald-950/30 p-2 rounded-lg border border-emerald-900/40">
-                  {item.evidenceQuote}
-                </div>
-                <div className="text-[10px] text-slate-500">{item.context}</div>
+            {technicalEvidence.length === 0 ? (
+              <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 text-xs text-slate-400 leading-relaxed">
+                No substantive technical answers or code solutions were submitted during this assessment to record demonstrated evidence.
               </div>
-            ))}
+            ) : (
+              technicalEvidence.map((item: any, idx: number) => (
+                <div key={idx} className="p-3 rounded-2xl bg-slate-950 border border-slate-800/80 space-y-1.5 text-xs">
+                  <div className="font-bold text-slate-200">{item.competency}</div>
+                  <div className="text-[11px] text-emerald-300/90 font-mono italic bg-emerald-950/30 p-2 rounded-lg border border-emerald-900/40">
+                    {item.evidenceQuote}
+                  </div>
+                  <div className="text-[10px] text-slate-500">{item.context}</div>
+                </div>
+              ))
+            )}
           </div>
         </div>
 
@@ -426,13 +583,21 @@ export default function InterviewReportPage() {
             <span>Identified Competency Gaps</span>
           </h3>
           <div className="space-y-3">
-            {gaps.map((item: any, idx: number) => (
-              <div key={idx} className="p-3 rounded-2xl bg-slate-950 border border-slate-800/80 space-y-1.5 text-xs">
-                <div className="font-bold text-slate-200">{item.area}</div>
-                <p className="text-[11px] text-slate-400">{item.reason}</p>
-                <div className="text-[10px] text-amber-400/90 font-medium">Impact: {item.impact}</div>
+            {gaps.length === 0 ? (
+              <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 text-xs text-slate-400 leading-relaxed">
+                {isInsufficientEvidence
+                  ? "No technical answers were provided during this session to calibrate specific technical gaps. Re-take the assessment with full technical responses to identify targeted areas for development."
+                  : "No critical technical gaps identified from demonstrated answers."}
               </div>
-            ))}
+            ) : (
+              gaps.map((item: any, idx: number) => (
+                <div key={idx} className="p-3 rounded-2xl bg-slate-950 border border-slate-800/80 space-y-1.5 text-xs">
+                  <div className="font-bold text-slate-200">{item.area}</div>
+                  <p className="text-[11px] text-slate-400">{item.reason}</p>
+                  <div className="text-[10px] text-amber-400/90 font-medium">Impact: {item.impact}</div>
+                </div>
+              ))
+            )}
           </div>
         </div>
       </div>

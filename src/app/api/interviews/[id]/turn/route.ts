@@ -8,6 +8,7 @@ import { InterviewStrategyEngine } from "@/lib/services/interviewStrategyEngine"
 import { ConversationalResponseGenerator } from "@/lib/services/conversationalResponseGenerator";
 import { BehaviorController } from "@/lib/services/behaviorController";
 import { InterviewStateMachine } from "@/lib/services/interviewStateMachine";
+import { QuestionAnswerMappingService } from "@/lib/services/questionAnswerMappingService";
 import { InterviewTurnResponse } from "@/types";
 
 export const runtime = "nodejs";
@@ -437,6 +438,9 @@ export async function POST(
     if (shouldAdvanceQuestion) {
       // 1. Record candidate answer for the current technical question
       if (lastQuestionObj) {
+        const utteranceCheck = QuestionAnswerMappingService.classifyUtterance(candidateAnswer);
+        const isNonTechnical = !utteranceCheck.isTechnicalEvidence;
+
         await db.interviewAnswer.create({
           data: {
             interviewId: interview.id,
@@ -444,9 +448,12 @@ export async function POST(
             transcriptText: candidateAnswer,
             durationSeconds: elapsedSeconds,
             analysis: JSON.stringify({
-              correctness: understanding.answerCompleteness === "complete" ? "clearly_correct" : "partially_correct",
-              depth: understanding.answerCompleteness,
-              entities: understanding.entities,
+              isTechnicalEvidence: !isNonTechnical,
+              intent: utteranceCheck.interactionIntent || understanding.intent,
+              classification: utteranceCheck.classification,
+              correctness: isNonTechnical ? "not_applicable" : (understanding.answerCompleteness === "complete" ? "clearly_correct" : "partially_correct"),
+              depth: isNonTechnical ? "none" : understanding.answerCompleteness,
+              entities: isNonTechnical ? [] : understanding.entities,
               meaning: understanding.meaning,
               confidence: understanding.confidence,
             }),

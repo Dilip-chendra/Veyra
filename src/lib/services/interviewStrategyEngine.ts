@@ -120,6 +120,15 @@ export class InterviewStrategyEngine {
           behaviorMode: "LISTENING",
         };
 
+      case "mode_change_request":
+        return {
+          action: "MOVE_TO_NEXT_TOPIC",
+          directive: "Acknowledge the candidate's request to switch modes immediately ('Absolutely, let's jump straight to the code.'). Transition to the requested environment and present an appropriate live challenge. Do NOT award technical credit for the introductory question.",
+          targetFocus: understanding.targetMode || "coding",
+          shouldAdvanceStage: true,
+          behaviorMode: "QUESTIONING",
+        };
+
       case "skip_request":
         return {
           action: "MOVE_TO_NEXT_TOPIC",

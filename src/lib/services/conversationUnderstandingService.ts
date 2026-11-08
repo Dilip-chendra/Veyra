@@ -14,6 +14,7 @@ export type ConversationalIntent =
   | "off_topic"
   | "question_back"
   | "skip_request"
+  | "mode_change_request"
   | "end_request"
   | "unknown";
 
@@ -27,6 +28,7 @@ export interface UnderstandingResult {
   shouldAskFollowUp: boolean;
   shouldRepeatQuestion: boolean;
   candidateQuery?: string | null;
+  targetMode?: "coding" | "whiteboard" | "screen" | "avatar";
 }
 
 export interface UnderstandingInput {
@@ -81,12 +83,13 @@ INTENT DEFINITIONS:
 - "knowledge_gap": Stating lack of knowledge, unfamiliarity, or no prior experience with a technology or concept ("I don't know how chunking works", "I haven't worked with embeddings", "Not familiar with Redis", "I don't know the answer").
 - "thinking": Candidate asking for a brief moment to ponder or calculate ("Let me think for a second", "Give me a moment", "Hmm, let me work through this").
 - "skip_request": Explicit request to bypass or skip the current topic/question ("Can we skip this?", "Let's skip", "Pass on this").
+- "mode_change_request": Request to change interaction mode (e.g. "Can we switch to live coding?", "Let's do coding round", "Can we do whiteboard?").
 - "end_request": Explicitly wishing to conclude or end the interview.
 - "answer": An actual attempt to address the question (can be partial, complete, or superficial).
 
 OUTPUT STRICT JSON ONLY:
 {
-  "intent": "answer" | "clarification" | "repeat_request" | "meta_question" | "greeting" | "correction" | "disagreement" | "knowledge_gap" | "thinking" | "off_topic" | "question_back" | "skip_request" | "end_request" | "unknown",
+  "intent": "answer" | "clarification" | "repeat_request" | "meta_question" | "greeting" | "correction" | "disagreement" | "knowledge_gap" | "thinking" | "off_topic" | "question_back" | "skip_request" | "mode_change_request" | "end_request" | "unknown",
   "meaning": "1-sentence summary of what the candidate expressed",
   "answerCompleteness": "none" | "partial" | "complete",
   "confidence": 0.0 to 1.0,
@@ -96,6 +99,30 @@ OUTPUT STRICT JSON ONLY:
   "shouldRepeatQuestion": true | false,
   "candidateQuery": "The exact question asked by candidate if any, otherwise null"
 }`;
+
+    // Fast deterministic check for non-technical interaction intents
+    const lower = transcript.toLowerCase();
+    if (
+      /\b(can (we|i)|let'?s|could we|i want to|please|switch to|jump to|go to|move to)\s+(the\s+)?(live\s+)?(coding|code|system design|whiteboard|screen|editor)\b/i.test(lower) ||
+      /\b(switch|change|start)\s+(the\s+)?(mode|round)\s+to\s+(coding|code|whiteboard|system design)\b/i.test(lower) ||
+      /\bcan we (code|write code|do live coding|do a coding problem)\b/i.test(lower)
+    ) {
+      let targetMode: "coding" | "whiteboard" | "screen" | "avatar" = "coding";
+      if (lower.includes("whiteboard") || lower.includes("system design")) targetMode = "whiteboard";
+      else if (lower.includes("screen")) targetMode = "screen";
+
+      return {
+        intent: "mode_change_request",
+        meaning: "Candidate requested to switch interview mode",
+        answerCompleteness: "none",
+        confidence: 0.98,
+        entities: [],
+        shouldAdvanceInterview: false,
+        shouldAskFollowUp: false,
+        shouldRepeatQuestion: false,
+        targetMode,
+      };
+    }
 
     try {
       const res = await AIProviderRouter.executeChat({

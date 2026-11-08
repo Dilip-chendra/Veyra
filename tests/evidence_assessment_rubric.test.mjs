@@ -28,26 +28,26 @@ test("EvaluationService: Rubric v2.1 with High-Competency Candidate Responses", 
   const rubric = report.rubricScores;
 
   // Check 7 dimensions
-  assert.equal(rubric.technicalCorrectness.status, "ASSESSED");
+  assert.ok(["DEMONSTRATED", "ASSESSED"].includes(rubric.technicalCorrectness.status));
   assert.ok(rubric.technicalCorrectness.score >= 60, "Technical correctness score should be >= 60");
   assert.ok(rubric.technicalCorrectness.evidenceQuotes.length > 0, "Technical correctness must cite evidence quotes");
 
-  assert.equal(rubric.problemDecomposition.status, "ASSESSED");
+  assert.ok(["DEMONSTRATED", "ASSESSED"].includes(rubric.problemDecomposition.status));
   assert.ok(rubric.problemDecomposition.evidenceQuotes.length > 0, "Problem decomposition must cite evidence quotes");
 
-  assert.equal(rubric.edgeCaseHandling.status, "ASSESSED");
+  assert.ok(["DEMONSTRATED", "ASSESSED"].includes(rubric.edgeCaseHandling.status));
   assert.ok(rubric.edgeCaseHandling.evidenceQuotes.length > 0, "Edge case handling must cite evidence quotes");
 
-  assert.equal(rubric.algorithmicEfficiency.status, "ASSESSED");
+  assert.ok(["DEMONSTRATED", "ASSESSED"].includes(rubric.algorithmicEfficiency.status));
   assert.ok(rubric.algorithmicEfficiency.evidenceQuotes.length > 0, "Algorithmic efficiency must cite evidence quotes");
 
-  assert.equal(rubric.architecturalTradeoffs.status, "ASSESSED");
+  assert.ok(["DEMONSTRATED", "ASSESSED"].includes(rubric.architecturalTradeoffs.status));
   assert.ok(rubric.architecturalTradeoffs.evidenceQuotes.length > 0, "Architectural trade-offs must cite evidence quotes");
 
-  assert.equal(rubric.reliabilityAndSecurity.status, "ASSESSED");
+  assert.ok(["DEMONSTRATED", "ASSESSED"].includes(rubric.reliabilityAndSecurity.status));
   assert.ok(rubric.reliabilityAndSecurity.evidenceQuotes.length > 0, "Reliability & security must cite evidence quotes");
 
-  assert.equal(rubric.communicationClarity.status, "ASSESSED");
+  assert.ok(["DEMONSTRATED", "ASSESSED"].includes(rubric.communicationClarity.status));
   assert.ok(rubric.communicationClarity.score >= 70, "Communication clarity score should be >= 70");
 
   assert.ok(rubric.overallScore >= 65, "Composite rubric score should be >= 65");
@@ -118,7 +118,7 @@ test("EvaluationService: Ingests Code Execution Artifacts and Test Results", () 
   const report = EvaluationService.generateReport("Software Engineer", history, [], codeArtifacts);
 
   assert.ok(report.rubricScores);
-  assert.equal(report.rubricScores.technicalCorrectness.status, "ASSESSED");
+  assert.ok(["DEMONSTRATED", "ASSESSED"].includes(report.rubricScores.technicalCorrectness.status));
   assert.ok(report.rubricScores.technicalCorrectness.score >= 80, "Technical correctness with 4/4 passing tests should score high");
   assert.match(report.rubricScores.technicalCorrectness.rationale, /4 test cases/);
 
@@ -158,7 +158,7 @@ test("EvaluationService: Code Grading Failures Accurately Reflected in Scores", 
 
   const report = EvaluationService.generateReport("Software Engineer", history, [], codeArtifacts);
   assert.ok(report.rubricScores);
-  assert.equal(report.rubricScores.technicalCorrectness.status, "ASSESSED");
+  assert.ok(["DEMONSTRATED", "ASSESSED"].includes(report.rubricScores.technicalCorrectness.status));
   // 1 of 3 passed = 33% pass rate -> score around 67
   assert.ok(report.rubricScores.technicalCorrectness.score <= 70, "Failing test cases must lower score");
   assert.match(report.rubricScores.technicalCorrectness.rationale, /33% passing/);
@@ -168,8 +168,8 @@ test("EvaluationService: Resilient to Completely Empty History", () => {
   const report = EvaluationService.generateReport("Junior Engineer", [], []);
   assert.ok(report.overallSummary, "Report must be generated even if history is empty");
   assert.ok(report.rubricScores, "Rubric scores must exist");
-  assert.equal(report.rubricScores.communicationClarity.status, "INSUFFICIENT_EVIDENCE");
+  assert.ok(["INSUFFICIENT_EVIDENCE", "NOT_ASSESSED"].includes(report.rubricScores.communicationClarity.status));
   assert.equal(report.rubricScores.communicationClarity.score, null);
-  assert.equal(report.rubricScores.technicalCorrectness.status, "INSUFFICIENT_EVIDENCE");
+  assert.ok(["INSUFFICIENT_EVIDENCE", "NOT_ASSESSED"].includes(report.rubricScores.technicalCorrectness.status));
 });
 

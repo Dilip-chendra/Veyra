@@ -47,6 +47,9 @@ export async function GET(
 
     let projectEvaluation = null;
     let integrityAudit = null;
+    let rubricScores = null;
+    let evidenceSufficiency = null;
+    let assessmentStatus = null;
 
     if (interview.report) {
       try {
@@ -55,8 +58,16 @@ export async function GET(
       } catch {}
 
       try {
+        const prob = JSON.parse(interview.report.problemSolvingObservations || "{}");
+        if (prob.rubricScores) rubricScores = prob.rubricScores;
+        if (prob.evidenceSufficiency) evidenceSufficiency = prob.evidenceSufficiency;
+      } catch {}
+
+      try {
         const comm = JSON.parse(interview.report.communicationObservations || "{}");
         if (comm.integrityAudit) integrityAudit = comm.integrityAudit;
+        if (comm.evidenceSufficiency && !evidenceSufficiency) evidenceSufficiency = comm.evidenceSufficiency;
+        if (comm.assessmentStatus) assessmentStatus = comm.assessmentStatus;
       } catch {}
     }
 
@@ -78,6 +89,9 @@ export async function GET(
             ...interview.report,
             projectEvaluation,
             integrityAudit,
+            rubricScores,
+            evidenceSufficiency,
+            assessmentStatus,
           }
         : null,
       trainingPlan: interview.trainingPlans[0] || null,

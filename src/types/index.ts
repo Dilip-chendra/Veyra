@@ -247,6 +247,7 @@ export interface IntegritySummary {
   concurrentSessions?: number;
   codeSimilarityScore?: number;
   adherenceScore: number;
+  visionProctoringState?: "ACTIVE" | "NOT_COLLECTED" | "DISABLED" | "UNSUPPORTED";
   events: IntegrityAuditEvent[];
   overallFlag: "NORMAL" | "NOTED_ANOMALIES" | "MANUAL_REVIEW_RECOMMENDED";
   riskTier?: IntegrityRiskTier;
@@ -410,10 +411,21 @@ export interface QuestionBreakdownItem {
   turnPacingSeconds: number;
 }
 
+export type CompetencyEvidenceStatus =
+  | "DEMONSTRATED"
+  | "PARTIALLY_DEMONSTRATED"
+  | "NOT_DEMONSTRATED"
+  | "NOT_ASSESSED"
+  | "SKIPPED"
+  | "CAPTURE_FAILED"
+  | "UNVERIFIABLE"
+  | "ASSESSED"
+  | "INSUFFICIENT_EVIDENCE";
+
 export interface RubricDimensionResult {
   dimension: string;
-  score: number | null; // 0-100, or null if INSUFFICIENT_EVIDENCE
-  status: "ASSESSED" | "INSUFFICIENT_EVIDENCE";
+  score: number | null; // 0-100, or null if INSUFFICIENT_EVIDENCE or unassessed
+  status: CompetencyEvidenceStatus;
   evidenceQuotes: { quote: string; timestampSeconds: number }[];
   rationale: string;
 }
@@ -426,12 +438,20 @@ export interface RubricScoresV2 {
   architecturalTradeoffs: RubricDimensionResult;
   reliabilityAndSecurity: RubricDimensionResult;
   communicationClarity: RubricDimensionResult;
-  overallScore: number;
+  overallScore: number | null;
 }
 
 export interface InterviewReportData {
+  overallScore?: number | null;
   overallSummary: string;
   confidenceScore: number;
+  assessmentStatus?:
+    | "COMPLETED_SUFFICIENT_EVIDENCE"
+    | "PARTIALLY_COMPLETED_LIMITED_EVIDENCE"
+    | "INCOMPLETE_INSUFFICIENT_EVIDENCE"
+    | "EVALUATION_FAILED";
+  evidenceSufficiency?: any;
+  rubricVersion?: string;
   technicalEvidence: {
     competency: string;
     evidenceQuote: string;

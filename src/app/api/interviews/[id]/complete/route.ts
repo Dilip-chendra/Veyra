@@ -149,10 +149,15 @@ export async function POST(
         communicationObservations: JSON.stringify({
           ...reportData.communication,
           integrityAudit: reportData.integrityAudit,
+          evidenceSufficiency: reportData.evidenceSufficiency,
+          assessmentStatus: reportData.assessmentStatus,
+          rubricVersion: reportData.rubricVersion,
         }),
         problemSolvingObservations: JSON.stringify({
           ...reportData.problemSolving,
           rubricScores: reportData.rubricScores,
+          evidenceSufficiency: reportData.evidenceSufficiency,
+          assessmentStatus: reportData.assessmentStatus,
         }),
         projectDepthObservations: JSON.stringify({
           ...reportData.projectDepth,
@@ -172,10 +177,15 @@ export async function POST(
         communicationObservations: JSON.stringify({
           ...reportData.communication,
           integrityAudit: reportData.integrityAudit,
+          evidenceSufficiency: reportData.evidenceSufficiency,
+          assessmentStatus: reportData.assessmentStatus,
+          rubricVersion: reportData.rubricVersion,
         }),
         problemSolvingObservations: JSON.stringify({
           ...reportData.problemSolving,
           rubricScores: reportData.rubricScores,
+          evidenceSufficiency: reportData.evidenceSufficiency,
+          assessmentStatus: reportData.assessmentStatus,
         }),
         projectDepthObservations: JSON.stringify({
           ...reportData.projectDepth,
