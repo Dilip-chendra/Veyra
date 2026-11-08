@@ -43,15 +43,8 @@ export async function POST(req: NextRequest) {
       const rawBuffer = Buffer.from(buffer);
 
       if (filename.toLowerCase().endsWith(".pdf")) {
-        // Extract text streams from PDF buffer
-        const rawStr = rawBuffer.toString("latin1");
-        const textMatches = rawStr.match(/\(([^\)]{2,})\)/g);
-        if (textMatches && textMatches.length > 5) {
-          rawText = textMatches.map(m => m.slice(1, -1)).join(" ");
-        } else {
-          // Fallback to printable ASCII characters
-          rawText = rawStr.replace(/[^\x20-\x7E\n\r\t]/g, " ").replace(/\s+/g, " ");
-        }
+        // Deterministic PDF text stream extraction using zlib
+        rawText = ResumeService.extractTextFromPdfBuffer(rawBuffer);
       } else {
         rawText = rawBuffer.toString("utf-8");
       }
@@ -90,11 +83,40 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    // Persist extracted projects to database for selection & defense
+    const savedProjects = [];
+    for (const proj of parsed.projects) {
+      try {
+        const existing = await db.project.findFirst({
+          where: { userId: session.userId, name: proj.name },
+        });
+        if (existing) {
+          savedProjects.push(existing);
+        } else {
+          const p = await db.project.create({
+            data: {
+              userId: session.userId,
+              name: proj.name,
+              description: proj.description.slice(0, 1000),
+              repoUrl: proj.githubUrl || "",
+              architectureSummary: proj.architecture || proj.description.slice(0, 500),
+              techStack: JSON.stringify(proj.technologies || []),
+              claims: JSON.stringify(proj),
+            },
+          });
+          savedProjects.push(p);
+        }
+      } catch (err: any) {
+        console.warn("[ResumeUpload] Failed to persist extracted project:", err.message);
+      }
+    }
+
     return NextResponse.json({
       success: true,
       resumeId: resume.id,
       filename: resume.filename,
       parsed,
+      savedProjects,
     });
   } catch (err: any) {
     return NextResponse.json({ error: err.message || "Failed to process resume" }, { status: 500 });

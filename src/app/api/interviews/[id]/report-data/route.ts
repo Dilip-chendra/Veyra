@@ -31,6 +31,7 @@ export async function GET(
       where: { id },
       include: {
         report: true,
+        project: true,
         trainingPlans: { include: { exercises: true } },
       },
     });
@@ -44,10 +45,43 @@ export async function GET(
       return NextResponse.json({ error: "Forbidden: You cannot access another candidate's report" }, { status: 403 });
     }
 
+    let projectEvaluation = null;
+    let integrityAudit = null;
+
+    if (interview.report) {
+      try {
+        const depth = JSON.parse(interview.report.projectDepthObservations || "{}");
+        if (depth.projectEvaluation) projectEvaluation = depth.projectEvaluation;
+      } catch {}
+
+      try {
+        const comm = JSON.parse(interview.report.communicationObservations || "{}");
+        if (comm.integrityAudit) integrityAudit = comm.integrityAudit;
+      } catch {}
+    }
+
+    if (!integrityAudit) {
+      try {
+        if ((interview as any).integritySummary) {
+          integrityAudit = JSON.parse((interview as any).integritySummary);
+        } else if (interview.blueprint) {
+          const bp = JSON.parse(interview.blueprint);
+          if (bp.integritySummary) integrityAudit = bp.integritySummary;
+        }
+      } catch {}
+    }
+
     return NextResponse.json({
       interview,
-      report: interview.report,
+      report: interview.report
+        ? {
+            ...interview.report,
+            projectEvaluation,
+            integrityAudit,
+          }
+        : null,
       trainingPlan: interview.trainingPlans[0] || null,
+      viewerRole: session.role,
     });
   } catch (err: any) {
     return NextResponse.json({ error: err.message || "Failed to fetch report data" }, { status: 500 });

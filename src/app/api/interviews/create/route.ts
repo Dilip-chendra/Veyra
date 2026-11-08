@@ -50,15 +50,18 @@ export async function POST(req: NextRequest) {
       jobDescriptionId,
       resumeId,
       projectId,
+      selectedProjectId,
+      secureAssessmentMode,
+      proctoringConsent,
       pastedResumeText,
       manualProjectDescription,
       manualProjectName,
       githubUsername,
     } = await req.json();
 
-    // 0. Auto-resolve latest candidate resources or auto-ingest raw inputs
+    // 0. Auto-resolve candidate resources
     let resolvedResumeId = resumeId || null;
-    let resolvedProjectId = projectId || null;
+    let resolvedProjectId = selectedProjectId || projectId || null;
     let resolvedJobDescriptionId = jobDescriptionId || null;
 
     // Auto-ingest pasted resume text if provided and no resumeId attached
@@ -263,6 +266,8 @@ export async function POST(req: NextRequest) {
     (blueprint as any).interviewerTitle = resolvedTitle;
     (blueprint as any).candidateMemory = candidateMemory;
     (blueprint as any).gapAnalysis = gapAnalysis;
+    (blueprint as any).secureAssessmentMode = Boolean(secureAssessmentMode);
+    (blueprint as any).proctoringConsent = Boolean(proctoringConsent);
 
     // Re-use existing unstarted scheduled session if user created one within the last 24 hours
     // (Prevents burning free trials or locking users out when backing out at the camera/preflight check)
@@ -411,23 +416,25 @@ export async function POST(req: NextRequest) {
       throw entitlementErr;
     }
 
-    // 3. Create Interview record
+    // 3. Create Interview record with dual-serialization resilience
+    const baseInterviewData: any = {
+      userId: session.userId,
+      orgId: session.orgId || null,
+      title: `${effectiveRole} Interview with ${resolvedName}`,
+      role: effectiveRole,
+      interviewType,
+      durationMinutes,
+      difficulty: effectiveDifficulty,
+      interviewerStyle: effectiveStyle,
+      status: "SCHEDULED",
+      blueprint: JSON.stringify(blueprint),
+      jobDescriptionId: resolvedJobDescriptionId || null,
+      resumeId: resolvedResumeId || null,
+      projectId: resolvedProjectId || null,
+    };
+
     const interview = await db.interview.create({
-      data: {
-        userId: session.userId,
-        orgId: session.orgId || null,
-        title: `${effectiveRole} Interview with ${resolvedName}`,
-        role: effectiveRole,
-        interviewType,
-        durationMinutes,
-        difficulty: effectiveDifficulty,
-        interviewerStyle: effectiveStyle,
-        status: "SCHEDULED",
-        blueprint: JSON.stringify(blueprint),
-        jobDescriptionId: resolvedJobDescriptionId || null,
-        resumeId: resolvedResumeId || null,
-        projectId: resolvedProjectId || null,
-      },
+      data: baseInterviewData,
     });
 
     // Attach reserved credit to interview (credit is finalized on turn 1 to protect users from losing trial at camera check)

@@ -319,16 +319,38 @@ export async function POST(
           }
         : null;
 
+      let extractedDetails: any = null;
+      try {
+        if ((effectiveProject as any).extractedDetails) {
+          extractedDetails = JSON.parse((effectiveProject as any).extractedDetails);
+        } else if ((effectiveProject as any).claims) {
+          const parsedClaims = JSON.parse((effectiveProject as any).claims);
+          if (parsedClaims && typeof parsedClaims === "object" && !Array.isArray(parsedClaims)) {
+            extractedDetails = parsedClaims;
+          }
+        }
+      } catch {}
+
       projectDefenseItems = ProjectDefenseService.generateDefensePlan(
         effectiveProject.name,
         repoAnalysis,
-        techStack
+        techStack,
+        null,
+        extractedDetails
       );
     }
 
     // Active technical question in play
     const lastQuestionObj = interview.questions[interview.questions.length - 1];
     const activeQuestionText = lastQuestionObj?.questionText || initialQuestionText;
+
+    // Pick next unasked progressive defense level question
+    const askedQuestionTexts = interview.questions.map((q) => q.questionText.toLowerCase());
+    const nextDefenseItem = projectDefenseItems.find((p) => {
+      const topicLower = p.topic.toLowerCase();
+      const conceptLower = p.targetedFileOrConcept.toLowerCase();
+      return !askedQuestionTexts.some((q) => q.includes(topicLower) || q.includes(conceptLower));
+    });
 
     const totalDurationSeconds = Math.max(300, (interview.durationMinutes || 45) * 60);
     const timeRemainingSeconds = Math.max(0, totalDurationSeconds - elapsedSeconds);
@@ -363,7 +385,11 @@ export async function POST(
       interviewerTitle: interviewerGender === "male" ? "Senior Engineering Director" : "VP of Engineering & Principal Technical Architect",
       interviewerGender,
       resumeText: effectiveResume?.rawText || undefined,
-      projectInfo: projectDefenseItems?.[0]?.question || (effectiveProject ? `${effectiveProject.name}: ${effectiveProject.description} (Stack: ${effectiveProject.techStack})` : undefined),
+      projectInfo: nextDefenseItem
+        ? `[${nextDefenseItem.levelName}] Progressive Question: "${nextDefenseItem.question}". Target Evidence: ${nextDefenseItem.expectedEvidence.join(", ")}`
+        : effectiveProject
+        ? `${effectiveProject.name}: ${effectiveProject.description} (Stack: ${effectiveProject.techStack})`
+        : undefined,
       candidateProfile: richCandidateProfile,
       history,
     });

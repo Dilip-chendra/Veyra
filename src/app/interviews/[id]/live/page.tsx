@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { LiveRoom } from "@/components/interview/LiveRoom";
 import type { TranscriptItem } from "@/components/interview/LiveTranscript";
+import { AssessmentPolicyService } from "@/lib/services/assessmentPolicyService";
 
 export default async function LiveInterviewPage({
   params,
@@ -93,6 +94,14 @@ export default async function LiveInterviewPage({
     }
   }
 
+  const effectivePolicy = AssessmentPolicyService.resolveEffectivePolicy(interview);
+  const initialSecureMode =
+    Boolean((interview as any).secureAssessmentMode ?? bp.secureAssessmentMode) ||
+    effectivePolicy.tier !== "STANDARD";
+  const initialProctoringConsent = Boolean(
+    (interview as any).proctoringConsent ?? bp.proctoringConsent ?? effectivePolicy.monitorCameraAttention
+  );
+
   return (
     <LiveRoom
       interviewId={interview.id}
@@ -104,6 +113,11 @@ export default async function LiveInterviewPage({
       interviewerTitle={interviewerTitle}
       isEmployerReview={isEmployerReview}
       initialTranscript={initialTranscript}
+      initialSecureMode={initialSecureMode}
+      initialProctoringConsent={initialProctoringConsent}
+      candidateName={session.name || "Candidate"}
+      candidateEmail={session.email || undefined}
+      policyTier={effectivePolicy.tier}
     />
   );
 }

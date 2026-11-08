@@ -1,8 +1,23 @@
-import type { GitHubAnalysis } from "../../types/index.ts";
+import type { GitHubAnalysis, ExtractedProject, ProjectIntelligence } from "../../types/index.ts";
+
+export type DefenseDifficultyLevel = 1 | 2 | 3 | 4 | 5;
 
 export interface ProjectDefenseItem {
   id: string;
-  topic: "framework_choice" | "authentication" | "failure_handling" | "codebase_location" | "scale_concurrency" | "ownership" | "testing";
+  level: DefenseDifficultyLevel;
+  levelName:
+    | "LEVEL 1 — PROJECT UNDERSTANDING"
+    | "LEVEL 2 — TECHNICAL IMPLEMENTATION"
+    | "LEVEL 3 — ENGINEERING DEPTH"
+    | "LEVEL 4 — INNOVATION"
+    | "LEVEL 5 — OWNERSHIP AND DEFENCE";
+  topic:
+    | "project_understanding"
+    | "technical_implementation"
+    | "engineering_depth"
+    | "innovation_differentiation"
+    | "ownership_and_defense"
+    | "missing_info_probe";
   question: string;
   reason: string;
   expectedEvidence: string[];
@@ -11,105 +26,184 @@ export interface ProjectDefenseItem {
 
 export class ProjectDefenseService {
   /**
-   * Generates a targeted, repo-grounded Project Defense plan from real GitHub analysis or project metadata.
+   * Generates a progressive 5-level, repo-grounded Project Defense plan from real GitHub analysis,
+   * extracted resume projects, and ProjectIntelligence.
+   * Grounding invariant: If details are missing, it asks to verify missing info rather than assuming it!
    */
   public static generateDefensePlan(
     projectName: string,
     analysis?: GitHubAnalysis | null,
-    techStack: string[] = []
+    techStack: string[] = [],
+    projectIntelligence?: ProjectIntelligence | null,
+    extractedProject?: ExtractedProject | null
   ): ProjectDefenseItem[] {
     const items: ProjectDefenseItem[] = [];
-    const frameworks = analysis?.detectedFrameworks || techStack;
-    const tree = analysis?.tree || [];
+    const frameworks = analysis?.detectedFrameworks || extractedProject?.technologies || techStack;
     const lang = analysis?.primaryLanguage || "TypeScript";
+    const isML =
+      analysis?.projectCategory === "MACHINE_LEARNING" ||
+      frameworks.some((f) => /torch|tensorflow|scikit|xgboost|learning|model/i.test(f)) ||
+      /fraud|credit card|detection|classification|prediction|nlp|vision/i.test(projectName);
 
-    // 1. Framework / Architectural Choice Defense
-    const primaryFramework = frameworks[0] || (lang === "Python" ? "FastAPI" : "Express");
+    // ─────────────────────────────────────────────────────────────────────────────
+    // LEVEL 1 — PROJECT UNDERSTANDING
+    // ─────────────────────────────────────────────────────────────────────────────
+    const problemSummary = projectIntelligence?.problemStatement || extractedProject?.problemStatement;
     items.push({
-      id: "defense_framework_choice",
-      topic: "framework_choice",
-      question: `I see that your project uses ${primaryFramework}. Why did you choose it over other alternatives, and what trade-offs did that introduce?`,
-      reason: `Verify candidate's rationale for selecting ${primaryFramework} rather than defaulting without architectural evaluation`,
+      id: "defense_lvl1_understanding",
+      level: 1,
+      levelName: "LEVEL 1 — PROJECT UNDERSTANDING",
+      topic: "project_understanding",
+      question: problemSummary
+        ? `Walk me through ${projectName}. What real-world problem motivated you to build it, and what was your specific individual role on the project?`
+        : `Let's dive into ${projectName}. Could you describe the core problem this project addresses, why you decided to build it, and what your exact role was?`,
+      reason: "Establish the genuine problem context, motivation, and isolate the candidate's initial ownership scope.",
       expectedEvidence: [
-        "Deliberate technical justification",
-        "Comparison against competing frameworks",
-        "Awareness of framework strengths and limitations",
+        "Clear articulation of the business or technical problem",
+        "Understanding of user or system requirements",
+        "Clear boundary of candidate's individual role vs team",
       ],
-      targetedFileOrConcept: primaryFramework,
+      targetedFileOrConcept: "System motivation and problem statement",
     });
 
-    // 2. Authentication & Security
-    const hasAuthFiles = tree.some(f => /auth|login|session|jwt|token|guard/i.test(f.path));
-    const authTarget = hasAuthFiles ? "the authentication modules in your repository" : "your user security model";
+    // ─────────────────────────────────────────────────────────────────────────────
+    // LEVEL 2 — TECHNICAL IMPLEMENTATION & ALGORITHMS
+    // ─────────────────────────────────────────────────────────────────────────────
+    if (isML) {
+      const mlModels = analysis?.mlEvidence?.models || extractedProject?.algorithms || [];
+      if (mlModels.length > 0) {
+        items.push({
+          id: "defense_lvl2_ml_implementation",
+          level: 2,
+          levelName: "LEVEL 2 — TECHNICAL IMPLEMENTATION",
+          topic: "technical_implementation",
+          question: `In ${projectName}, you selected ${mlModels.join(" and ")}. What specific feature engineering and preprocessing steps did you apply before training, and how did you split and validate your data?`,
+          reason: "Verify real hands-on implementation details and prevent data leakage.",
+          expectedEvidence: [
+            "Data preprocessing and feature scaling methodology",
+            "Handling of missing values or categorical encodings",
+            "Train/validation/test split isolation without leakage",
+          ],
+          targetedFileOrConcept: mlModels.join(", "),
+        });
+      } else {
+        // Grounding Rule: If algorithms were not established in resume, DO NOT assume them!
+        items.push({
+          id: "defense_lvl2_ml_unverified_probe",
+          level: 2,
+          levelName: "LEVEL 2 — TECHNICAL IMPLEMENTATION",
+          topic: "missing_info_probe",
+          question: `For ${projectName}, which specific machine learning algorithms did you evaluate during experimentation, and what technical criteria led you to choose your final model architecture?`,
+          reason: "Probe unverified algorithm choices without hallucinating methods like Random Forest or SMOTE.",
+          expectedEvidence: [
+            "Factual explanation of evaluated models",
+            "Clear technical justification for model selection",
+            "Understanding of algorithmic trade-offs",
+          ],
+          targetedFileOrConcept: "Algorithm and Model Selection",
+        });
+      }
+    } else {
+      const primaryFramework = frameworks[0] || (lang === "Python" ? "FastAPI" : "Express");
+      items.push({
+        id: "defense_lvl2_web_implementation",
+        level: 2,
+        levelName: "LEVEL 2 — TECHNICAL IMPLEMENTATION",
+        topic: "technical_implementation",
+        question: `In your ${primaryFramework} architecture, walk me through how you decoupled business logic from data access and external network dependencies. Where does this boundary live in your code?`,
+        reason: "Confirm structural familiarity with architectural modularity and dependency decoupling.",
+        expectedEvidence: [
+          "Layered architecture (controllers, services, repositories)",
+          "Clean interface boundaries",
+          "Separation of concerns",
+        ],
+        targetedFileOrConcept: primaryFramework,
+      });
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────────
+    // LEVEL 3 — ENGINEERING DEPTH & FAILURE MODES
+    // ─────────────────────────────────────────────────────────────────────────────
+    const persistenceTarget = frameworks.find((f) => /postgres|mongo|prisma|redis|mysql|sql/i.test(f)) || "your database or cache layer";
     items.push({
-      id: "defense_authentication",
-      topic: "authentication",
-      question: `How does authentication and authorization work in your implementation? Walk me through the security token lifecycle from login to request validation.`,
-      reason: "Evaluate real-world security implementation depth and vulnerability mitigation",
+      id: "defense_lvl3_engineering_depth",
+      level: 3,
+      levelName: "LEVEL 3 — ENGINEERING DEPTH",
+      topic: "engineering_depth",
+      question: `What happens if ${persistenceTarget} experiences a sudden connection timeout or thread pool exhaustion under heavy traffic? How does ${projectName} degrade or recover gracefully without dropping critical state?`,
+      reason: "Probe resilience, circuit breaking, idempotency, and operational disaster recovery.",
       expectedEvidence: [
-        "Token generation and signing mechanics (JWT / session)",
-        "Protection against CSRF / XSS / token leakage",
-        "Role-based access control or permission verification",
+        "Circuit breakers, backoff retry mechanisms, or fallback caches",
+        "Connection pool tuning and timeout bounds",
+        "Transaction isolation and graceful error reporting",
       ],
-      targetedFileOrConcept: authTarget,
+      targetedFileOrConcept: persistenceTarget,
     });
 
-    // 3. Failure Modes & Provider Resilience
-    const dbOrCache = frameworks.find(f => /prisma|postgres|redis|mongo|mysql|sql/i.test(f)) || "your persistent data store";
     items.push({
-      id: "defense_failure_handling",
-      topic: "failure_handling",
-      question: `What happens if ${dbOrCache} or an upstream service becomes unavailable or throws continuous timeouts? How does your application recover or degrade gracefully?`,
-      reason: "Probe production resilience, circuit breaking, and exception handling",
+      id: "defense_lvl3_concurrency_scale",
+      level: 3,
+      levelName: "LEVEL 3 — ENGINEERING DEPTH",
+      topic: "engineering_depth",
+      question: `If traffic or throughput to ${projectName} increased 50-fold tomorrow, where would the system break first, and what concrete architectural changes would you implement to sustain that load?`,
+      reason: "Test architectural intuition, bottleneck identification, and capacity scaling.",
       expectedEvidence: [
-        "Graceful degradation or fallback behavior",
-        "Retry logic with backoff or circuit breaking",
-        "Error logging and transaction isolation",
+        "Accurate bottleneck identification (I/O, CPU, lock contention, memory)",
+        "Horizontal scaling, sharding, or asynchronous worker pipelines",
+        "Caching and partition strategies",
       ],
-      targetedFileOrConcept: String(dbOrCache),
+      targetedFileOrConcept: "High-concurrency bottlenecks",
     });
 
-    // 4. Codebase Navigation & Architecture Location
-    const apiFile = tree.find(f => /api|router|controller|handler|endpoint/i.test(f.path))?.path || "the main router / API gateway";
+    // ─────────────────────────────────────────────────────────────────────────────
+    // LEVEL 4 — INNOVATION & DIFFERENTIATION
+    // ─────────────────────────────────────────────────────────────────────────────
     items.push({
-      id: "defense_codebase_location",
-      topic: "codebase_location",
-      question: `Where in the codebase is the request processing and business logic decoupled, and how did you organize your modules to maintain separation of concerns?`,
-      reason: "Confirm candidate possesses intimate structural familiarity with their own repository",
+      id: "defense_lvl4_innovation",
+      level: 4,
+      levelName: "LEVEL 4 — INNOVATION",
+      topic: "innovation_differentiation",
+      question: `Many developers build similar solutions using standard boilerplate or tutorial templates. What was technically innovative, unconventional, or genuinely challenging about your implementation of ${projectName}?`,
+      reason: "Differentiate genuine original problem-solving from standard CRUD scaffolding or off-the-shelf tutorials.",
       expectedEvidence: [
-        "Concrete file path or module naming",
-        "Clear explanation of business logic vs transport layer separation",
-        "Modular decoupling",
+        "Concrete technical challenges overcome",
+        "Novel architectural or algorithmic decisions",
+        "Measurable performance or efficiency gains backed by evidence",
       ],
-      targetedFileOrConcept: apiFile,
+      targetedFileOrConcept: "Technical differentiation & innovation",
     });
 
-    // 5. Personal Ownership & Hardest Contribution
+    // ─────────────────────────────────────────────────────────────────────────────
+    // LEVEL 5 — OWNERSHIP AND DEFENCE
+    // ─────────────────────────────────────────────────────────────────────────────
     items.push({
-      id: "defense_ownership",
-      topic: "ownership",
-      question: `Which specific component or subsystem of ${projectName} did you personally design and implement, and what was the single hardest bug or edge case you had to solve?`,
-      reason: "Distinguish personal hands-on contribution from boilerplate, team effort, or generated scaffolds",
+      id: "defense_lvl5_ownership_and_bug",
+      level: 5,
+      levelName: "LEVEL 5 — OWNERSHIP AND DEFENCE",
+      topic: "ownership_and_defense",
+      question: `Which specific component or subsystem of ${projectName} did you personally implement completely from scratch, and what was the single nastiest bug or edge case you had to debug and solve?`,
+      reason: "Verify personal hands-on ownership and evaluate debugging rigor with root cause analysis.",
       expectedEvidence: [
-        "Explicit personal ownership boundary",
-        "Detailed debugging narrative with root cause analysis",
-        "Measurable resolution",
+        "Unambiguous personal ownership boundary",
+        "Detailed debugging narrative (root cause, symptoms, fix)",
+        "Lessons learned and defensive design improvements",
       ],
-      targetedFileOrConcept: "Personal contribution boundary",
+      targetedFileOrConcept: "Personal ownership and hardest bug",
     });
 
-    // 6. Scale & High-Concurrency Dynamics
     items.push({
-      id: "defense_scale_concurrency",
-      topic: "scale_concurrency",
-      question: `If traffic to ${projectName} suddenly increased tenfold tomorrow, where would the system break first, and what concrete architectural changes would you make to handle that load?`,
-      reason: "Test architectural intuition and capacity planning under extreme workload constraints",
+      id: "defense_lvl5_retrospective",
+      level: 5,
+      levelName: "LEVEL 5 — OWNERSHIP AND DEFENCE",
+      topic: "ownership_and_defense",
+      question: `Knowing what you know now after running ${projectName}, what architectural decisions would you change if you were to redesign the system today?`,
+      reason: "Evaluate engineering maturity, reflective self-calibration, and forward-looking system design.",
       expectedEvidence: [
-        "Accurate bottleneck identification (database I/O, event loop, connection pool)",
-        "Horizontal scaling or asynchronous worker strategies",
-        "Caching and partition methodology",
+        "Honest acknowledgment of architectural limitations",
+        "Concrete evolutionary design proposal",
+        "Maturity in weighing simplicity against future scalability",
       ],
-      targetedFileOrConcept: "Concurrency and throughput bottlenecks",
+      targetedFileOrConcept: "Architectural evolution & lessons learned",
     });
 
     return items;

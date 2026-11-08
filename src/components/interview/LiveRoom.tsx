@@ -32,11 +32,14 @@ import {
   Move,
   SlidersHorizontal,
   ShieldCheck,
+  ShieldAlert,
   X,
   Check,
 } from "lucide-react";
 import { AiIntegrityAuditor } from "@/lib/services/aiIntegrityAuditor";
-import { BehaviorState, Emotion, GazeTarget, GestureType, InterviewTurnResponse, CodeRunResult, WhiteboardGraph } from "@/types";
+import { SecureAssessmentModal } from "./SecureAssessmentModal";
+import { CameraGazeMonitor } from "./CameraGazeMonitor";
+import { BehaviorState, Emotion, GazeTarget, GestureType, InterviewTurnResponse, CodeRunResult, WhiteboardGraph, AssessmentPolicyTier } from "@/types";
 
 interface LiveRoomProps {
   interviewId: string;
@@ -48,6 +51,11 @@ interface LiveRoomProps {
   interviewerTitle?: string;
   isEmployerReview?: boolean;
   initialTranscript?: TranscriptItem[];
+  initialSecureMode?: boolean;
+  initialProctoringConsent?: boolean;
+  candidateName?: string;
+  candidateEmail?: string;
+  policyTier?: AssessmentPolicyTier;
 }
 
 export const LiveRoom: React.FC<LiveRoomProps> = ({
@@ -60,8 +68,33 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   interviewerTitle,
   isEmployerReview = false,
   initialTranscript,
+  initialSecureMode = false,
+  initialProctoringConsent = false,
+  candidateName,
+  candidateEmail,
+  policyTier = "PROCTORED",
 }) => {
   const router = useRouter();
+
+  // Unique client session token for concurrent session detection
+  const [sessionId] = useState<string>(() => {
+    if (typeof window !== "undefined") {
+      const existing = sessionStorage.getItem(`sess_${interviewId}`);
+      if (existing) return existing;
+      const generated = `sess_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+      sessionStorage.setItem(`sess_${interviewId}`, generated);
+      return generated;
+    }
+    return `sess_${Date.now()}`;
+  });
+  const [concurrentSessionDetected, setConcurrentSessionDetected] = useState(false);
+
+  // Secure Assessment Mode and On-Device Proctoring States
+  const [isSecureMode, setIsSecureMode] = useState<boolean>(initialSecureMode);
+  const [proctoringConsent, setProctoringConsent] = useState<boolean>(initialProctoringConsent);
+  const [showSecureModal, setShowSecureModal] = useState<boolean>(initialSecureMode);
+  const [isFullscreenActive, setIsFullscreenActive] = useState<boolean>(false);
+  const [fullscreenExitedWarning, setFullscreenExitedWarning] = useState<boolean>(false);
 
   // Mode: "avatar" | "coding" | "whiteboard" | "screen"
   const [activeMode, setActiveMode] = useState<"avatar" | "coding" | "whiteboard" | "screen">("avatar");
@@ -228,6 +261,136 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
     timestamp: number;
   } | null>(null);
 
+  // Secure Assessment Event Logging
+  const logIntegrityEvent = useCallback(
+    async (eventType: string, contextMsg: string, durationMs: number = 0) => {
+      try {
+        const res = await fetch(`/api/interviews/${interviewId}/integrity-event`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            eventType,
+            context: contextMsg,
+            durationMs,
+            timestamp: Date.now(),
+            sessionId,
+          }),
+        });
+        const data = await res.json();
+        if (data?.concurrentSession) {
+          setConcurrentSessionDetected(true);
+        }
+      } catch (e) {
+        console.warn("[LiveRoom] Integrity event logging warning:", e);
+      }
+    },
+    [interviewId, sessionId]
+  );
+
+  // Periodic session heartbeat (every 25 seconds) to ensure continuous presence & detect concurrent sessions
+  useEffect(() => {
+    if (!hasStartedSession || isSessionTerminated) return;
+    const interval = setInterval(() => {
+      logIntegrityEvent("HEARTBEAT", "Active assessment heartbeat");
+    }, 25000);
+    return () => clearInterval(interval);
+  }, [hasStartedSession, isSessionTerminated, logIntegrityEvent]);
+
+  // Fullscreen State Listener
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      const isCurrentlyFullscreen = Boolean(document.fullscreenElement);
+      setIsFullscreenActive(isCurrentlyFullscreen);
+      if (isSecureMode && !isCurrentlyFullscreen && hasStartedSession && !isSessionTerminated) {
+        setFullscreenExitedWarning(true);
+        logIntegrityEvent("FULLSCREEN_EXIT", "Candidate exited browser fullscreen mode");
+      }
+    };
+
+    document.addEventListener("fullscreenchange", handleFullscreenChange);
+    return () => document.removeEventListener("fullscreenchange", handleFullscreenChange);
+  }, [isSecureMode, hasStartedSession, isSessionTerminated, logIntegrityEvent]);
+
+  // Tab Visibility Change Listener
+  const tabHiddenTimeRef = useRef<number | null>(null);
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        tabHiddenTimeRef.current = Date.now();
+        logIntegrityEvent("TAB_HIDDEN", "Candidate switched away from assessment tab");
+      } else {
+        const durationAway = tabHiddenTimeRef.current ? Date.now() - tabHiddenTimeRef.current : 0;
+        tabHiddenTimeRef.current = null;
+        logIntegrityEvent("TAB_VISIBLE", "Candidate returned to assessment tab", durationAway);
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", handleVisibilityChange);
+  }, [logIntegrityEvent]);
+
+  // Window Focus / Blur Listener
+  useEffect(() => {
+    const handleWindowBlur = () => {
+      if (hasStartedSession && !isSessionTerminated) {
+        logIntegrityEvent("WINDOW_BLUR", "Browser window lost focus");
+      }
+    };
+    const handleWindowFocus = () => {
+      if (hasStartedSession && !isSessionTerminated) {
+        logIntegrityEvent("WINDOW_FOCUS", "Browser window regained focus");
+      }
+    };
+
+    window.addEventListener("blur", handleWindowBlur);
+    window.addEventListener("focus", handleWindowFocus);
+    return () => {
+      window.removeEventListener("blur", handleWindowBlur);
+      window.removeEventListener("focus", handleWindowFocus);
+    };
+  }, [hasStartedSession, isSessionTerminated, logIntegrityEvent]);
+
+  // Prevent Accidental Page Close / Reload
+  useEffect(() => {
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (hasStartedSession && !isSessionTerminated) {
+        e.preventDefault();
+        e.returnValue = "Assessment in progress. Exiting will be recorded in your integrity audit.";
+        logIntegrityEvent("RELOAD_DETECTED", "Candidate triggered page navigation or reload");
+      }
+    };
+
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [hasStartedSession, isSessionTerminated, logIntegrityEvent]);
+
+  const handleEnterSecureAssessment = async (consent: boolean) => {
+    setProctoringConsent(consent);
+    setShowSecureModal(false);
+    setIsSecureMode(true);
+    try {
+      if (document.documentElement.requestFullscreen) {
+        await document.documentElement.requestFullscreen();
+      }
+      setIsFullscreenActive(true);
+      logIntegrityEvent("FULLSCREEN_ENTER", "Candidate initiated fullscreen secure assessment mode");
+    } catch (e: any) {
+      console.warn("[LiveRoom] Fullscreen request rejected:", e.message);
+    }
+  };
+
+  const handleReenterFullscreen = async () => {
+    try {
+      if (document.documentElement.requestFullscreen) {
+        await document.documentElement.requestFullscreen();
+      }
+      setFullscreenExitedWarning(false);
+      logIntegrityEvent("FULLSCREEN_ENTER", "Candidate resumed browser fullscreen mode");
+    } catch (e: any) {
+      console.warn("[LiveRoom] Fullscreen re-entry rejected:", e.message);
+    }
+  };
+
   const handlePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
     wasPastedRef.current = true;
     const pastedData = e.clipboardData.getData("text");
@@ -240,6 +403,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
         wordCount: words,
         timestamp: Date.now(),
       });
+      logIntegrityEvent("PASTE_DETECTED", `Pasted ${words} words (${chars} chars) into answer field`);
       console.warn(`[Integrity Audit] Clipboard paste detected: ${chars} chars, ${words} words`);
     }
   };
@@ -749,8 +913,15 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
           })}
         </div>
 
-        {/* Right Tools: Timer, Settings, Transcript & End Session */}
+        {/* Right Tools: Timer, On-Device Monitor, Settings, Transcript & End Session */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {proctoringConsent && (
+            <CameraGazeMonitor
+              interviewId={interviewId}
+              isActive={proctoringConsent && hasStartedSession && !isSessionTerminated}
+            />
+          )}
+
           <TimerDisplay
             initialMinutes={durationMinutes}
             isActive={hasStartedSession}
@@ -785,6 +956,70 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
           </button>
         </div>
       </header>
+
+      {/* Secure Assessment Introduction & Consent Modal */}
+      <SecureAssessmentModal
+        isOpen={showSecureModal}
+        onEnterFullscreen={handleEnterSecureAssessment}
+        onContinueStandard={() => {
+          setShowSecureModal(false);
+          setIsSecureMode(false);
+        }}
+        requireCamera={proctoringConsent}
+        candidateName={candidateName}
+        candidateEmail={candidateEmail}
+        assessmentId={interviewId}
+        targetRole={roleTitle}
+        policyTier={policyTier}
+      />
+
+      {/* Concurrent Session Conflict Alert Modal */}
+      {concurrentSessionDetected && (
+        <div className="fixed inset-0 z-50 bg-slate-950/95 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in">
+          <div className="max-w-md w-full bg-slate-900 border border-rose-600/50 rounded-3xl p-6 sm:p-8 text-center space-y-5 shadow-2xl">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-rose-500/20 text-rose-400 flex items-center justify-center">
+              <ShieldAlert className="w-7 h-7" />
+            </div>
+            <div>
+              <h3 className="text-lg font-bold text-white">Concurrent Session Detected</h3>
+              <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">
+                Another browser or device has connected to this examination session simultaneously. Under assessment security policies, only one active window is permitted. Close any other tabs or devices to maintain assessment integrity.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setConcurrentSessionDetected(false)}
+              className="w-full py-3 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-xs font-semibold shadow-lg shadow-rose-600/30 transition-all cursor-pointer"
+            >
+              Acknowledge & Continue from this Device
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Blocking Fullscreen Exited Warning */}
+      {fullscreenExitedWarning && (
+        <div className="fixed inset-0 z-50 bg-slate-950/95 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in">
+          <div className="max-w-md w-full bg-slate-900 border border-amber-600/50 rounded-3xl p-6 sm:p-8 text-center space-y-5 shadow-2xl">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-500/20 text-amber-400 flex items-center justify-center">
+              <AlertTriangle className="w-7 h-7" />
+            </div>
+            <div>
+              <h3 className="text-lg font-bold text-white">Fullscreen Mode Exited</h3>
+              <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">
+                This assessment requires a controlled fullscreen environment. An exit event has been recorded in your audit trail. Please return to fullscreen to resume your evaluation.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleReenterFullscreen}
+              className="w-full py-3 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-lg shadow-indigo-600/30 transition-all cursor-pointer"
+            >
+              Resume Fullscreen Assessment
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Main Studio Viewport */}
       <main className="flex-1 relative flex overflow-hidden min-h-0">

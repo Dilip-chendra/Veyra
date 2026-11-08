@@ -25,6 +25,7 @@ export async function POST(
       include: {
         questions: { include: { answers: true }, orderBy: { order: "asc" } },
         claims: true,
+        project: true,
       },
     });
 
@@ -83,6 +84,29 @@ export async function POST(
       })
       .filter(Boolean) as { code: string; language: string; testResults?: any[] }[];
 
+    let parsedBlueprint: any = null;
+    try {
+      if (interview.blueprint) parsedBlueprint = JSON.parse(interview.blueprint);
+    } catch {}
+
+    let parsedProjectIntelligence: any = null;
+    try {
+      if ((interview as any).projectIntelligence) {
+        parsedProjectIntelligence = JSON.parse((interview as any).projectIntelligence);
+      } else if (parsedBlueprint?.projectIntelligence) {
+        parsedProjectIntelligence = parsedBlueprint.projectIntelligence;
+      }
+    } catch {}
+
+    let parsedIntegritySummary: any = null;
+    try {
+      if ((interview as any).integritySummary) {
+        parsedIntegritySummary = JSON.parse((interview as any).integritySummary);
+      } else if (parsedBlueprint?.integritySummary) {
+        parsedIntegritySummary = parsedBlueprint.integritySummary;
+      }
+    } catch {}
+
     // Generate evidence-backed report with Rubric v2.1
     const reportData = EvaluationService.generateReport(
       interview.role,
@@ -92,7 +116,12 @@ export async function POST(
         status: c.status,
         evidenceNotes: c.evidenceNotes,
       })),
-      codeArtifacts
+      codeArtifacts,
+      {
+        project: interview.project,
+        projectIntelligence: parsedProjectIntelligence,
+        integritySummary: parsedIntegritySummary,
+      }
     );
 
     const integrityFlags = await db.interviewEvent.findMany({
@@ -117,12 +146,18 @@ export async function POST(
         overallSummary: reportData.overallSummary,
         technicalEvidence: JSON.stringify(reportData.technicalEvidence),
         gaps: JSON.stringify(reportData.gaps),
-        communicationObservations: JSON.stringify(reportData.communication),
+        communicationObservations: JSON.stringify({
+          ...reportData.communication,
+          integrityAudit: reportData.integrityAudit,
+        }),
         problemSolvingObservations: JSON.stringify({
           ...reportData.problemSolving,
           rubricScores: reportData.rubricScores,
         }),
-        projectDepthObservations: JSON.stringify(reportData.projectDepth),
+        projectDepthObservations: JSON.stringify({
+          ...reportData.projectDepth,
+          projectEvaluation: reportData.projectEvaluation,
+        }),
         behavioralObservations: JSON.stringify(reportData.behavioral),
         questionBreakdown: JSON.stringify(reportData.questionBreakdown),
         recommendations: JSON.stringify(reportData.recommendations),
@@ -134,12 +169,18 @@ export async function POST(
         overallSummary: reportData.overallSummary,
         technicalEvidence: JSON.stringify(reportData.technicalEvidence),
         gaps: JSON.stringify(reportData.gaps),
-        communicationObservations: JSON.stringify(reportData.communication),
+        communicationObservations: JSON.stringify({
+          ...reportData.communication,
+          integrityAudit: reportData.integrityAudit,
+        }),
         problemSolvingObservations: JSON.stringify({
           ...reportData.problemSolving,
           rubricScores: reportData.rubricScores,
         }),
-        projectDepthObservations: JSON.stringify(reportData.projectDepth),
+        projectDepthObservations: JSON.stringify({
+          ...reportData.projectDepth,
+          projectEvaluation: reportData.projectEvaluation,
+        }),
         behavioralObservations: JSON.stringify(reportData.behavioral),
         questionBreakdown: JSON.stringify(reportData.questionBreakdown),
         recommendations: JSON.stringify(reportData.recommendations),

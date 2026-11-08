@@ -22,10 +22,19 @@ import {
   Sparkle,
   RefreshCw,
   CreditCard,
+  Edit3,
+  Eye,
+  Camera,
+  Maximize2,
+  AlertTriangle,
+  Plus,
+  X,
+  Check,
 } from "lucide-react";
 import { GithubIcon } from "@/components/ui/GithubIcon";
 import { InterviewPaywallModal } from "@/components/billing/InterviewPaywallModal";
 import { LoadingButton, StageProgressIndicator } from "@/components/ui/loading";
+import type { ExtractedProject } from "@/types";
 
 const STANDARD_ROLES = [
   "AI Engineer",
@@ -70,13 +79,23 @@ export default function NewInterviewPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // 5. GitHub & Projects
-  const [projectMode, setProjectMode] = useState<"url" | "username" | "manual">("url");
+  const [projectMode, setProjectMode] = useState<"extracted" | "url" | "username" | "manual">("url");
   const [githubRepoUrl, setGithubRepoUrl] = useState("");
   const [githubUsername, setGithubUsername] = useState("");
   const [manualProjectDesc, setManualProjectDesc] = useState("");
   const [githubAnalyzing, setGithubAnalyzing] = useState(false);
   const [githubAnalysisData, setGithubAnalysisData] = useState<any | null>(null);
   const [githubError, setGithubError] = useState<string | null>(null);
+
+  // 5b. Multi-Project Extraction & Editing State
+  const [extractedProjects, setExtractedProjects] = useState<ExtractedProject[]>([]);
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  const [editingProject, setEditingProject] = useState<ExtractedProject | null>(null);
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+
+  // 5c. Secure Assessment Mode & Attention Proctoring
+  const [secureAssessmentMode, setSecureAssessmentMode] = useState<boolean>(true);
+  const [proctoringConsent, setProctoringConsent] = useState<boolean>(true);
 
   // 6. Job Description
   const [jdMode, setJdMode] = useState<"paste" | "saved">("paste");
@@ -166,6 +185,36 @@ export default function NewInterviewPage() {
           if (data.profile?.defaultDifficulty) {
             setDifficulty(data.profile.defaultDifficulty);
           }
+          // Pre-populate saved projects
+          if (data.projects && data.projects.length > 0) {
+            const mapped: ExtractedProject[] = data.projects.map((p: any) => {
+              let details: any = null;
+              try {
+                if (p.extractedDetails) details = JSON.parse(p.extractedDetails);
+              } catch {}
+              return {
+                id: p.id,
+                name: p.name,
+                description: p.description || "",
+                problem: details?.problem,
+                solution: details?.solution,
+                technologies: details?.technologies || (p.techStack ? JSON.parse(p.techStack) : []),
+                algorithms: details?.algorithms,
+                datasets: details?.datasets,
+                architecture: p.architectureSummary || details?.architecture,
+                candidateContribution: details?.candidateContribution,
+                metrics: details?.metrics || (p.claims ? JSON.parse(p.claims) : []),
+                githubUrl: p.repoUrl || details?.githubUrl,
+                missingInformation: details?.missingInformation,
+              };
+            });
+            setExtractedProjects(mapped);
+            setSelectedProjectId(data.projects[0].id);
+            setProjectMode("extracted");
+            if (data.projects[0].repoUrl) {
+              setGithubRepoUrl(data.projects[0].repoUrl);
+            }
+          }
         }
       })
       .catch(() => {});
@@ -238,7 +287,46 @@ export default function NewInterviewPage() {
 
       const newResumeId = data.resumeId || data.resume?.id || "";
       setSelectedResumeId(newResumeId);
-      setResumeSuccessMsg(`Resume successfully analyzed: ${file.name} (${data.parsed?.claims?.length || data.claimsCount || 0} claims detected)`);
+
+      const projectsToSet: ExtractedProject[] = [];
+      if (data.savedProjects && data.savedProjects.length > 0) {
+        data.savedProjects.forEach((p: any) => {
+          let details: any = null;
+          try {
+            if (p.extractedDetails) details = JSON.parse(p.extractedDetails);
+          } catch {}
+          projectsToSet.push({
+            id: p.id,
+            name: p.name,
+            description: p.description || "",
+            problem: details?.problem,
+            solution: details?.solution,
+            technologies: details?.technologies || (p.techStack ? JSON.parse(p.techStack) : []),
+            algorithms: details?.algorithms,
+            datasets: details?.datasets,
+            architecture: p.architectureSummary || details?.architecture,
+            candidateContribution: details?.candidateContribution,
+            metrics: details?.metrics || (p.claims ? JSON.parse(p.claims) : []),
+            githubUrl: p.repoUrl || details?.githubUrl,
+            missingInformation: details?.missingInformation,
+          });
+        });
+      } else if (data.parsed?.projects && data.parsed.projects.length > 0) {
+        projectsToSet.push(...data.parsed.projects);
+      }
+
+      if (projectsToSet.length > 0) {
+        setExtractedProjects(projectsToSet);
+        setSelectedProjectId(projectsToSet[0].id || null);
+        setProjectMode("extracted");
+        if (projectsToSet[0].githubUrl) {
+          setGithubRepoUrl(projectsToSet[0].githubUrl);
+        }
+      }
+
+      setResumeSuccessMsg(
+        `Resume successfully analyzed: ${file.name} (${projectsToSet.length} project(s) identified, ${data.parsed?.claims?.length || data.claimsCount || 0} claims detected)`
+      );
     } catch (err: any) {
       setErrorMsg(err.message || "Resume upload failed. Please try pasting the text instead.");
     } finally {
@@ -270,7 +358,46 @@ export default function NewInterviewPage() {
 
       const newResumeId = data.resumeId || data.resume?.id || "";
       setSelectedResumeId(newResumeId);
-      setResumeSuccessMsg(`Resume text ingested successfully (${data.parsed?.claims?.length || data.claimsCount || 0} claims extracted)`);
+
+      const projectsToSet: ExtractedProject[] = [];
+      if (data.savedProjects && data.savedProjects.length > 0) {
+        data.savedProjects.forEach((p: any) => {
+          let details: any = null;
+          try {
+            if (p.extractedDetails) details = JSON.parse(p.extractedDetails);
+          } catch {}
+          projectsToSet.push({
+            id: p.id,
+            name: p.name,
+            description: p.description || "",
+            problem: details?.problem,
+            solution: details?.solution,
+            technologies: details?.technologies || (p.techStack ? JSON.parse(p.techStack) : []),
+            algorithms: details?.algorithms,
+            datasets: details?.datasets,
+            architecture: p.architectureSummary || details?.architecture,
+            candidateContribution: details?.candidateContribution,
+            metrics: details?.metrics || (p.claims ? JSON.parse(p.claims) : []),
+            githubUrl: p.repoUrl || details?.githubUrl,
+            missingInformation: details?.missingInformation,
+          });
+        });
+      } else if (data.parsed?.projects && data.parsed.projects.length > 0) {
+        projectsToSet.push(...data.parsed.projects);
+      }
+
+      if (projectsToSet.length > 0) {
+        setExtractedProjects(projectsToSet);
+        setSelectedProjectId(projectsToSet[0].id || null);
+        setProjectMode("extracted");
+        if (projectsToSet[0].githubUrl) {
+          setGithubRepoUrl(projectsToSet[0].githubUrl);
+        }
+      }
+
+      setResumeSuccessMsg(
+        `Resume text ingested successfully (${projectsToSet.length} project(s) identified, ${data.parsed?.claims?.length || data.claimsCount || 0} claims extracted)`
+      );
     } catch (err: any) {
       setErrorMsg(err.message || "Could not process resume text.");
     } finally {
@@ -377,15 +504,21 @@ export default function NewInterviewPage() {
       // 2. Seamless auto-analysis of GitHub repo if user typed URL without clicking intermediate button
       setSubmittingStageIndex(1);
       let activeProjectId = githubAnalysisData?.projectId;
-      if (!activeProjectId && projectMode === "url" && githubRepoUrl.trim()) {
+      const selectedExtractedProj = extractedProjects.find(
+        (p) => p.id === selectedProjectId || p.name === selectedProjectId
+      );
+      const targetGithubUrl =
+        (projectMode === "url" ? githubRepoUrl : selectedExtractedProj?.githubUrl) || "";
+
+      if (!activeProjectId && targetGithubUrl.trim()) {
         try {
-          const urlMatch = githubRepoUrl.match(/github\.com\/([^\/]+)\/([^\/\?#]+)/);
+          const urlMatch = targetGithubUrl.match(/github\.com\/([^\/]+)\/([^\/\?#]+)/);
           if (urlMatch) {
             const [, owner, repo] = urlMatch;
             const ghRes = await fetch("/api/github/analyze", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ repoUrl: githubRepoUrl, owner, repo }),
+              body: JSON.stringify({ repoUrl: targetGithubUrl, owner, repo }),
             });
             if (ghRes.ok) {
               const ghData = await ghRes.json();
@@ -434,10 +567,16 @@ export default function NewInterviewPage() {
           gender: interviewerGender,
           resumeId: activeResumeId || undefined,
           jobDescriptionId: activeJdId || undefined,
-          projectId: activeProjectId || undefined,
+          projectId: activeProjectId || selectedProjectId || undefined,
+          selectedProjectId: selectedProjectId || activeProjectId || undefined,
+          secureAssessmentMode,
+          proctoringConsent,
           pastedResumeText: pastedResumeText.trim() || undefined,
-          manualProjectDescription: projectMode === "manual" ? manualProjectDesc.trim() : undefined,
-          manualProjectName: `${finalRole} System Architecture`,
+          manualProjectDescription:
+            projectMode === "manual"
+              ? manualProjectDesc.trim()
+              : selectedExtractedProj?.description || undefined,
+          manualProjectName: selectedExtractedProj?.name || `${finalRole} System Architecture`,
           githubUsername: projectMode === "username" ? githubUsername.trim() : undefined,
         }),
       });
@@ -833,16 +972,34 @@ export default function NewInterviewPage() {
 
         {/* Section 3: GitHub & Projects */}
         <div className="space-y-4 pt-6 border-t border-slate-800">
-          <label className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-2">
-            <GithubIcon className="w-4 h-4 text-indigo-400" />
-            <span>3. GitHub Repository / Project Defense</span>
-          </label>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <label className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-2">
+              <GithubIcon className="w-4 h-4 text-indigo-400" />
+              <span>3. Project Intelligence & Repository Defense</span>
+            </label>
+            {extractedProjects.length > 0 && (
+              <span className="text-[11px] text-indigo-300 bg-indigo-950/70 border border-indigo-800/80 px-2.5 py-0.5 rounded-full font-mono">
+                {extractedProjects.length} candidate project(s) parsed
+              </span>
+            )}
+          </div>
 
-          <div className="flex items-center gap-2 bg-slate-950 p-1.5 rounded-2xl border border-slate-800 max-w-md">
+          <div className="flex items-center gap-1.5 sm:gap-2 bg-slate-950 p-1.5 rounded-2xl border border-slate-800 max-w-xl overflow-x-auto">
+            {extractedProjects.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setProjectMode("extracted")}
+                className={`py-2 px-3 rounded-xl text-xs font-bold transition-colors whitespace-nowrap ${
+                  projectMode === "extracted" ? "bg-indigo-600 text-white" : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                Extracted Projects ({extractedProjects.length})
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setProjectMode("url")}
-              className={`flex-1 py-2 rounded-xl text-xs font-bold transition-colors ${
+              className={`py-2 px-3 rounded-xl text-xs font-bold transition-colors whitespace-nowrap ${
                 projectMode === "url" ? "bg-indigo-600 text-white" : "text-slate-400 hover:text-slate-200"
               }`}
             >
@@ -851,7 +1008,7 @@ export default function NewInterviewPage() {
             <button
               type="button"
               onClick={() => setProjectMode("username")}
-              className={`flex-1 py-2 rounded-xl text-xs font-bold transition-colors ${
+              className={`py-2 px-3 rounded-xl text-xs font-bold transition-colors whitespace-nowrap ${
                 projectMode === "username" ? "bg-indigo-600 text-white" : "text-slate-400 hover:text-slate-200"
               }`}
             >
@@ -860,13 +1017,145 @@ export default function NewInterviewPage() {
             <button
               type="button"
               onClick={() => setProjectMode("manual")}
-              className={`flex-1 py-2 rounded-xl text-xs font-bold transition-colors ${
+              className={`py-2 px-3 rounded-xl text-xs font-bold transition-colors whitespace-nowrap ${
                 projectMode === "manual" ? "bg-indigo-600 text-white" : "text-slate-400 hover:text-slate-200"
               }`}
             >
               Describe Project
             </button>
           </div>
+
+          {/* Mode A: Extracted Project Selection Cards */}
+          {projectMode === "extracted" && extractedProjects.length > 0 && (
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                {extractedProjects.map((p, idx) => {
+                  const isSelected =
+                    selectedProjectId === p.id ||
+                    selectedProjectId === p.name ||
+                    (!selectedProjectId && idx === 0);
+                  const hasMissing = p.missingInformation && p.missingInformation.length > 0;
+
+                  return (
+                    <div
+                      key={p.id || p.name || idx}
+                      onClick={() => {
+                        setSelectedProjectId(p.id || p.name);
+                        if (p.githubUrl) setGithubRepoUrl(p.githubUrl);
+                      }}
+                      className={`p-4 rounded-2xl border text-left cursor-pointer transition-all flex flex-col justify-between space-y-3 relative ${
+                        isSelected
+                          ? "bg-indigo-950/60 border-indigo-500 ring-2 ring-indigo-500/50 shadow-xl"
+                          : "bg-slate-950 border-slate-800 hover:border-slate-700"
+                      }`}
+                    >
+                      <div className="space-y-1.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <h4 className="text-xs font-bold text-white flex items-center gap-2">
+                            <span>{p.name}</span>
+                          </h4>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {isSelected && (
+                              <span className="flex items-center gap-1 text-[10px] font-bold text-indigo-300 bg-indigo-900/60 px-2 py-0.5 rounded-full border border-indigo-700">
+                                <Check className="w-3 h-3 text-indigo-400" />
+                                Selected
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {p.problem ? (
+                          <p className="text-[11px] text-slate-300 line-clamp-2 leading-relaxed">
+                            <strong className="text-slate-200">Problem:</strong> {p.problem}
+                          </p>
+                        ) : (
+                          <p className="text-[11px] text-slate-400 line-clamp-2 leading-relaxed">
+                            {p.description}
+                          </p>
+                        )}
+
+                        {p.technologies && p.technologies.length > 0 && (
+                          <div className="flex flex-wrap gap-1 pt-1">
+                            {p.technologies.slice(0, 5).map((tech, tIdx) => (
+                              <span
+                                key={tIdx}
+                                className="text-[10px] px-2 py-0.5 rounded-md bg-slate-900 border border-slate-800 text-slate-300 font-mono"
+                              >
+                                {tech}
+                              </span>
+                            ))}
+                            {p.technologies.length > 5 && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-slate-900 text-slate-500">
+                                +{p.technologies.length - 5}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      {hasMissing && (
+                        <div className="p-2 rounded-xl bg-amber-950/40 border border-amber-900/50 text-[10px] text-amber-300 flex items-start gap-1.5">
+                          <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                          <div>
+                            <span className="font-semibold">Missing from resume:</span>{" "}
+                            {p.missingInformation?.slice(0, 3).join(", ")}
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="flex items-center justify-between pt-2 border-t border-slate-800/80 text-[11px]">
+                        {p.githubUrl ? (
+                          <span className="text-slate-400 font-mono text-[10px] truncate max-w-[180px] flex items-center gap-1">
+                            <GithubIcon className="w-3 h-3 text-slate-400 shrink-0" />
+                            {p.githubUrl.replace("https://github.com/", "")}
+                          </span>
+                        ) : (
+                          <span className="text-slate-600 text-[10px] italic">No GitHub URL</span>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setEditingProject({ ...p });
+                            setIsEditModalOpen(true);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-indigo-300 hover:text-white text-[11px] font-semibold flex items-center gap-1 transition-colors"
+                        >
+                          <Edit3 className="w-3 h-3 text-indigo-400" />
+                          <span>Edit / Supplement</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center justify-between text-xs text-slate-400 pt-1">
+                <span>The interviewer will probe architecture and individual contribution for the selected project.</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingProject({
+                      name: "New Technical Project",
+                      description: "",
+                      technologies: [],
+                      problem: "",
+                      solution: "",
+                      candidateContribution: "",
+                      metrics: [],
+                      githubUrl: "",
+                    });
+                    setIsEditModalOpen(true);
+                  }}
+                  className="text-indigo-400 hover:text-indigo-300 font-semibold flex items-center gap-1"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Another Project</span>
+                </button>
+              </div>
+            </div>
+          )}
 
           {projectMode === "url" && (
             <div className="space-y-3">
@@ -1084,7 +1373,83 @@ export default function NewInterviewPage() {
           </div>
         </div>
 
-        {/* Section 7: Pre-Interview Summary & Launch Button */}
+        {/* Section 7: Controlled Examination Environment & Proctoring */}
+        <div className="space-y-4 pt-6 border-t border-slate-800">
+          <label className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-emerald-400" />
+            <span>7. Controlled Examination Environment & Proctoring</span>
+          </label>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Secure Fullscreen Assessment Mode */}
+            <div
+              onClick={() => setSecureAssessmentMode(!secureAssessmentMode)}
+              className={`p-4 rounded-2xl border cursor-pointer transition-all flex items-start gap-3.5 ${
+                secureAssessmentMode
+                  ? "bg-indigo-950/40 border-indigo-500/80 ring-1 ring-indigo-500/40"
+                  : "bg-slate-950 border-slate-800 hover:border-slate-700"
+              }`}
+            >
+              <div className="pt-0.5">
+                <input
+                  type="checkbox"
+                  checked={secureAssessmentMode}
+                  onChange={(e) => setSecureAssessmentMode(e.target.checked)}
+                  className="w-4 h-4 rounded text-indigo-600 bg-slate-900 border-slate-700 focus:ring-indigo-500 cursor-pointer"
+                />
+              </div>
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                    <Maximize2 className="w-3.5 h-3.5 text-indigo-400" />
+                    Secure Fullscreen Assessment Mode
+                  </span>
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-950 border border-emerald-800 text-emerald-400 font-medium">
+                    Recommended
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-400 leading-relaxed">
+                  Locks assessment into full-screen mode, detecting window blur, tab switching, and navigation attempts to ensure valid technical verification.
+                </p>
+              </div>
+            </div>
+
+            {/* Supervised Camera Attention Monitoring */}
+            <div
+              onClick={() => setProctoringConsent(!proctoringConsent)}
+              className={`p-4 rounded-2xl border cursor-pointer transition-all flex items-start gap-3.5 ${
+                proctoringConsent
+                  ? "bg-indigo-950/40 border-indigo-500/80 ring-1 ring-indigo-500/40"
+                  : "bg-slate-950 border-slate-800 hover:border-slate-700"
+              }`}
+            >
+              <div className="pt-0.5">
+                <input
+                  type="checkbox"
+                  checked={proctoringConsent}
+                  onChange={(e) => setProctoringConsent(e.target.checked)}
+                  className="w-4 h-4 rounded text-indigo-600 bg-slate-900 border-slate-700 focus:ring-indigo-500 cursor-pointer"
+                />
+              </div>
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                    <Camera className="w-3.5 h-3.5 text-indigo-400" />
+                    Supervised Attention Monitoring
+                  </span>
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-purple-950 border border-purple-800 text-purple-300 font-medium">
+                    Privacy-Preserving
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-400 leading-relaxed">
+                  Lightweight on-device computer vision tracks presence and eye-gaze continuity. No video is recorded or sent to servers (DPDP compliant).
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Section 8: Pre-Interview Summary & Launch Button */}
         <div className="pt-6 border-t border-slate-800 space-y-4">
           <div className="bg-slate-950 border border-slate-800 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <div className="space-y-1">
@@ -1097,7 +1462,7 @@ export default function NewInterviewPage() {
                 <span>{interviewType}</span>
               </div>
               <p className="text-[11px] text-slate-400">
-                Interviewer: <strong className="text-slate-200">{interviewerGender === "male" ? "Marcus Vance" : "Elena Rostova"}</strong> | Resume: <strong className="text-slate-200">{selectedResumeId ? "Attached" : (pastedResumeText.trim() ? "Pasted (Ready)" : (uploadedResumeFile ? "Attached" : "General"))}</strong> | Project/Code: <strong className="text-slate-200">{githubAnalysisData ? "Analyzed" : (githubRepoUrl.trim() ? "Repo Ready" : (githubUsername.trim() ? `@${githubUsername}` : (manualProjectDesc.trim() ? "Described" : "None")))}</strong> | Rubric: <strong className="text-slate-200">{selectedJdId || jobDescriptionText.trim() ? "Target Role Rubric" : "Standard Rubric"}</strong>
+                Interviewer: <strong className="text-slate-200">{interviewerGender === "male" ? "Marcus Vance" : "Elena Rostova"}</strong> | Resume: <strong className="text-slate-200">{selectedResumeId ? "Attached" : (pastedResumeText.trim() ? "Pasted (Ready)" : (uploadedResumeFile ? "Attached" : "General"))}</strong> | Project/Code: <strong className="text-slate-200">{extractedProjects.find(p => p.id === selectedProjectId || p.name === selectedProjectId)?.name || (githubAnalysisData ? githubAnalysisData.repoName : (githubRepoUrl.trim() ? "Repo Ready" : (githubUsername.trim() ? `@${githubUsername}` : (manualProjectDesc.trim() ? "Described" : "None"))))}</strong> | Integrity: <strong className="text-slate-200">{secureAssessmentMode ? "Fullscreen Lock" : "Standard"} • {proctoringConsent ? "Camera Gaze" : "Unmonitored"}</strong>
               </p>
               {entitlements && !entitlements.canStartInterview && (
                 <div className="text-[11px] text-amber-400/90 pt-1 space-y-0.5">
@@ -1198,6 +1563,168 @@ export default function NewInterviewPage() {
         onSuccess={handlePaywallSuccess}
         isDeviceLimit={isDeviceLimit || Boolean(entitlements?.deviceTrialAlreadyUsed)}
       />
+
+      {/* Edit / Supplement Project Details Modal */}
+      {isEditModalOpen && editingProject && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fadeIn">
+          <div className="bg-[#08090f] border border-white/10 rounded-3xl max-w-xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+            <div className="p-5 border-b border-white/10 flex items-center justify-between bg-white/[0.02]">
+              <div className="flex items-center gap-2">
+                <Edit3 className="w-4 h-4 text-indigo-400" />
+                <h3 className="text-sm font-bold text-white">Edit / Supplement Project Details</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsEditModalOpen(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-3.5 text-xs">
+              <div>
+                <label className="font-semibold text-slate-300 block mb-1">Project Name / Title</label>
+                <input
+                  type="text"
+                  value={editingProject.name}
+                  onChange={(e) => setEditingProject({ ...editingProject, name: e.target.value })}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white text-xs focus:ring-1 focus:ring-indigo-500"
+                />
+              </div>
+
+              <div>
+                <label className="font-semibold text-slate-300 block mb-1">Problem Being Solved</label>
+                <textarea
+                  rows={2}
+                  value={editingProject.problem || ""}
+                  onChange={(e) => setEditingProject({ ...editingProject, problem: e.target.value })}
+                  placeholder="What core engineering or business problem does this solve?"
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl p-2.5 text-white text-xs focus:ring-1 focus:ring-indigo-500"
+                />
+              </div>
+
+              <div>
+                <label className="font-semibold text-slate-300 block mb-1">Proposed Solution & Technical Architecture</label>
+                <textarea
+                  rows={2}
+                  value={editingProject.solution || editingProject.architecture || ""}
+                  onChange={(e) =>
+                    setEditingProject({
+                      ...editingProject,
+                      solution: e.target.value,
+                      architecture: e.target.value,
+                    })
+                  }
+                  placeholder="How is the solution designed? (Components, caching, queue, databases)"
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl p-2.5 text-white text-xs focus:ring-1 focus:ring-indigo-500"
+                />
+              </div>
+
+              <div>
+                <label className="font-semibold text-slate-300 block mb-1">Technologies & Frameworks (comma-separated)</label>
+                <input
+                  type="text"
+                  value={Array.isArray(editingProject.technologies) ? editingProject.technologies.join(", ") : ""}
+                  onChange={(e) =>
+                    setEditingProject({
+                      ...editingProject,
+                      technologies: e.target.value
+                        .split(",")
+                        .map((s) => s.trim())
+                        .filter(Boolean),
+                    })
+                  }
+                  placeholder="e.g. Next.js, Node.js, PostgreSQL, Redis, Docker"
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white text-xs focus:ring-1 focus:ring-indigo-500 font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="font-semibold text-slate-300 block mb-1">Your Individual Contribution</label>
+                <textarea
+                  rows={2}
+                  value={
+                    Array.isArray(editingProject.candidateContribution)
+                      ? editingProject.candidateContribution.join(", ")
+                      : editingProject.candidateContribution || ""
+                  }
+                  onChange={(e) => setEditingProject({ ...editingProject, candidateContribution: e.target.value })}
+                  placeholder="What specific components, algorithms, or pipelines did YOU build yourself?"
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl p-2.5 text-white text-xs focus:ring-1 focus:ring-indigo-500"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="font-semibold text-slate-300 block mb-1">Key Metrics / Outcomes</label>
+                  <input
+                    type="text"
+                    value={Array.isArray(editingProject.metrics) ? editingProject.metrics.join(", ") : ""}
+                    onChange={(e) =>
+                      setEditingProject({
+                        ...editingProject,
+                        metrics: e.target.value
+                          .split(",")
+                          .map((s) => s.trim())
+                          .filter(Boolean),
+                      })
+                    }
+                    placeholder="e.g. 50ms latency, 99.2% accuracy, 10k RPS"
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white text-xs focus:ring-1 focus:ring-indigo-500"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-300 block mb-1">GitHub Repo URL</label>
+                  <input
+                    type="text"
+                    value={editingProject.githubUrl || ""}
+                    onChange={(e) => setEditingProject({ ...editingProject, githubUrl: e.target.value })}
+                    placeholder="https://github.com/..."
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white text-xs focus:ring-1 focus:ring-indigo-500 font-mono"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="p-4 border-t border-white/10 flex items-center justify-end gap-2 bg-white/[0.02]">
+              <button
+                type="button"
+                onClick={() => setIsEditModalOpen(false)}
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (editingProject) {
+                    const idx = extractedProjects.findIndex(
+                      (p) => (p.id && p.id === editingProject.id) || p.name === editingProject.name
+                    );
+                    let updated: ExtractedProject[];
+                    if (idx >= 0) {
+                      updated = [...extractedProjects];
+                      updated[idx] = { ...editingProject, missingInformation: [] };
+                    } else {
+                      updated = [...extractedProjects, { ...editingProject, missingInformation: [] }];
+                    }
+                    setExtractedProjects(updated);
+                    setSelectedProjectId(editingProject.id || editingProject.name);
+                    if (editingProject.githubUrl) {
+                      setGithubRepoUrl(editingProject.githubUrl);
+                    }
+                    setIsEditModalOpen(false);
+                  }
+                }}
+                className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-lg"
+              >
+                Save Project Details
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -561,19 +561,33 @@ export class InterviewBrain {
       }))
     );
 
-    // ── 13. GitHub Project Defense Question Check ───────────────────────────
-    if (context.projectDefenseItems && context.projectDefenseItems.length > 0 && Math.random() > 0.5) {
-      const unaskedDefense = context.projectDefenseItems.find(
-        p => !memory.askedQuestions.some(q => q.toLowerCase().includes(p.targetedFileOrConcept.toLowerCase()))
-      );
-      if (unaskedDefense) {
-        const behavior = BehaviorController.computeBehavior("CHALLENGING", context.style, { isChallenging: true });
+    // ── 13. Evidence-Grounded Progressive Project Defense Check ─────────────
+    if (context.projectDefenseItems && context.projectDefenseItems.length > 0) {
+      // Find candidate's current progress through the 5 defense difficulty levels (1 to 5)
+      const askedConcepts = (memory.askedQuestions || []).map((q) => q.toLowerCase());
+      const isProjectDefenseInterview = context.interviewType === "PROJECT_DEFENSE" || /project/i.test(context.stages[context.currentStageIndex]?.name || "");
+
+      // Next unasked question in progressive level order
+      const unaskedDefense = context.projectDefenseItems.find((p) => {
+        const conceptLower = p.targetedFileOrConcept.toLowerCase();
+        return !askedConcepts.some((q) => q.includes(conceptLower) || q.includes(p.topic.toLowerCase()));
+      });
+
+      // Trigger if it's a project defense interview, or if candidate discussed project, or if early in interview
+      const candidateMentionedProject = /\b(project|built|pipeline|model|repo|architecture|system|service)\b/i.test(candidateAnswer);
+      if (unaskedDefense && (isProjectDefenseInterview || candidateMentionedProject || context.history.length <= 4)) {
+        const behavior = BehaviorController.computeBehavior(
+          unaskedDefense.level >= 4 ? "CHALLENGING" : "QUESTIONING",
+          context.style,
+          { isChallenging: unaskedDefense.level >= 4 }
+        );
+
         return {
           speaker: interviewerSpeaker,
           question: InterviewMemory.formatForSpeech(unaskedDefense.question),
           objective: unaskedDefense.topic,
-          difficulty: "HARD",
-          followUpReason: unaskedDefense.reason,
+          difficulty: unaskedDefense.level >= 4 ? "HARD" : unaskedDefense.level >= 2 ? "MEDIUM" : "EASY",
+          followUpReason: `${unaskedDefense.levelName}: ${unaskedDefense.reason}`,
           expectedEvidence: unaskedDefense.expectedEvidence,
           behavior,
           turnEvaluation: evaluation,

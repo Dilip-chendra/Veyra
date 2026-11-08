@@ -115,6 +115,33 @@ export interface CandidateProfileData {
   linkedinUrl?: string;
 }
 
+export interface ExtractedProject {
+  id?: string;
+  name: string;
+  description: string;
+  problem?: string;
+  problemStatement?: string;
+  solution?: string;
+  solutionApproach?: string;
+  technologies: string[];
+  frameworks?: string[];
+  algorithms?: string[];
+  datasets?: string[];
+  architecture?: string;
+  database?: string;
+  databaseInfrastructure?: string[];
+  candidateContribution?: string | string[];
+  outcomes?: string | string[];
+  metrics?: string | string[];
+  deployment?: string;
+  deploymentInfo?: string;
+  githubUrl?: string;
+  liveUrl?: string;
+  paperUrl?: string;
+  missingInformation?: string[];
+  rawSnippet?: string;
+}
+
 export interface ParsedResume {
   experience: {
     title: string;
@@ -129,17 +156,102 @@ export interface ParsedResume {
     field: string;
     year: string;
   }[];
-  projects: {
-    name: string;
-    description: string;
-    technologies: string[];
-    metrics?: string;
-  }[];
+  projects: ExtractedProject[];
   technologies: string[];
   skills: string[];
   claims: string[];
   metrics: string[];
   rawText?: string;
+}
+
+export interface ProjectIntelligence {
+  projectTitle: string;
+  problemStatement: string;
+  solutionApproach: string;
+  technicalArchitecture: string;
+  technologies: string[];
+  algorithms: string[];
+  implementationDetails: string[];
+  innovation: {
+    isInnovative: boolean;
+    evidence: string[];
+    summary: string;
+    noveltyLevel: "INCREMENTAL" | "PRACTICAL_IMPROVEMENT" | "HIGH_INNOVATION" | "STANDARD_CRUD";
+  };
+  candidateContribution: {
+    claimed: string[];
+    verifiedFromRepo: string[];
+    unverified: string[];
+    teamVsIndividual: "INDIVIDUAL" | "LEAD" | "COLLABORATOR" | "UNCLEAR";
+  };
+  technicalChallenges: string[];
+  engineeringTradeoffs: string[];
+  performanceEvidence: string[];
+  deploymentDetails: string[];
+  limitations: string[];
+  missingInformation: string[];
+  evidenceReferences: {
+    source: "RESUME" | "GITHUB" | "INFERRED" | "CANDIDATE_ANSWER";
+    claim: string;
+    verificationStatus: "VERIFIED" | "PLAUSIBLE" | "UNVERIFIED" | "CONTRADICTED";
+    notes: string;
+  }[];
+  analysisConfidence: "HIGH" | "MEDIUM" | "LOW";
+}
+
+export interface IntegrityAuditEvent {
+  id: string;
+  eventType:
+    | "FULLSCREEN_ENTER"
+    | "FULLSCREEN_EXIT"
+    | "TAB_HIDDEN"
+    | "TAB_VISIBLE"
+    | "WINDOW_BLUR"
+    | "WINDOW_FOCUS"
+    | "PASTE_DETECTED"
+    | "RAPID_TEXT"
+    | "CONTEXT_MENU"
+    | "CAMERA_ANOMALY"
+    | "FACE_ABSENT"
+    | "MULTI_FACE_DETECTED"
+    | "AUDIO_ANOMALY"
+    | "CONCURRENT_SESSION_DETECTED"
+    | "CODE_SIMILARITY_FLAG"
+    | "DEVTOOLS_DETECTED"
+    | "RELOAD_DETECTED";
+  timestamp: number;
+  durationMs?: number;
+  context?: string;
+  severity: "INFO" | "LOW" | "MEDIUM" | "ELEVATED" | "CRITICAL";
+}
+
+export type AssessmentPolicyTier = "STANDARD" | "CONTROLLED" | "PROCTORED" | "HIGH_ASSURANCE";
+export type IntegrityRiskTier = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+
+export interface ReviewerAuditAction {
+  reviewerId: string;
+  reviewerEmail: string;
+  action: "MARK_REVIEWED" | "DISMISS_FALSE_POSITIVE" | "REQUEST_FOLLOW_UP" | "CONFIRM_BREACH";
+  notes: string;
+  timestamp: number;
+}
+
+export interface IntegritySummary {
+  fullscreenExits: number;
+  tabSwitches: number;
+  blurEvents: number;
+  pastesRecorded: number;
+  cameraAnomalies: number;
+  multiFaceEvents?: number;
+  audioAnomalies?: number;
+  concurrentSessions?: number;
+  codeSimilarityScore?: number;
+  adherenceScore: number;
+  events: IntegrityAuditEvent[];
+  overallFlag: "NORMAL" | "NOTED_ANOMALIES" | "MANUAL_REVIEW_RECOMMENDED";
+  riskTier?: IntegrityRiskTier;
+  policyTier?: AssessmentPolicyTier;
+  reviewerActions?: ReviewerAuditAction[];
 }
 
 export interface ParsedJobDescription {
@@ -168,6 +280,30 @@ export interface GitHubAnalysis {
   detectedFrameworks: string[];
   testSuitesFound: string[];
   defenseQuestions: string[];
+  keyFilesExamined?: { path: string; category: string; summary: string }[];
+  projectCategory?: "MACHINE_LEARNING" | "WEB_FULLSTACK" | "AI_AGENTS_RAG" | "SYSTEMS_DEVOPS" | "MOBILE" | "GENERAL_SOFTWARE";
+  mlEvidence?: {
+    models: string[];
+    preprocessing: string[];
+    metrics: string[];
+    datasets: string[];
+    imbalancedHandling: string[];
+  };
+  webEvidence?: {
+    frontend: string[];
+    backend: string[];
+    databases: string[];
+    auth: string[];
+    apiDesign: string[];
+  };
+  aiEvidence?: {
+    embeddings: string[];
+    promptEngineering: string[];
+    vectorStores: string[];
+    retrievalStrategy: string[];
+  };
+  isUnavailableOrPrivate?: boolean;
+  statusMessage?: string;
 }
 
 export interface InterviewBlueprintStage {
@@ -329,6 +465,38 @@ export interface InterviewReportData {
   methodology: string;
   limitations: string;
   rubricScores?: RubricScoresV2;
+  projectEvaluation?: {
+    projectName: string;
+    projectCategory?: string;
+    levelDemonstrated: number; // 1-5
+    understanding: {
+      score: number;
+      summary: string;
+      quotes: string[];
+    };
+    implementation: {
+      score: number;
+      summary: string;
+      verifiedStack: string[];
+      unverifiedClaims: string[];
+    };
+    engineeringDepth: {
+      score: number;
+      summary: string;
+      bottlenecksIdentified: string[];
+    };
+    innovation: {
+      noveltyLevel: string;
+      differentiation: string;
+      tutorialRisk: string;
+    };
+    ownershipAndDefense: {
+      score: number;
+      candidateContribution: string;
+      nastiestBugRecounted: string;
+    };
+  };
+  integrityAudit?: IntegritySummary;
 }
 
 export interface TrainingExerciseData {

@@ -3,6 +3,7 @@ import type {
   QuestionBreakdownItem,
   RubricDimensionResult,
   RubricScoresV2,
+  IntegritySummary,
 } from "../../types/index.ts";
 
 export class EvaluationService {
@@ -116,7 +117,12 @@ export class EvaluationService {
     role: string,
     history: { role: "interviewer" | "candidate"; speaker: string; text: string; timestampSeconds: number }[],
     claims: { claimText: string; status: string; evidenceNotes?: string }[],
-    codeArtifacts?: { code: string; language: string; testResults?: any[] }[]
+    codeArtifacts?: { code: string; language: string; testResults?: any[] }[],
+    projectContext?: {
+      project?: any;
+      projectIntelligence?: any;
+      integritySummary?: any;
+    }
   ): InterviewReportData {
     const candidateTurns = history.filter((h) => h.role === "candidate");
     const interviewerTurns = history.filter((h) => h.role === "interviewer");
@@ -501,6 +507,9 @@ export class EvaluationService {
       ? `, with clearly identified growth boundaries in ${gaps.slice(0, 2).map((g) => g.area).join(" and ")}`
       : "";
 
+    const projectEvaluation = this.evaluateProjectDefense(history, projectContext);
+    const integrityAudit = this.synthesizeIntegrityAudit(projectContext?.integritySummary);
+
     return {
       overallSummary: `Candidate demonstrated ${competenceLevel} competence for the ${role} position (Composite Rubric Score: ${overallRubricScore}/100)${summaryGapsText}. Candidate displayed honest self-calibration with concrete opportunities in practical implementation.`,
       confidenceScore: Math.min(0.95, Math.max(0.65, 0.5 + assessedScores.length * 0.07)),
@@ -515,7 +524,197 @@ export class EvaluationService {
       methodology,
       limitations,
       rubricScores,
+      projectEvaluation,
+      integrityAudit,
     };
+  }
+
+  /**
+   * Evaluates candidate's technical defense of their real project across Levels 1-5.
+   */
+  private static evaluateProjectDefense(
+    history: { role: "interviewer" | "candidate"; speaker: string; text: string; timestampSeconds: number }[],
+    projectContext?: { project?: any; projectIntelligence?: any }
+  ): InterviewReportData["projectEvaluation"] | undefined {
+    const project = projectContext?.project;
+    const intelligence = projectContext?.projectIntelligence;
+    if (!project && !intelligence) return undefined;
+
+    const candidateTurns = history.filter((h) => h.role === "candidate");
+    const projName = project?.name || intelligence?.projectTitle || "Technical Architecture Project";
+
+    // Level 1: Understanding (Problem & Motivation)
+    const understandingQuotes = this.findQuotes(candidateTurns, [
+      "problem",
+      "solve",
+      "built",
+      "designed",
+      "purpose",
+      "users",
+      "requirement",
+      "goal",
+    ]).map((q) => q.quote);
+    const understandingScore =
+      understandingQuotes.length > 0 ? Math.min(95, 65 + understandingQuotes.length * 10) : 55;
+
+    // Level 2: Implementation (Verified Stack vs Unverified Claims)
+    let extractedDetails: any = null;
+    try {
+      if (project?.extractedDetails) extractedDetails = JSON.parse(project.extractedDetails);
+    } catch {}
+
+    const rawStack =
+      extractedDetails?.technologies ||
+      (project?.techStack ? JSON.parse(project.techStack) : []) ||
+      intelligence?.technologies ||
+      [];
+    const techStack: string[] = Array.isArray(rawStack) ? rawStack : [];
+
+    const verifiedStack: string[] = [];
+    const unverifiedClaims: string[] = [];
+
+    for (const tech of techStack) {
+      const mentioned = candidateTurns.some(
+        (t) => t.text.toLowerCase().includes(tech.toLowerCase()) && !this.isKnowledgeGap(t.text)
+      );
+      if (mentioned) {
+        verifiedStack.push(tech);
+      } else {
+        unverifiedClaims.push(tech);
+      }
+    }
+    const implScore = Math.min(95, Math.max(50, 50 + verifiedStack.length * 10));
+
+    // Level 3: Engineering Depth (Bottlenecks, 50x Scale, Failure Modes)
+    const depthQuotes = this.findQuotes(candidateTurns, [
+      "bottleneck",
+      "scale",
+      "concurrency",
+      "thread",
+      "latency",
+      "failure",
+      "cache",
+      "partition",
+      "exhaustion",
+      "race",
+      "timeout",
+    ]);
+    const bottlenecksIdentified = depthQuotes.map((q) => q.quote);
+    const depthScore = Math.min(95, Math.max(45, 50 + depthQuotes.length * 12));
+
+    // Level 4: Innovation & Differentiation (vs generic boilerplate)
+    const noveltyLevel = intelligence?.innovation?.noveltyLevel || "PRACTICAL_IMPROVEMENT";
+    const differentiationText = candidateTurns.some(
+      (t) =>
+        t.text.toLowerCase().includes("instead of") ||
+        t.text.toLowerCase().includes("different") ||
+        t.text.toLowerCase().includes("custom") ||
+        t.text.toLowerCase().includes("optimized")
+    )
+      ? "Candidate articulated specific architectural customizations departing from tutorial boilerplates."
+      : "Standard architectural conventions demonstrated with opportunity for deeper bespoke differentiation.";
+
+    const tutorialRisk = candidateTurns.some(
+      (t) => this.isKnowledgeGap(t.text.toLowerCase()) && t.text.toLowerCase().includes("library")
+    )
+      ? "Elevated: relies on default high-level library abstractions without operational visibility."
+      : "Low: candidate demonstrated concrete awareness of underlying runtime mechanics.";
+
+    // Level 5: Ownership & Nastiest Bug Recounted
+    const bugQuotes = this.findQuotes(candidateTurns, [
+      "bug",
+      "issue",
+      "debug",
+      "root cause",
+      "outage",
+      "broke",
+      "fixed",
+      "reproduced",
+      "incident",
+      "stack trace",
+    ]);
+    const ownershipScore = Math.min(95, Math.max(55, 60 + bugQuotes.length * 12));
+    const contributionDesc =
+      extractedDetails?.candidateContribution ||
+      intelligence?.candidateContribution?.claimed?.[0] ||
+      "Primary technical architect and core module contributor.";
+
+    return {
+      projectName: projName,
+      projectCategory: intelligence?.category || "FULL_STACK_SYSTEMS",
+      levelDemonstrated: depthQuotes.length > 1 && bugQuotes.length > 0 ? 5 : depthQuotes.length > 0 ? 3 : 2,
+      understanding: {
+        score: understandingScore,
+        summary:
+          understandingQuotes.length > 0
+            ? `Articulated clear engineering rationale and user context for ${projName}.`
+            : `Gave high-level overview of ${projName}; verbal defense clarified operational boundaries.`,
+        quotes: understandingQuotes.slice(0, 3),
+      },
+      implementation: {
+        score: implScore,
+        summary: `Verified ${verifiedStack.length} technology component(s) through concrete conversational evidence.`,
+        verifiedStack,
+        unverifiedClaims,
+      },
+      engineeringDepth: {
+        score: depthScore,
+        summary:
+          depthQuotes.length > 0
+            ? "Demonstrated capacity to analyze performance bottlenecks, thread safety, and scaling limits."
+            : "Addressed standard operational workflows; further defense recommended for 50x throughput spikes.",
+        bottlenecksIdentified: bottlenecksIdentified.slice(0, 3),
+      },
+      innovation: {
+        noveltyLevel,
+        differentiation: differentiationText,
+        tutorialRisk,
+      },
+      ownershipAndDefense: {
+        score: ownershipScore,
+        candidateContribution:
+          typeof contributionDesc === "string" ? contributionDesc : JSON.stringify(contributionDesc),
+        nastiestBugRecounted:
+          bugQuotes[0]?.quote || "Candidate described operational edge-case resolution during technical probe.",
+      },
+    };
+  }
+
+  /**
+   * Synthesizes objective integrity audit without penalizing technical scores.
+   */
+  private static synthesizeIntegrityAudit(
+    integritySummary?: any
+  ): InterviewReportData["integrityAudit"] | undefined {
+    if (!integritySummary) return undefined;
+
+    const summary: IntegritySummary = {
+      fullscreenExits: integritySummary.fullscreenExits || 0,
+      tabSwitches: integritySummary.tabSwitches || 0,
+      blurEvents: integritySummary.blurEvents || 0,
+      pastesRecorded: integritySummary.pastesRecorded || 0,
+      cameraAnomalies: integritySummary.cameraAnomalies || 0,
+      adherenceScore:
+        integritySummary.adherenceScore ??
+        Math.max(
+          0,
+          100 -
+            ((integritySummary.fullscreenExits || 0) * 5 +
+              (integritySummary.tabSwitches || 0) * 4 +
+              (integritySummary.blurEvents || 0) * 2 +
+              (integritySummary.pastesRecorded || 0) * 3)
+        ),
+      events: integritySummary.events || [],
+      overallFlag:
+        integritySummary.overallFlag ||
+        (integritySummary.tabSwitches > 5 || integritySummary.fullscreenExits > 4
+          ? "MANUAL_REVIEW_RECOMMENDED"
+          : integritySummary.tabSwitches > 1
+          ? "NOTED_ANOMALIES"
+          : "NORMAL"),
+    };
+
+    return summary;
   }
 }
 
