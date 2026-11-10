@@ -90,12 +90,12 @@ async function testAll() {
     results.github = { status: "FAIL", error: e.message };
   }
 
-  // 4. Firecrawl
-  console.log("\n4. Testing Firecrawl API...");
+  // 4. Firecrawl (v2 API)
+  console.log("\n4. Testing Firecrawl API (v2)...");
   try {
     const key = process.env.FIRECRAWL_API_KEY;
     const start = Date.now();
-    const res = await fetch("https://api.firecrawl.dev/v1/scrape", {
+    const res = await fetch("https://api.firecrawl.dev/v2/scrape", {
       method: "POST",
       headers: {
         "Authorization": `Bearer ${key}`,
@@ -108,7 +108,7 @@ async function testAll() {
     });
     const data = await res.json();
     const latency = Date.now() - start;
-    if (res.ok && data.success) {
+    if (res.ok && (data.success || data.data?.markdown || data.markdown)) {
       console.log(`-> FIRECRAWL SUCCESS (${latency}ms): Scraped markdown successfully`);
       results.firecrawl = { status: "PASS", latency };
     } else {

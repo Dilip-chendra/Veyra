@@ -763,7 +763,7 @@ export class AIProviderRouter {
   }
 
   /**
-   * Scrapes web content and formats as markdown using Firecrawl Web Intelligence.
+   * Scrapes web content and formats as markdown using Firecrawl Web Intelligence (v2 API).
    */
   public static async scrapeUrlWithFirecrawl(url: string): Promise<string> {
     const apiKey = process.env.FIRECRAWL_API_KEY;
@@ -771,7 +771,7 @@ export class AIProviderRouter {
       throw new Error("FIRECRAWL_API_KEY not configured");
     }
 
-    const res = await fetch("https://api.firecrawl.dev/v1/scrape", {
+    const res = await fetch("https://api.firecrawl.dev/v2/scrape", {
       method: "POST",
       headers: {
         Authorization: `Bearer ${apiKey}`,
