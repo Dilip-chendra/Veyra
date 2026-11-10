@@ -1,43 +1,62 @@
 "use client";
 
 import React, { useEffect, useRef, useState, useCallback } from "react";
-import { Camera, CameraOff, Eye, EyeOff, ShieldAlert, CheckCircle2, Info } from "lucide-react";
+import { Camera, CameraOff, Eye, EyeOff, ShieldAlert, CheckCircle2, Info, Smartphone } from "lucide-react";
 
 interface CameraGazeMonitorProps {
   interviewId: string;
   isActive: boolean;
-  onEventLogged?: (eventType: string, context: string) => void;
+  detectPhones?: boolean;
+  onEventLogged?: (eventType: string, context: string, severity?: string) => void;
+  onDeviceDetected?: (deviceType: string, confidence: number) => void;
+  onBaselineCalibrated?: (baseline: { x: number; y: number }) => void;
 }
 
 export const CameraGazeMonitor: React.FC<CameraGazeMonitorProps> = ({
   interviewId,
   isActive,
+  detectPhones = true,
   onEventLogged,
+  onDeviceDetected,
+  onBaselineCalibrated,
 }) => {
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [permissionError, setPermissionError] = useState<string | null>(null);
   const [faceDetected, setFaceDetected] = useState<boolean>(true);
   const [multiFaceDetected, setMultiFaceDetected] = useState<boolean>(false);
-  const [gazeStatus, setGazeStatus] = useState<"CENTER" | "LOOKING_AWAY" | "ABSENT" | "MULTI_FACE">("CENTER");
+  const [phoneDetected, setPhoneDetected] = useState<boolean>(false);
+  const [gazeStatus, setGazeStatus] = useState<
+    "CENTER" | "LOOKING_AWAY" | "DOWNWARD_READING" | "ABSENT" | "MULTI_FACE" | "PHONE"
+  >("CENTER");
   const [anomalyWarning, setAnomalyWarning] = useState<string | null>(null);
+  const [isCalibrated, setIsCalibrated] = useState<boolean>(false);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const absentStartTimeRef = useRef<number | null>(null);
   const lookAwayStartTimeRef = useRef<number | null>(null);
+  const downwardStartTimeRef = useRef<number | null>(null);
   const multiFaceStartTimeRef = useRef<number | null>(null);
-  const lastLogTimeRef = useRef<number>(0);
+  const phoneDetectionFramesRef = useRef<number>(0);
+  const lastLogTimeRef = useRef<Record<string, number>>({});
+
+  // Baseline posture calibration values
+  const baselineSamplesRef = useRef<{ x: number; y: number }[]>([]);
+  const baselineRef = useRef<{ x: number; y: number }>({ x: 40, y: 30 });
 
   const logIntegrityEvent = useCallback(
     async (
-      eventType: "CAMERA_ANOMALY" | "FACE_ABSENT" | "MULTI_FACE_DETECTED" | "AUDIO_ANOMALY",
+      eventType: string,
       context: string,
-      durationMs: number = 0
+      durationMs: number = 0,
+      severity: string = "LOW",
+      details?: Record<string, any>
     ) => {
       const now = Date.now();
+      const last = lastLogTimeRef.current[eventType] || 0;
       // Throttle event logging to at most once every 10 seconds per category
-      if (now - lastLogTimeRef.current < 10000) return;
-      lastLogTimeRef.current = now;
+      if (now - last < 10000) return;
+      lastLogTimeRef.current[eventType] = now;
 
       try {
         await fetch(`/api/interviews/${interviewId}/integrity-event`, {
@@ -47,11 +66,12 @@ export const CameraGazeMonitor: React.FC<CameraGazeMonitorProps> = ({
             eventType,
             durationMs,
             context,
-            severity: eventType === "MULTI_FACE_DETECTED" ? "MEDIUM" : eventType === "FACE_ABSENT" ? "MEDIUM" : "LOW",
+            severity,
             timestamp: now,
+            details,
           }),
         });
-        if (onEventLogged) onEventLogged(eventType, context);
+        if (onEventLogged) onEventLogged(eventType, context, severity);
       } catch (e) {
         console.warn("[CameraGazeMonitor] Event logging warning:", e);
       }
@@ -87,6 +107,12 @@ export const CameraGazeMonitor: React.FC<CameraGazeMonitorProps> = ({
       .catch((err) => {
         console.warn("[CameraGazeMonitor] Camera access not granted:", err.message);
         setPermissionError("Camera access not available. Assessment continues with verbal monitoring.");
+        logIntegrityEvent(
+          "PROCTORING_PERMISSION_DENIED",
+          "Camera access denied or device unavailable. Proceeding with audio & behavioral monitoring.",
+          0,
+          "LOW"
+        );
       });
 
     return () => {
@@ -94,9 +120,9 @@ export const CameraGazeMonitor: React.FC<CameraGazeMonitorProps> = ({
         currentStream.getTracks().forEach((t) => t.stop());
       }
     };
-  }, [isActive]);
+  }, [isActive, logIntegrityEvent]);
 
-  // On-Device Lightweight Video Frame Analysis (Every 1.5s)
+  // On-Device Lightweight Video Frame Analysis (Every 1.2s)
   useEffect(() => {
     if (!stream || !isActive) return;
 
@@ -112,110 +138,218 @@ export const CameraGazeMonitor: React.FC<CameraGazeMonitorProps> = ({
       const frame = ctx.getImageData(0, 0, 80, 60);
       const data = frame.data;
 
-      // Calculate luminance & center of mass to detect face presence, gross head orientation, & multi-face presence
       let totalLuminance = 0;
       let weightedX = 0;
+      let weightedY = 0;
       let skinPixels = 0;
       let leftSkin = 0;
       let centerSkin = 0;
       let rightSkin = 0;
 
-      for (let i = 0; i < data.length; i += 4) {
-        const r = data[i];
-        const g = data[i + 1];
-        const b = data[i + 2];
-        const lum = (r + g + b) / 3;
-        totalLuminance += lum;
+      // Lower quadrant high-contrast edge counter (for handheld mobile phone detection)
+      let lowerQuadrantEdges = 0;
+      let darkRectangularCluster = 0;
 
-        // Simple skin tone heuristic: r > g > b with moderate saturation
-        if (r > 60 && g > 40 && b > 20 && r > g && r - b > 15) {
-          skinPixels++;
-          const pixelIndex = i / 4;
-          const x = pixelIndex % 80;
-          weightedX += x;
+      for (let y = 0; y < 60; y++) {
+        for (let x = 0; x < 80; x++) {
+          const idx = (y * 80 + x) * 4;
+          const r = data[idx];
+          const g = data[idx + 1];
+          const b = data[idx + 2];
+          const lum = (r + g + b) / 3;
+          totalLuminance += lum;
 
-          if (x < 28) leftSkin++;
-          else if (x <= 52) centerSkin++;
-          else rightSkin++;
+          // Skin tone heuristic: r > g > b with healthy human chrominance
+          const isSkin = r > 60 && g > 40 && b > 20 && r > g && r - b > 15;
+          if (isSkin) {
+            skinPixels++;
+            weightedX += x;
+            weightedY += y;
+
+            if (x < 28) leftSkin++;
+            else if (x <= 52) centerSkin++;
+            else rightSkin++;
+          }
+
+          // Check lower quadrant (y > 34) for dark rectangular handheld device or bright screen
+          if (y > 34 && x >= 15 && x <= 65) {
+            // Horizontal gradient check for sharp vertical edges characteristic of smartphones
+            if (x < 79) {
+              const nextIdx = (y * 80 + (x + 1)) * 4;
+              const nextLum = (data[nextIdx] + data[nextIdx + 1] + data[nextIdx + 2]) / 3;
+              if (Math.abs(lum - nextLum) > 45) {
+                lowerQuadrantEdges++;
+              }
+            }
+            // Dense dark matte/glass cluster contrasting against shirt/table
+            if (lum < 28 && !isSkin) {
+              darkRectangularCluster++;
+            }
+          }
         }
       }
 
       const avgLuminance = totalLuminance / (data.length / 4);
-      const hasFace = skinPixels > 120 && avgLuminance > 25; // Skin cluster present and scene not pitch black
+      const hasFace = skinPixels > 110 && avgLuminance > 22;
       const now = Date.now();
 
-      // Check for dual face profile: substantial skin clusters on both left and right flanks with dip in center
+      // Dual face flank check
       const isDualFlankSkin = leftSkin >= 70 && rightSkin >= 70 && centerSkin < 45;
 
       if (isDualFlankSkin) {
         if (!multiFaceStartTimeRef.current) {
           multiFaceStartTimeRef.current = now;
-        } else if (now - multiFaceStartTimeRef.current > 6000) {
+        } else if (now - multiFaceStartTimeRef.current > 5000) {
           setMultiFaceDetected(true);
           setGazeStatus("MULTI_FACE");
-          setAnomalyWarning("Multiple faces or persons detected in camera frame. Please ensure you are alone.");
+          setAnomalyWarning("Multiple individuals detected in camera frame. Please ensure you are alone.");
           logIntegrityEvent(
             "MULTI_FACE_DETECTED",
-            "Multiple distinct face clusters detected in frame for >6s",
-            now - multiFaceStartTimeRef.current
+            "Multiple distinct face profiles observed in camera frame for >5s",
+            now - multiFaceStartTimeRef.current,
+            "HIGH"
           );
         }
-      } else {
-        multiFaceStartTimeRef.current = null;
-        setMultiFaceDetected(false);
+        return;
+      }
 
-        if (!hasFace) {
-          setFaceDetected(false);
-          setGazeStatus("ABSENT");
+      multiFaceStartTimeRef.current = null;
+      setMultiFaceDetected(false);
 
-          if (!absentStartTimeRef.current) {
-            absentStartTimeRef.current = now;
-          } else if (now - absentStartTimeRef.current > 15000) {
-            setAnomalyWarning("Candidate face not detected for >15 seconds. Please ensure camera is framed.");
-            logIntegrityEvent(
-              "FACE_ABSENT",
-              "Face not detected in camera frame for 15+ seconds",
-              now - absentStartTimeRef.current
+      if (!hasFace) {
+        setFaceDetected(false);
+        setGazeStatus("ABSENT");
+        downwardStartTimeRef.current = null;
+        lookAwayStartTimeRef.current = null;
+
+        if (!absentStartTimeRef.current) {
+          absentStartTimeRef.current = now;
+        } else if (now - absentStartTimeRef.current > 12000) {
+          setAnomalyWarning("Face not detected in camera frame. Please keep camera centered.");
+          logIntegrityEvent(
+            "FACE_ABSENT",
+            "Candidate face not detected for >12 seconds",
+            now - absentStartTimeRef.current,
+            "MEDIUM"
+          );
+        }
+        return;
+      }
+
+      setFaceDetected(true);
+      absentStartTimeRef.current = null;
+
+      const centerOfMassX = weightedX / (skinPixels || 1);
+      const centerOfMassY = weightedY / (skinPixels || 1);
+
+      // Posture Baseline Calibration (first 5 stable frames)
+      if (baselineSamplesRef.current.length < 5) {
+        baselineSamplesRef.current.push({ x: centerOfMassX, y: centerOfMassY });
+        if (baselineSamplesRef.current.length === 5) {
+          const avgX =
+            baselineSamplesRef.current.reduce((acc, p) => acc + p.x, 0) / 5;
+          const avgY =
+            baselineSamplesRef.current.reduce((acc, p) => acc + p.y, 0) / 5;
+          baselineRef.current = { x: Math.round(avgX), y: Math.round(avgY) };
+          setIsCalibrated(true);
+          logIntegrityEvent(
+            "PROCTORING_BASELINE_SET",
+            `Baseline posture calibrated: Center (${baselineRef.current.x}, ${baselineRef.current.y})`,
+            0,
+            "INFO"
+          );
+          onBaselineCalibrated?.(baselineRef.current);
+        }
+        return;
+      }
+
+      // 1. Mobile Phone / Handheld Device In-Frame Analysis
+      if (detectPhones) {
+        // High density of sharp rectangular edges and dark/screen cluster in lower frame
+        const phoneHeuristicScore =
+          (lowerQuadrantEdges > 75 ? 0.4 : 0) +
+          (darkRectangularCluster > 85 ? 0.35 : 0) +
+          (centerOfMassY > baselineRef.current.y + 6 ? 0.15 : 0);
+
+        if (phoneHeuristicScore >= 0.55) {
+          phoneDetectionFramesRef.current++;
+          if (phoneDetectionFramesRef.current >= 2) {
+            setPhoneDetected(true);
+            setGazeStatus("PHONE");
+            setAnomalyWarning(
+              "Potential secondary electronic device observed. Please keep mobile devices out of view."
             );
+            logIntegrityEvent(
+              "PHONE_DETECTED",
+              "Secondary mobile device detected in camera field of view across consecutive frames",
+              0,
+              "HIGH",
+              { confidence: phoneHeuristicScore, edges: lowerQuadrantEdges }
+            );
+            onDeviceDetected?.("mobile_phone", phoneHeuristicScore);
           }
         } else {
-          setFaceDetected(true);
-          absentStartTimeRef.current = null;
-
-          // Estimate head orientation relative to center (80px width -> center is 40)
-          const centerOfMassX = weightedX / (skinPixels || 1);
-          const deviationFromCenter = Math.abs(centerOfMassX - 40);
-
-          if (deviationFromCenter > 18) {
-            // Prolonged look-away / head turned significantly left or right
-            setGazeStatus("LOOKING_AWAY");
-            if (!lookAwayStartTimeRef.current) {
-              lookAwayStartTimeRef.current = now;
-            } else if (now - lookAwayStartTimeRef.current > 12000) {
-              setAnomalyWarning("Sustained head orientation away from assessment screen recorded.");
-              logIntegrityEvent(
-                "CAMERA_ANOMALY",
-                "Prolonged attention deviation away from center screen (>12s)",
-                now - lookAwayStartTimeRef.current
-              );
-            }
-          } else {
-            setGazeStatus("CENTER");
-            lookAwayStartTimeRef.current = null;
-            setAnomalyWarning(null);
+          phoneDetectionFramesRef.current = Math.max(0, phoneDetectionFramesRef.current - 1);
+          if (phoneDetectionFramesRef.current === 0) {
+            setPhoneDetected(false);
           }
         }
       }
-    }, 1500);
+
+      // 2. Downward Reading Glances (looking down at phone/desk while facing screen)
+      const verticalDownwardShift = centerOfMassY - baselineRef.current.y;
+      const horizontalShift = Math.abs(centerOfMassX - baselineRef.current.x);
+
+      if (verticalDownwardShift > 9 && horizontalShift < 14) {
+        // Looking down towards desk or lap
+        if (!downwardStartTimeRef.current) {
+          downwardStartTimeRef.current = now;
+        } else if (now - downwardStartTimeRef.current > 4000) {
+          setGazeStatus("DOWNWARD_READING");
+          logIntegrityEvent(
+            "DOWNWARD_READING_DETECTED",
+            "Sustained downward reading glance (>4s) detected during technical session",
+            now - downwardStartTimeRef.current,
+            "LOW",
+            { verticalShift: Math.round(verticalDownwardShift) }
+          );
+        }
+        return;
+      } else {
+        downwardStartTimeRef.current = null;
+      }
+
+      // 3. Horizontal Gaze / Look-Away Deviation
+      if (horizontalShift > 18) {
+        setGazeStatus("LOOKING_AWAY");
+        if (!lookAwayStartTimeRef.current) {
+          lookAwayStartTimeRef.current = now;
+        } else if (now - lookAwayStartTimeRef.current > 10000) {
+          setAnomalyWarning("Sustained head orientation away from assessment screen recorded.");
+          logIntegrityEvent(
+            "CAMERA_ANOMALY",
+            "Prolonged attention deviation away from center screen (>10s)",
+            now - lookAwayStartTimeRef.current,
+            "LOW"
+          );
+        }
+      } else {
+        if (!phoneDetected) {
+          setGazeStatus("CENTER");
+          lookAwayStartTimeRef.current = null;
+          setAnomalyWarning(null);
+        }
+      }
+    }, 1200);
 
     return () => clearInterval(interval);
-  }, [stream, isActive, logIntegrityEvent]);
+  }, [stream, isActive, detectPhones, logIntegrityEvent, onBaselineCalibrated, onDeviceDetected, phoneDetected]);
 
   if (!isActive) return null;
 
   return (
     <div className="relative inline-flex items-center">
-      {/* Hidden off-screen processing elements */}
+      {/* Hidden processing canvas & video */}
       <video ref={videoRef} playsInline muted className="hidden" />
       <canvas ref={canvasRef} width={80} height={60} className="hidden" />
 
@@ -233,8 +367,12 @@ export const CameraGazeMonitor: React.FC<CameraGazeMonitorProps> = ({
           className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-medium backdrop-blur-md transition-colors ${
             gazeStatus === "CENTER"
               ? "bg-slate-950/80 border-emerald-500/40 text-emerald-300"
+              : gazeStatus === "DOWNWARD_READING"
+              ? "bg-amber-950/80 border-amber-500/40 text-amber-300"
               : gazeStatus === "LOOKING_AWAY"
               ? "bg-amber-950/80 border-amber-500/40 text-amber-300"
+              : gazeStatus === "PHONE"
+              ? "bg-rose-950/80 border-rose-500/60 text-rose-300 shadow-sm shadow-rose-900/50"
               : gazeStatus === "MULTI_FACE"
               ? "bg-purple-950/80 border-purple-500/40 text-purple-300"
               : "bg-rose-950/80 border-rose-500/40 text-rose-300"
@@ -243,6 +381,10 @@ export const CameraGazeMonitor: React.FC<CameraGazeMonitorProps> = ({
         >
           {gazeStatus === "CENTER" ? (
             <Eye className="w-3.5 h-3.5 text-emerald-400" />
+          ) : gazeStatus === "PHONE" ? (
+            <Smartphone className="w-3.5 h-3.5 text-rose-400 animate-bounce" />
+          ) : gazeStatus === "DOWNWARD_READING" ? (
+            <Eye className="w-3.5 h-3.5 text-amber-400" />
           ) : gazeStatus === "LOOKING_AWAY" ? (
             <Eye className="w-3.5 h-3.5 text-amber-400 animate-pulse" />
           ) : gazeStatus === "MULTI_FACE" ? (
@@ -252,7 +394,13 @@ export const CameraGazeMonitor: React.FC<CameraGazeMonitorProps> = ({
           )}
           <span>
             {gazeStatus === "CENTER"
-              ? "On-Device Proctoring: Active"
+              ? isCalibrated
+                ? "Proctoring: Active"
+                : "Calibrating..."
+              : gazeStatus === "PHONE"
+              ? "Secondary Device Alert"
+              : gazeStatus === "DOWNWARD_READING"
+              ? "Downward Focus Noted"
               : gazeStatus === "LOOKING_AWAY"
               ? "Attention Shift Detected"
               : gazeStatus === "MULTI_FACE"
@@ -262,9 +410,9 @@ export const CameraGazeMonitor: React.FC<CameraGazeMonitorProps> = ({
         </div>
       )}
 
-      {/* Temporary Soft Notification for prolonged anomaly */}
+      {/* Temporary Notification for anomaly */}
       {anomalyWarning && (
-        <div className="absolute top-10 left-0 sm:left-auto sm:right-0 z-30 w-72 p-2.5 rounded-xl bg-amber-950/90 border border-amber-800 text-amber-200 text-[11px] shadow-xl animate-in fade-in">
+        <div className="absolute top-10 left-0 sm:left-auto sm:right-0 z-30 w-72 p-2.5 rounded-xl bg-amber-950/95 border border-amber-800 text-amber-200 text-[11px] shadow-xl animate-in fade-in">
           <div className="flex items-start gap-2">
             <Info className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
             <p className="leading-snug">{anomalyWarning}</p>

@@ -199,8 +199,53 @@ export interface ProjectIntelligence {
   analysisConfidence: "HIGH" | "MEDIUM" | "LOW";
 }
 
+export type IntegrityEventSeverity =
+  | "INFORMATIONAL"
+  | "INFO"
+  | "LOW"
+  | "MEDIUM"
+  | "HIGH"
+  | "ELEVATED"
+  | "CRITICAL";
+
+export type AssessmentAssistancePolicy =
+  | "OPEN_RESOURCE"
+  | "RESTRICTED_ASSISTANCE"
+  | "CONTROLLED_EXAMINATION";
+
+export type PastePolicyMode = "STRICT" | "SUPERVISED" | "STANDARD";
+
+export interface CodeEvolutionSnapshot {
+  id: string;
+  timestamp: number;
+  codeLength: number;
+  lineCount: number;
+  deltaCharacters: number;
+  source: "typing" | "paste_logged" | "run" | "init" | "symbol_bar";
+  timeSinceStartSeconds: number;
+  testPassRate?: number;
+}
+
+export interface StandardIntegrityEvent {
+  eventId: string;
+  assessmentId: string;
+  candidateId: string;
+  eventType: string;
+  timestamp: string;
+  source: "webcam" | "monaco" | "chat_input" | "browser" | "audio" | "code_engine" | "system";
+  severity: IntegrityEventSeverity;
+  confidence: number;
+  duration: number | null;
+  evidenceReference: string;
+  reviewStatus: "pending" | "reviewed" | "dismissed_false_positive" | "confirmed_violation";
+}
+
 export interface IntegrityAuditEvent {
   id: string;
+  eventId?: string;
+  assessmentId?: string;
+  candidateId?: string;
+  source?: string;
   eventType:
     | "FULLSCREEN_ENTER"
     | "FULLSCREEN_EXIT"
@@ -209,20 +254,38 @@ export interface IntegrityAuditEvent {
     | "WINDOW_BLUR"
     | "WINDOW_FOCUS"
     | "PASTE_DETECTED"
+    | "MONACO_PASTE_BLOCKED"
+    | "MONACO_PASTE_LOGGED"
+    | "CHAT_PASTE_BLOCKED"
+    | "CHAT_PASTE_LOGGED"
+    | "LARGE_CODE_INSERTION"
     | "RAPID_TEXT"
     | "CONTEXT_MENU"
     | "CAMERA_ANOMALY"
     | "FACE_ABSENT"
     | "MULTI_FACE_DETECTED"
+    | "PHONE_DETECTED"
+    | "SUSPICIOUS_OBJECT_DETECTED"
+    | "DOWNWARD_READING_DETECTED"
+    | "GAZE_DEVIATION_SUSTAINED"
     | "AUDIO_ANOMALY"
     | "CONCURRENT_SESSION_DETECTED"
     | "CODE_SIMILARITY_FLAG"
     | "DEVTOOLS_DETECTED"
-    | "RELOAD_DETECTED";
+    | "RELOAD_DETECTED"
+    | "WATERMARK_TAMPER_ATTEMPT"
+    | "PROCTORING_BASELINE_SET"
+    | "PROCTORING_PERMISSION_DENIED"
+    | "ADAPTIVE_VERIFICATION_TRIGGERED";
   timestamp: number;
   durationMs?: number;
+  duration?: number | null;
   context?: string;
-  severity: "INFO" | "LOW" | "MEDIUM" | "ELEVATED" | "CRITICAL";
+  severity: IntegrityEventSeverity;
+  confidence?: number;
+  evidenceReference?: string;
+  reviewStatus?: "pending" | "reviewed" | "dismissed_false_positive" | "confirmed_violation";
+  details?: Record<string, any>;
 }
 
 export type AssessmentPolicyTier = "STANDARD" | "CONTROLLED" | "PROCTORED" | "HIGH_ASSURANCE";
@@ -242,6 +305,10 @@ export interface IntegritySummary {
   blurEvents: number;
   pastesRecorded: number;
   cameraAnomalies: number;
+  phoneDetections?: number;
+  blockedPastesCount?: number;
+  suspiciousInsertionsCount?: number;
+  readingGlancesCount?: number;
   multiFaceEvents?: number;
   audioAnomalies?: number;
   concurrentSessions?: number;
@@ -252,7 +319,11 @@ export interface IntegritySummary {
   overallFlag: "NORMAL" | "NOTED_ANOMALIES" | "MANUAL_REVIEW_RECOMMENDED";
   riskTier?: IntegrityRiskTier;
   policyTier?: AssessmentPolicyTier;
+  assistancePolicy?: AssessmentAssistancePolicy;
+  pastePolicy?: PastePolicyMode;
+  independentVerificationOutcome?: "STRONG" | "PARTIAL" | "INSUFFICIENT" | "NOT_ASSESSED";
   reviewerActions?: ReviewerAuditAction[];
+  codeEvolutionTimeline?: CodeEvolutionSnapshot[];
 }
 
 export interface ParsedJobDescription {

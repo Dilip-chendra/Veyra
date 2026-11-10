@@ -119,6 +119,9 @@ export async function POST(
       durationMs: durationMs || undefined,
       context: context || undefined,
       severity,
+      confidence: body.confidence,
+      evidenceReference: body.evidenceReference,
+      details: body.details,
     };
 
     summary.events.push(newEvent);
@@ -134,16 +137,35 @@ export async function POST(
       });
     }
 
-    // Keep max 50 recent events to prevent unbounded JSON growth
-    if (summary.events.length > 50) {
-      summary.events = summary.events.slice(-50);
+    // Keep max 60 recent events to prevent unbounded JSON growth
+    if (summary.events.length > 60) {
+      summary.events = summary.events.slice(-60);
     }
 
     // Update counters
     if (eventType === "FULLSCREEN_EXIT") summary.fullscreenExits += 1;
     if (eventType === "TAB_HIDDEN") summary.tabSwitches += 1;
     if (eventType === "WINDOW_BLUR") summary.blurEvents += 1;
-    if (eventType === "PASTE_DETECTED" || eventType === "RAPID_TEXT") summary.pastesRecorded += 1;
+    if (
+      eventType === "PASTE_DETECTED" ||
+      eventType === "RAPID_TEXT" ||
+      eventType === "MONACO_PASTE_LOGGED" ||
+      eventType === "CHAT_PASTE_LOGGED"
+    ) {
+      summary.pastesRecorded += 1;
+    }
+    if (eventType === "MONACO_PASTE_BLOCKED" || eventType === "CHAT_PASTE_BLOCKED") {
+      summary.blockedPastesCount = (summary.blockedPastesCount || 0) + 1;
+    }
+    if (eventType === "LARGE_CODE_INSERTION") {
+      summary.suspiciousInsertionsCount = (summary.suspiciousInsertionsCount || 0) + 1;
+    }
+    if (eventType === "PHONE_DETECTED" || eventType === "SUSPICIOUS_OBJECT_DETECTED") {
+      summary.phoneDetections = (summary.phoneDetections || 0) + 1;
+    }
+    if (eventType === "DOWNWARD_READING_DETECTED" || eventType === "GAZE_DEVIATION_SUSTAINED") {
+      summary.readingGlancesCount = (summary.readingGlancesCount || 0) + 1;
+    }
     if (eventType === "CAMERA_ANOMALY" || eventType === "FACE_ABSENT") summary.cameraAnomalies += 1;
     if (eventType === "MULTI_FACE_DETECTED") summary.multiFaceEvents = (summary.multiFaceEvents || 0) + 1;
     if (eventType === "AUDIO_ANOMALY") summary.audioAnomalies = (summary.audioAnomalies || 0) + 1;

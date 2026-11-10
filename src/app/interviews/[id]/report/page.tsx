@@ -602,6 +602,79 @@ export default function InterviewReportPage() {
         </div>
       </div>
 
+      {/* Independent Technical Verification Card */}
+      <div className="p-6 sm:p-8 rounded-3xl bg-slate-900 border border-slate-800 space-y-4 shadow-xl">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <Sparkles className="w-5 h-5 text-indigo-400" />
+              <h2 className="text-base font-bold text-white tracking-tight">
+                Independent Technical Verification
+              </h2>
+            </div>
+            <p className="text-xs text-slate-400">
+              Evaluates whether the candidate demonstrated authentic, unassisted reasoning during live problem solving, interactive follow-up probes, and constraint mutations.
+            </p>
+          </div>
+          {(() => {
+            const verificationOutcome: "STRONG" | "PARTIAL" | "INSUFFICIENT" | "NOT_ASSESSED" =
+              integrityAudit?.independentVerificationOutcome ||
+              (report?.overallRecommendation === "STRONG_NO_HIRE" || report?.competencyAssessment?.overallConfidence === "LOW"
+                ? "INSUFFICIENT"
+                : (integrityAudit?.phoneDetections || 0) > 0 || (integrityAudit?.blockedPastesCount || 0) > 0
+                ? "PARTIAL"
+                : (report?.competencyAssessment?.overallConfidence === "HIGH" && (report?.technicalEvidenceGate?.passed ?? true))
+                ? "STRONG"
+                : "PARTIAL");
+            return (
+              <span
+                className={`px-3.5 py-1.5 rounded-full text-xs font-mono font-bold border shrink-0 ${
+                  verificationOutcome === "STRONG"
+                    ? "bg-emerald-950 border-emerald-700 text-emerald-300"
+                    : verificationOutcome === "PARTIAL"
+                    ? "bg-amber-950 border-amber-700 text-amber-300"
+                    : verificationOutcome === "INSUFFICIENT"
+                    ? "bg-rose-950 border-rose-700 text-rose-300"
+                    : "bg-slate-800 border-slate-700 text-slate-400"
+                }`}
+              >
+                Verification: {verificationOutcome.replace("_", " ")}
+              </span>
+            );
+          })()}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-1">
+            <span className="text-[10px] uppercase font-mono text-slate-500">First-Principles Defense</span>
+            <div className="text-sm font-bold text-white">
+              {report?.competencyAssessment?.overallConfidence === "HIGH"
+                ? "Substantiated"
+                : "Evaluated via Probes"}
+            </div>
+            <p className="text-[10px] text-slate-400">Tested via adaptive algorithmic follow-up probes</p>
+          </div>
+
+          <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-1">
+            <span className="text-[10px] uppercase font-mono text-slate-500">Code Development</span>
+            <div className="text-sm font-bold text-white">
+              {(integrityAudit?.blockedPastesCount || 0) > 0
+                ? `${integrityAudit.blockedPastesCount} paste(s) blocked`
+                : (integrityAudit?.pastesRecorded || 0) > 0
+                ? `${integrityAudit.pastesRecorded} paste(s) audited`
+                : "Authored Directly"}
+            </div>
+            <p className="text-[10px] text-slate-400">Solution authored in controlled assessment editor</p>
+          </div>
+
+          <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-1">
+            <span className="text-[10px] uppercase font-mono text-slate-500">Live Challenge Mutation</span>
+            <div className="text-sm font-bold text-white">Tested in Real Time</div>
+            <p className="text-[10px] text-slate-400">Verified resilience to dynamic constraint shifts</p>
+          </div>
+        </div>
+      </div>
+
       {/* Controlled Environment & Proctoring Audit Report Card */}
       {integrityAudit && (
         <div className="p-6 sm:p-8 rounded-3xl bg-slate-900 border border-slate-800 space-y-6 shadow-xl">
@@ -688,8 +761,32 @@ export default function InterviewReportPage() {
           {/* Additional Multi-Signal Metrics if observed */}
           {((integrityAudit.multiFaceEvents || 0) > 0 ||
             (integrityAudit.concurrentSessions || 0) > 0 ||
-            (integrityAudit.codeSimilarityScore || 0) > 0) && (
+            (integrityAudit.codeSimilarityScore || 0) > 0 ||
+            (integrityAudit.phoneDetections || 0) > 0 ||
+            (integrityAudit.blockedPastesCount || 0) > 0 ||
+            (integrityAudit.readingGlancesCount || 0) > 0) && (
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
+              {(integrityAudit.phoneDetections || 0) > 0 && (
+                <div className="p-3 rounded-xl bg-rose-950/40 border border-rose-800/60 text-xs space-y-1">
+                  <span className="text-[10px] font-mono uppercase text-rose-400 font-bold">Secondary Device</span>
+                  <div className="text-sm font-bold text-white">{integrityAudit.phoneDetections} detection(s)</div>
+                  <p className="text-[10px] text-slate-400">Mobile phone observed in camera view</p>
+                </div>
+              )}
+              {(integrityAudit.blockedPastesCount || 0) > 0 && (
+                <div className="p-3 rounded-xl bg-amber-950/40 border border-amber-800/60 text-xs space-y-1">
+                  <span className="text-[10px] font-mono uppercase text-amber-400 font-bold">Blocked Pastes</span>
+                  <div className="text-sm font-bold text-white">{integrityAudit.blockedPastesCount} attempt(s)</div>
+                  <p className="text-[10px] text-slate-400">External paste blocked by strict policy</p>
+                </div>
+              )}
+              {(integrityAudit.readingGlancesCount || 0) > 0 && (
+                <div className="p-3 rounded-xl bg-blue-950/40 border border-blue-800/60 text-xs space-y-1">
+                  <span className="text-[10px] font-mono uppercase text-blue-400 font-bold">Downward Reading Focus</span>
+                  <div className="text-sm font-bold text-white">{integrityAudit.readingGlancesCount} glance(s)</div>
+                  <p className="text-[10px] text-slate-400">Sustained downward reading posture noted</p>
+                </div>
+              )}
               {(integrityAudit.multiFaceEvents || 0) > 0 && (
                 <div className="p-3 rounded-xl bg-purple-950/30 border border-purple-800/40 text-xs space-y-1">
                   <span className="text-[10px] font-mono uppercase text-purple-400 font-bold">Multi-Person Events</span>

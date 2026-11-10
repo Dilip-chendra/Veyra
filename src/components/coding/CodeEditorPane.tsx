@@ -21,8 +21,15 @@ import {
   Check,
   ArrowLeft,
   Sparkles,
+  ShieldAlert,
+  Lock,
 } from "lucide-react";
-import { CodeRunResult } from "@/types";
+import {
+  CodeRunResult,
+  PastePolicyMode,
+  IntegrityAuditEvent,
+  CodeEvolutionSnapshot,
+} from "@/types";
 
 // Monaco dynamically loaded with SSR disabled
 const MonacoEditor = dynamic(() => import("@monaco-editor/react"), {
@@ -34,6 +41,11 @@ interface CodeEditorPaneProps {
   onCodeExecuted?: (code: string, language: string, result: CodeRunResult) => void;
   onRequestCodeReview?: (code: string, language: string) => void;
   className?: string;
+  pastePolicy?: PastePolicyMode;
+  assessmentId?: string;
+  candidateId?: string;
+  onIntegrityEvent?: (event: Partial<IntegrityAuditEvent>) => void;
+  onEvolutionSnapshot?: (snapshot: CodeEvolutionSnapshot) => void;
 }
 
 const STARTER_CODE: Record<string, string> = {
@@ -122,6 +134,11 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
   onCodeExecuted,
   onRequestCodeReview,
   className = "",
+  pastePolicy = "SUPERVISED",
+  assessmentId,
+  candidateId,
+  onIntegrityEvent,
+  onEvolutionSnapshot,
 }) => {
   const [language, setLanguage] = useState<string>("python");
   const [code, setCode] = useState<string>(STARTER_CODE.python);
@@ -132,11 +149,24 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
   const [outputMode, setOutputMode] = useState<"collapsed" | "normal" | "expanded">("normal");
   const [isCopied, setIsCopied] = useState<boolean>(false);
   const [mobileTab, setMobileTab] = useState<"editor" | "output">("editor");
+  const [pasteAlertMessage, setPasteAlertMessage] = useState<string | null>(null);
 
   const editorRef = useRef<any>(null);
   const monacoRef = useRef<any>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const pasteAlertTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const lastCodeLengthRef = useRef<number>(STARTER_CODE.python.length);
+  const lastCodeTimeRef = useRef<number>(Date.now());
+  const startTimeRef = useRef<number>(Date.now());
+
+  const triggerPasteAlert = useCallback((msg: string) => {
+    setPasteAlertMessage(msg);
+    if (pasteAlertTimerRef.current) clearTimeout(pasteAlertTimerRef.current);
+    pasteAlertTimerRef.current = setTimeout(() => {
+      setPasteAlertMessage(null);
+    }, 4500);
+  }, []);
 
   const handleCopyOutput = useCallback(() => {
     if (!outputResult) return;
@@ -147,6 +177,40 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
       setTimeout(() => setIsCopied(false), 2000);
     }
   }, [outputResult]);
+
+  // Code change and evolution snapshot handler
+  const handleCodeChange = useCallback(
+    (newCode: string, sourceHint: "typing" | "symbol_bar" | "paste_logged" = "typing") => {
+      const now = Date.now();
+      const elapsedMs = Math.max(1, now - lastCodeTimeRef.current);
+      const delta = newCode.length - lastCodeLengthRef.current;
+
+      // Detect rapid large insertions (>80 chars in <300ms)
+      if (delta > 80 && elapsedMs < 300 && sourceHint === "typing") {
+        onIntegrityEvent?.({
+          eventType: "LARGE_CODE_INSERTION",
+          severity: "MEDIUM",
+          context: `Rapid code insertion: +${delta} characters in ${elapsedMs}ms`,
+          details: { deltaLength: delta, elapsedMs, sourceHint },
+        });
+      }
+
+      lastCodeLengthRef.current = newCode.length;
+      lastCodeTimeRef.current = now;
+      setCode(newCode);
+
+      onEvolutionSnapshot?.({
+        id: `snap_${now}`,
+        timestamp: now,
+        codeLength: newCode.length,
+        lineCount: newCode ? newCode.split("\n").length : 0,
+        deltaCharacters: delta,
+        source: sourceHint,
+        timeSinceStartSeconds: Math.round((now - startTimeRef.current) / 1000),
+      });
+    },
+    [onIntegrityEvent, onEvolutionSnapshot]
+  );
 
   // ResizeObserver to ensure Monaco always updates its layout to match container
   useEffect(() => {
@@ -163,9 +227,73 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
     return () => observer.disconnect();
   }, []);
 
+  // Capture-phase DOM paste and drop listener on the container element
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    const handleDomPaste = (e: ClipboardEvent) => {
+      const pastedText = e.clipboardData?.getData("text") || "";
+      const charCount = pastedText.length;
+      const lineCount = pastedText ? pastedText.split("\n").length : 0;
+
+      if (pastePolicy === "STRICT") {
+        e.preventDefault();
+        e.stopPropagation();
+        triggerPasteAlert(
+          "Paste blocked under Strict Assessment Policy (High-Assurance Examination Mode). Solutions must be authored directly."
+        );
+        onIntegrityEvent?.({
+          eventType: "MONACO_PASTE_BLOCKED",
+          severity: "HIGH",
+          context: `Container DOM paste blocked: ${charCount} chars, ${lineCount} lines`,
+          details: { charCount, lineCount },
+        });
+      } else if (pastePolicy === "SUPERVISED") {
+        triggerPasteAlert(`Code paste recorded: ${charCount} chars, ${lineCount} lines.`);
+        onIntegrityEvent?.({
+          eventType: "MONACO_PASTE_LOGGED",
+          severity: charCount > 150 ? "MEDIUM" : "LOW",
+          context: `Container DOM paste recorded: ${charCount} chars, ${lineCount} lines`,
+          details: { charCount, lineCount },
+        });
+        if (charCount > 150) {
+          onIntegrityEvent?.({
+            eventType: "LARGE_CODE_INSERTION",
+            severity: "MEDIUM",
+            context: `Large code insertion detected: ${charCount} characters added`,
+            details: { charCount, lineCount },
+          });
+        }
+      }
+    };
+
+    const handleDomDrop = (e: DragEvent) => {
+      if (pastePolicy === "STRICT") {
+        e.preventDefault();
+        e.stopPropagation();
+        triggerPasteAlert("Drag-and-drop insertion blocked under Strict Assessment Policy.");
+        onIntegrityEvent?.({
+          eventType: "MONACO_PASTE_BLOCKED",
+          severity: "HIGH",
+          context: "Drag-and-drop code insertion blocked",
+        });
+      }
+    };
+
+    el.addEventListener("paste", handleDomPaste, true);
+    el.addEventListener("drop", handleDomDrop, true);
+
+    return () => {
+      el.removeEventListener("paste", handleDomPaste, true);
+      el.removeEventListener("drop", handleDomDrop, true);
+    };
+  }, [pastePolicy, triggerPasteAlert, onIntegrityEvent]);
+
   const handleLanguageChange = (newLang: string) => {
     setLanguage(newLang);
-    setCode(STARTER_CODE[newLang] || "// Write your solution here\n");
+    const newStarter = STARTER_CODE[newLang] || "// Write your solution here\n";
+    handleCodeChange(newStarter, "typing");
     setOutputResult(null);
   };
 
@@ -221,26 +349,80 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
     }
   };
 
-  const handleEditorDidMount = useCallback((editor: any, monaco: any) => {
-    editorRef.current = editor;
-    monacoRef.current = monaco;
-    setMonacoLoaded(true);
+  const handleEditorDidMount = useCallback(
+    (editor: any, monaco: any) => {
+      editorRef.current = editor;
+      monacoRef.current = monaco;
+      setMonacoLoaded(true);
 
-    const update = () => {
-      if (containerRef.current) {
-        const { width, height } = containerRef.current.getBoundingClientRect();
-        if (height > 50) {
-          editor.layout({ width, height });
-        } else {
-          editor.layout();
+      // Keyboard shortcut paste interception
+      editor.onKeyDown((e: any) => {
+        const isPasteShortcut =
+          ((e.ctrlKey || e.metaKey) && (e.code === "KeyV" || e.keyCode === 52)) ||
+          (e.shiftKey && (e.code === "Insert" || e.keyCode === 19));
+
+        if (isPasteShortcut) {
+          if (pastePolicy === "STRICT") {
+            e.preventDefault();
+            e.stopPropagation();
+            triggerPasteAlert(
+              "Paste blocked under Strict Assessment Policy (High-Assurance Mode). Solutions must be authored directly."
+            );
+            onIntegrityEvent?.({
+              eventType: "MONACO_PASTE_BLOCKED",
+              severity: "HIGH",
+              context: "Monaco keyboard paste shortcut blocked in STRICT mode",
+              details: { shortcut: e.code || "Ctrl+V" },
+            });
+          } else if (pastePolicy === "SUPERVISED") {
+            triggerPasteAlert("Notice: External code paste recorded for technical review.");
+            onIntegrityEvent?.({
+              eventType: "MONACO_PASTE_LOGGED",
+              severity: "LOW",
+              context: "Monaco keyboard paste executed under supervision",
+            });
+          }
         }
-      }
-    };
-    update();
-    setTimeout(update, 50);
-    setTimeout(update, 200);
-    setTimeout(update, 600);
-  }, []);
+      });
+
+      // Native Monaco paste event listener
+      editor.onDidPaste((e: any) => {
+        const range = e.range;
+        const pastedLines = range ? range.endLineNumber - range.startLineNumber + 1 : 1;
+        if (pastePolicy === "STRICT") {
+          onIntegrityEvent?.({
+            eventType: "MONACO_PASTE_BLOCKED",
+            severity: "HIGH",
+            context: `Monaco paste event observed: ${pastedLines} lines`,
+            details: { pastedLines },
+          });
+        } else {
+          onIntegrityEvent?.({
+            eventType: "MONACO_PASTE_LOGGED",
+            severity: pastedLines > 10 ? "MEDIUM" : "LOW",
+            context: `Monaco code pasted: ${pastedLines} lines`,
+            details: { pastedLines },
+          });
+        }
+      });
+
+      const update = () => {
+        if (containerRef.current) {
+          const { width, height } = containerRef.current.getBoundingClientRect();
+          if (height > 50) {
+            editor.layout({ width, height });
+          } else {
+            editor.layout();
+          }
+        }
+      };
+      update();
+      setTimeout(update, 50);
+      setTimeout(update, 200);
+      setTimeout(update, 600);
+    },
+    [pastePolicy, triggerPasteAlert, onIntegrityEvent]
+  );
 
   // Quick Symbol Insertion (One-touch coding for mobile students)
   const insertSymbol = (sym: string) => {
@@ -271,7 +453,7 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
       const start = ta.selectionStart;
       const end = ta.selectionEnd;
       const newCode = code.substring(0, start) + sym + code.substring(end);
-      setCode(newCode);
+      handleCodeChange(newCode, "symbol_bar");
       const isBracket = ["()", "{}", "[]", '""', "''"].includes(sym);
       const targetPos = isBracket ? start + 1 : start + sym.length;
       setTimeout(() => {
@@ -289,10 +471,44 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
       const start = ta.selectionStart;
       const end = ta.selectionEnd;
       const newCode = code.substring(0, start) + "    " + code.substring(end);
-      setCode(newCode);
+      handleCodeChange(newCode, "typing");
       setTimeout(() => {
         ta.selectionStart = ta.selectionEnd = start + 4;
       }, 0);
+    }
+  };
+
+  const handleTextareaPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const text = e.clipboardData?.getData("text") || "";
+    const charCount = text.length;
+    const lines = text ? text.split("\n").length : 0;
+    if (pastePolicy === "STRICT") {
+      e.preventDefault();
+      triggerPasteAlert(
+        "Paste blocked under Strict Assessment Policy (High-Assurance Mode). Solutions must be authored directly."
+      );
+      onIntegrityEvent?.({
+        eventType: "MONACO_PASTE_BLOCKED",
+        severity: "HIGH",
+        context: `Textarea paste blocked: ${charCount} chars, ${lines} lines`,
+        details: { charCount, lineCount: lines },
+      });
+    } else if (pastePolicy === "SUPERVISED") {
+      triggerPasteAlert(`Code paste recorded: ${charCount} chars, ${lines} lines`);
+      onIntegrityEvent?.({
+        eventType: "MONACO_PASTE_LOGGED",
+        severity: charCount > 150 ? "MEDIUM" : "LOW",
+        context: `Textarea paste recorded: ${charCount} chars, ${lines} lines`,
+        details: { charCount, lineCount: lines },
+      });
+      if (charCount > 150) {
+        onIntegrityEvent?.({
+          eventType: "LARGE_CODE_INSERTION",
+          severity: "MEDIUM",
+          context: `Large code insertion detected: ${charCount} characters added`,
+          details: { charCount, lineCount: lines },
+        });
+      }
     }
   };
 
@@ -329,6 +545,21 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
             <SlidersHorizontal className="w-3 h-3 text-indigo-400" />
             <span>{editorMode === "monaco" ? "Monaco Mode" : "Fast Editor"}</span>
           </button>
+
+          {/* Policy badge */}
+          <div className="hidden sm:flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-mono border border-slate-700 bg-slate-800/80">
+            {pastePolicy === "STRICT" ? (
+              <>
+                <Lock className="w-3 h-3 text-rose-400" />
+                <span className="text-rose-300 font-semibold">Strict Anti-Paste</span>
+              </>
+            ) : (
+              <>
+                <ShieldAlert className="w-3 h-3 text-amber-400" />
+                <span className="text-slate-300">Supervised Code</span>
+              </>
+            )}
+          </div>
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
@@ -421,6 +652,20 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
         </div>
       )}
 
+      {/* Floating Paste Warning Alert Banner */}
+      {pasteAlertMessage && (
+        <div className="absolute top-12 left-1/2 -translate-x-1/2 z-30 max-w-md w-[92%] flex items-center gap-2 px-3 py-2 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-200 text-xs shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-top-2">
+          <ShieldAlert className="w-4 h-4 shrink-0 text-amber-400" />
+          <span className="flex-1 font-medium">{pasteAlertMessage}</span>
+          <button
+            onClick={() => setPasteAlertMessage(null)}
+            className="p-1 hover:text-white text-amber-300 cursor-pointer"
+          >
+            ×
+          </button>
+        </div>
+      )}
+
       {/* Code Editor Body */}
       <div
         ref={containerRef}
@@ -437,7 +682,7 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
                 language={monacoLang}
                 theme="vs-dark"
                 value={code}
-                onChange={(val) => setCode(val || "")}
+                onChange={(val) => handleCodeChange(val || "", "typing")}
                 onMount={handleEditorDidMount}
                 options={{
                   minimap: { enabled: false },
@@ -471,8 +716,9 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
                   </div>
                   <textarea
                     value={code}
-                    onChange={(e) => setCode(e.target.value)}
+                    onChange={(e) => handleCodeChange(e.target.value, "typing")}
                     onKeyDown={handleTextareaKeyDown}
+                    onPaste={handleTextareaPaste}
                     placeholder="Write code here..."
                     className="flex-1 bg-transparent text-slate-100 p-3 outline-none resize-none font-mono text-xs leading-6 selection:bg-indigo-600/40"
                     spellCheck={false}
@@ -492,8 +738,9 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
             <textarea
               ref={textareaRef}
               value={code}
-              onChange={(e) => setCode(e.target.value)}
+              onChange={(e) => handleCodeChange(e.target.value, "typing")}
               onKeyDown={handleTextareaKeyDown}
+              onPaste={handleTextareaPaste}
               className="flex-1 bg-transparent text-slate-100 p-3 outline-none resize-none font-mono text-xs leading-6 selection:bg-indigo-600/40"
               spellCheck={false}
             />

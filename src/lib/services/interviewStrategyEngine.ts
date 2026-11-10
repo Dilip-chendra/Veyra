@@ -10,10 +10,19 @@ export type StrategyAction =
   | "REDIRECT"
   | "CHALLENGE_REASONING"
   | "PROBE_DEPTH"
+  | "ADAPTIVE_VERIFICATION"
+  | "LIVE_MUTATION"
   | "MOVE_TO_NEXT_TOPIC"
   | "SCAFFOLD_OR_PIVOT"
   | "PAUSE"
   | "END_INTERVIEW";
+
+export interface StrategyContextFlags {
+  integrityAnomalyNoted?: boolean;
+  readingGlanceObserved?: boolean;
+  pasteObserved?: boolean;
+  highlyFluentAIClaims?: boolean;
+}
 
 export interface StrategyDecision {
   action: StrategyAction;
@@ -32,7 +41,8 @@ export class InterviewStrategyEngine {
     understanding: UnderstandingResult,
     currentQuestion: string,
     historyLength: number,
-    timeRemainingSeconds: number
+    timeRemainingSeconds: number,
+    contextFlags?: StrategyContextFlags
   ): StrategyDecision {
     if (timeRemainingSeconds <= 30) {
       return {
@@ -42,6 +52,35 @@ export class InterviewStrategyEngine {
         shouldAdvanceStage: true,
         behaviorMode: "INTRODUCING",
       };
+    }
+
+    // When external assistance, downward reading glances, or paste events are noted,
+    // invoke defensive adaptive verification or constraint mutations rather than naive disqualification.
+    if (
+      (contextFlags?.integrityAnomalyNoted ||
+        contextFlags?.readingGlanceObserved ||
+        contextFlags?.pasteObserved) &&
+      (understanding.intent === "answer" || understanding.answerCompleteness === "complete")
+    ) {
+      if (historyLength % 2 === 0) {
+        return {
+          action: "ADAPTIVE_VERIFICATION",
+          directive:
+            "Independently verify candidate's internal mental model: Probe the exact algorithmic implementation, memory boundaries, and execution failure modes of their stated solution. Ask why they selected this specific approach over competing patterns.",
+          targetFocus: "independent_technical_verification",
+          shouldAdvanceStage: false,
+          behaviorMode: "CHALLENGING",
+        };
+      } else {
+        return {
+          action: "LIVE_MUTATION",
+          directive:
+            "Mutate the active technical problem constraints dynamically (e.g. 'Now assume memory is capped at 16MB', 'Suppose input keys are adversary-controlled', or 'How would this handle 10,000 concurrent updates?'). Test authentic reasoning in real time.",
+          targetFocus: "live_constraint_mutation",
+          shouldAdvanceStage: false,
+          behaviorMode: "CHALLENGING",
+        };
+      }
     }
 
     switch (understanding.intent) {

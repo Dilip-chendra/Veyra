@@ -103,6 +103,36 @@ export class AssessmentIntegrityEngine {
       });
     }
 
+    // 4b. Secondary Device / Mobile Phone Detection
+    const phoneCount = summary.phoneDetections || 0;
+    if (phoneCount > 0) {
+      const phoneSeverity = phoneCount >= 2 ? "CRITICAL" : "ELEVATED";
+      riskScore += phoneCount * 25;
+      indicators.push({
+        layer: "Vision & Object Detection",
+        signalName: "PHONE_DETECTED",
+        severity: phoneSeverity,
+        confidence: "HIGH",
+        count: phoneCount,
+        description: `Secondary electronic mobile device detected in camera field across ${phoneCount} interval(s). Review proctoring telemetry frames.`,
+      });
+    }
+
+    // 4c. Downward Reading Glances Pattern
+    const readingCount = summary.readingGlancesCount || 0;
+    if (readingCount > 0) {
+      const readingSeverity = readingCount >= 3 ? "MEDIUM" : "LOW";
+      riskScore += Math.min(24, readingCount * 8);
+      indicators.push({
+        layer: "Vision & Presence",
+        signalName: "DOWNWARD_READING_DETECTED",
+        severity: readingSeverity,
+        confidence: "MEDIUM",
+        count: readingCount,
+        description: `Repeated downward vertical reading posture detected (${readingCount} time(s)). Adaptive technical follow-up questions initiated.`,
+      });
+    }
+
     // 5. Multi-Face Detection
     const multiFaceCount = summary.multiFaceEvents || 0;
     if (multiFaceCount > 0) {
@@ -114,6 +144,34 @@ export class AssessmentIntegrityEngine {
         confidence: "MEDIUM",
         count: multiFaceCount,
         description: `Multiple face profiles observed simultaneously in camera view across ${multiFaceCount} interval(s).`,
+      });
+    }
+
+    // 5b. Blocked Paste Attempts (Strict Policy Enforcement)
+    const blockedCount = summary.blockedPastesCount || 0;
+    if (blockedCount > 0) {
+      riskScore += blockedCount * 10;
+      indicators.push({
+        layer: "Input & Behavioral",
+        signalName: "PASTE_BLOCKED",
+        severity: blockedCount >= 3 ? "ELEVATED" : "MEDIUM",
+        confidence: "HIGH",
+        count: blockedCount,
+        description: `${blockedCount} external paste attempt(s) intercepted and blocked under strict assessment policy.`,
+      });
+    }
+
+    // 5c. Suspicious Code Insertions
+    const suspiciousInsertions = summary.suspiciousInsertionsCount || 0;
+    if (suspiciousInsertions > 0) {
+      riskScore += suspiciousInsertions * 15;
+      indicators.push({
+        layer: "Code Integrity",
+        signalName: "LARGE_CODE_INSERTION",
+        severity: "MEDIUM",
+        confidence: "HIGH",
+        count: suspiciousInsertions,
+        description: `Discontinuous code growth: ${suspiciousInsertions} high-volume burst insertion(s) detected without organic typing progression.`,
       });
     }
 

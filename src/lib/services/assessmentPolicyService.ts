@@ -1,9 +1,19 @@
-import type { AssessmentPolicyTier } from "../../types/index.ts";
+import type {
+  AssessmentPolicyTier,
+  AssessmentAssistancePolicy,
+  PastePolicyMode,
+} from "../../types/index.ts";
 
 export interface PolicyRules {
   tier: AssessmentPolicyTier;
   title: string;
   description: string;
+  assistancePolicy: AssessmentAssistancePolicy;
+  pastePolicy: PastePolicyMode;
+  detectPhones: boolean;
+  dynamicWatermark: boolean;
+  adaptiveFollowups: boolean;
+  liveMutation: boolean;
   enforceFullscreen: boolean;
   trackTabVisibility: boolean;
   trackWindowBlur: boolean;
@@ -21,6 +31,12 @@ export class AssessmentPolicyService {
       tier: "STANDARD",
       title: "Standard Practice Mode",
       description: "Unrestricted evaluation environment. Session events are recorded for candidate feedback without strict proctoring constraints.",
+      assistancePolicy: "OPEN_RESOURCE",
+      pastePolicy: "STANDARD",
+      detectPhones: false,
+      dynamicWatermark: false,
+      adaptiveFollowups: false,
+      liveMutation: false,
       enforceFullscreen: false,
       trackTabVisibility: false,
       trackWindowBlur: false,
@@ -34,7 +50,13 @@ export class AssessmentPolicyService {
     CONTROLLED: {
       tier: "CONTROLLED",
       title: "Controlled Environment Mode",
-      description: "Locks assessment into fullscreen mode. Monitors window blur, tab visibility shifts, and external clipboard paste events.",
+      description: "Locks assessment into fullscreen mode. Monitors window blur, tab visibility shifts, and clipboard paste events with dynamic session watermarking.",
+      assistancePolicy: "RESTRICTED_ASSISTANCE",
+      pastePolicy: "SUPERVISED",
+      detectPhones: false,
+      dynamicWatermark: true,
+      adaptiveFollowups: true,
+      liveMutation: false,
       enforceFullscreen: true,
       trackTabVisibility: true,
       trackWindowBlur: true,
@@ -48,7 +70,13 @@ export class AssessmentPolicyService {
     PROCTORED: {
       tier: "PROCTORED",
       title: "Supervised Proctoring Mode",
-      description: "Enterprise proctored assessment. Requires informed candidate consent for on-device camera presence and eye-gaze tracking.",
+      description: "Enterprise proctored assessment. Requires informed consent for on-device camera presence, device detection, eye-gaze tracking, and dynamic watermarks.",
+      assistancePolicy: "RESTRICTED_ASSISTANCE",
+      pastePolicy: "SUPERVISED",
+      detectPhones: true,
+      dynamicWatermark: true,
+      adaptiveFollowups: true,
+      liveMutation: true,
       enforceFullscreen: true,
       trackTabVisibility: true,
       trackWindowBlur: true,
@@ -62,7 +90,13 @@ export class AssessmentPolicyService {
     HIGH_ASSURANCE: {
       tier: "HIGH_ASSURANCE",
       title: "High-Assurance Examination Mode",
-      description: "Maximum-security assessment. Strict multi-face detection, code plagiarism analysis, concealed hidden tests, and mandatory human review.",
+      description: "Maximum-security assessment. Enforces strict zero-paste policy, on-device mobile device detection, downward reading glance tracking, watermarking, and mandatory human review.",
+      assistancePolicy: "CONTROLLED_EXAMINATION",
+      pastePolicy: "STRICT",
+      detectPhones: true,
+      dynamicWatermark: true,
+      adaptiveFollowups: true,
+      liveMutation: true,
       enforceFullscreen: true,
       trackTabVisibility: true,
       trackWindowBlur: true,
@@ -88,6 +122,9 @@ export class AssessmentPolicyService {
    */
   public static resolveEffectivePolicy(interview: { blueprint?: string | null }): PolicyRules {
     let tier: AssessmentPolicyTier = "PROCTORED";
+    let customPastePolicy: PastePolicyMode | undefined;
+    let customAssistancePolicy: AssessmentAssistancePolicy | undefined;
+
     try {
       if (interview.blueprint) {
         const bp = JSON.parse(interview.blueprint);
@@ -96,9 +133,15 @@ export class AssessmentPolicyService {
         } else if (bp.secureAssessmentMode === false) {
           tier = "STANDARD";
         }
+        if (bp.pastePolicy) customPastePolicy = bp.pastePolicy;
+        if (bp.assistancePolicy) customAssistancePolicy = bp.assistancePolicy;
       }
     } catch {}
 
-    return this.getRules(tier);
+    const base = { ...this.getRules(tier) };
+    if (customPastePolicy) base.pastePolicy = customPastePolicy;
+    if (customAssistancePolicy) base.assistancePolicy = customAssistancePolicy;
+
+    return base;
   }
 }

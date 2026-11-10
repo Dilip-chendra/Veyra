@@ -368,11 +368,34 @@ export async function POST(
     });
 
     // ── STEP 2: INTERVIEW STRATEGY DECISION ────────────────────────────────
+    let integritySummaryObj: any = null;
+    try {
+      if (interview.blueprint) {
+        const bp = JSON.parse(interview.blueprint);
+        integritySummaryObj = bp.integritySummary || null;
+      }
+    } catch {}
+
+    const integrityAnomalyNoted = Boolean(
+      (integritySummaryObj && (
+        (integritySummaryObj.phoneDetections && integritySummaryObj.phoneDetections > 0) ||
+        (integritySummaryObj.readingGlancesCount && integritySummaryObj.readingGlancesCount > 0) ||
+        (integritySummaryObj.blockedPastesCount && integritySummaryObj.blockedPastesCount > 0) ||
+        (integritySummaryObj.pastesRecorded && integritySummaryObj.pastesRecorded > 0)
+      )) ||
+      (pasteIntegrity && pasteIntegrity.detected)
+    );
+
     const strategyDecision = InterviewStrategyEngine.decideNextStep(
       understanding,
       activeQuestionText,
       existingTurns.length,
-      timeRemainingSeconds
+      timeRemainingSeconds,
+      {
+        integrityAnomalyNoted,
+        readingGlanceObserved: Boolean(integritySummaryObj?.readingGlancesCount && integritySummaryObj.readingGlancesCount > 0),
+        pasteObserved: Boolean(pasteIntegrity?.detected || (integritySummaryObj?.pastesRecorded && integritySummaryObj.pastesRecorded > 0)),
+      }
     );
 
     // ── STEP 3: CONVERSATIONAL RESPONSE GENERATION ─────────────────────────

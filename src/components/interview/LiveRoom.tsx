@@ -35,10 +35,13 @@ import {
   ShieldAlert,
   X,
   Check,
+  Smartphone,
 } from "lucide-react";
 import { AiIntegrityAuditor } from "@/lib/services/aiIntegrityAuditor";
 import { SecureAssessmentModal } from "./SecureAssessmentModal";
 import { CameraGazeMonitor } from "./CameraGazeMonitor";
+import { AssessmentPolicyService } from "@/lib/services/assessmentPolicyService";
+import { DynamicAssessmentWatermark } from "@/components/watermark/DynamicAssessmentWatermark";
 import { BehaviorState, Emotion, GazeTarget, GestureType, InterviewTurnResponse, CodeRunResult, WhiteboardGraph, AssessmentPolicyTier } from "@/types";
 
 interface LiveRoomProps {
@@ -253,17 +256,31 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   // Answer Delivery Mode: "voice_first" | "allow_text"
   const [answerMode, setAnswerMode] = useState<"voice_first" | "allow_text">("voice_first");
 
+  // Effective Policy Rules
+  const policyRules = React.useMemo(
+    () => AssessmentPolicyService.getRules(policyTier),
+    [policyTier]
+  );
+  const [phoneDetectedModalOpen, setPhoneDetectedModalOpen] = useState<boolean>(false);
+
   // Realtime Direct Paste Integrity Detection
   const [pasteIntegrityWarning, setPasteIntegrityWarning] = useState<{
     detected: boolean;
     charCount: number;
     wordCount: number;
     timestamp: number;
+    blocked?: boolean;
   } | null>(null);
 
   // Secure Assessment Event Logging
   const logIntegrityEvent = useCallback(
-    async (eventType: string, contextMsg: string, durationMs: number = 0) => {
+    async (
+      eventType: string,
+      contextMsg: string,
+      durationMs: number = 0,
+      severity?: string,
+      details?: Record<string, any>
+    ) => {
       try {
         const res = await fetch(`/api/interviews/${interviewId}/integrity-event`, {
           method: "POST",
@@ -274,6 +291,8 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
             durationMs,
             timestamp: Date.now(),
             sessionId,
+            severity,
+            details,
           }),
         });
         const data = await res.json();
@@ -391,19 +410,46 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
     }
   };
 
-  const handlePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
-    wasPastedRef.current = true;
-    const pastedData = e.clipboardData.getData("text");
-    if (pastedData && pastedData.trim().length > 15) {
-      const words = pastedData.trim().split(/\s+/).length;
-      const chars = pastedData.trim().length;
+  const handlePaste = (e: React.ClipboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    const pastedData = e.clipboardData.getData("text") || "";
+    const words = pastedData.trim() ? pastedData.trim().split(/\s+/).length : 0;
+    const chars = pastedData.trim().length;
+
+    if (policyRules.pastePolicy === "STRICT") {
+      e.preventDefault();
       setPasteIntegrityWarning({
         detected: true,
         charCount: chars,
         wordCount: words,
         timestamp: Date.now(),
+        blocked: true,
       });
-      logIntegrityEvent("PASTE_DETECTED", `Pasted ${words} words (${chars} chars) into answer field`);
+      logIntegrityEvent(
+        "CHAT_PASTE_BLOCKED",
+        `Paste blocked under Strict Assessment Policy: ${words} words (${chars} chars) prevented`,
+        0,
+        "HIGH",
+        { words, chars }
+      );
+      return;
+    }
+
+    wasPastedRef.current = true;
+    if (chars > 15) {
+      setPasteIntegrityWarning({
+        detected: true,
+        charCount: chars,
+        wordCount: words,
+        timestamp: Date.now(),
+        blocked: false,
+      });
+      logIntegrityEvent(
+        "CHAT_PASTE_LOGGED",
+        `Pasted ${words} words (${chars} chars) into answer field under supervision`,
+        0,
+        words > 40 ? "MEDIUM" : "LOW",
+        { words, chars }
+      );
       console.warn(`[Integrity Audit] Clipboard paste detected: ${chars} chars, ${words} words`);
     }
   };
@@ -861,7 +907,43 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   }
 
   return (
-    <div className="flex flex-col h-screen h-[100dvh] max-h-[100dvh] bg-slate-950 text-slate-100 overflow-hidden select-none">
+    <div className="flex flex-col h-screen h-[100dvh] max-h-[100dvh] bg-slate-950 text-slate-100 overflow-hidden select-none relative">
+      {/* Dynamic Session Watermarking (Anti-Leak / Photographing Deterrent) */}
+      {policyRules.dynamicWatermark && (
+        <DynamicAssessmentWatermark
+          candidateId={candidateEmail || candidateName || "candidate"}
+          candidateEmail={candidateEmail}
+          assessmentId={interviewId}
+          policyTier={policyTier}
+          onTamperDetected={(details) => {
+            logIntegrityEvent("WATERMARK_TAMPER_ATTEMPT", details, 0, "HIGH");
+          }}
+        />
+      )}
+
+      {/* Phone / Secondary Device Observed Warning Modal */}
+      {phoneDetectedModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+          <div className="max-w-md w-full bg-slate-900 border border-rose-500/50 rounded-2xl p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95">
+            <div className="w-12 h-12 rounded-xl bg-rose-500/20 border border-rose-500/40 flex items-center justify-center text-rose-400 mx-auto">
+              <Smartphone className="w-6 h-6" />
+            </div>
+            <div className="text-center space-y-1">
+              <h3 className="text-lg font-bold text-white">Secondary Device Observed</h3>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                An additional electronic device or mobile phone was detected in the camera view. To maintain assessment integrity and prevent review penalties, please ensure all secondary devices are placed away.
+              </p>
+            </div>
+            <button
+              onClick={() => setPhoneDetectedModalOpen(false)}
+              className="w-full py-2.5 px-4 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold transition-all cursor-pointer shadow-lg shadow-indigo-600/30"
+            >
+              I Understand — Continuing Assessment
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Human Recruiter Takeover Bar if authorized (Desktop only, never crowds mobile) */}
       {isEmployerReview && (
         <div className="hidden md:block">
@@ -919,6 +1001,10 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
             <CameraGazeMonitor
               interviewId={interviewId}
               isActive={proctoringConsent && hasStartedSession && !isSessionTerminated}
+              detectPhones={policyRules.detectPhones}
+              onDeviceDetected={() => {
+                setPhoneDetectedModalOpen(true);
+              }}
             />
           )}
 
@@ -1082,6 +1168,18 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
               {/* Right 8 Cols on lg+, Full width on < lg: Monaco Code Editor */}
               <div className="flex-1 lg:col-span-8 h-full min-h-0 rounded-2xl overflow-hidden border border-slate-800 bg-slate-900 shadow-2xl flex flex-col">
                 <CodeEditorPane
+                  pastePolicy={policyRules.pastePolicy}
+                  assessmentId={interviewId}
+                  candidateId={candidateEmail || candidateName}
+                  onIntegrityEvent={(evt) => {
+                    logIntegrityEvent(
+                      evt.eventType || "CODE_INTEGRITY_EVENT",
+                      evt.context || "Code editor event",
+                      evt.durationMs || 0,
+                      evt.severity || "LOW",
+                      evt.details
+                    );
+                  }}
                   onCodeExecuted={(_code: string, _lang: string, res: CodeRunResult) => {
                     handleCandidateAnswer(`I executed my code. Output: ${res.stdout || res.stderr}`, {
                       codeState: {
@@ -1257,11 +1355,23 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
             ) : (
               <div className="space-y-1.5">
                 {pasteIntegrityWarning?.detected && (
-                  <div className="flex items-center justify-between text-[11px] px-2.5 py-1 rounded-lg bg-amber-950/70 border border-amber-800/60 text-amber-300 animate-in fade-in">
+                  <div
+                    className={`flex items-center justify-between text-[11px] px-2.5 py-1 rounded-lg border animate-in fade-in ${
+                      pasteIntegrityWarning.blocked
+                        ? "bg-rose-950/80 border-rose-800/80 text-rose-300"
+                        : "bg-amber-950/70 border-amber-800/60 text-amber-300"
+                    }`}
+                  >
                     <div className="flex items-center gap-1.5 truncate">
-                      <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                      <AlertTriangle
+                        className={`w-3.5 h-3.5 shrink-0 ${
+                          pasteIntegrityWarning.blocked ? "text-rose-400" : "text-amber-400"
+                        }`}
+                      />
                       <span className="truncate">
-                        Clipboard paste detected ({pasteIntegrityWarning.wordCount} words) — flagged for integrity review
+                        {pasteIntegrityWarning.blocked
+                          ? `Paste Blocked (${pasteIntegrityWarning.wordCount} words) — responses must be authored directly under strict policy`
+                          : `Clipboard paste recorded (${pasteIntegrityWarning.wordCount} words) — logged for integrity review`}
                       </span>
                     </div>
                     <button
