@@ -227,16 +227,16 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
         onInterruptionDetectedRef.current?.();
       }
 
-      // 3. Filter filler words / ambient mutterings so they don't prematurely trigger an AI turn
+      // 3. Only discard isolated standalone vocal hesitation sounds (e.g. candidate saying "uh" while thinking)
+      // Never discard genuine answers like "yes", "no", "kafka", "redis", or questions
       const cleanCand = trimmed.toLowerCase().replace(/[^a-z0-9\s]/g, "").trim();
       const words = cleanCand.split(/\s+/).filter(Boolean);
       const FILLER_PHRASES = new Set([
-        "uh", "um", "ah", "okay", "ok", "yeah", "yes", "no", "nope", "yep",
-        "can you hear me", "hello", "hi", "testing", "one two three",
+        "uh", "um", "ah", "er", "hmm", "mm", "mmm",
       ]);
 
-      if (words.length < 2 || trimmed.length < 6 || FILLER_PHRASES.has(cleanCand)) {
-        console.log("[VoiceController] Discarded transient filler utterance:", trimmed);
+      if (words.length === 1 && FILLER_PHRASES.has(cleanCand)) {
+        console.log("[VoiceController] Discarded standalone vocal hesitation:", trimmed);
         return;
       }
 

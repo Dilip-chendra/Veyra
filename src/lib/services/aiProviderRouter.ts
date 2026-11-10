@@ -55,9 +55,10 @@ export class AIProviderRouter {
     const cbs = this.getCircuitBreakers();
     const cb = cbs[provider] || { failures: 0, openUntil: 0 };
     cb.failures += 1;
+    // Fast-open circuit for 60s on auth rejection (401/403) or rate-limit / server spike (429/503)
     if (isRateLimit || cb.failures >= 2) {
-      cb.openUntil = Date.now() + 30000; // Open circuit immediately for 30s on rate-limit
-      console.warn(`[AIProviderRouter] Circuit opened for ${provider} (${isRateLimit ? "rate-limit/temporary failure" : `${cb.failures} failures`}) until ${new Date(cb.openUntil).toLocaleTimeString()}.`);
+      cb.openUntil = Date.now() + 60000;
+      console.warn(`[AIProviderRouter] Circuit opened for ${provider} (${isRateLimit ? "rate-limit/auth/server failure" : `${cb.failures} failures`}) until ${new Date(cb.openUntil).toLocaleTimeString()}.`);
     }
     cbs[provider] = cb;
   }
@@ -123,29 +124,29 @@ export class AIProviderRouter {
 
     switch (task) {
       case "FAST_INTERVIEW_TURN":
-        // Prioritize ultra-low latency (<200ms) for spoken candidate turns
-        if (hasGroq) {
-          return {
-            provider: "groq",
-            model: "qwen/qwen3.8-27b",
-            isFree: true,
-            reason: "Ultra-low latency inference (<200ms) on Groq LPU free developer tier",
-          };
-        }
-        if (hasGemini) {
-          return {
-            provider: "gemini",
-            model: "gemini-3.8-flash",
-            isFree: true,
-            reason: "Fast multimodal intelligence via Google Gemini 3.8 Flash",
-          };
-        }
+        // Prioritize ultra-low latency (<600ms) for spoken candidate turns
         if (hasCloudflare) {
           return {
             provider: "cloudflare",
             model: "@cf/meta/llama-3.1-8b-instruct",
             isFree: true,
-            reason: "Cloudflare Workers AI edge inference fallback",
+            reason: "Ultra-low latency inference (<600ms) on Cloudflare Workers AI edge",
+          };
+        }
+        if (hasGemini) {
+          return {
+            provider: "gemini",
+            model: "gemini-3.5-flash",
+            isFree: true,
+            reason: "Fast multimodal intelligence via Google Gemini 3.5 Flash",
+          };
+        }
+        if (hasGroq) {
+          return {
+            provider: "groq",
+            model: "qwen/qwen3.8-27b",
+            isFree: true,
+            reason: "Groq LPU free developer tier fallback",
           };
         }
         if (hasOpenRouter) {
@@ -171,9 +172,17 @@ export class AIProviderRouter {
         if (hasGemini) {
           return {
             provider: "gemini",
-            model: "gemini-3.8-flash",
+            model: "gemini-3.5-flash",
             isFree: true,
-            reason: "High reasoning capability on Google Gemini 3.8 Flash",
+            reason: "High reasoning capability on Google Gemini 3.5 Flash",
+          };
+        }
+        if (hasCloudflare) {
+          return {
+            provider: "cloudflare",
+            model: "@cf/meta/llama-3.1-8b-instruct",
+            isFree: true,
+            reason: "Cloudflare edge inference evaluation fallback",
           };
         }
         if (hasGroq) {
@@ -192,14 +201,6 @@ export class AIProviderRouter {
             reason: "Verified free dynamic model via OpenRouter",
           };
         }
-        if (hasCloudflare) {
-          return {
-            provider: "cloudflare",
-            model: "@cf/meta/llama-3.1-8b-instruct",
-            isFree: true,
-            reason: "Cloudflare edge inference evaluation fallback",
-          };
-        }
         if (hasMistral) {
           return {
             provider: "mistral",
@@ -212,20 +213,20 @@ export class AIProviderRouter {
 
       case "FALLBACK_INFERENCE":
       default:
-        if (hasGemini) {
-          return {
-            provider: "gemini",
-            model: "gemini-3.8-flash",
-            isFree: true,
-            reason: "Universal fallback on Gemini 3.8 Flash",
-          };
-        }
         if (hasCloudflare) {
           return {
             provider: "cloudflare",
             model: "@cf/meta/llama-3.1-8b-instruct",
             isFree: true,
-            reason: "Supporting inference on Cloudflare Workers AI",
+            reason: "Rapid edge inference on Cloudflare Workers AI",
+          };
+        }
+        if (hasGemini) {
+          return {
+            provider: "gemini",
+            model: "gemini-3.5-flash",
+            isFree: true,
+            reason: "Universal fallback on Gemini 3.5 Flash",
           };
         }
         if (hasGroq) {
@@ -256,10 +257,10 @@ export class AIProviderRouter {
 
     // Default primary
     return {
-      provider: "groq",
-      model: "qwen/qwen3.8-27b",
+      provider: "cloudflare",
+      model: "@cf/meta/llama-3.1-8b-instruct",
       isFree: true,
-      reason: "Universal primary model on Groq",
+      reason: "Universal primary edge model on Cloudflare Workers AI",
     };
   }
 
@@ -295,31 +296,34 @@ export class AIProviderRouter {
       const isRateLimit =
         err.message.includes("429") ||
         err.message.includes("503") ||
+        err.message.includes("401") ||
+        err.message.includes("403") ||
         err.message.toLowerCase().includes("rate limit") ||
+        err.message.toLowerCase().includes("forbidden") ||
         err.message.toLowerCase().includes("high demand");
       this.recordFailure(route.provider, isRateLimit);
 
       // 2. Automated Circuit Fallback in order of reliability & speed
-      const fallbacks: ("gemini" | "groq" | "cloudflare" | "openrouter" | "mistral")[] = [
-        "gemini",
-        "groq",
+      const fallbacks: ("cloudflare" | "gemini" | "openrouter" | "mistral" | "groq")[] = [
         "cloudflare",
+        "gemini",
         "openrouter",
         "mistral",
+        "groq",
       ];
       for (const fallback of fallbacks) {
         if (fallback === route.provider || this.isCircuitOpen(fallback)) continue;
         try {
           const fallbackModel =
-            fallback === "groq"
-              ? "qwen/qwen3.8-27b"
-              : fallback === "gemini"
-              ? "gemini-3.8-flash"
-              : fallback === "cloudflare"
+            fallback === "cloudflare"
               ? "@cf/meta/llama-3.1-8b-instruct"
+              : fallback === "gemini"
+              ? "gemini-3.5-flash"
               : fallback === "openrouter"
               ? "openrouter/free"
-              : "ministral-8b-latest";
+              : fallback === "mistral"
+              ? "ministral-8b-latest"
+              : "qwen/qwen3.8-27b";
 
           console.log(`[AIProviderRouter] Falling back to ${fallback}/${fallbackModel}...`);
           const res = await this.callProvider(fallback, fallbackModel, params);
@@ -335,7 +339,10 @@ export class AIProviderRouter {
           const isRateLimitFb =
             fbErr.message.includes("429") ||
             fbErr.message.includes("503") ||
+            fbErr.message.includes("401") ||
+            fbErr.message.includes("403") ||
             fbErr.message.toLowerCase().includes("rate limit") ||
+            fbErr.message.toLowerCase().includes("forbidden") ||
             fbErr.message.toLowerCase().includes("high demand");
           this.recordFailure(fallback, isRateLimitFb);
         }
@@ -349,6 +356,7 @@ export class AIProviderRouter {
     provider: string,
     model: string,
     params: {
+      task?: AITaskType;
       systemPrompt: string;
       userPrompt: string;
       temperature?: number;
@@ -364,6 +372,8 @@ export class AIProviderRouter {
       { role: "user", content: params.userPrompt },
     ];
 
+    const providerTimeoutMs = params.task === "FAST_INTERVIEW_TURN" ? 4000 : 8000;
+
     if (provider === "groq") {
       const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
         method: "POST",
@@ -378,10 +388,10 @@ export class AIProviderRouter {
           max_tokens: params.maxTokens ?? 1024,
           response_format: params.jsonMode ? { type: "json_object" } : undefined,
         }),
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(providerTimeoutMs),
       });
       if (!res.ok) {
-        if (res.status === 429 || res.status === 503) this.recordFailure("groq", true);
+        if (res.status === 401 || res.status === 403 || res.status === 429 || res.status === 503) this.recordFailure("groq", true);
         throw new Error(`Groq HTTP ${res.status}: ${await res.text()}`);
       }
       const data = await res.json();
@@ -404,10 +414,10 @@ export class AIProviderRouter {
           max_tokens: params.maxTokens ?? 1024,
           response_format: params.jsonMode ? { type: "json_object" } : undefined,
         }),
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(providerTimeoutMs),
       });
       if (!res.ok) {
-        if (res.status === 429 || res.status === 503) this.recordFailure("openrouter", true);
+        if (res.status === 401 || res.status === 403 || res.status === 429 || res.status === 503) this.recordFailure("openrouter", true);
         throw new Error(`OpenRouter HTTP ${res.status}: ${await res.text()}`);
       }
       const data = await res.json();
@@ -429,10 +439,10 @@ export class AIProviderRouter {
           max_tokens: params.maxTokens ?? 1024,
           response_format: params.jsonMode ? { type: "json_object" } : undefined,
         }),
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(providerTimeoutMs),
       });
       if (!res.ok) {
-        if (res.status === 429 || res.status === 503) this.recordFailure("mistral", true);
+        if (res.status === 401 || res.status === 403 || res.status === 429 || res.status === 503) this.recordFailure("mistral", true);
         throw new Error(`Mistral HTTP ${res.status}: ${await res.text()}`);
       }
       const data = await res.json();
@@ -453,7 +463,7 @@ export class AIProviderRouter {
             messages,
             max_tokens: params.maxTokens ?? 1024,
           }),
-          signal: AbortSignal.timeout(8000),
+          signal: AbortSignal.timeout(providerTimeoutMs),
         }
       );
       const neurons = res.headers.get("cf-ai-neurons");
@@ -461,9 +471,9 @@ export class AIProviderRouter {
         console.log(`[Cloudflare Workers AI] Quota neurons consumed: ${neurons}`);
       }
       if (!res.ok) {
-        if (res.status === 429 || res.status === 503) {
+        if (res.status === 401 || res.status === 403 || res.status === 429 || res.status === 503) {
           this.recordFailure("cloudflare", true);
-          throw new Error("Cloudflare Workers AI allocation exhausted (HTTP 429/503)");
+          throw new Error(`Cloudflare Workers AI unavailable (HTTP ${res.status})`);
         }
         throw new Error(`Cloudflare HTTP ${res.status}: ${await res.text()}`);
       }

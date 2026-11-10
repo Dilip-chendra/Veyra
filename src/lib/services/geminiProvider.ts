@@ -36,7 +36,7 @@ export class GeminiProvider {
   }
 
   public static getActiveModel(): string {
-    return process.env.GEMINI_MODEL || "gemini-3.8-flash";
+    return process.env.GEMINI_MODEL || "gemini-3.5-flash";
   }
 
   public static getProjectId(): string | undefined {
@@ -64,6 +64,7 @@ export class GeminiProvider {
         model.startsWith("gemini-1.5-flash") ||
         model.startsWith("gemini-2.0-flash") ||
         model.startsWith("gemini-2.5-flash") ||
+        model.startsWith("gemini-3.5-flash") ||
         model.startsWith("gemini-3.8-flash");
 
       if (!freeEligible) {

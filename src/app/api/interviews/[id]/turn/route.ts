@@ -427,7 +427,7 @@ export async function POST(
     );
 
     // ── STEP 5: QUESTION ADVANCEMENT DECISION ──────────────────────────────
-    // Greetings, meta-questions, repeats, and pauses MUST NOT create new InterviewQuestions
+    // Greetings, meta-questions, repeats, clarifications, and pauses MUST NOT create new InterviewQuestions
     // or advance stages. Only genuine technical answers or stage transitions do so.
     const nonAdvancingIntents = new Set([
       "greeting",
@@ -435,6 +435,8 @@ export async function POST(
       "repeat_request",
       "pause",
       "thinking",
+      "clarification",
+      "question_back",
     ]);
 
     const nonAdvancingActions = new Set([
@@ -442,6 +444,8 @@ export async function POST(
       "ANSWER_META_QUESTION",
       "REPEAT_QUESTION",
       "PAUSE",
+      "CLARIFY",
+      "CORRECT_CONTEXT",
     ]);
 
     const shouldAdvanceQuestion =

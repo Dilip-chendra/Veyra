@@ -773,17 +773,17 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
       }
     ) => {
       const trimmed = answerText.trim();
-      if (!trimmed || isProcessingTurn || isAiSpeaking) {
+      if (!trimmed || isProcessingTurn) {
         return;
       }
 
-      // Filter filler words and ambient noise fragments so they never advance a turn
-      const cleanLower = trimmed.toLowerCase().replace(/[^a-z0-9\s]/g, "").trim();
-      const words = cleanLower.split(/\s+/).filter(Boolean);
-      const FILLERS = new Set(["uh", "um", "ah", "okay", "ok", "yeah", "yes", "no", "nope", "yep", "hello", "hi", "testing"]);
-      if (words.length < 2 || trimmed.length < 6 || FILLERS.has(cleanLower)) {
-        console.log("[LiveRoom] Discarded filler/sub-threshold response:", trimmed);
-        return;
+      // If AI is speaking, interrupt / barge-in immediately
+      if (isAiSpeaking) {
+        if (typeof window !== "undefined") {
+          const w = window as any;
+          w.__veyraStopTTS?.();
+        }
+        setIsAiSpeaking(false);
       }
 
       // Prevent duplicate turn submission
@@ -926,6 +926,8 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
           return;
         }
         console.error("[LiveRoom] Turn processing error:", err);
+        // Preserve typed input so candidate does not lose their response on network issue
+        setTextInput(trimmed);
         setBehaviorState("LISTENING");
         setEmotion("thoughtful");
         setPipelineState("WAITING_FOR_CANDIDATE");
@@ -949,7 +951,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
         }
       }
     },
-    [interviewId, isProcessingTurn, currentInterviewerName]
+    [interviewId, isProcessingTurn, isAiSpeaking, gender, currentInterviewerName]
   );
 
   // Stop all local media tracks (camera, screen, mic, Cartesia TTS/STT)
@@ -1539,7 +1541,9 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
-                    handleCandidateAnswer(textInput);
+                    if (textInput.trim() && !isProcessingTurn) {
+                      handleCandidateAnswer(textInput);
+                    }
                   }}
                   className="flex items-center gap-1.5 sm:gap-2"
                 >
@@ -1550,8 +1554,16 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                       if (!textInputStartTimeRef.current) textInputStartTimeRef.current = Date.now();
                       setTextInput(e.target.value);
                     }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.shiftKey) {
+                        e.preventDefault();
+                        if (textInput.trim() && !isProcessingTurn) {
+                          handleCandidateAnswer(textInput);
+                        }
+                      }
+                    }}
                     onPaste={handlePaste}
-                    placeholder="Speak naturally via mic, or type your response..."
+                    placeholder={isProcessingTurn ? "Evaluating your response..." : "Speak naturally via mic, or type your response..."}
                     disabled={isProcessingTurn}
                     className="flex-1 min-w-0 bg-slate-950 border border-slate-700 rounded-xl px-3 sm:px-4 py-2 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500 placeholder-slate-500 disabled:opacity-50"
                   />
@@ -1560,8 +1572,17 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                     disabled={!textInput.trim() || isProcessingTurn}
                     className="px-3 sm:px-4 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-indigo-600/20 flex items-center gap-1.5 shrink-0 cursor-pointer"
                   >
-                    <span className="hidden xs:inline">Send</span>
-                    <Send className="w-3.5 h-3.5" />
+                    {isProcessingTurn ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span className="hidden xs:inline">Thinking...</span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="hidden xs:inline">Send</span>
+                        <Send className="w-3.5 h-3.5" />
+                      </>
+                    )}
                   </button>
                   <button
                     type="button"

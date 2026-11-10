@@ -25,6 +25,7 @@ export interface UseCartesiaTTSReturn {
  * scheduling them seamlessly with nextPlayTime for immediate (~200ms) speech onset.
  *
  * Interruption: stop() immediately halts all scheduled audio buffers and aborts the stream.
+ * Zero Robotic Fallback: Never substitutes robotic browser SpeechSynthesis.
  */
 export function useCartesiaTTS(
   onSpeechEnd?: () => void,
@@ -38,6 +39,7 @@ export function useCartesiaTTS(
   const abortControllerRef = useRef<AbortController | null>(null);
   const completionTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const isPlayingRef = useRef(false);
+  const activePlaybackTurnIdRef = useRef<number>(0);
   const onSpeechEndRef = useRef(onSpeechEnd);
   onSpeechEndRef.current = onSpeechEnd;
   const onSpeechStartRef = useRef(onSpeechStart);
@@ -59,17 +61,20 @@ export function useCartesiaTTS(
   }, []);
 
   const stop = useCallback(() => {
-    // 1. Clear any pending completion timeout
+    // 1. Invalidate active playback turn ID so in-flight chunks are dropped
+    activePlaybackTurnIdRef.current++;
+
+    // 2. Clear any pending completion timeout
     if (completionTimeoutRef.current) {
       clearTimeout(completionTimeoutRef.current);
       completionTimeoutRef.current = null;
     }
 
-    // 2. Abort in-flight fetch stream
+    // 3. Abort in-flight fetch stream
     abortControllerRef.current?.abort();
     abortControllerRef.current = null;
 
-    // 3. Stop all scheduled audio buffers
+    // 4. Stop all scheduled audio buffers
     for (const source of activeSourcesRef.current) {
       try {
         source.stop();
@@ -78,10 +83,12 @@ export function useCartesiaTTS(
     }
     activeSourcesRef.current = [];
 
-    // 4. Halt browser SpeechSynthesis fallback if speaking
+    // 5. Ensure browser SpeechSynthesis is halted if present
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       try {
-        window.speechSynthesis.cancel();
+        const synth = window.speechSynthesis;
+        synth.cancel();
+        if (synth.paused) synth.resume();
       } catch {}
     }
 
@@ -116,34 +123,56 @@ export function useCartesiaTTS(
       // Stop any existing speech immediately
       stop();
 
+      const currentPlaybackTurn = ++activePlaybackTurnIdRef.current;
       setStatus("loading");
       setError(null);
       isPlayingRef.current = true;
 
-      const controller = new AbortController();
-      abortControllerRef.current = controller;
-      // 6-second timeout to prevent multi-minute audio hangs if Cartesia network stalls
-      const timeoutId = setTimeout(() => {
-        controller.abort();
-      }, 6000);
+      const performFetch = async (retry = false): Promise<Response> => {
+        const controller = new AbortController();
+        abortControllerRef.current = controller;
+        const timeoutMs = retry ? 4000 : 5000;
+        const timeoutId = setTimeout(() => {
+          controller.abort();
+        }, timeoutMs);
+
+        try {
+          const res = await fetch("/api/cartesia/tts", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text: cleanText, gender }),
+            signal: controller.signal,
+          });
+          clearTimeout(timeoutId);
+          if (!res.ok) {
+            let errorMsg = `Voice synthesis failed (HTTP ${res.status})`;
+            try {
+              const errorData = await res.json();
+              errorMsg = errorData.error ?? errorMsg;
+            } catch {}
+            throw new Error(errorMsg);
+          }
+          return res;
+        } catch (fetchErr) {
+          clearTimeout(timeoutId);
+          throw fetchErr;
+        }
+      };
 
       try {
-        const response = await fetch("/api/cartesia/tts", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: cleanText, gender }),
-          signal: controller.signal,
-        });
+        let response: Response;
+        try {
+          response = await performFetch(false);
+        } catch (firstErr) {
+          if (currentPlaybackTurn !== activePlaybackTurnIdRef.current || !isPlayingRef.current) {
+            return;
+          }
+          console.warn("[useCartesiaTTS] First synthesis attempt failed, executing fast retry...", firstErr);
+          response = await performFetch(true);
+        }
 
-        clearTimeout(timeoutId);
-
-        if (!response.ok) {
-          let errorMsg = `Voice synthesis failed (HTTP ${response.status})`;
-          try {
-            const errorData = await response.json();
-            errorMsg = errorData.error ?? errorMsg;
-          } catch {}
-          throw new Error(errorMsg);
+        if (currentPlaybackTurn !== activePlaybackTurnIdRef.current || !isPlayingRef.current) {
+          return;
         }
 
         if (!response.body) {
@@ -151,19 +180,23 @@ export function useCartesiaTTS(
         }
 
         const ctx = getAudioContext();
+        if (ctx.state === "suspended") {
+          await ctx.resume().catch(() => {});
+        }
+
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
         let buffer = "";
 
         // Track timeline for seamless chunk scheduling
-        let nextPlayTime = ctx.currentTime + 0.05; // 50ms initial safety cushion
+        let nextPlayTime = ctx.currentTime + 0.04;
         let chunksScheduled = 0;
         let lastScheduledSource: AudioBufferSourceNode | null = null;
 
         while (true) {
           const { done, value } = await reader.read();
           if (done) break;
-          if (!isPlayingRef.current) break; // Interrupted
+          if (currentPlaybackTurn !== activePlaybackTurnIdRef.current || !isPlayingRef.current) break;
 
           buffer += decoder.decode(value, { stream: true });
           const lines = buffer.split("\n");
@@ -183,6 +216,8 @@ export function useCartesiaTTS(
               };
 
               if (event.type === "chunk" && event.data) {
+                if (currentPlaybackTurn !== activePlaybackTurnIdRef.current || !isPlayingRef.current) break;
+
                 // Decode base64 to PCM bytes
                 const binaryStr = atob(event.data);
                 const bytes = new Uint8Array(binaryStr.length);
@@ -191,7 +226,7 @@ export function useCartesiaTTS(
                 }
 
                 const sampleCount = Math.floor(bytes.byteLength / 4);
-                if (sampleCount > 0 && isPlayingRef.current) {
+                if (sampleCount > 0 && isPlayingRef.current && currentPlaybackTurn === activePlaybackTurnIdRef.current) {
                   // Guarantee 4-byte alignment to prevent RangeError across all browsers
                   const pcmBuffer = new ArrayBuffer(sampleCount * 4);
                   new Uint8Array(pcmBuffer).set(bytes.subarray(0, sampleCount * 4));
@@ -203,9 +238,12 @@ export function useCartesiaTTS(
                   source.buffer = audioBuffer;
                   source.connect(ctx.destination);
 
-                  // Schedule seamlessly
+                  // Schedule seamlessly preventing past-time audio glitches
                   const now = ctx.currentTime;
-                  const startTime = Math.max(now, nextPlayTime);
+                  if (nextPlayTime < now) {
+                    nextPlayTime = now + 0.02;
+                  }
+                  const startTime = nextPlayTime;
                   source.start(startTime);
                   nextPlayTime = startTime + audioBuffer.duration;
 
@@ -232,7 +270,7 @@ export function useCartesiaTTS(
           }
         }
 
-        if (!isPlayingRef.current) {
+        if (currentPlaybackTurn !== activePlaybackTurnIdRef.current || !isPlayingRef.current) {
           setStatus("stopped");
           return;
         }
@@ -244,7 +282,7 @@ export function useCartesiaTTS(
         // Safety completion timer based on scheduled audio duration
         const msUntilDone = Math.max(100, Math.ceil((nextPlayTime - ctx.currentTime) * 1000) + 120);
         completionTimeoutRef.current = setTimeout(() => {
-          if (isPlayingRef.current) {
+          if (isPlayingRef.current && currentPlaybackTurn === activePlaybackTurnIdRef.current) {
             activeSourcesRef.current = [];
             isPlayingRef.current = false;
             setStatus("idle");
@@ -259,76 +297,30 @@ export function useCartesiaTTS(
               clearTimeout(completionTimeoutRef.current);
               completionTimeoutRef.current = null;
             }
-            activeSourcesRef.current = [];
-            isPlayingRef.current = false;
-            setStatus("idle");
-            onSpeechEndRef.current?.();
+            if (currentPlaybackTurn === activePlaybackTurnIdRef.current) {
+              activeSourcesRef.current = [];
+              isPlayingRef.current = false;
+              setStatus("idle");
+              onSpeechEndRef.current?.();
+            }
           };
         }
       } catch (err: unknown) {
-        if ((err as Error)?.name === "AbortError") {
+        if ((err as Error)?.name === "AbortError" || currentPlaybackTurn !== activePlaybackTurnIdRef.current) {
           setStatus("stopped");
           isPlayingRef.current = false;
           onSpeechEndRef.current?.();
           return;
         }
-        const message = err instanceof Error ? err.message : "Voice synthesis failed.";
-        console.warn("[useCartesiaTTS] Synthesis error, attempting browser SpeechSynthesis fallback:", message);
 
-        // Fallback: Browser Web Speech API SpeechSynthesis
-        if (typeof window !== "undefined" && "speechSynthesis" in window) {
-          try {
-            const synth = window.speechSynthesis;
-            synth.cancel();
-            if (synth.paused) {
-              synth.resume();
-            }
-            const utterance = new SpeechSynthesisUtterance(cleanText);
-            utterance.rate = 1.0;
-            utterance.pitch = gender === "male" ? 0.92 : 1.05;
+        const message = err instanceof Error ? err.message : "Voice synthesis temporarily unavailable.";
+        console.warn("[useCartesiaTTS] Cartesia voice synthesis unavailable, maintaining visual transcript:", message);
 
-            const voices = synth.getVoices();
-            const matchingVoice =
-              voices.find((v) =>
-                gender === "male"
-                  ? v.name.toLowerCase().includes("male") ||
-                    v.name.toLowerCase().includes("david") ||
-                    v.name.toLowerCase().includes("george")
-                  : v.name.toLowerCase().includes("female") ||
-                    v.name.toLowerCase().includes("zira") ||
-                    v.name.toLowerCase().includes("samantha")
-              ) || voices.find((v) => v.lang.startsWith("en"));
-
-            if (matchingVoice) utterance.voice = matchingVoice;
-
-            utterance.onstart = () => {
-              if (isPlayingRef.current) {
-                setStatus("playing");
-                onSpeechStartRef.current?.();
-              }
-            };
-            utterance.onend = () => {
-              isPlayingRef.current = false;
-              setStatus("idle");
-              onSpeechEndRef.current?.();
-            };
-            utterance.onerror = () => {
-              isPlayingRef.current = false;
-              setStatus("idle");
-              onSpeechEndRef.current?.();
-            };
-
-            isPlayingRef.current = true;
-            synth.speak(utterance);
-            return;
-          } catch (synthErr) {
-            console.error("[useCartesiaTTS] SpeechSynthesis fallback failed:", synthErr);
-          }
-        }
-
-        setError(message);
+        // Zero robotic fallback: never substitute browser SpeechSynthesis
+        setError("Audio playback temporarily unavailable. Spoken transcript displayed above.");
         setStatus("error");
         isPlayingRef.current = false;
+        // Proceed with turn completion so interview does not freeze
         onSpeechEndRef.current?.();
       }
     },

@@ -102,6 +102,9 @@ OUTPUT STRICT JSON ONLY:
 
     // Fast deterministic check for non-technical interaction intents
     const lower = transcript.toLowerCase();
+    const words = lower.split(/\s+/).filter(Boolean);
+
+    // 1. Mode Change Request
     if (
       /\b(can (we|i)|let'?s|could we|i want to|please|switch to|jump to|go to|move to)\s+(the\s+)?(live\s+)?(coding|code|system design|whiteboard|screen|editor)\b/i.test(lower) ||
       /\b(switch|change|start)\s+(the\s+)?(mode|round)\s+to\s+(coding|code|whiteboard|system design)\b/i.test(lower) ||
@@ -121,6 +124,91 @@ OUTPUT STRICT JSON ONLY:
         shouldAskFollowUp: false,
         shouldRepeatQuestion: false,
         targetMode,
+      };
+    }
+
+    // 2. Greetings
+    if (/^(hello|hi|hey|good morning|good afternoon|good evening|howdy|greetings)\b/i.test(lower) && words.length <= 4) {
+      return {
+        intent: "greeting",
+        meaning: "Candidate greeted the interviewer",
+        answerCompleteness: "none",
+        confidence: 0.95,
+        entities: [],
+        shouldAdvanceInterview: false,
+        shouldAskFollowUp: false,
+        shouldRepeatQuestion: false,
+      };
+    }
+
+    // 3. Repeat Request
+    if (/\b(can you (please )?repeat|could you (please )?repeat|repeat that|repeat the question|say that again|what was the question|didn'?t catch that|rephrase|pardon|pardon me)\b/i.test(lower)) {
+      return {
+        intent: "repeat_request",
+        meaning: "Candidate asked to repeat the question",
+        answerCompleteness: "none",
+        confidence: 0.95,
+        entities: [],
+        shouldAdvanceInterview: false,
+        shouldAskFollowUp: false,
+        shouldRepeatQuestion: true,
+      };
+    }
+
+    // 4. Meta Questions
+    if (/^(what is your task|who are you|what are you|why should i answer|are you (an? )?ai)\b/i.test(lower)) {
+      return {
+        intent: "meta_question",
+        meaning: "Candidate asked about the interviewer's role or identity",
+        answerCompleteness: "none",
+        confidence: 0.95,
+        entities: [],
+        shouldAdvanceInterview: false,
+        shouldAskFollowUp: false,
+        shouldRepeatQuestion: false,
+        candidateQuery: transcript,
+      };
+    }
+
+    // 5. Knowledge Gap
+    if (/\b(i don'?t know|not sure|no idea|haven'?t (used|worked with|heard of|touched)|not familiar|unfamiliar with|never used|never worked with|don'?t have experience|cannot explain|don'?t understand|don'?t really know|no experience)\b/i.test(lower)) {
+      return {
+        intent: "knowledge_gap",
+        meaning: "Candidate transparently acknowledged not knowing or not having experience with the queried topic",
+        answerCompleteness: "none",
+        confidence: 0.95,
+        entities: [],
+        shouldAdvanceInterview: true,
+        shouldAskFollowUp: false,
+        shouldRepeatQuestion: false,
+      };
+    }
+
+    // 6. Thinking Pause
+    if (/\b(give me a (second|moment|minute|sec)|let me think|give me a sec|let me pause|let me work through this)\b/i.test(lower)) {
+      return {
+        intent: "thinking",
+        meaning: "Candidate expressed needing a brief moment to formulate thoughts",
+        answerCompleteness: "none",
+        confidence: 0.95,
+        entities: [],
+        shouldAdvanceInterview: false,
+        shouldAskFollowUp: false,
+        shouldRepeatQuestion: false,
+      };
+    }
+
+    // 7. Skip Request
+    if (/\b(can we skip|let'?s skip|skip this|next question|pass on this|move on)\b/i.test(lower)) {
+      return {
+        intent: "skip_request",
+        meaning: "Candidate explicitly requested to skip the question",
+        answerCompleteness: "none",
+        confidence: 0.95,
+        entities: [],
+        shouldAdvanceInterview: true,
+        shouldAskFollowUp: false,
+        shouldRepeatQuestion: false,
       };
     }
 
