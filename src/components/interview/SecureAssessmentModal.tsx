@@ -16,6 +16,7 @@ import {
   Loader2,
   AlertCircle,
   HelpCircle,
+  Mic,
 } from "lucide-react";
 import type { AssessmentPolicyTier } from "@/types";
 
@@ -24,6 +25,9 @@ export interface AssessmentConsentState {
   rulesAcknowledged: boolean;
   cameraConsent: boolean;
   accommodationRequested?: boolean;
+  micConsent?: boolean;
+  cameraDevice?: string;
+  micDevice?: string;
 }
 
 interface SecureAssessmentModalProps {
@@ -54,31 +58,77 @@ export const SecureAssessmentModal: React.FC<SecureAssessmentModalProps> = ({
 }) => {
   const [agreedToPolicy, setAgreedToPolicy] = useState(false);
   const [cameraState, setCameraState] = useState<"PROMPT" | "GRANTED" | "DENIED" | "ACCOMMODATED">("PROMPT");
+  const [cameraDeviceLabel, setCameraDeviceLabel] = useState<string>("");
   const [checkingCamera, setCheckingCamera] = useState(false);
+  const [micState, setMicState] = useState<"PROMPT" | "GRANTED" | "DENIED">("PROMPT");
+  const [micDeviceLabel, setMicDeviceLabel] = useState<string>("");
+  const [checkingMic, setCheckingMic] = useState(false);
   const [showAccommodationModal, setShowAccommodationModal] = useState(false);
 
-  // Check camera permission on mount
+  // Check camera and microphone permissions and enumerate devices on mount
   useEffect(() => {
     let active = true;
-    if (typeof navigator !== "undefined" && navigator.permissions?.query) {
-      navigator.permissions
-        .query({ name: "camera" as PermissionName })
-        .then((status) => {
-          if (!active) return;
-          if (status.state === "granted") setCameraState("GRANTED");
-          else if (status.state === "denied") setCameraState("DENIED");
-          else setCameraState("PROMPT");
 
-          status.onchange = () => {
+    if (typeof navigator !== "undefined") {
+      // 1. Query Camera Permission
+      if (navigator.permissions?.query) {
+        navigator.permissions
+          .query({ name: "camera" as PermissionName })
+          .then((status) => {
             if (!active) return;
-            if (status.state === "granted") setCameraState("GRANTED");
-            else if (status.state === "denied") setCameraState("DENIED");
-          };
-        })
-        .catch(() => {
-          if (active) setCameraState("PROMPT");
-        });
+            if (status.state === "granted") {
+              setCameraState("GRANTED");
+              navigator.mediaDevices?.enumerateDevices?.().then((devices) => {
+                if (!active) return;
+                const vid = devices.find((d) => d.kind === "videoinput" && d.label);
+                if (vid) setCameraDeviceLabel(vid.label);
+              }).catch(() => {});
+            } else if (status.state === "denied") {
+              setCameraState("DENIED");
+            } else {
+              setCameraState("PROMPT");
+            }
+
+            status.onchange = () => {
+              if (!active) return;
+              if (status.state === "granted") setCameraState("GRANTED");
+              else if (status.state === "denied") setCameraState("DENIED");
+            };
+          })
+          .catch(() => {
+            if (active) setCameraState("PROMPT");
+          });
+
+        // 2. Query Microphone Permission
+        navigator.permissions
+          .query({ name: "microphone" as PermissionName })
+          .then((status) => {
+            if (!active) return;
+            if (status.state === "granted") {
+              setMicState("GRANTED");
+              navigator.mediaDevices?.enumerateDevices?.().then((devices) => {
+                if (!active) return;
+                const aud = devices.find((d) => d.kind === "audioinput" && d.label);
+                if (aud) setMicDeviceLabel(aud.label);
+              }).catch(() => {});
+            } else if (status.state === "denied") {
+              setMicState("DENIED");
+            } else {
+              setMicState("PROMPT");
+            }
+
+            status.onchange = () => {
+              if (!active) return;
+              if (status.state === "granted") setMicState("GRANTED");
+              else if (status.state === "denied") setMicState("DENIED");
+            };
+          })
+          .catch(() => {
+            if (active) setMicState("PROMPT");
+          });
+      }
     }
+
     return () => {
       active = false;
     };
@@ -88,7 +138,9 @@ export const SecureAssessmentModal: React.FC<SecureAssessmentModalProps> = ({
     setCheckingCamera(true);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ video: true });
-      stream.getTracks().forEach((track) => track.stop());
+      const track = stream.getVideoTracks()[0];
+      if (track?.label) setCameraDeviceLabel(track.label);
+      stream.getTracks().forEach((t) => t.stop());
       setCameraState("GRANTED");
     } catch {
       setCameraState("DENIED");
@@ -97,12 +149,39 @@ export const SecureAssessmentModal: React.FC<SecureAssessmentModalProps> = ({
     }
   };
 
+  const requestMicAccess = async () => {
+    setCheckingMic(true);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+      const track = stream.getAudioTracks()[0];
+      const label = track?.label || "Active Microphone";
+      setMicDeviceLabel(label);
+      setMicState("GRANTED");
+
+      // Keep acquired live stream globally available so VoiceController never re-prompts after fullscreen entry
+      if (typeof window !== "undefined") {
+        (window as unknown as { __veyraLocalMicStream?: MediaStream }).__veyraLocalMicStream = stream;
+      }
+    } catch {
+      setMicState("DENIED");
+    } finally {
+      setCheckingMic(false);
+    }
+  };
+
   if (!isOpen) return null;
 
   const isCameraReady = cameraState === "GRANTED" || cameraState === "ACCOMMODATED";
-  const canEnterRoom = agreedToPolicy && isCameraReady && !isStarting;
+  const isMicReady = micState === "GRANTED";
+  const canEnterRoom = agreedToPolicy && isCameraReady && isMicReady && !isStarting;
 
-  // 6 Mandatory Security Indicators
+  // Mandatory Security & Device Indicators
   const securityIndicators = [
     {
       id: "ind_1",
@@ -112,41 +191,37 @@ export const SecureAssessmentModal: React.FC<SecureAssessmentModalProps> = ({
       detail: candidateName ? `Certified candidate: ${candidateName}` : "Session bound to registered candidate",
     },
     {
-      id: "ind_2",
-      name: "2. Secure Fullscreen Assessment",
-      status: "ACTION_REQUIRED" as const,
-      statusLabel: "ACTION REQUIRED",
-      detail: "Enforced upon clicking Enter Secure Examination (halts upon exit)",
+      id: "ind_mic",
+      name: "2. Microphone Device Verification",
+      status:
+        micState === "GRANTED"
+          ? ("VERIFIED" as const)
+          : micState === "DENIED"
+          ? ("FAILED" as const)
+          : ("ACTION_REQUIRED" as const),
+      statusLabel:
+        micState === "GRANTED"
+          ? "VERIFIED"
+          : micState === "DENIED"
+          ? "DENIED"
+          : "ACTION REQUIRED",
+      detail:
+        micState === "GRANTED"
+          ? (micDeviceLabel ? `Audio device active: ${micDeviceLabel}` : "Microphone input verified")
+          : micState === "DENIED"
+          ? "Microphone access blocked. Click lock icon in browser address bar to allow."
+          : "Microphone permission required for real-time natural dialogue",
     },
     {
-      id: "ind_3",
-      name: "3. Browser Visibility Monitoring",
-      status: "VERIFIED" as const,
-      statusLabel: "VERIFIED",
-      detail: "Detects tab switching, window blur, and background minimization",
-    },
-    {
-      id: "ind_4",
-      name: "4. Clipboard Integrity Monitoring",
-      status: "VERIFIED" as const,
-      statusLabel: "VERIFIED",
-      detail: "Audits external copy-paste operations and rapid text insertion",
-    },
-    {
-      id: "ind_5",
-      name: "5. Assessment Session Protection",
-      status: "VERIFIED" as const,
-      statusLabel: "VERIFIED",
-      detail: "Cryptographic session token prevents concurrent multi-device access",
-    },
-    {
-      id: "ind_6",
-      name: "6. Camera-Based Presence Monitoring",
+      id: "ind_cam",
+      name: "3. Camera-Based Presence Monitoring",
       status:
         cameraState === "GRANTED"
           ? ("VERIFIED" as const)
           : cameraState === "ACCOMMODATED"
-          ? ("VERIFIED" as const)
+          ? ("ACCOMMODATED" as const)
+          : cameraState === "DENIED"
+          ? ("FAILED" as const)
           : ("ACTION_REQUIRED" as const),
       statusLabel:
         cameraState === "GRANTED"
@@ -158,10 +233,38 @@ export const SecureAssessmentModal: React.FC<SecureAssessmentModalProps> = ({
           : "ACTION REQUIRED",
       detail:
         cameraState === "GRANTED"
-          ? "On-device presence estimation authorized"
+          ? (cameraDeviceLabel ? `Camera verified: ${cameraDeviceLabel}` : "On-device presence estimation authorized")
           : cameraState === "ACCOMMODATED"
           ? "Approved audio & browser-verified accommodation active"
           : "Explicit permission required for on-device presence supervision",
+    },
+    {
+      id: "ind_fs",
+      name: "4. Secure Fullscreen Assessment",
+      status: "ACTION_REQUIRED" as const,
+      statusLabel: "ACTION REQUIRED",
+      detail: "Enforced synchronously upon clicking Enter Secure Examination (halts upon exit)",
+    },
+    {
+      id: "ind_vis",
+      name: "5. Browser Visibility Monitoring",
+      status: "VERIFIED" as const,
+      statusLabel: "VERIFIED",
+      detail: "Detects tab switching, window blur, and background minimization",
+    },
+    {
+      id: "ind_clip",
+      name: "6. Clipboard Integrity Monitoring",
+      status: "VERIFIED" as const,
+      statusLabel: "VERIFIED",
+      detail: "Audits external copy-paste operations and rapid text insertion",
+    },
+    {
+      id: "ind_sess",
+      name: "7. Assessment Session Protection",
+      status: "VERIFIED" as const,
+      statusLabel: "VERIFIED",
+      detail: "Cryptographic session token prevents concurrent multi-device access",
     },
   ];
 
@@ -251,18 +354,29 @@ export const SecureAssessmentModal: React.FC<SecureAssessmentModalProps> = ({
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
-                  {ind.id === "ind_6" && cameraState === "PROMPT" && (
+                  {ind.id === "ind_mic" && micState !== "GRANTED" && (
+                    <button
+                      type="button"
+                      onClick={requestMicAccess}
+                      disabled={checkingMic}
+                      className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white rounded-lg text-[10px] font-semibold transition-colors cursor-pointer"
+                    >
+                      {checkingMic ? "Testing..." : "Verify Mic"}
+                    </button>
+                  )}
+
+                  {ind.id === "ind_cam" && cameraState === "PROMPT" && (
                     <button
                       type="button"
                       onClick={requestCameraAccess}
                       disabled={checkingCamera}
-                      className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-[10px] font-semibold transition-colors cursor-pointer"
+                      className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white rounded-lg text-[10px] font-semibold transition-colors cursor-pointer"
                     >
-                      {checkingCamera ? "Requesting..." : "Enable Camera"}
+                      {checkingCamera ? "Requesting..." : "Verify Camera"}
                     </button>
                   )}
 
-                  {ind.id === "ind_6" && cameraState === "DENIED" && (
+                  {ind.id === "ind_cam" && cameraState === "DENIED" && (
                     <button
                       type="button"
                       onClick={() => setShowAccommodationModal(true)}
@@ -278,7 +392,7 @@ export const SecureAssessmentModal: React.FC<SecureAssessmentModalProps> = ({
                         ? "bg-emerald-950 border-emerald-800 text-emerald-400"
                         : ind.statusLabel === "ACCOMMODATED"
                         ? "bg-blue-950 border-blue-800 text-blue-300"
-                        : ind.statusLabel === "FAILED"
+                        : ind.statusLabel === "FAILED" || ind.statusLabel === "DENIED"
                         ? "bg-rose-950 border-rose-800 text-rose-400"
                         : "bg-amber-950 border-amber-800 text-amber-400"
                     }`}
@@ -378,10 +492,11 @@ export const SecureAssessmentModal: React.FC<SecureAssessmentModalProps> = ({
 
         {/* Primary Action Button: Enter Secure Examination (NO Standard Mode button) */}
         <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <div className="text-[11px] text-slate-500">
-            {!isCameraReady && "Enable camera or request approved accommodation to proceed."}
-            {isCameraReady && !agreedToPolicy && "Check policy acknowledgment to unlock examination."}
-            {isCameraReady && agreedToPolicy && "All mandatory preflight checks satisfied."}
+          <div className="text-[11px] text-slate-400">
+            {!isMicReady && <span className="text-amber-400 font-medium">Verify microphone access to enable voice evaluation.</span>}
+            {isMicReady && !isCameraReady && <span className="text-amber-400 font-medium">Verify camera or request approved accommodation.</span>}
+            {isMicReady && isCameraReady && !agreedToPolicy && <span className="text-indigo-400">Certify integrity agreement to unlock examination.</span>}
+            {isMicReady && isCameraReady && agreedToPolicy && <span className="text-emerald-400 font-medium">All mandatory preflight checks verified. Ready to enter.</span>}
           </div>
 
           <button
@@ -394,6 +509,9 @@ export const SecureAssessmentModal: React.FC<SecureAssessmentModalProps> = ({
                   rulesAcknowledged: true,
                   cameraConsent: cameraState === "GRANTED",
                   accommodationRequested: cameraState === "ACCOMMODATED",
+                  micConsent: micState === "GRANTED",
+                  cameraDevice: cameraDeviceLabel,
+                  micDevice: micDeviceLabel,
                 });
               }
             }}
@@ -402,7 +520,7 @@ export const SecureAssessmentModal: React.FC<SecureAssessmentModalProps> = ({
             {isStarting ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin text-white" />
-                <span>Initializing Examination Room...</span>
+                <span>Entering Examination Room...</span>
               </>
             ) : (
               <>

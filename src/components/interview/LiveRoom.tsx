@@ -129,6 +129,24 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   const [isFullscreenActive, setIsFullscreenActive] = useState<boolean>(false);
   const [fullscreenExitedWarning, setFullscreenExitedWarning] = useState<boolean>(false);
 
+  // Fullscreen State Machine and Persistent Root Container
+  const fullscreenRootRef = useRef<HTMLDivElement>(null);
+  const startLockRef = useRef<boolean>(false);
+  const fullscreenConfirmedRef = useRef<boolean>(isResumedSession);
+  const wasFullscreenRef = useRef<boolean>(isResumedSession);
+  const hasStartedSessionRef = useRef<boolean>(isResumedSession);
+  const isIntentionalExitRef = useRef<boolean>(false);
+  const assessmentStateRef = useRef<AssessmentLifecycleState>(assessmentState);
+  const isSessionTerminatedRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    hasStartedSessionRef.current = hasStartedSession;
+  }, [hasStartedSession]);
+
+  useEffect(() => {
+    assessmentStateRef.current = assessmentState;
+  }, [assessmentState]);
+
   // Mode: "avatar" | "coding" | "whiteboard" | "screen"
   const [activeMode, setActiveMode] = useState<"avatar" | "coding" | "whiteboard" | "screen">("avatar");
 
@@ -159,6 +177,9 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
 
   // Session Connection & Audio Unlocking
   const [isSessionTerminated, setIsSessionTerminated] = useState<boolean>(false);
+  useEffect(() => {
+    isSessionTerminatedRef.current = isSessionTerminated;
+  }, [isSessionTerminated]);
   const sessionStartTimeRef = useRef<number>(Date.now());
 
   // Media states
@@ -344,20 +365,58 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
     return () => clearInterval(interval);
   }, [hasStartedSession, isSessionTerminated, logIntegrityEvent]);
 
-  // Fullscreen State Listener
+  // Fullscreen State Listener with Guarded Exit Classification (Section 7)
   useEffect(() => {
     const handleFullscreenChange = () => {
-      const isCurrentlyFullscreen = Boolean(document.fullscreenElement);
-      setIsFullscreenActive(isCurrentlyFullscreen);
-      if (isSecureMode && !isCurrentlyFullscreen && hasStartedSession && !isSessionTerminated) {
+      const currentFs = document.fullscreenElement;
+      const root = fullscreenRootRef.current || document.documentElement;
+      const isExpectedRoot = Boolean(
+        currentFs && (currentFs === root || currentFs === document.documentElement)
+      );
+
+      if (isExpectedRoot) {
+        setIsFullscreenActive(true);
+        wasFullscreenRef.current = true;
+        fullscreenConfirmedRef.current = true;
+        setFullscreenExitedWarning(false);
+        return;
+      }
+
+      // Fullscreen is currently null / inactive
+      setIsFullscreenActive(false);
+
+      // Section 7 Guard:
+      // An exit event is eligible for integrity classification ONLY when:
+      // 1. The fullscreen request has successfully completed previously (fullscreenConfirmedRef.current).
+      // 2. The correct examination root was previously fullscreen (wasFullscreenRef.current).
+      // 3. The assessment has entered its active monitoring state (assessmentState === "ACTIVE_INTERVIEW").
+      // 4. The application did not intentionally initiate the exit (!isIntentionalExitRef.current).
+      // 5. The session has started and is not terminated.
+      const isEligibleExit =
+        fullscreenConfirmedRef.current &&
+        wasFullscreenRef.current &&
+        assessmentStateRef.current === "ACTIVE_INTERVIEW" &&
+        hasStartedSessionRef.current &&
+        !isIntentionalExitRef.current &&
+        !isSessionTerminatedRef.current;
+
+      if (isEligibleExit) {
+        wasFullscreenRef.current = false;
         setFullscreenExitedWarning(true);
-        logIntegrityEvent("FULLSCREEN_EXIT", "Candidate exited browser fullscreen mode");
+        // Pause speech to prevent interview progress while candidate is outside fullscreen
+        setIsAiSpeaking(false);
+        logIntegrityEvent(
+          "FULLSCREEN_EXIT",
+          "Candidate exited browser fullscreen mode during active assessment",
+          0,
+          "LOW"
+        );
       }
     };
 
     document.addEventListener("fullscreenchange", handleFullscreenChange);
     return () => document.removeEventListener("fullscreenchange", handleFullscreenChange);
-  }, [isSecureMode, hasStartedSession, isSessionTerminated, logIntegrityEvent]);
+  }, [logIntegrityEvent]);
 
   // Tab Visibility Change Listener
   const tabHiddenTimeRef = useRef<number | null>(null);
@@ -422,25 +481,38 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
     },
     mode: "CONTROLLED" | "PROCTORED" | "HIGH_ASSURANCE" = "CONTROLLED"
   ) => {
-    if (isStartingAssessment || hasStartedSession) return;
+    if (startLockRef.current || isStartingAssessment || hasStartedSession) return;
+    startLockRef.current = true;
     setIsStartingAssessment(true);
     setStartError(null);
 
+    // 1. Synchronously request fullscreen from candidate click gesture (Zero async delay prior to requestFullscreen)
+    const root = fullscreenRootRef.current || document.documentElement;
     try {
-      setAssessmentState("STARTING_ASSESSMENT");
-
-      // Mandatory fullscreen initiation for Universal Examination Protocol
-      setAssessmentState("INITIALIZING_MONITORING");
-      try {
-        if (typeof document !== "undefined" && document.documentElement.requestFullscreen && !document.fullscreenElement) {
+      if (typeof document !== "undefined" && !document.fullscreenElement) {
+        if (root && root.requestFullscreen) {
+          await root.requestFullscreen();
+        } else if (document.documentElement.requestFullscreen) {
           await document.documentElement.requestFullscreen();
-          setIsFullscreenActive(true);
-          logIntegrityEvent("FULLSCREEN_ENTER", "Candidate initiated fullscreen secure assessment mode");
         }
-      } catch (e: any) {
-        console.warn("[LiveRoom] Fullscreen request rejected or unavailable:", e.message);
       }
+    } catch (fsErr: any) {
+      console.warn("[LiveRoom] Fullscreen request rejected or unavailable:", fsErr.message);
+      startLockRef.current = false;
+      setIsStartingAssessment(false);
+      setStartError("Fullscreen mode could not be established. Please click Enter Secure Examination again, or check that your browser window allows fullscreen.");
+      return;
+    }
 
+    // Verify fullscreen is confirmed
+    if (document.fullscreenElement) {
+      fullscreenConfirmedRef.current = true;
+      wasFullscreenRef.current = true;
+      setIsFullscreenActive(true);
+      logIntegrityEvent("FULLSCREEN_ENTER", "Candidate initiated fullscreen secure assessment mode");
+    }
+
+    try {
       setAssessmentState("INITIALIZING_INTERVIEW");
 
       // Call backend start transaction with idempotency key
@@ -509,15 +581,20 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
       setAssessmentState("POLICY_REVIEW");
     } finally {
       setIsStartingAssessment(false);
+      startLockRef.current = false;
     }
   };
 
   const handleReenterFullscreen = async () => {
     try {
-      if (document.documentElement.requestFullscreen) {
+      const root = fullscreenRootRef.current || document.documentElement;
+      if (root && root.requestFullscreen) {
+        await root.requestFullscreen();
+      } else if (document.documentElement.requestFullscreen) {
         await document.documentElement.requestFullscreen();
       }
       setFullscreenExitedWarning(false);
+      wasFullscreenRef.current = true;
       logIntegrityEvent("FULLSCREEN_ENTER", "Candidate resumed browser fullscreen mode");
     } catch (e: any) {
       console.warn("[LiveRoom] Fullscreen re-entry rejected:", e.message);
@@ -980,7 +1057,10 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   }
 
   return (
-    <div className="flex flex-col h-screen h-[100dvh] max-h-[100dvh] bg-slate-950 text-slate-100 overflow-hidden select-none relative">
+    <div
+      ref={fullscreenRootRef}
+      className="flex flex-col h-screen h-[100dvh] max-h-[100dvh] bg-slate-950 text-slate-100 overflow-hidden select-none relative"
+    >
       {/* Dynamic Session Watermarking (Anti-Leak / Photographing Deterrent) */}
       {policyRules.dynamicWatermark && (
         <DynamicAssessmentWatermark

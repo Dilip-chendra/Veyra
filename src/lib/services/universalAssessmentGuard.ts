@@ -22,7 +22,7 @@ export type EventSeverity = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
 export interface SecurityIndicatorStatus {
   id: string;
   name: string;
-  category: "IDENTITY" | "FULLSCREEN" | "VISIBILITY" | "CLIPBOARD" | "SESSION" | "CAMERA";
+  category: "IDENTITY" | "FULLSCREEN" | "VISIBILITY" | "CLIPBOARD" | "SESSION" | "CAMERA" | "MICROPHONE";
   status: "NOT_VERIFIED" | "VERIFYING" | "VERIFIED" | "ACTION_REQUIRED" | "FAILED" | "ACCOMMODATED";
   description: string;
   required: boolean;
@@ -65,8 +65,19 @@ export class UniversalAssessmentGuard {
     candidateEmail?: string;
     hasCameraPermission?: boolean;
     cameraAccommodated?: boolean;
+    hasMicPermission?: boolean;
+    micDeviceLabel?: string;
+    cameraDeviceLabel?: string;
   }): SecurityIndicatorStatus[] {
-    const { candidateName, candidateEmail, hasCameraPermission = false, cameraAccommodated = false } = params;
+    const {
+      candidateName,
+      candidateEmail,
+      hasCameraPermission = false,
+      cameraAccommodated = false,
+      hasMicPermission = false,
+      micDeviceLabel,
+      cameraDeviceLabel,
+    } = params;
 
     return [
       {
@@ -77,6 +88,34 @@ export class UniversalAssessmentGuard {
         required: true,
         description: "Authenticated candidate identity bound to session.",
         message: `${candidateName}${candidateEmail ? ` (${candidateEmail})` : ""}`,
+      },
+      {
+        id: "ind_mic",
+        name: "Microphone Device Verification",
+        category: "MICROPHONE",
+        status: hasMicPermission ? "VERIFIED" : "ACTION_REQUIRED",
+        required: true,
+        description: "Audio capture input for real-time technical dialogue.",
+        message: hasMicPermission
+          ? (micDeviceLabel || "Microphone input verified.")
+          : "Microphone permission required for voice interview.",
+      },
+      {
+        id: "ind_camera",
+        name: "Camera-Based Presence Monitoring",
+        category: "CAMERA",
+        status: cameraAccommodated
+          ? "ACCOMMODATED"
+          : hasCameraPermission
+          ? "VERIFIED"
+          : "ACTION_REQUIRED",
+        required: true,
+        description: "On-device presence estimation (DPDP Act 2023 compliant, zero raw video stored).",
+        message: cameraAccommodated
+          ? "Approved audio/browser-verified accommodation active."
+          : hasCameraPermission
+          ? (cameraDeviceLabel || "Camera presence monitoring authorized.")
+          : "Explicit camera permission required for on-device presence.",
       },
       {
         id: "ind_fullscreen",
@@ -113,23 +152,6 @@ export class UniversalAssessmentGuard {
         required: true,
         description: "Cryptographically bound single-session token; blocks concurrent logins.",
         message: "Tamper-resistant HMAC-SHA256 session active.",
-      },
-      {
-        id: "ind_camera",
-        name: "Camera-Based Presence Monitoring",
-        category: "CAMERA",
-        status: cameraAccommodated
-          ? "ACCOMMODATED"
-          : hasCameraPermission
-          ? "VERIFIED"
-          : "ACTION_REQUIRED",
-        required: true,
-        description: "On-device presence estimation (DPDP Act 2023 compliant, zero raw video stored).",
-        message: cameraAccommodated
-          ? "Approved audio/browser-verified accommodation active."
-          : hasCameraPermission
-          ? "Camera presence monitoring authorized."
-          : "Explicit camera permission required for on-device presence.",
       },
     ];
   }

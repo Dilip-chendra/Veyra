@@ -283,10 +283,18 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
     setStatus(reconnectAttemptsRef.current > 0 ? "reconnecting" : "connecting");
     setError(null);
 
-    // 1. Get microphone access
+    // 1. Get microphone access (Reuse pre-verified preflight stream if available to prevent permission popup after fullscreen)
     let stream: MediaStream;
+    const globalStream =
+      typeof window !== "undefined"
+        ? (window as unknown as { __veyraLocalMicStream?: MediaStream }).__veyraLocalMicStream
+        : undefined;
+
     if (micStreamRef.current && micStreamRef.current.active) {
       stream = micStreamRef.current;
+    } else if (globalStream && globalStream.active && globalStream.getAudioTracks().some((t) => t.readyState === "live")) {
+      stream = globalStream;
+      micStreamRef.current = stream;
     } else {
       try {
         stream = await navigator.mediaDevices.getUserMedia({

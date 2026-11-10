@@ -48,11 +48,15 @@ test("CRITERION 2 & 10: Mandatory Preflight Requirements & Failed Verification B
     candidateName: "Alex Mercer",
     candidateEmail: "alex@example.com",
     hasCameraPermission: false,
+    hasMicPermission: false,
   });
-  assert.equal(indicators.length, 6, "Must show exactly 6 mandatory indicators");
+  assert.equal(indicators.length, 7, "Must show mandatory indicators including microphone device and camera presence");
   const identityInd = indicators.find((i) => i.category === "IDENTITY");
   assert.equal(identityInd?.status, "VERIFIED");
   assert.ok(identityInd?.message?.includes("Alex Mercer"));
+
+  const micInd = indicators.find((i) => i.category === "MICROPHONE");
+  assert.equal(micInd?.status, "ACTION_REQUIRED");
 
   const fullscreenInd = indicators.find((i) => i.category === "FULLSCREEN");
   assert.equal(fullscreenInd?.status, "ACTION_REQUIRED");

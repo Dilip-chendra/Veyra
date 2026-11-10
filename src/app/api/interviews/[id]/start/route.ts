@@ -119,6 +119,7 @@ export async function POST(
         identityCertified: Boolean(consents.identityCertified),
         rulesAcknowledged: Boolean(consents.rulesAcknowledged),
         cameraConsent: Boolean(consents.cameraConsent),
+        micConsent: Boolean(consents.micConsent),
       },
       consentTimestamp: now.toISOString(),
       actualStartTimestamp: now.toISOString(),
