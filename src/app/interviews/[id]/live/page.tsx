@@ -63,34 +63,41 @@ export default async function LiveInterviewPage({
     orderBy: { sequence: "asc" },
   });
 
-  const initialTranscript: TranscriptItem[] = [
-    {
+  const isSessionStarted =
+    interview.status === "ACTIVE_INTERVIEW" ||
+    interview.status === "IN_PROGRESS" ||
+    priorTurns.length > 0;
+
+  const initialTranscript: TranscriptItem[] = [];
+
+  if (isSessionStarted) {
+    initialTranscript.push({
       id: "init",
       role: "interviewer",
       speaker: interviewerName,
       text: initialQuestion,
       timestampSeconds: 0,
-    },
-  ];
+    });
 
-  for (const t of priorTurns) {
-    if (t.candidateTranscript) {
-      initialTranscript.push({
-        id: `turn_cand_${t.id}`,
-        role: "candidate" as const,
-        speaker: "Candidate",
-        text: t.candidateTranscript,
-        timestampSeconds: Math.max(0, t.sequence * 30),
-      });
-    }
-    if (t.assistantResponse) {
-      initialTranscript.push({
-        id: `turn_asst_${t.id}`,
-        role: "interviewer" as const,
-        speaker: interviewerName,
-        text: t.assistantResponse,
-        timestampSeconds: Math.max(0, t.sequence * 30 + 5),
-      });
+    for (const t of priorTurns) {
+      if (t.candidateTranscript) {
+        initialTranscript.push({
+          id: `turn_cand_${t.id}`,
+          role: "candidate" as const,
+          speaker: "Candidate",
+          text: t.candidateTranscript,
+          timestampSeconds: Math.max(0, t.sequence * 30),
+        });
+      }
+      if (t.assistantResponse) {
+        initialTranscript.push({
+          id: `turn_asst_${t.id}`,
+          role: "interviewer" as const,
+          speaker: interviewerName,
+          text: t.assistantResponse,
+          timestampSeconds: Math.max(0, t.sequence * 30 + 5),
+        });
+      }
     }
   }
 
@@ -115,6 +122,7 @@ export default async function LiveInterviewPage({
       initialTranscript={initialTranscript}
       initialSecureMode={initialSecureMode}
       initialProctoringConsent={initialProctoringConsent}
+      isSessionStarted={isSessionStarted}
       candidateName={session.name || "Candidate"}
       candidateEmail={session.email || undefined}
       policyTier={effectivePolicy.tier}

@@ -14,13 +14,23 @@ import {
   UserCheck,
   FileText,
   Lock,
+  Loader2,
+  AlertCircle,
 } from "lucide-react";
 import type { AssessmentPolicyTier } from "@/types";
 
+export interface AssessmentConsentState {
+  identityCertified: boolean;
+  rulesAcknowledged: boolean;
+  cameraConsent: boolean;
+}
+
 interface SecureAssessmentModalProps {
   isOpen: boolean;
-  onEnterFullscreen: (proctoringConsent: boolean) => void;
-  onContinueStandard: () => void;
+  onEnterFullscreen: (consents: AssessmentConsentState) => Promise<void> | void;
+  onContinueStandard: () => Promise<void> | void;
+  isStarting?: boolean;
+  startError?: string | null;
   requireCamera?: boolean;
   candidateName?: string;
   candidateEmail?: string;
@@ -33,6 +43,8 @@ export const SecureAssessmentModal: React.FC<SecureAssessmentModalProps> = ({
   isOpen,
   onEnterFullscreen,
   onContinueStandard,
+  isStarting = false,
+  startError = null,
   requireCamera = false,
   candidateName,
   candidateEmail,
@@ -47,17 +59,18 @@ export const SecureAssessmentModal: React.FC<SecureAssessmentModalProps> = ({
   if (!isOpen) return null;
 
   const isHighAssurance = policyTier === "HIGH_ASSURANCE" || policyTier === "PROCTORED";
+  const canEnterRoom = agreedToRules && agreedToIdentity && !isStarting;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 animate-in fade-in">
+    <div className="fixed inset-0 z-50 bg-slate-950/95 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 animate-in fade-in">
       <div className="max-w-2xl w-full bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl space-y-5 max-h-[92vh] overflow-y-auto">
         {/* Header */}
         <div className="flex items-start gap-4">
           <div className="w-12 h-12 rounded-2xl bg-indigo-600/20 border border-indigo-500/30 flex items-center justify-center text-indigo-400 shrink-0">
             <ShieldCheck className="w-6 h-6" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
+          <div className="flex-1">
+            <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-lg sm:text-xl font-bold text-white">
                 Controlled Examination Environment
               </h2>
@@ -70,6 +83,23 @@ export const SecureAssessmentModal: React.FC<SecureAssessmentModalProps> = ({
             </p>
           </div>
         </div>
+
+        {/* Preflight State Notice: Interview has NOT started yet */}
+        <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300 text-[11px] font-medium">
+          <Info className="w-4 h-4 shrink-0 text-amber-400" />
+          <span>Session Status: <strong>Preflight Setup — The interview and timer have not started.</strong></span>
+        </div>
+
+        {/* Error Display (if start transaction failed) */}
+        {startError && (
+          <div className="flex items-start gap-2.5 p-3.5 rounded-2xl bg-rose-950/40 border border-rose-800/60 text-xs text-rose-200 animate-in fade-in">
+            <AlertCircle className="w-4 h-4 shrink-0 text-rose-400 mt-0.5" />
+            <div className="space-y-1">
+              <p className="font-semibold text-rose-300">Examination Room Initialization Failed</p>
+              <p className="text-[11px] text-rose-200/90 leading-relaxed">{startError}</p>
+            </div>
+          </div>
+        )}
 
         {/* Candidate Identity Verification Card */}
         <div className="p-4 rounded-2xl bg-slate-950/70 border border-slate-800 text-xs space-y-2.5">
@@ -130,13 +160,14 @@ export const SecureAssessmentModal: React.FC<SecureAssessmentModalProps> = ({
           </p>
         </div>
 
-        {/* Consent Checkboxes */}
+        {/* Consent Checkboxes — ONLY update local state */}
         <div className="space-y-2.5 pt-2 border-t border-slate-800">
           <label className="flex items-start gap-3 cursor-pointer">
             <input
               type="checkbox"
               checked={agreedToIdentity}
               onChange={(e) => setAgreedToIdentity(e.target.checked)}
+              disabled={isStarting}
               className="mt-0.5 w-4 h-4 rounded border-slate-700 bg-slate-950 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
             />
             <span className="text-xs text-slate-300">
@@ -149,6 +180,7 @@ export const SecureAssessmentModal: React.FC<SecureAssessmentModalProps> = ({
               type="checkbox"
               checked={agreedToRules}
               onChange={(e) => setAgreedToRules(e.target.checked)}
+              disabled={isStarting}
               className="mt-0.5 w-4 h-4 rounded border-slate-700 bg-slate-950 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
             />
             <span className="text-xs text-slate-300">
@@ -161,6 +193,7 @@ export const SecureAssessmentModal: React.FC<SecureAssessmentModalProps> = ({
               type="checkbox"
               checked={cameraConsent}
               onChange={(e) => setCameraConsent(e.target.checked)}
+              disabled={isStarting}
               className="mt-0.5 w-4 h-4 rounded border-slate-700 bg-slate-950 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
             />
             <span className="text-xs text-slate-300">
@@ -173,20 +206,38 @@ export const SecureAssessmentModal: React.FC<SecureAssessmentModalProps> = ({
         <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2">
           <button
             type="button"
+            disabled={isStarting}
             onClick={onContinueStandard}
-            className="w-full sm:w-auto px-4 py-2.5 text-xs font-semibold text-slate-400 hover:text-white transition-colors cursor-pointer text-center"
+            className="w-full sm:w-auto px-4 py-2.5 text-xs font-semibold text-slate-400 hover:text-white disabled:opacity-40 transition-colors cursor-pointer text-center"
           >
             Continue in Standard Mode
           </button>
 
           <button
             type="button"
-            disabled={!agreedToRules || !agreedToIdentity}
-            onClick={() => onEnterFullscreen(cameraConsent)}
+            disabled={!canEnterRoom}
+            onClick={() => {
+              if (canEnterRoom) {
+                onEnterFullscreen({
+                  identityCertified: agreedToIdentity,
+                  rulesAcknowledged: agreedToRules,
+                  cameraConsent,
+                });
+              }
+            }}
             className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed text-xs font-semibold text-white shadow-lg shadow-indigo-600/25 transition-all cursor-pointer"
           >
-            <span>Enter Examination Room</span>
-            <ArrowRight className="w-4 h-4" />
+            {isStarting ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin text-white" />
+                <span>Initializing Examination Room...</span>
+              </>
+            ) : (
+              <>
+                <span>Enter Examination Room</span>
+                <ArrowRight className="w-4 h-4" />
+              </>
+            )}
           </button>
         </div>
       </div>

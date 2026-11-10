@@ -43,10 +43,19 @@ test("InterviewStateMachine: Non-Existent Interview Protection", async () => {
 
 test("InterviewStateMachine: Live DB Concurrency, Stale Auto-Recovery & Terminal States", async () => {
   // 1. Check if Neon DB is reachable
+  let testUser;
   let testInterview;
   try {
+    testUser = await db.user.create({
+      data: {
+        email: `sm_test_${Date.now()}@veyrai.world`,
+        name: "SM Test User",
+        passwordHash: "hash123",
+      },
+    });
     testInterview = await db.interview.create({
       data: {
+        userId: testUser.id,
         title: "State Machine Concurrency Test",
         role: "Distributed Systems Lead",
         status: "SCHEDULED",
@@ -84,7 +93,8 @@ test("InterviewStateMachine: Live DB Concurrency, Stale Auto-Recovery & Terminal
     // 4. Stale recovery: simulate interrupted turn stuck in PROCESSING_INPUT
     await InterviewStateMachine.transition(testInterview.id, "PROCESSING_INPUT");
     
-    // Insert past event (>30s ago)
+    // Clear recent transition event and insert past event (>30s ago)
+    await db.interviewEvent.deleteMany({ where: { interviewId: testInterview.id } });
     await db.interviewEvent.create({
       data: {
         interviewId: testInterview.id,
@@ -118,7 +128,12 @@ test("InterviewStateMachine: Live DB Concurrency, Stale Auto-Recovery & Terminal
     assert.match(illegalRestart.error || "", /terminal state/);
   } finally {
     // Clean up test data
-    await db.interviewEvent.deleteMany({ where: { interviewId: testInterview.id } });
-    await db.interview.delete({ where: { id: testInterview.id } });
+    if (testInterview) {
+      await db.interviewEvent.deleteMany({ where: { interviewId: testInterview.id } }).catch(() => {});
+      await db.interview.delete({ where: { id: testInterview.id } }).catch(() => {});
+    }
+    if (testUser) {
+      await db.user.delete({ where: { id: testUser.id } }).catch(() => {});
+    }
   }
 });

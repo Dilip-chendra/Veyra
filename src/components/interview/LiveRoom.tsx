@@ -36,13 +36,24 @@ import {
   X,
   Check,
   Smartphone,
+  Loader2,
 } from "lucide-react";
 import { AiIntegrityAuditor } from "@/lib/services/aiIntegrityAuditor";
-import { SecureAssessmentModal } from "./SecureAssessmentModal";
+import { SecureAssessmentModal, AssessmentConsentState } from "./SecureAssessmentModal";
 import { CameraGazeMonitor } from "./CameraGazeMonitor";
 import { AssessmentPolicyService } from "@/lib/services/assessmentPolicyService";
 import { DynamicAssessmentWatermark } from "@/components/watermark/DynamicAssessmentWatermark";
-import { BehaviorState, Emotion, GazeTarget, GestureType, InterviewTurnResponse, CodeRunResult, WhiteboardGraph, AssessmentPolicyTier } from "@/types";
+import {
+  BehaviorState,
+  Emotion,
+  GazeTarget,
+  GestureType,
+  InterviewTurnResponse,
+  CodeRunResult,
+  WhiteboardGraph,
+  AssessmentPolicyTier,
+  AssessmentLifecycleState,
+} from "@/types";
 
 interface LiveRoomProps {
   interviewId: string;
@@ -56,6 +67,7 @@ interface LiveRoomProps {
   initialTranscript?: TranscriptItem[];
   initialSecureMode?: boolean;
   initialProctoringConsent?: boolean;
+  isSessionStarted?: boolean;
   candidateName?: string;
   candidateEmail?: string;
   policyTier?: AssessmentPolicyTier;
@@ -76,8 +88,27 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   candidateName,
   candidateEmail,
   policyTier = "PROCTORED",
+  isSessionStarted = false,
 }) => {
   const router = useRouter();
+
+  // Resumed session determination
+  const isResumedSession = Boolean(
+    isSessionStarted || (initialTranscript && initialTranscript.length > 1)
+  );
+
+  // Formal Assessment Lifecycle State:
+  // PREPARING -> POLICY_REVIEW -> CONSENT_PENDING -> READY_TO_START ->
+  // STARTING_ASSESSMENT -> INITIALIZING_MONITORING -> INITIALIZING_INTERVIEW -> ACTIVE_INTERVIEW
+  const [assessmentState, setAssessmentState] = useState<AssessmentLifecycleState>(() => {
+    if (isResumedSession) return "ACTIVE_INTERVIEW";
+    if (initialSecureMode || policyTier !== "STANDARD") return "POLICY_REVIEW";
+    return "READY_TO_START";
+  });
+
+  const [hasStartedSession, setHasStartedSession] = useState<boolean>(isResumedSession);
+  const [isStartingAssessment, setIsStartingAssessment] = useState<boolean>(false);
+  const [startError, setStartError] = useState<string | null>(null);
 
   // Unique client session token for concurrent session detection
   const [sessionId] = useState<string>(() => {
@@ -95,7 +126,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   // Secure Assessment Mode and On-Device Proctoring States
   const [isSecureMode, setIsSecureMode] = useState<boolean>(initialSecureMode);
   const [proctoringConsent, setProctoringConsent] = useState<boolean>(initialProctoringConsent);
-  const [showSecureModal, setShowSecureModal] = useState<boolean>(initialSecureMode);
+  const [showSecureModal, setShowSecureModal] = useState<boolean>(!isResumedSession && initialSecureMode);
   const [isFullscreenActive, setIsFullscreenActive] = useState<boolean>(false);
   const [fullscreenExitedWarning, setFullscreenExitedWarning] = useState<boolean>(false);
 
@@ -128,7 +159,6 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   };
 
   // Session Connection & Audio Unlocking
-  const [hasStartedSession, setHasStartedSession] = useState<boolean>(false);
   const [isSessionTerminated, setIsSessionTerminated] = useState<boolean>(false);
   const sessionStartTimeRef = useRef<number>(Date.now());
 
@@ -334,6 +364,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   const tabHiddenTimeRef = useRef<number | null>(null);
   useEffect(() => {
     const handleVisibilityChange = () => {
+      if (!hasStartedSession || isSessionTerminated) return;
       if (document.hidden) {
         tabHiddenTimeRef.current = Date.now();
         logIntegrityEvent("TAB_HIDDEN", "Candidate switched away from assessment tab");
@@ -346,7 +377,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
 
     document.addEventListener("visibilitychange", handleVisibilityChange);
     return () => document.removeEventListener("visibilitychange", handleVisibilityChange);
-  }, [logIntegrityEvent]);
+  }, [hasStartedSession, isSessionTerminated, logIntegrityEvent]);
 
   // Window Focus / Blur Listener
   useEffect(() => {
@@ -383,18 +414,104 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
   }, [hasStartedSession, isSessionTerminated, logIntegrityEvent]);
 
-  const handleEnterSecureAssessment = async (consent: boolean) => {
-    setProctoringConsent(consent);
-    setShowSecureModal(false);
-    setIsSecureMode(true);
+  // Explicit Assessment Start Transaction (Sole trigger for starting assessment)
+  const handleExecuteStart = async (
+    consents: AssessmentConsentState = {
+      identityCertified: true,
+      rulesAcknowledged: true,
+      cameraConsent: false,
+    },
+    mode: "CONTROLLED" | "PROCTORED" | "HIGH_ASSURANCE" | "STANDARD" = "CONTROLLED"
+  ) => {
+    if (isStartingAssessment || hasStartedSession) return;
+    setIsStartingAssessment(true);
+    setStartError(null);
+
     try {
-      if (document.documentElement.requestFullscreen) {
-        await document.documentElement.requestFullscreen();
+      setAssessmentState("STARTING_ASSESSMENT");
+
+      // Fullscreen initiation for controlled examination mode
+      if (mode !== "STANDARD") {
+        setAssessmentState("INITIALIZING_MONITORING");
+        try {
+          if (typeof document !== "undefined" && document.documentElement.requestFullscreen && !document.fullscreenElement) {
+            await document.documentElement.requestFullscreen();
+            setIsFullscreenActive(true);
+            logIntegrityEvent("FULLSCREEN_ENTER", "Candidate initiated fullscreen secure assessment mode");
+          }
+        } catch (e: any) {
+          console.warn("[LiveRoom] Fullscreen request rejected or unavailable:", e.message);
+        }
       }
-      setIsFullscreenActive(true);
-      logIntegrityEvent("FULLSCREEN_ENTER", "Candidate initiated fullscreen secure assessment mode");
-    } catch (e: any) {
-      console.warn("[LiveRoom] Fullscreen request rejected:", e.message);
+
+      setAssessmentState("INITIALIZING_INTERVIEW");
+
+      // Call backend start transaction with idempotency key
+      const startOpId = `start_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+      const res = await fetch(`/api/interviews/${interviewId}/start`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          startOperationId: startOpId,
+          mode,
+          consents,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Failed to initialize examination session");
+      }
+
+      // Resume WebAudio context on candidate click gesture
+      playWebAudioChime();
+      try {
+        (window as unknown as { __veyraResumeAudio?: () => Promise<void> }).__veyraResumeAudio?.();
+      } catch {}
+
+      const questionTextToUse = data.questionText || initialQuestion;
+      const questionIdToUse = data.questionId || "init";
+
+      // Seed exactly one initial question into transcript
+      setTranscript([
+        {
+          id: questionIdToUse,
+          role: "interviewer",
+          speaker: currentInterviewerName,
+          text: questionTextToUse,
+          timestampSeconds: 0,
+        },
+      ]);
+
+      sessionStartTimeRef.current = data.startedAt ? new Date(data.startedAt).getTime() : Date.now();
+      setIsSecureMode(mode !== "STANDARD");
+      setProctoringConsent(Boolean(consents.cameraConsent));
+      setShowSecureModal(false);
+      setHasStartedSession(true);
+
+      const initTurnId = `init_${Date.now()}`;
+      activeTurnIdRef.current = initTurnId;
+      setIsWelcomePlaying(true);
+      setBehaviorState("INTRODUCING");
+      setEmotion("warm");
+      setGaze("CANDIDATE");
+
+      // Queue initial question speech
+      setSpeechEvent({
+        turnId: initTurnId,
+        text: questionTextToUse,
+        timestamp: Date.now(),
+      });
+      setSpeechTextToPlay(questionTextToUse);
+
+      // Transition to ACTIVE_INTERVIEW
+      setAssessmentState("ACTIVE_INTERVIEW");
+    } catch (err: any) {
+      console.error("[LiveRoom] Start assessment failed:", err);
+      setStartError(err.message || "Failed to initialize examination room. Please check your connection and try again.");
+      setAssessmentState("READY_TO_START");
+    } finally {
+      setIsStartingAssessment(false);
     }
   };
 
@@ -455,20 +572,9 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   };
 
   // Transcript state
-  const isResumedSession = Boolean(initialTranscript && initialTranscript.length > 1);
   const [isTranscriptOpen, setIsTranscriptOpen] = useState<boolean>(false);
   const [transcript, setTranscript] = useState<TranscriptItem[]>(
-    initialTranscript && initialTranscript.length > 0
-      ? initialTranscript
-      : [
-          {
-            id: "init",
-            role: "interviewer",
-            speaker: currentInterviewerName,
-            text: initialQuestion,
-            timestampSeconds: 0,
-          },
-        ]
+    initialTranscript && initialTranscript.length > 0 ? initialTranscript : []
   );
 
   // Human Takeover state
@@ -552,34 +658,12 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
     }
   };
 
-  // 3. User Starts / Connects Session (Unlocks browser audio policy)
+  // 3. User Starts / Connects Session
   const handleStartSession = () => {
-    if (hasStartedSession) return;
-    // Unfreeze audio engine and play chime
-    playWebAudioChime();
-    try {
-      (window as unknown as { __veyraResumeAudio?: () => Promise<void> }).__veyraResumeAudio?.();
-    } catch {}
-
-    const initTurnId = `init_${Date.now()}`;
-    activeTurnIdRef.current = initTurnId;
-    setHasStartedSession(true);
-    setIsWelcomePlaying(true);
-    sessionStartTimeRef.current = Date.now();
-    setBehaviorState("INTRODUCING");
-    setEmotion("warm");
-    setGaze("CANDIDATE");
-    const activePromptToSpeak =
-      transcript.length > 0 && transcript[transcript.length - 1].role === "interviewer"
-        ? transcript[transcript.length - 1].text
-        : initialQuestion;
-
-    setSpeechEvent({
-      turnId: initTurnId,
-      text: activePromptToSpeak,
-      timestamp: Date.now(),
-    });
-    setSpeechTextToPlay(activePromptToSpeak);
+    handleExecuteStart(
+      { identityCertified: true, rulesAcknowledged: true, cameraConsent: isCameraActive },
+      "STANDARD"
+    );
   };
 
   // Realtime Conversation Pipeline State
@@ -1000,7 +1084,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
           {proctoringConsent && (
             <CameraGazeMonitor
               interviewId={interviewId}
-              isActive={proctoringConsent && hasStartedSession && !isSessionTerminated}
+              isActive={proctoringConsent && hasStartedSession && assessmentState === "ACTIVE_INTERVIEW" && !isSessionTerminated}
               detectPhones={policyRules.detectPhones}
               onDeviceDetected={() => {
                 setPhoneDetectedModalOpen(true);
@@ -1010,7 +1094,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
 
           <TimerDisplay
             initialMinutes={durationMinutes}
-            isActive={hasStartedSession}
+            isActive={hasStartedSession && assessmentState === "ACTIVE_INTERVIEW" && !isSessionTerminated}
             startedAt={sessionStartTimeRef.current}
             onTimeExpired={handleTimeExpired}
           />
@@ -1043,21 +1127,27 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
         </div>
       </header>
 
-      {/* Secure Assessment Introduction & Consent Modal */}
-      <SecureAssessmentModal
-        isOpen={showSecureModal}
-        onEnterFullscreen={handleEnterSecureAssessment}
-        onContinueStandard={() => {
-          setShowSecureModal(false);
-          setIsSecureMode(false);
-        }}
-        requireCamera={proctoringConsent}
-        candidateName={candidateName}
-        candidateEmail={candidateEmail}
-        assessmentId={interviewId}
-        targetRole={roleTitle}
-        policyTier={policyTier}
-      />
+      {/* Controlled Examination Environment Preflight Modal (Only when unstarted and in secure mode) */}
+      {!hasStartedSession && isSecureMode && (
+        <SecureAssessmentModal
+          isOpen={true}
+          onEnterFullscreen={(consents) => handleExecuteStart(consents, "CONTROLLED")}
+          onContinueStandard={() =>
+            handleExecuteStart(
+              { identityCertified: true, rulesAcknowledged: true, cameraConsent: false },
+              "STANDARD"
+            )
+          }
+          isStarting={isStartingAssessment}
+          startError={startError}
+          requireCamera={proctoringConsent}
+          candidateName={candidateName}
+          candidateEmail={candidateEmail}
+          assessmentId={interviewId}
+          targetRole={roleTitle}
+          policyTier={policyTier}
+        />
+      )}
 
       {/* Concurrent Session Conflict Alert Modal */}
       {concurrentSessionDetected && (
@@ -1119,7 +1209,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
               : lastTurn?.role === "candidate"
               ? "candidate"
               : "interviewer";
-            const subtitleText = speechTextToPlay || lastTurn?.text || null;
+            const subtitleText = hasStartedSession ? (speechTextToPlay || lastTurn?.text || null) : null;
 
             return (
               <div className="flex-1 min-h-0 relative w-full h-full p-2 sm:p-4 flex flex-col justify-center items-center overflow-hidden">
@@ -1473,6 +1563,8 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
         <div className="px-3 sm:px-6 py-0.5 bg-slate-950/90 border-t border-slate-800/80 z-20">
           <VoiceController
             minimal={true}
+            interviewId={interviewId}
+            isAssessmentActive={hasStartedSession && assessmentState === "ACTIVE_INTERVIEW"}
             onCandidateSpeechStart={() => setPipelineState("CANDIDATE_SPEAKING")}
             onCandidateSpeechEnd={handleCandidateAnswer}
             onInterruptionDetected={() => {
@@ -1505,8 +1597,8 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
         </div>
       )}
 
-      {/* Initial Autoplay Unlock Overlay (If session not started) */}
-      {!hasStartedSession && (
+      {/* Standard Mode Preflight Gate (Only when session not started and NOT in secure mode) */}
+      {!hasStartedSession && !isSecureMode && (
         <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
           <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-3xl p-8 shadow-2xl text-center space-y-6 animate-in fade-in zoom-in-95">
             <div className="w-16 h-16 mx-auto rounded-full bg-indigo-600/20 border border-indigo-500/40 flex items-center justify-center text-indigo-400 shadow-xl">
@@ -1523,6 +1615,18 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                   : `Meet ${currentInterviewerName} (${currentInterviewerTitle}). Your microphone and optional camera will be connected for real-time natural dialogue.`}
               </p>
             </div>
+
+            {/* Preflight status indicator */}
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300 text-[11px] font-medium text-left">
+              <span>Status: <strong>Preflight — Interview & timer start when you click Begin below.</strong></span>
+            </div>
+
+            {startError && (
+              <div className="flex items-start gap-2 p-3 rounded-xl bg-rose-950/40 border border-rose-800/60 text-xs text-rose-200 text-left">
+                <AlertTriangle className="w-4 h-4 shrink-0 text-rose-400 mt-0.5" />
+                <span>{startError}</span>
+              </div>
+            )}
 
             <div className="bg-slate-950 border border-slate-800 rounded-2xl p-4 text-left space-y-3 text-xs text-slate-300">
               <div className="flex items-center gap-2 text-emerald-400 font-semibold">
@@ -1548,8 +1652,8 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                   <button
                     type="button"
                     onClick={requestMicPermission}
-                    disabled={micChecking}
-                    className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 text-[10px] font-semibold transition-colors"
+                    disabled={micChecking || isStartingAssessment}
+                    className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 text-[10px] font-semibold transition-colors cursor-pointer"
                   >
                     {micChecking ? "Checking..." : "Retry Permission"}
                   </button>
@@ -1563,8 +1667,8 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                   <button
                     type="button"
                     onClick={requestMicPermission}
-                    disabled={micChecking}
-                    className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-semibold transition-colors"
+                    disabled={micChecking || isStartingAssessment}
+                    className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-semibold transition-colors cursor-pointer"
                   >
                     {micChecking ? "Testing..." : "Test Mic"}
                   </button>
@@ -1580,7 +1684,8 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                 <button
                   type="button"
                   onClick={toggleCameraPreview}
-                  className={`px-2.5 py-1 rounded-lg text-[10px] font-semibold transition-colors ${
+                  disabled={isStartingAssessment}
+                  className={`px-2.5 py-1 rounded-lg text-[10px] font-semibold transition-colors cursor-pointer ${
                     isCameraActive
                       ? "bg-rose-500/20 text-rose-300 hover:bg-rose-500/30"
                       : "bg-slate-800 text-slate-300 hover:bg-slate-700"
@@ -1599,11 +1704,26 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
             </div>
 
             <button
-              onClick={handleStartSession}
-              className="w-full py-3.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition-all shadow-xl shadow-indigo-600/30 flex items-center justify-center gap-2 group"
+              disabled={isStartingAssessment}
+              onClick={() =>
+                handleExecuteStart(
+                  { identityCertified: true, rulesAcknowledged: true, cameraConsent: isCameraActive },
+                  "STANDARD"
+                )
+              }
+              className="w-full py-3.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white rounded-xl text-xs font-bold transition-all shadow-xl shadow-indigo-600/30 flex items-center justify-center gap-2 group cursor-pointer"
             >
-              <Play className="w-4 h-4 fill-white" />
-              <span>{isResumedSession ? "Resume Live Interview" : "Begin Live Interview"}</span>
+              {isStartingAssessment ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin text-white" />
+                  <span>Initializing Interview Session...</span>
+                </>
+              ) : (
+                <>
+                  <Play className="w-4 h-4 fill-white" />
+                  <span>{isResumedSession ? "Resume Live Interview" : "Begin Live Interview"}</span>
+                </>
+              )}
             </button>
           </div>
         </div>

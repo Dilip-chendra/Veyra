@@ -22,7 +22,18 @@ export interface SpeechEvent {
   timestamp: number;
 }
 
+export type AudioLifecycleState =
+  | "IDLE"
+  | "PREPARING"
+  | "READY"
+  | "QUESTION_GENERATED"
+  | "AUDIO_GENERATING"
+  | "AUDIO_PLAYING"
+  | "AUDIO_COMPLETED";
+
 interface VoiceControllerProps {
+  interviewId?: string;
+  isAssessmentActive?: boolean;
   onCandidateSpeechStart?: () => void;
   onCandidateSpeechEnd?: (transcript: string) => void;
   onInterruptionDetected?: () => void;
@@ -38,6 +49,7 @@ interface VoiceControllerProps {
   interviewerGender?: "female" | "male";
   onTriggerReplayRef?: React.MutableRefObject<(() => void) | null>;
   minimal?: boolean;
+  onAudioLifecycleChange?: (state: AudioLifecycleState) => void;
 }
 
 export function playWebAudioChime() {
@@ -69,6 +81,8 @@ export function playWebAudioChime() {
 }
 
 export const VoiceController: React.FC<VoiceControllerProps> = ({
+  interviewId,
+  isAssessmentActive = true,
   onCandidateSpeechStart,
   onCandidateSpeechEnd,
   onInterruptionDetected,
@@ -83,13 +97,19 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
   interviewerGender = "female",
   onTriggerReplayRef,
   minimal = false,
+  onAudioLifecycleChange,
 }) => {
   const [micError, setMicError] = useState<string | null>(null);
   const [ttsError, setTtsError] = useState<string | null>(null);
+  const [audioLifecycle, setAudioLifecycle] = useState<AudioLifecycleState>("IDLE");
   const lastSpokenTextRef = useRef<string | null>(null);
   const lastPlayedTurnIdRef = useRef<string | null>(null);
   const isAiSpeakingRef = useRef(isAiSpeaking);
   const isWelcomePlayingRef = useRef(isWelcomePlaying);
+
+  useEffect(() => {
+    onAudioLifecycleChange?.(audioLifecycle);
+  }, [audioLifecycle, onAudioLifecycleChange]);
 
   useEffect(() => {
     isAiSpeakingRef.current = isAiSpeaking;
@@ -106,9 +126,11 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
   const { speak, stop: stopTTS, isPlaying: isTtsPlaying, status: ttsStatus, error: ttsHookError } = useCartesiaTTS(
     useCallback(() => {
       lastAiSpeechEndTimeRef.current = Date.now();
+      setAudioLifecycle("AUDIO_COMPLETED");
       onAiSpeechEnd?.();
     }, [onAiSpeechEnd]),
     useCallback(() => {
+      setAudioLifecycle("AUDIO_PLAYING");
       onAiSpeechStart?.();
     }, [onAiSpeechStart])
   );
@@ -251,30 +273,44 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
     };
   }, [disconnectSTT, resumeAudio]);
 
-  // ── Auto-connect STT when component mounts ────────────────────────────
+  // ── Strict STT Connection: Only connect when assessment is ACTIVE ────
   useEffect(() => {
-    connectSTT();
-    // STT stays connected throughout the interview — disconnect is handled on unmount
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (isAssessmentActive) {
+      connectSTT();
+    } else {
+      disconnectSTT();
+      stopTTS();
+    }
+    return () => {
+      disconnectSTT();
+      stopTTS();
+    };
+  }, [isAssessmentActive, connectSTT, disconnectSTT, stopTTS]);
 
   // ── Expose AudioAnalyser for avatar visual waveform ───────────────────
   // (Cartesia plays through AudioContext — we can tap the destination for analysis)
   // For now, analyser is not critical for the photo-based avatar, so we skip it
 
-  // ── Play speech when speechEvent or speechTextToPlay changes ─────────
+  // ── Strict Speech Playback: Only when assessment is ACTIVE ───────────
   useEffect(() => {
+    if (!isAssessmentActive) {
+      stopTTS();
+      setAudioLifecycle("IDLE");
+      return;
+    }
+
     if (speechEvent && speechEvent.text) {
       if (lastPlayedTurnIdRef.current === speechEvent.turnId) return;
       lastPlayedTurnIdRef.current = speechEvent.turnId;
       lastSpokenTextRef.current = speechEvent.text;
+      setAudioLifecycle("AUDIO_GENERATING");
       speak(speechEvent.text, interviewerGender);
     } else if (speechTextToPlay) {
       lastSpokenTextRef.current = speechTextToPlay;
+      setAudioLifecycle("AUDIO_GENERATING");
       speak(speechTextToPlay, interviewerGender);
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [speechEvent, speechTextToPlay]);
+  }, [isAssessmentActive, speechEvent, speechTextToPlay, speak, interviewerGender, stopTTS]);
 
   // ── Expose Replay function ────────────────────────────────────────────
   useEffect(() => {

@@ -31,12 +31,36 @@ export type InterviewerStyle =
 
 export type InterviewDifficulty = "EASY" | "MEDIUM" | "HARD" | "ADAPTIVE";
 
+export type AssessmentLifecycleState =
+  | "PREPARING"
+  | "POLICY_REVIEW"
+  | "CONSENT_PENDING"
+  | "READY_TO_START"
+  | "STARTING_ASSESSMENT"
+  | "INITIALIZING_MONITORING"
+  | "INITIALIZING_INTERVIEW"
+  | "ACTIVE_INTERVIEW"
+  | "PAUSED"
+  | "COMPLETED"
+  | "ABORTED"
+  | "ERROR";
+
 export type InterviewStatus =
   | "SCHEDULED"
+  | "PREPARING"
+  | "POLICY_REVIEW"
+  | "CONSENT_PENDING"
+  | "READY_TO_START"
+  | "STARTING_ASSESSMENT"
+  | "INITIALIZING_MONITORING"
+  | "INITIALIZING_INTERVIEW"
+  | "ACTIVE_INTERVIEW"
   | "IN_PROGRESS"
   | "PAUSED"
   | "COMPLETED"
-  | "CANCELLED";
+  | "CANCELLED"
+  | "ABORTED"
+  | "ERROR";
 
 export type BehaviorState =
   | "INTRODUCING"
