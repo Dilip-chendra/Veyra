@@ -28,21 +28,21 @@ export interface PolicyRules {
 export class AssessmentPolicyService {
   public static readonly POLICIES: Record<AssessmentPolicyTier, PolicyRules> = {
     STANDARD: {
-      tier: "STANDARD",
-      title: "Standard Practice Mode",
-      description: "Unrestricted evaluation environment. Session events are recorded for candidate feedback without strict proctoring constraints.",
-      assistancePolicy: "OPEN_RESOURCE",
-      pastePolicy: "STANDARD",
+      tier: "CONTROLLED",
+      title: "Universal Examination Mode",
+      description: "Standardized examination integrity protocol. Enforces fullscreen, tracks tab visibility, monitors blur, and audits clipboard actions.",
+      assistancePolicy: "RESTRICTED_ASSISTANCE",
+      pastePolicy: "SUPERVISED",
       detectPhones: false,
-      dynamicWatermark: false,
-      adaptiveFollowups: false,
+      dynamicWatermark: true,
+      adaptiveFollowups: true,
       liveMutation: false,
-      enforceFullscreen: false,
-      trackTabVisibility: false,
-      trackWindowBlur: false,
+      enforceFullscreen: true,
+      trackTabVisibility: true,
+      trackWindowBlur: true,
       monitorCameraAttention: false,
       detectMultipleFaces: false,
-      auditClipboardPastes: false,
+      auditClipboardPastes: true,
       enableCodeSimilarity: false,
       concealHiddenTests: false,
       mandatoryHumanReview: false,
@@ -128,10 +128,11 @@ export class AssessmentPolicyService {
     try {
       if (interview.blueprint) {
         const bp = JSON.parse(interview.blueprint);
-        if (bp.policyTier && this.POLICIES[bp.policyTier as AssessmentPolicyTier]) {
+        if (bp.policyTier && bp.policyTier !== "STANDARD" && this.POLICIES[bp.policyTier as AssessmentPolicyTier]) {
           tier = bp.policyTier as AssessmentPolicyTier;
-        } else if (bp.secureAssessmentMode === false) {
-          tier = "STANDARD";
+        } else {
+          // Universal mandatory protocol: Default to PROCTORED or CONTROLLED
+          tier = "PROCTORED";
         }
         if (bp.pastePolicy) customPastePolicy = bp.pastePolicy;
         if (bp.assistancePolicy) customAssistancePolicy = bp.assistancePolicy;

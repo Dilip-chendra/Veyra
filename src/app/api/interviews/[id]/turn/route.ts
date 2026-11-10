@@ -9,6 +9,7 @@ import { ConversationalResponseGenerator } from "@/lib/services/conversationalRe
 import { BehaviorController } from "@/lib/services/behaviorController";
 import { InterviewStateMachine } from "@/lib/services/interviewStateMachine";
 import { QuestionAnswerMappingService } from "@/lib/services/questionAnswerMappingService";
+import { UniversalAssessmentGuard } from "@/lib/services/universalAssessmentGuard";
 import { InterviewTurnResponse } from "@/types";
 
 export const runtime = "nodejs";
@@ -84,11 +85,10 @@ export async function POST(
     const currentStatus = await InterviewStateMachine.recoverStaleState(interview.id);
     interview.status = currentStatus;
 
-    if (currentStatus === "COMPLETED" || currentStatus === "ABANDONED") {
-      return NextResponse.json(
-        { error: "This interview session has already concluded." },
-        { status: 400 }
-      );
+    // Centralized Universal Mandatory Examination Security Protocol Guard
+    const activeCheck = UniversalAssessmentGuard.assertSessionActive(interview);
+    if (!activeCheck.allowed) {
+      return NextResponse.json({ error: activeCheck.error }, { status: 400 });
     }
 
     // Server-authoritative transition to PROCESSING_INPUT

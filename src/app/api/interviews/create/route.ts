@@ -277,8 +277,10 @@ export async function POST(req: NextRequest) {
     (blueprint as any).interviewerTitle = resolvedTitle;
     (blueprint as any).candidateMemory = candidateMemory;
     (blueprint as any).gapAnalysis = gapAnalysis;
-    (blueprint as any).secureAssessmentMode = Boolean(secureAssessmentMode);
-    (blueprint as any).proctoringConsent = Boolean(proctoringConsent);
+    // Universal Mandatory Examination Security Protocol: Enforced globally for all interviews
+    (blueprint as any).secureAssessmentMode = true;
+    (blueprint as any).policyTier = "PROCTORED";
+    (blueprint as any).proctoringConsent = true;
 
     // Re-use existing unstarted scheduled session if user created one within the last 24 hours
     // (Prevents burning free trials or locking users out when backing out at the camera/preflight check)

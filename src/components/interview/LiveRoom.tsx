@@ -102,8 +102,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   // STARTING_ASSESSMENT -> INITIALIZING_MONITORING -> INITIALIZING_INTERVIEW -> ACTIVE_INTERVIEW
   const [assessmentState, setAssessmentState] = useState<AssessmentLifecycleState>(() => {
     if (isResumedSession) return "ACTIVE_INTERVIEW";
-    if (initialSecureMode || policyTier !== "STANDARD") return "POLICY_REVIEW";
-    return "READY_TO_START";
+    return "POLICY_REVIEW";
   });
 
   const [hasStartedSession, setHasStartedSession] = useState<boolean>(isResumedSession);
@@ -123,10 +122,10 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   });
   const [concurrentSessionDetected, setConcurrentSessionDetected] = useState(false);
 
-  // Secure Assessment Mode and On-Device Proctoring States
-  const [isSecureMode, setIsSecureMode] = useState<boolean>(initialSecureMode);
-  const [proctoringConsent, setProctoringConsent] = useState<boolean>(initialProctoringConsent);
-  const [showSecureModal, setShowSecureModal] = useState<boolean>(!isResumedSession && initialSecureMode);
+  // Universal Mandatory Examination Security Protocol (Active for all interview types)
+  const [isSecureMode, setIsSecureMode] = useState<boolean>(true);
+  const [proctoringConsent, setProctoringConsent] = useState<boolean>(true);
+  const [showSecureModal, setShowSecureModal] = useState<boolean>(!isResumedSession);
   const [isFullscreenActive, setIsFullscreenActive] = useState<boolean>(false);
   const [fullscreenExitedWarning, setFullscreenExitedWarning] = useState<boolean>(false);
 
@@ -421,7 +420,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
       rulesAcknowledged: true,
       cameraConsent: false,
     },
-    mode: "CONTROLLED" | "PROCTORED" | "HIGH_ASSURANCE" | "STANDARD" = "CONTROLLED"
+    mode: "CONTROLLED" | "PROCTORED" | "HIGH_ASSURANCE" = "CONTROLLED"
   ) => {
     if (isStartingAssessment || hasStartedSession) return;
     setIsStartingAssessment(true);
@@ -430,18 +429,16 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
     try {
       setAssessmentState("STARTING_ASSESSMENT");
 
-      // Fullscreen initiation for controlled examination mode
-      if (mode !== "STANDARD") {
-        setAssessmentState("INITIALIZING_MONITORING");
-        try {
-          if (typeof document !== "undefined" && document.documentElement.requestFullscreen && !document.fullscreenElement) {
-            await document.documentElement.requestFullscreen();
-            setIsFullscreenActive(true);
-            logIntegrityEvent("FULLSCREEN_ENTER", "Candidate initiated fullscreen secure assessment mode");
-          }
-        } catch (e: any) {
-          console.warn("[LiveRoom] Fullscreen request rejected or unavailable:", e.message);
+      // Mandatory fullscreen initiation for Universal Examination Protocol
+      setAssessmentState("INITIALIZING_MONITORING");
+      try {
+        if (typeof document !== "undefined" && document.documentElement.requestFullscreen && !document.fullscreenElement) {
+          await document.documentElement.requestFullscreen();
+          setIsFullscreenActive(true);
+          logIntegrityEvent("FULLSCREEN_ENTER", "Candidate initiated fullscreen secure assessment mode");
         }
+      } catch (e: any) {
+        console.warn("[LiveRoom] Fullscreen request rejected or unavailable:", e.message);
       }
 
       setAssessmentState("INITIALIZING_INTERVIEW");
@@ -484,7 +481,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
       ]);
 
       sessionStartTimeRef.current = data.startedAt ? new Date(data.startedAt).getTime() : Date.now();
-      setIsSecureMode(mode !== "STANDARD");
+      setIsSecureMode(true);
       setProctoringConsent(Boolean(consents.cameraConsent));
       setShowSecureModal(false);
       setHasStartedSession(true);
@@ -509,7 +506,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
     } catch (err: any) {
       console.error("[LiveRoom] Start assessment failed:", err);
       setStartError(err.message || "Failed to initialize examination room. Please check your connection and try again.");
-      setAssessmentState("READY_TO_START");
+      setAssessmentState("POLICY_REVIEW");
     } finally {
       setIsStartingAssessment(false);
     }
@@ -656,14 +653,6 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
       setIsScreenSharing(false);
       setActiveMode("avatar");
     }
-  };
-
-  // 3. User Starts / Connects Session
-  const handleStartSession = () => {
-    handleExecuteStart(
-      { identityCertified: true, rulesAcknowledged: true, cameraConsent: isCameraActive },
-      "STANDARD"
-    );
   };
 
   // Realtime Conversation Pipeline State
@@ -1127,20 +1116,14 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
         </div>
       </header>
 
-      {/* Controlled Examination Environment Preflight Modal (Only when unstarted and in secure mode) */}
-      {!hasStartedSession && isSecureMode && (
+      {/* Universal Mandatory Controlled Examination Preflight Modal */}
+      {!hasStartedSession && (
         <SecureAssessmentModal
           isOpen={true}
           onEnterFullscreen={(consents) => handleExecuteStart(consents, "CONTROLLED")}
-          onContinueStandard={() =>
-            handleExecuteStart(
-              { identityCertified: true, rulesAcknowledged: true, cameraConsent: false },
-              "STANDARD"
-            )
-          }
           isStarting={isStartingAssessment}
           startError={startError}
-          requireCamera={proctoringConsent}
+          requireCamera={true}
           candidateName={candidateName}
           candidateEmail={candidateEmail}
           assessmentId={interviewId}
@@ -1594,138 +1577,6 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
             interviewerGender={gender}
             onTriggerReplayRef={triggerReplayRef}
           />
-        </div>
-      )}
-
-      {/* Standard Mode Preflight Gate (Only when session not started and NOT in secure mode) */}
-      {!hasStartedSession && !isSecureMode && (
-        <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-3xl p-8 shadow-2xl text-center space-y-6 animate-in fade-in zoom-in-95">
-            <div className="w-16 h-16 mx-auto rounded-full bg-indigo-600/20 border border-indigo-500/40 flex items-center justify-center text-indigo-400 shadow-xl">
-              <Sparkles className="w-8 h-8" />
-            </div>
-
-            <div className="space-y-2">
-              <h2 className="text-xl font-bold text-white">
-                {isResumedSession ? "Resume Your Interview Session" : "Your Interview Room is Ready"}
-              </h2>
-              <p className="text-xs text-slate-400 leading-relaxed">
-                {isResumedSession
-                  ? `Reconnecting with ${currentInterviewerName} (${currentInterviewerTitle}). Your previous turns and context have been preserved.`
-                  : `Meet ${currentInterviewerName} (${currentInterviewerTitle}). Your microphone and optional camera will be connected for real-time natural dialogue.`}
-              </p>
-            </div>
-
-            {/* Preflight status indicator */}
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300 text-[11px] font-medium text-left">
-              <span>Status: <strong>Preflight — Interview & timer start when you click Begin below.</strong></span>
-            </div>
-
-            {startError && (
-              <div className="flex items-start gap-2 p-3 rounded-xl bg-rose-950/40 border border-rose-800/60 text-xs text-rose-200 text-left">
-                <AlertTriangle className="w-4 h-4 shrink-0 text-rose-400 mt-0.5" />
-                <span>{startError}</span>
-              </div>
-            )}
-
-            <div className="bg-slate-950 border border-slate-800 rounded-2xl p-4 text-left space-y-3 text-xs text-slate-300">
-              <div className="flex items-center gap-2 text-emerald-400 font-semibold">
-                <CheckCircle className="w-4 h-4 shrink-0" />
-                <span>HD Photorealistic Human Rig Active</span>
-              </div>
-
-              {/* Dynamic Real Microphone Status */}
-              {micPermissionState === "GRANTED" ? (
-                <div className="flex items-center gap-2 text-emerald-400 font-semibold">
-                  <CheckCircle className="w-4 h-4 shrink-0" />
-                  <span>Microphone Access Granted (VAD connects on start)</span>
-                </div>
-              ) : micPermissionState === "DENIED" ? (
-                <div className="space-y-1.5 p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-300">
-                  <div className="flex items-center gap-2 font-bold text-rose-400">
-                    <AlertTriangle className="w-4 h-4 shrink-0" />
-                    <span>Microphone Permission Denied</span>
-                  </div>
-                  <p className="text-[11px] text-slate-300 leading-normal">
-                    Your browser has blocked microphone access. Click the site settings/lock icon in your URL bar to allow microphone access, then click &ldquo;Retry Permission&rdquo;. You can also practice using the live code editor and interactive text chat.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={requestMicPermission}
-                    disabled={micChecking || isStartingAssessment}
-                    className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 text-[10px] font-semibold transition-colors cursor-pointer"
-                  >
-                    {micChecking ? "Checking..." : "Retry Permission"}
-                  </button>
-                </div>
-              ) : (
-                <div className="flex items-center justify-between gap-2 text-slate-300">
-                  <div className="flex items-center gap-2 text-indigo-300 font-medium">
-                    <Mic className="w-4 h-4 text-indigo-400 shrink-0" />
-                    <span>Microphone will connect upon starting</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={requestMicPermission}
-                    disabled={micChecking || isStartingAssessment}
-                    className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-semibold transition-colors cursor-pointer"
-                  >
-                    {micChecking ? "Testing..." : "Test Mic"}
-                  </button>
-                </div>
-              )}
-
-              {/* Optional Camera Consent & Preview */}
-              <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
-                <div className="flex items-center gap-2 text-slate-300">
-                  <Video className="w-4 h-4 text-slate-400 shrink-0" />
-                  <span>Camera: <strong className={isCameraActive ? "text-emerald-400" : "text-slate-400"}>{isCameraActive ? "Preview Active" : "Off (Optional)"}</strong></span>
-                </div>
-                <button
-                  type="button"
-                  onClick={toggleCameraPreview}
-                  disabled={isStartingAssessment}
-                  className={`px-2.5 py-1 rounded-lg text-[10px] font-semibold transition-colors cursor-pointer ${
-                    isCameraActive
-                      ? "bg-rose-500/20 text-rose-300 hover:bg-rose-500/30"
-                      : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-                  }`}
-                >
-                  {isCameraActive ? "Turn Off Camera" : "Enable Camera Preview"}
-                </button>
-              </div>
-
-              <div className="flex items-center gap-2 text-slate-400 pt-1">
-                <span>• Role: <strong className="text-slate-200">{roleTitle}</strong></span>
-              </div>
-              <div className="flex items-center gap-2 text-slate-400">
-                <span>• Duration: <strong className="text-slate-200">{durationMinutes} Minutes (Countdown begins on start)</strong></span>
-              </div>
-            </div>
-
-            <button
-              disabled={isStartingAssessment}
-              onClick={() =>
-                handleExecuteStart(
-                  { identityCertified: true, rulesAcknowledged: true, cameraConsent: isCameraActive },
-                  "STANDARD"
-                )
-              }
-              className="w-full py-3.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white rounded-xl text-xs font-bold transition-all shadow-xl shadow-indigo-600/30 flex items-center justify-center gap-2 group cursor-pointer"
-            >
-              {isStartingAssessment ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin text-white" />
-                  <span>Initializing Interview Session...</span>
-                </>
-              ) : (
-                <>
-                  <Play className="w-4 h-4 fill-white" />
-                  <span>{isResumedSession ? "Resume Live Interview" : "Begin Live Interview"}</span>
-                </>
-              )}
-            </button>
-          </div>
         </div>
       )}
 

@@ -345,19 +345,15 @@ test("TEST 13: Permission Failure Recovery", () => {
   assert.equal(state, "READY_TO_START");
 });
 
-test("TEST 14: Continue in Standard Mode", () => {
-  // When user selects Continue in Standard Mode
-  const mode = "STANDARD";
-  const standardConsents = {
-    identityCertified: true,
-    rulesAcknowledged: true,
-    cameraConsent: false,
-  };
+test("TEST 14: Universal Mandatory Protocol Eliminates Standard Mode Bypass", () => {
+  // Under Universal Mandatory Examination Protocol, "Continue in Standard Mode" is eliminated.
+  // Any legacy or requested "STANDARD" mode is automatically coerced to "CONTROLLED" examination mode.
+  const requestedMode = "STANDARD";
+  const effectiveMode = requestedMode === "STANDARD" ? "CONTROLLED" : requestedMode;
 
-  assert.equal(mode, "STANDARD");
-  assert.equal(standardConsents.cameraConsent, false);
+  assert.equal(effectiveMode, "CONTROLLED");
 
-  // Standard Mode executes explicit start without fullscreen requirement
-  const isControlledFullscreen = mode !== "STANDARD";
-  assert.equal(isControlledFullscreen, false);
+  // Controlled mode mandates fullscreen enforcement and visibility tracking for all sessions
+  const isControlledFullscreen = effectiveMode === "CONTROLLED";
+  assert.equal(isControlledFullscreen, true);
 });

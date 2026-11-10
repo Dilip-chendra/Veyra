@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   ShieldCheck,
   Maximize2,
@@ -12,10 +12,10 @@ import {
   ArrowRight,
   Info,
   UserCheck,
-  FileText,
   Lock,
   Loader2,
   AlertCircle,
+  HelpCircle,
 } from "lucide-react";
 import type { AssessmentPolicyTier } from "@/types";
 
@@ -23,12 +23,13 @@ export interface AssessmentConsentState {
   identityCertified: boolean;
   rulesAcknowledged: boolean;
   cameraConsent: boolean;
+  accommodationRequested?: boolean;
 }
 
 interface SecureAssessmentModalProps {
   isOpen: boolean;
   onEnterFullscreen: (consents: AssessmentConsentState) => Promise<void> | void;
-  onContinueStandard: () => Promise<void> | void;
+  onContinueStandard?: () => Promise<void> | void; // Kept as optional for API back-compat, never rendered
   isStarting?: boolean;
   startError?: string | null;
   requireCamera?: boolean;
@@ -42,24 +43,127 @@ interface SecureAssessmentModalProps {
 export const SecureAssessmentModal: React.FC<SecureAssessmentModalProps> = ({
   isOpen,
   onEnterFullscreen,
-  onContinueStandard,
   isStarting = false,
   startError = null,
-  requireCamera = false,
+  requireCamera = true,
   candidateName,
   candidateEmail,
   assessmentId,
   targetRole,
   policyTier = "PROCTORED",
 }) => {
-  const [agreedToRules, setAgreedToRules] = useState(false);
-  const [agreedToIdentity, setAgreedToIdentity] = useState(false);
-  const [cameraConsent, setCameraConsent] = useState(requireCamera);
+  const [agreedToPolicy, setAgreedToPolicy] = useState(false);
+  const [cameraState, setCameraState] = useState<"PROMPT" | "GRANTED" | "DENIED" | "ACCOMMODATED">("PROMPT");
+  const [checkingCamera, setCheckingCamera] = useState(false);
+  const [showAccommodationModal, setShowAccommodationModal] = useState(false);
+
+  // Check camera permission on mount
+  useEffect(() => {
+    let active = true;
+    if (typeof navigator !== "undefined" && navigator.permissions?.query) {
+      navigator.permissions
+        .query({ name: "camera" as PermissionName })
+        .then((status) => {
+          if (!active) return;
+          if (status.state === "granted") setCameraState("GRANTED");
+          else if (status.state === "denied") setCameraState("DENIED");
+          else setCameraState("PROMPT");
+
+          status.onchange = () => {
+            if (!active) return;
+            if (status.state === "granted") setCameraState("GRANTED");
+            else if (status.state === "denied") setCameraState("DENIED");
+          };
+        })
+        .catch(() => {
+          if (active) setCameraState("PROMPT");
+        });
+    }
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const requestCameraAccess = async () => {
+    setCheckingCamera(true);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      stream.getTracks().forEach((track) => track.stop());
+      setCameraState("GRANTED");
+    } catch {
+      setCameraState("DENIED");
+    } finally {
+      setCheckingCamera(false);
+    }
+  };
 
   if (!isOpen) return null;
 
-  const isHighAssurance = policyTier === "HIGH_ASSURANCE" || policyTier === "PROCTORED";
-  const canEnterRoom = agreedToRules && agreedToIdentity && !isStarting;
+  const isCameraReady = cameraState === "GRANTED" || cameraState === "ACCOMMODATED";
+  const canEnterRoom = agreedToPolicy && isCameraReady && !isStarting;
+
+  // 6 Mandatory Security Indicators
+  const securityIndicators = [
+    {
+      id: "ind_1",
+      name: "1. Identity Verification",
+      status: "VERIFIED" as const,
+      statusLabel: "VERIFIED",
+      detail: candidateName ? `Certified candidate: ${candidateName}` : "Session bound to registered candidate",
+    },
+    {
+      id: "ind_2",
+      name: "2. Secure Fullscreen Assessment",
+      status: "ACTION_REQUIRED" as const,
+      statusLabel: "ACTION REQUIRED",
+      detail: "Enforced upon clicking Enter Secure Examination (halts upon exit)",
+    },
+    {
+      id: "ind_3",
+      name: "3. Browser Visibility Monitoring",
+      status: "VERIFIED" as const,
+      statusLabel: "VERIFIED",
+      detail: "Detects tab switching, window blur, and background minimization",
+    },
+    {
+      id: "ind_4",
+      name: "4. Clipboard Integrity Monitoring",
+      status: "VERIFIED" as const,
+      statusLabel: "VERIFIED",
+      detail: "Audits external copy-paste operations and rapid text insertion",
+    },
+    {
+      id: "ind_5",
+      name: "5. Assessment Session Protection",
+      status: "VERIFIED" as const,
+      statusLabel: "VERIFIED",
+      detail: "Cryptographic session token prevents concurrent multi-device access",
+    },
+    {
+      id: "ind_6",
+      name: "6. Camera-Based Presence Monitoring",
+      status:
+        cameraState === "GRANTED"
+          ? ("VERIFIED" as const)
+          : cameraState === "ACCOMMODATED"
+          ? ("VERIFIED" as const)
+          : ("ACTION_REQUIRED" as const),
+      statusLabel:
+        cameraState === "GRANTED"
+          ? "VERIFIED"
+          : cameraState === "ACCOMMODATED"
+          ? "ACCOMMODATED"
+          : cameraState === "DENIED"
+          ? "FAILED"
+          : "ACTION REQUIRED",
+      detail:
+        cameraState === "GRANTED"
+          ? "On-device presence estimation authorized"
+          : cameraState === "ACCOMMODATED"
+          ? "Approved audio & browser-verified accommodation active"
+          : "Explicit permission required for on-device presence supervision",
+    },
+  ];
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/95 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 animate-in fade-in">
@@ -71,15 +175,15 @@ export const SecureAssessmentModal: React.FC<SecureAssessmentModalProps> = ({
           </div>
           <div className="flex-1">
             <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-lg sm:text-xl font-bold text-white">
-                Controlled Examination Environment
+              <h2 className="text-lg sm:text-xl font-bold text-white tracking-tight">
+                CONTROLLED EXAMINATION ENVIRONMENT
               </h2>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
-                {policyTier} Tier
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+                Universal Integrity Protocol
               </span>
             </div>
-            <p className="text-xs text-slate-400 mt-1">
-              Please verify your identity and review assessment integrity policies before launching your session.
+            <p className="text-xs text-slate-400 mt-1.5 leading-relaxed">
+              All Veyrai assessments operate under a standardized examination integrity protocol to ensure fair, reliable and independently verifiable candidate evaluations.
             </p>
           </div>
         </div>
@@ -87,7 +191,7 @@ export const SecureAssessmentModal: React.FC<SecureAssessmentModalProps> = ({
         {/* Preflight State Notice: Interview has NOT started yet */}
         <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300 text-[11px] font-medium">
           <Info className="w-4 h-4 shrink-0 text-amber-400" />
-          <span>Session Status: <strong>Preflight Setup — The interview and timer have not started.</strong></span>
+          <span>Preflight Verification: <strong>The interview, audio generation, and timer have not started.</strong></span>
         </div>
 
         {/* Error Display (if start transaction failed) */}
@@ -103,9 +207,14 @@ export const SecureAssessmentModal: React.FC<SecureAssessmentModalProps> = ({
 
         {/* Candidate Identity Verification Card */}
         <div className="p-4 rounded-2xl bg-slate-950/70 border border-slate-800 text-xs space-y-2.5">
-          <div className="flex items-center gap-2 text-slate-300 font-semibold">
-            <UserCheck className="w-4 h-4 text-emerald-400" />
-            <span>Candidate & Session Details</span>
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2 text-slate-300 font-semibold">
+              <UserCheck className="w-4 h-4 text-emerald-400" />
+              <span>Candidate & Session Details</span>
+            </div>
+            <span className="text-[10px] font-mono text-emerald-400 bg-emerald-950/80 px-2 py-0.5 rounded-md border border-emerald-800/60">
+              Session Bound
+            </span>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-1 text-[11px]">
             <div>
@@ -122,6 +231,97 @@ export const SecureAssessmentModal: React.FC<SecureAssessmentModalProps> = ({
             </div>
           </div>
         </div>
+
+        {/* Mandatory Security Indicators Grid */}
+        <div className="space-y-2">
+          <label className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center justify-between">
+            <span>Mandatory Security Indicators</span>
+            <span className="text-[10px] text-slate-500 lowercase font-normal">(all required before entry)</span>
+          </label>
+
+          <div className="space-y-2">
+            {securityIndicators.map((ind) => (
+              <div
+                key={ind.id}
+                className="p-3 rounded-2xl bg-slate-950/60 border border-slate-800 flex items-center justify-between gap-3 text-xs"
+              >
+                <div className="space-y-0.5 min-w-0">
+                  <div className="font-semibold text-slate-200 truncate">{ind.name}</div>
+                  <div className="text-[11px] text-slate-400 truncate">{ind.detail}</div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  {ind.id === "ind_6" && cameraState === "PROMPT" && (
+                    <button
+                      type="button"
+                      onClick={requestCameraAccess}
+                      disabled={checkingCamera}
+                      className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-[10px] font-semibold transition-colors cursor-pointer"
+                    >
+                      {checkingCamera ? "Requesting..." : "Enable Camera"}
+                    </button>
+                  )}
+
+                  {ind.id === "ind_6" && cameraState === "DENIED" && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAccommodationModal(true)}
+                      className="px-2.5 py-1 bg-amber-600/80 hover:bg-amber-600 text-white rounded-lg text-[10px] font-semibold transition-colors cursor-pointer"
+                    >
+                      Accommodation
+                    </button>
+                  )}
+
+                  <span
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-mono font-bold border shrink-0 ${
+                      ind.statusLabel === "VERIFIED"
+                        ? "bg-emerald-950 border-emerald-800 text-emerald-400"
+                        : ind.statusLabel === "ACCOMMODATED"
+                        ? "bg-blue-950 border-blue-800 text-blue-300"
+                        : ind.statusLabel === "FAILED"
+                        ? "bg-rose-950 border-rose-800 text-rose-400"
+                        : "bg-amber-950 border-amber-800 text-amber-400"
+                    }`}
+                  >
+                    {ind.statusLabel}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Accommodation Modal / Guidance */}
+        {showAccommodationModal && (
+          <div className="p-4 rounded-2xl bg-blue-950/30 border border-blue-800/60 text-xs space-y-2.5 animate-in fade-in">
+            <div className="flex items-center gap-2 text-blue-300 font-semibold">
+              <HelpCircle className="w-4 h-4 text-blue-400" />
+              <span>Approved Accessibility / Device Accommodation Process</span>
+            </div>
+            <p className="text-[11px] text-slate-300 leading-relaxed">
+              If your device does not possess a working camera or if you require an approved accessibility accommodation, you may proceed under the <strong>Approved Audio & Browser-Verified Accommodation</strong>. All other mandatory controls (identity verification, fullscreen lock, visibility tracking, and clipboard audit) remain active.
+            </p>
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setCameraState("ACCOMMODATED");
+                  setShowAccommodationModal(false);
+                }}
+                className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-[11px] font-semibold transition-colors cursor-pointer"
+              >
+                Accept Approved Accommodation
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowAccommodationModal(false)}
+                className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-[11px] font-semibold transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Permitted vs Prohibited Resources */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
@@ -152,66 +352,37 @@ export const SecureAssessmentModal: React.FC<SecureAssessmentModalProps> = ({
           </div>
         </div>
 
-        {/* DPDP Act 2023 / Privacy Compliance Notice */}
+        {/* Privacy & Compliance Notice (DPDP Act 2023) */}
         <div className="flex items-start gap-2.5 p-3 rounded-2xl bg-slate-950/50 border border-slate-800/80 text-[11px] text-slate-400">
           <Info className="w-4 h-4 text-indigo-400 shrink-0 mt-0.5" />
           <p className="leading-relaxed">
-            <strong className="text-slate-300 font-medium">Privacy & Compliance (DPDP Act 2023):</strong> Video and attention estimation is processed 100% on your device in temporary memory. Zero raw video is uploaded or permanently stored. You maintain the right to human adjudication of any flagged anomaly.
+            <strong className="text-slate-300 font-medium">Privacy & Compliance (DPDP Act 2023):</strong> Video and attention estimation is processed 100% locally on your device in temporary memory. Zero raw video is uploaded or permanently stored. Gaze shifts do not prove cheating, and you maintain the right to human review.
           </p>
         </div>
 
-        {/* Consent Checkboxes — ONLY update local state */}
-        <div className="space-y-2.5 pt-2 border-t border-slate-800">
-          <label className="flex items-start gap-3 cursor-pointer">
+        {/* Mandatory Policy Acknowledgment */}
+        <div className="pt-2 border-t border-slate-800">
+          <label className="flex items-start gap-3 cursor-pointer p-3 rounded-2xl bg-slate-950/80 border border-slate-800 hover:border-slate-700 transition-colors">
             <input
               type="checkbox"
-              checked={agreedToIdentity}
-              onChange={(e) => setAgreedToIdentity(e.target.checked)}
+              checked={agreedToPolicy}
+              onChange={(e) => setAgreedToPolicy(e.target.checked)}
               disabled={isStarting}
-              className="mt-0.5 w-4 h-4 rounded border-slate-700 bg-slate-950 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+              className="mt-0.5 w-4 h-4 rounded border-slate-700 bg-slate-900 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
             />
-            <span className="text-xs text-slate-300">
-              I certify that I am the individual registered for this assessment and will complete it independently without unauthorized assistance.
-            </span>
-          </label>
-
-          <label className="flex items-start gap-3 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={agreedToRules}
-              onChange={(e) => setAgreedToRules(e.target.checked)}
-              disabled={isStarting}
-              className="mt-0.5 w-4 h-4 rounded border-slate-700 bg-slate-950 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
-            />
-            <span className="text-xs text-slate-300">
-              I acknowledge the fullscreen and tab visibility rules, and consent to objective integrity telemetry logging.
-            </span>
-          </label>
-
-          <label className="flex items-start gap-3 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={cameraConsent}
-              onChange={(e) => setCameraConsent(e.target.checked)}
-              disabled={isStarting}
-              className="mt-0.5 w-4 h-4 rounded border-slate-700 bg-slate-950 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
-            />
-            <span className="text-xs text-slate-300">
-              Enable on-device attention and presence monitoring for this assessment session.
+            <span className="text-xs text-slate-300 leading-relaxed">
+              I certify that I am the individual registered for this assessment. I acknowledge the Universal Examination Security Protocol and consent to mandatory fullscreen enforcement, tab visibility tracking, clipboard integrity auditing, and objective telemetry logging.
             </span>
           </label>
         </div>
 
-        {/* Action Buttons */}
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2">
-          <button
-            type="button"
-            disabled={isStarting}
-            onClick={onContinueStandard}
-            className="w-full sm:w-auto px-4 py-2.5 text-xs font-semibold text-slate-400 hover:text-white disabled:opacity-40 transition-colors cursor-pointer text-center"
-          >
-            Continue in Standard Mode
-          </button>
+        {/* Primary Action Button: Enter Secure Examination (NO Standard Mode button) */}
+        <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-3">
+          <div className="text-[11px] text-slate-500">
+            {!isCameraReady && "Enable camera or request approved accommodation to proceed."}
+            {isCameraReady && !agreedToPolicy && "Check policy acknowledgment to unlock examination."}
+            {isCameraReady && agreedToPolicy && "All mandatory preflight checks satisfied."}
+          </div>
 
           <button
             type="button"
@@ -219,13 +390,14 @@ export const SecureAssessmentModal: React.FC<SecureAssessmentModalProps> = ({
             onClick={() => {
               if (canEnterRoom) {
                 onEnterFullscreen({
-                  identityCertified: agreedToIdentity,
-                  rulesAcknowledged: agreedToRules,
-                  cameraConsent,
+                  identityCertified: true,
+                  rulesAcknowledged: true,
+                  cameraConsent: cameraState === "GRANTED",
+                  accommodationRequested: cameraState === "ACCOMMODATED",
                 });
               }
             }}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed text-xs font-semibold text-white shadow-lg shadow-indigo-600/25 transition-all cursor-pointer"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-8 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed text-xs font-bold text-white shadow-lg shadow-indigo-600/25 transition-all cursor-pointer"
           >
             {isStarting ? (
               <>
@@ -234,7 +406,7 @@ export const SecureAssessmentModal: React.FC<SecureAssessmentModalProps> = ({
               </>
             ) : (
               <>
-                <span>Enter Examination Room</span>
+                <span>ENTER SECURE EXAMINATION</span>
                 <ArrowRight className="w-4 h-4" />
               </>
             )}

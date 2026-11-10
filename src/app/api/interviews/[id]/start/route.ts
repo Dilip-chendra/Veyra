@@ -89,19 +89,20 @@ export async function POST(
       });
     }
 
-    // 3. Consent Validation for Controlled / Proctored Modes
-    const isControlledMode = mode !== "STANDARD";
-    if (isControlledMode) {
-      if (!consents.identityCertified || !consents.rulesAcknowledged) {
-        return NextResponse.json(
-          {
-            error:
-              "Mandatory acknowledgements required: Identity certification and assessment rules must both be confirmed.",
-          },
-          { status: 400 }
-        );
-      }
+    // 3. Universal Mandatory Examination Protocol: Consent Validation
+    // Mandatory for ALL assessment types, job roles, and candidate tiers without exception
+    if (!consents.identityCertified || !consents.rulesAcknowledged) {
+      return NextResponse.json(
+        {
+          error:
+            "Mandatory examination verification required: Candidate identity certification and integrity rules acknowledgment must both be confirmed prior to entering the secure assessment.",
+        },
+        { status: 400 }
+      );
     }
+
+    // Coerce any legacy or requested standard mode to CONTROLLED
+    const effectiveMode = (mode === "STANDARD" ? "CONTROLLED" : mode) || "CONTROLLED";
 
     // 4. Server-Authoritative State Transitions
     // Log transition sequence: STARTING_ASSESSMENT -> INITIALIZING_MONITORING -> INITIALIZING_INTERVIEW -> ACTIVE_INTERVIEW
@@ -111,7 +112,9 @@ export async function POST(
     const updatedBlueprint = {
       ...parsedBp,
       startOperationId: opId,
-      assessmentMode: mode,
+      assessmentMode: effectiveMode,
+      policyTier: parsedBp.policyTier === "STANDARD" ? "CONTROLLED" : (parsedBp.policyTier || "PROCTORED"),
+      secureAssessmentMode: true,
       consentStatus: {
         identityCertified: Boolean(consents.identityCertified),
         rulesAcknowledged: Boolean(consents.rulesAcknowledged),
@@ -174,7 +177,7 @@ export async function POST(
         eventType: "ASSESSMENT_STARTED",
         payload: JSON.stringify({
           operationId: opId,
-          mode,
+          mode: effectiveMode,
           consents: updatedBlueprint.consentStatus,
           timestamp: now.toISOString(),
           firstQuestionId: firstQuestion.id,
@@ -190,7 +193,7 @@ export async function POST(
       questionText: firstQuestion.questionText,
       interviewerGender,
       interviewerName,
-      mode,
+      mode: effectiveMode,
     });
   } catch (error: any) {
     console.error("[StartRoute] Critical start transaction failure:", error);
