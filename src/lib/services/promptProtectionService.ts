@@ -30,6 +30,9 @@ export class PromptProtectionService {
       }
     }
 
+    // Strip null bytes to guarantee database UTF-8 safety
+    result = result.replace(/\0/g, "");
+
     // Escape system instruction delimiter spoofing
     result = result.replace(/<\|im_start\|>/g, "");
     result = result.replace(/<\|im_end\|>/g, "");

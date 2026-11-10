@@ -76,6 +76,7 @@ export default function NewInterviewPage() {
   const [selectedResumeId, setSelectedResumeId] = useState<string>("");
   const [resumeProcessing, setResumeProcessing] = useState(false);
   const [resumeSuccessMsg, setResumeSuccessMsg] = useState<string | null>(null);
+  const [resumeErrorMsg, setResumeErrorMsg] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // 5. GitHub & Projects
@@ -269,6 +270,7 @@ export default function NewInterviewPage() {
     setUploadedResumeFile(file);
     setResumeProcessing(true);
     setResumeSuccessMsg(null);
+    setResumeErrorMsg(null);
     setErrorMsg(null);
 
     try {
@@ -328,7 +330,14 @@ export default function NewInterviewPage() {
         `Resume successfully analyzed: ${file.name} (${projectsToSet.length} project(s) identified, ${data.parsed?.claims?.length || data.claimsCount || 0} claims detected)`
       );
     } catch (err: any) {
-      setErrorMsg(err.message || "Resume upload failed. Please try pasting the text instead.");
+      let msg = err?.message || "Resume upload failed. Please try pasting the text instead.";
+      if (msg.includes("0x00") || msg.includes("22021") || msg.includes("encoding")) {
+        msg = "We couldn't process your resume because of an encoding issue. Your file has not been added. Please retry or upload another PDF, or paste your resume text.";
+      }
+      setResumeErrorMsg(msg);
+      setErrorMsg(msg);
+      setUploadedResumeFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = "";
     } finally {
       setResumeProcessing(false);
     }
@@ -339,6 +348,7 @@ export default function NewInterviewPage() {
     if (!pastedResumeText.trim()) return;
     setResumeProcessing(true);
     setResumeSuccessMsg(null);
+    setResumeErrorMsg(null);
     setErrorMsg(null);
 
     try {
@@ -399,7 +409,12 @@ export default function NewInterviewPage() {
         `Resume text ingested successfully (${projectsToSet.length} project(s) identified, ${data.parsed?.claims?.length || data.claimsCount || 0} claims extracted)`
       );
     } catch (err: any) {
-      setErrorMsg(err.message || "Could not process resume text.");
+      let msg = err?.message || "Could not process resume text.";
+      if (msg.includes("0x00") || msg.includes("22021") || msg.includes("encoding")) {
+        msg = "We couldn't process your resume because of an encoding issue. Please adjust the text and retry.";
+      }
+      setResumeErrorMsg(msg);
+      setErrorMsg(msg);
     } finally {
       setResumeProcessing(false);
     }
@@ -710,7 +725,11 @@ export default function NewInterviewPage() {
           <div className="flex items-start gap-3">
             <AlertCircle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
             <div className="space-y-1">
-              <span>{errorMsg}</span>
+              <span>
+                {errorMsg.includes("prisma") || errorMsg.includes("Postgres") || errorMsg.includes("ConnectorError") || errorMsg.includes("0x00")
+                  ? "We couldn't process your resume because of an encoding issue. Your file has not been added. Please retry or upload another PDF, or paste your resume text."
+                  : errorMsg}
+              </span>
               {errorRefId && (
                 <div className="text-[11px] text-rose-300/80 font-mono">
                   Support Reference ID: <strong>{errorRefId}</strong>
@@ -718,14 +737,53 @@ export default function NewInterviewPage() {
               )}
             </div>
           </div>
-          <button
-            type="button"
-            onClick={handleStartInterview}
-            disabled={isSubmitting}
-            className="px-4 py-2 bg-rose-800 hover:bg-rose-700 text-white rounded-xl font-semibold text-xs transition-colors shrink-0 shadow-sm cursor-pointer"
-          >
-            Retry Start
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {errorMsg.toLowerCase().includes("resume") || errorMsg.toLowerCase().includes("encoding") || errorMsg.includes("0x00") || errorMsg.includes("prisma") ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResumeMode("paste");
+                    setErrorMsg(null);
+                    setResumeErrorMsg(null);
+                  }}
+                  className="px-3 py-1.5 bg-indigo-700 hover:bg-indigo-600 text-white rounded-xl font-semibold text-xs transition-colors shadow-sm cursor-pointer"
+                >
+                  Paste Resume
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setErrorMsg(null);
+                    setResumeErrorMsg(null);
+                    fileInputRef.current?.click();
+                  }}
+                  className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl font-semibold text-xs transition-colors shadow-sm cursor-pointer"
+                >
+                  Attach File
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={handleStartInterview}
+                disabled={isSubmitting}
+                className="px-4 py-2 bg-rose-800 hover:bg-rose-700 text-white rounded-xl font-semibold text-xs transition-colors shrink-0 shadow-sm cursor-pointer"
+              >
+                Retry Start
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setErrorMsg(null);
+                setResumeErrorMsg(null);
+              }}
+              className="px-2 py-1.5 text-rose-400 hover:text-white text-xs transition-colors"
+            >
+              Dismiss
+            </button>
+          </div>
         </div>
       )}
 
@@ -886,6 +944,35 @@ export default function NewInterviewPage() {
                   <span>{resumeSuccessMsg}</span>
                 </div>
               )}
+
+              {resumeErrorMsg && (
+                <div className="flex items-start gap-2 p-3 bg-rose-950/60 border border-rose-800 rounded-xl text-xs text-rose-300">
+                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                  <div className="flex-1 space-y-2">
+                    <p>{resumeErrorMsg}</p>
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="px-2.5 py-1 bg-rose-800 hover:bg-rose-700 text-white rounded-lg text-[11px] font-semibold transition-colors cursor-pointer"
+                      >
+                        Upload Another File
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setResumeMode("paste");
+                          setResumeErrorMsg(null);
+                          setErrorMsg(null);
+                        }}
+                        className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer"
+                      >
+                        Paste Resume Instead
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -915,6 +1002,39 @@ export default function NewInterviewPage() {
                 <div className="flex items-center gap-2 p-3 bg-emerald-950/50 border border-emerald-800 rounded-xl text-xs text-emerald-300">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
                   <span>{resumeSuccessMsg}</span>
+                </div>
+              )}
+
+              {resumeErrorMsg && (
+                <div className="flex items-start gap-2 p-3 bg-rose-950/60 border border-rose-800 rounded-xl text-xs text-rose-300">
+                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                  <div className="flex-1 space-y-2">
+                    <p>{resumeErrorMsg}</p>
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setResumeMode("attach");
+                          setResumeErrorMsg(null);
+                          setErrorMsg(null);
+                        }}
+                        className="px-2.5 py-1 bg-indigo-800 hover:bg-indigo-700 text-white rounded-lg text-[11px] font-semibold transition-colors cursor-pointer"
+                      >
+                        Attach Resume File Instead
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPastedResumeText("");
+                          setResumeErrorMsg(null);
+                          setErrorMsg(null);
+                        }}
+                        className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer"
+                      >
+                        Clear Text
+                      </button>
+                    </div>
+                  </div>
                 </div>
               )}
             </div>

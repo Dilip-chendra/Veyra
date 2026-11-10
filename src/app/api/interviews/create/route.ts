@@ -68,56 +68,67 @@ export async function POST(req: NextRequest) {
     if (!resolvedResumeId && pastedResumeText && typeof pastedResumeText === "string" && pastedResumeText.trim()) {
       try {
         const { ResumeService } = await import("@/lib/services/resumeService");
-        const parsed = ResumeService.parseResumeText(pastedResumeText.trim());
-        const createdResume = await db.resume.create({
-          data: {
-            userId: session.userId,
-            filename: "Pasted_Resume.txt",
-            rawText: pastedResumeText.trim(),
-            parsedData: JSON.stringify(parsed),
-          },
-        });
-        resolvedResumeId = createdResume.id;
-        for (const claim of parsed.claims.slice(0, 5)) {
-          await db.candidateClaim.create({
+        const cleanResumeText = ResumeService.sanitizeResumeText(pastedResumeText.trim());
+        if (cleanResumeText.length >= 15) {
+          const parsed = ResumeService.parseResumeText(cleanResumeText);
+          const createdResume = await db.resume.create({
             data: {
               userId: session.userId,
-              claimText: claim,
-              domain: "RESUME_EXPERIENCE",
-              source: "RESUME",
-              status: "UNTESTED",
+              filename: "Pasted_Resume.txt",
+              fileUrl: "",
+              rawText: cleanResumeText,
+              parsedData: JSON.stringify(parsed),
             },
           });
+          resolvedResumeId = createdResume.id;
+          for (const claim of parsed.claims.slice(0, 5)) {
+            try {
+              await db.candidateClaim.create({
+                data: {
+                  userId: session.userId,
+                  claimText: ResumeService.sanitizeResumeText(claim).slice(0, 500),
+                  domain: "RESUME_EXPERIENCE",
+                  source: "RESUME",
+                  status: "UNTESTED",
+                },
+              });
+            } catch {}
+          }
         }
       } catch (e: any) {
-        console.warn("[Interview Create] Auto-ingestion of pasted resume text failed:", e.message);
+        console.warn("[Interview Create] Auto-ingestion of pasted resume text failed:", e?.message);
       }
     }
 
     // Auto-ingest manual project description if provided and no projectId attached
     if (!resolvedProjectId && manualProjectDescription && typeof manualProjectDescription === "string" && manualProjectDescription.trim()) {
       try {
+        const { ResumeService } = await import("@/lib/services/resumeService");
+        const cleanProjectName = ResumeService.sanitizeResumeText(manualProjectName || "Primary System Architecture").slice(0, 150);
+        const cleanProjectDesc = ResumeService.sanitizeResumeText(manualProjectDescription.trim());
         const createdProject = await db.project.create({
           data: {
             userId: session.userId,
-            name: manualProjectName || "Primary System Architecture",
-            description: manualProjectDescription.trim().slice(0, 500),
-            architectureSummary: manualProjectDescription.trim(),
+            name: cleanProjectName,
+            description: cleanProjectDesc.slice(0, 500),
+            architectureSummary: cleanProjectDesc.slice(0, 1000),
             techStack: JSON.stringify(["Full Stack", "Distributed Systems"]),
           },
         });
         resolvedProjectId = createdProject.id;
-        await db.candidateClaim.create({
-          data: {
-            userId: session.userId,
-            claimText: `Architect of: ${manualProjectDescription.trim().slice(0, 200)}`,
-            domain: "PROJECT_ARCHITECTURE",
-            source: "MANUAL",
-            status: "UNTESTED",
-          },
-        });
+        try {
+          await db.candidateClaim.create({
+            data: {
+              userId: session.userId,
+              claimText: ResumeService.sanitizeResumeText(`Architect of: ${cleanProjectDesc.slice(0, 200)}`),
+              domain: "PROJECT_ARCHITECTURE",
+              source: "MANUAL",
+              status: "UNTESTED",
+            },
+          });
+        } catch {}
       } catch (e: any) {
-        console.warn("[Interview Create] Auto-creation of manual project failed:", e.message);
+        console.warn("[Interview Create] Auto-creation of manual project failed:", e?.message);
       }
     }
 
