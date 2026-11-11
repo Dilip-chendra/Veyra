@@ -1,6 +1,7 @@
 import { db } from "../db.ts";
 
 export type InterviewState =
+  | "INITIALIZING"
   | "SCHEDULED"
   | "PREPARING"
   | "POLICY_REVIEW"
@@ -12,10 +13,17 @@ export type InterviewState =
   | "ACTIVE_INTERVIEW"
   | "READY"
   | "IN_PROGRESS"
+  | "ASKING_QUESTION"
+  | "WAITING_FOR_CANDIDATE"
   | "WAITING_FOR_INPUT"
+  | "RECORDING_RESPONSE"
+  | "PROCESSING_TRANSCRIPT"
   | "PROCESSING_INPUT"
+  | "GENERATING_FOLLOW_UP"
   | "GENERATING_RESPONSE"
+  | "SPEAKING_RESPONSE"
   | "PAUSED"
+  | "RECOVERING_CONNECTION"
   | "RECONNECTING"
   | "COMPLETED"
   | "ABANDONED"
@@ -37,6 +45,16 @@ export class InterviewStateMachine {
    * Enforces server-authoritative transitions and prevents illegal or duplicate state changes.
    */
   private static readonly VALID_TRANSITIONS: Record<InterviewState, InterviewState[]> = {
+    INITIALIZING: [
+      "READY",
+      "ASKING_QUESTION",
+      "ACTIVE_INTERVIEW",
+      "INITIALIZING_MONITORING",
+      "INITIALIZING_INTERVIEW",
+      "FAILED",
+      "ERROR",
+      "ABORTED",
+    ],
     SCHEDULED: [
       "PREPARING",
       "POLICY_REVIEW",
@@ -56,6 +74,8 @@ export class InterviewStateMachine {
     STARTING_ASSESSMENT: [
       "INITIALIZING_MONITORING",
       "INITIALIZING_INTERVIEW",
+      "INITIALIZING",
+      "READY",
       "ACTIVE_INTERVIEW",
       "IN_PROGRESS",
       "READY_TO_START",
@@ -64,6 +84,8 @@ export class InterviewStateMachine {
     ],
     INITIALIZING_MONITORING: [
       "INITIALIZING_INTERVIEW",
+      "INITIALIZING",
+      "READY",
       "ACTIVE_INTERVIEW",
       "IN_PROGRESS",
       "READY_TO_START",
@@ -72,40 +94,125 @@ export class InterviewStateMachine {
     ],
     INITIALIZING_INTERVIEW: [
       "ACTIVE_INTERVIEW",
+      "READY",
+      "ASKING_QUESTION",
       "IN_PROGRESS",
       "WAITING_FOR_INPUT",
+      "WAITING_FOR_CANDIDATE",
       "READY_TO_START",
       "ERROR",
       "ABORTED",
     ],
     ACTIVE_INTERVIEW: [
       "WAITING_FOR_INPUT",
+      "WAITING_FOR_CANDIDATE",
+      "ASKING_QUESTION",
+      "SPEAKING_RESPONSE",
+      "RECORDING_RESPONSE",
+      "PROCESSING_TRANSCRIPT",
       "PROCESSING_INPUT",
       "PAUSED",
       "RECONNECTING",
+      "RECOVERING_CONNECTION",
       "COMPLETED",
       "ABANDONED",
       "ABORTED",
       "ERROR",
       "FAILED",
     ],
-    READY: ["IN_PROGRESS", "ACTIVE_INTERVIEW", "WAITING_FOR_INPUT", "PROCESSING_INPUT", "ABANDONED", "FAILED"],
+    READY: [
+      "IN_PROGRESS",
+      "ACTIVE_INTERVIEW",
+      "ASKING_QUESTION",
+      "WAITING_FOR_CANDIDATE",
+      "WAITING_FOR_INPUT",
+      "PROCESSING_INPUT",
+      "PAUSED",
+      "ABANDONED",
+      "FAILED",
+    ],
     IN_PROGRESS: [
       "ACTIVE_INTERVIEW",
+      "ASKING_QUESTION",
+      "WAITING_FOR_CANDIDATE",
       "WAITING_FOR_INPUT",
       "PROCESSING_INPUT",
       "PAUSED",
       "RECONNECTING",
+      "RECOVERING_CONNECTION",
       "COMPLETED",
       "ABANDONED",
       "ABORTED",
       "FAILED",
     ],
+    ASKING_QUESTION: [
+      "SPEAKING_RESPONSE",
+      "WAITING_FOR_CANDIDATE",
+      "WAITING_FOR_INPUT",
+      "PAUSED",
+      "RECOVERING_CONNECTION",
+      "FAILED",
+      "ERROR",
+      "COMPLETED",
+    ],
+    SPEAKING_RESPONSE: [
+      "WAITING_FOR_CANDIDATE",
+      "WAITING_FOR_INPUT",
+      "RECORDING_RESPONSE",
+      "PAUSED",
+      "RECOVERING_CONNECTION",
+      "FAILED",
+      "ERROR",
+      "COMPLETED",
+    ],
+    WAITING_FOR_CANDIDATE: [
+      "RECORDING_RESPONSE",
+      "PROCESSING_TRANSCRIPT",
+      "PROCESSING_INPUT",
+      "PAUSED",
+      "RECOVERING_CONNECTION",
+      "COMPLETED",
+      "FAILED",
+    ],
+    RECORDING_RESPONSE: [
+      "PROCESSING_TRANSCRIPT",
+      "PROCESSING_INPUT",
+      "WAITING_FOR_CANDIDATE",
+      "WAITING_FOR_INPUT",
+      "PAUSED",
+      "RECOVERING_CONNECTION",
+      "FAILED",
+    ],
+    PROCESSING_TRANSCRIPT: [
+      "GENERATING_FOLLOW_UP",
+      "GENERATING_RESPONSE",
+      "WAITING_FOR_CANDIDATE",
+      "WAITING_FOR_INPUT",
+      "ACTIVE_INTERVIEW",
+      "PAUSED",
+      "RECOVERING_CONNECTION",
+      "COMPLETED",
+      "FAILED",
+    ],
+    GENERATING_FOLLOW_UP: [
+      "SPEAKING_RESPONSE",
+      "ASKING_QUESTION",
+      "WAITING_FOR_CANDIDATE",
+      "WAITING_FOR_INPUT",
+      "ACTIVE_INTERVIEW",
+      "PAUSED",
+      "RECOVERING_CONNECTION",
+      "COMPLETED",
+      "FAILED",
+    ],
     WAITING_FOR_INPUT: [
       "PROCESSING_INPUT",
+      "PROCESSING_TRANSCRIPT",
+      "RECORDING_RESPONSE",
       "ACTIVE_INTERVIEW",
       "PAUSED",
       "RECONNECTING",
+      "RECOVERING_CONNECTION",
       "COMPLETED",
       "ABANDONED",
       "ABORTED",
@@ -113,26 +220,55 @@ export class InterviewStateMachine {
     ],
     PROCESSING_INPUT: [
       "GENERATING_RESPONSE",
-      "WAITING_FOR_INPUT", // fallback if generation cancelled
+      "GENERATING_FOLLOW_UP",
+      "SPEAKING_RESPONSE",
+      "WAITING_FOR_INPUT",
+      "WAITING_FOR_CANDIDATE",
       "ACTIVE_INTERVIEW",
       "COMPLETED",
       "FAILED",
       "ERROR",
       "RECONNECTING",
+      "RECOVERING_CONNECTION",
     ],
     GENERATING_RESPONSE: [
-      "PROCESSING_INPUT", // candidate barge-in or new answer while previous turn response was generating
+      "PROCESSING_INPUT",
+      "PROCESSING_TRANSCRIPT",
+      "SPEAKING_RESPONSE",
       "WAITING_FOR_INPUT",
+      "WAITING_FOR_CANDIDATE",
       "ACTIVE_INTERVIEW",
       "COMPLETED",
       "FAILED",
       "ERROR",
       "RECONNECTING",
+      "RECOVERING_CONNECTION",
     ],
-    PAUSED: ["ACTIVE_INTERVIEW", "IN_PROGRESS", "WAITING_FOR_INPUT", "COMPLETED", "ABANDONED", "ABORTED"],
-    RECONNECTING: ["ACTIVE_INTERVIEW", "IN_PROGRESS", "WAITING_FOR_INPUT", "FAILED", "ERROR", "ABORTED", "ABANDONED"],
-    ERROR: ["READY_TO_START", "STARTING_ASSESSMENT", "INITIALIZING_MONITORING", "ABORTED", "FAILED"],
-    FAILED: ["RECONNECTING", "READY_TO_START", "STARTING_ASSESSMENT", "ABORTED"],
+    PAUSED: [
+      "ACTIVE_INTERVIEW",
+      "IN_PROGRESS",
+      "WAITING_FOR_CANDIDATE",
+      "WAITING_FOR_INPUT",
+      "SPEAKING_RESPONSE",
+      "COMPLETED",
+      "ABANDONED",
+      "ABORTED",
+    ],
+    RECOVERING_CONNECTION: [
+      "ACTIVE_INTERVIEW",
+      "IN_PROGRESS",
+      "WAITING_FOR_CANDIDATE",
+      "WAITING_FOR_INPUT",
+      "SPEAKING_RESPONSE",
+      "FAILED",
+      "ERROR",
+      "ABORTED",
+      "ABANDONED",
+      "COMPLETED",
+    ],
+    RECONNECTING: ["ACTIVE_INTERVIEW", "IN_PROGRESS", "WAITING_FOR_INPUT", "WAITING_FOR_CANDIDATE", "FAILED", "ERROR", "ABORTED", "ABANDONED"],
+    ERROR: ["READY_TO_START", "READY", "STARTING_ASSESSMENT", "INITIALIZING_MONITORING", "ABORTED", "FAILED"],
+    FAILED: ["RECOVERING_CONNECTION", "RECONNECTING", "READY_TO_START", "READY", "INITIALIZING", "STARTING_ASSESSMENT", "ABORTED"],
     COMPLETED: [], // Terminal state
     ABANDONED: [], // Terminal state
     ABORTED: [], // Terminal state
@@ -145,6 +281,10 @@ export class InterviewStateMachine {
     if (from === to) return true; // Idempotent no-op
     const allowed = this.VALID_TRANSITIONS[from];
     return Array.isArray(allowed) && allowed.includes(to);
+  }
+
+  public static isValidTransition(from: InterviewState, to: InterviewState): boolean {
+    return this.canTransition(from, to);
   }
 
   /**

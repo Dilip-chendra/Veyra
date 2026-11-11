@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, useCallback } from "react";
 import { AlertCircle, Mic, MicOff, Volume2, Loader2 } from "lucide-react";
 import { useCartesiaTTS } from "@/hooks/useCartesiaTTS";
 import { useCartesiaSTT } from "@/hooks/useCartesiaSTT";
+import { AudioIsolationService } from "@/lib/services/audioIsolationService";
 
 /**
  * VoiceController — Cartesia-powered voice engine.
@@ -167,16 +168,11 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
 
   // Helper to detect if transcribed speech is just audio bleed of interviewer's voice
   const isInterviewerAcousticBleed = (candidateText: string): boolean => {
-    if (!lastSpokenTextRef.current) return false;
-    const spokenClean = lastSpokenTextRef.current.toLowerCase().replace(/[^a-z0-9\s]/g, " ");
-    const spokenWords = new Set(spokenClean.split(/\s+/).filter((w) => w.length > 2));
-    const candWords = candidateText.toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w.length > 2);
-    if (candWords.length === 0) return true;
-    let matchCount = 0;
-    for (const w of candWords) {
-      if (spokenWords.has(w)) matchCount++;
-    }
-    return matchCount / candWords.length >= 0.35;
+    return AudioIsolationService.isAcousticEcho(candidateText, [
+      lastSpokenTextRef.current,
+      speechTextToPlay,
+      speechEvent?.text,
+    ]);
   };
 
   // ── Cartesia STT ──────────────────────────────────────────────────────
@@ -212,11 +208,9 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
       console.log(`[VoiceController] Candidate turn finalized: "${trimmed}" (isAiSpeaking: ${isAiSpeakingRef.current})`);
 
       // 1. Check for genuine acoustic echo bleed from laptop speakers
-      if (isAiSpeakingRef.current || (Date.now() - lastAiSpeechEndTimeRef.current < 800)) {
-        if (isInterviewerAcousticBleed(trimmed)) {
-          console.log("[VoiceController] Discarded confirmed speaker audio bleed during/immediately after AI speech:", trimmed);
-          return;
-        }
+      if (AudioIsolationService.shouldSuppressCapture(isAiSpeakingRef.current, lastAiSpeechEndTimeRef.current, 1500) || isInterviewerAcousticBleed(trimmed)) {
+        console.log("[VoiceController] Discarded confirmed speaker audio bleed during/immediately after AI speech:", trimmed);
+        return;
       }
 
       // 2. Candidate spoke while AI was speaking (Barge-in / Interruption)
@@ -410,9 +404,9 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
         </div>
       )}
 
-      {/* Partial transcript */}
-      {partialTranscript && (
-        <div className="p-3 bg-slate-900/90 border border-indigo-500/30 rounded-xl text-xs text-indigo-200">
+      {/* Partial transcript: ONLY rendered when AI is silent and transcript is not an acoustic echo */}
+      {partialTranscript && !isAiSpeaking && !isInterviewerAcousticBleed(partialTranscript) && (
+        <div className="p-2.5 sm:p-3 bg-slate-900/90 border border-indigo-500/30 rounded-xl text-xs text-indigo-200 animate-in fade-in">
           <span className="font-semibold text-indigo-400">You: </span>
           &ldquo;{partialTranscript}&rdquo;
         </div>

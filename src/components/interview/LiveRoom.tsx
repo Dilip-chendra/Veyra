@@ -24,6 +24,7 @@ import {
   Send,
   Sparkles,
   Play,
+  Pause,
   Volume2,
   AlertTriangle,
   CheckCircle,
@@ -42,6 +43,7 @@ import { AiIntegrityAuditor } from "@/lib/services/aiIntegrityAuditor";
 import { SecureAssessmentModal, AssessmentConsentState } from "./SecureAssessmentModal";
 import { CameraGazeMonitor } from "./CameraGazeMonitor";
 import { CameraController, useCameraController } from "@/lib/services/cameraController";
+import { AudioIsolationService } from "@/lib/services/audioIsolationService";
 import { AssessmentPolicyService } from "@/lib/services/assessmentPolicyService";
 import { DynamicAssessmentWatermark } from "@/components/watermark/DynamicAssessmentWatermark";
 import {
@@ -716,10 +718,55 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
     }
   };
 
-  // Realtime Conversation Pipeline State
+  // Formal 12-State Realtime Conversation State Machine
+  const [conversationState, setConversationState] = useState<
+    | "INITIALIZING"
+    | "READY"
+    | "ASKING_QUESTION"
+    | "WAITING_FOR_CANDIDATE"
+    | "RECORDING_RESPONSE"
+    | "PROCESSING_TRANSCRIPT"
+    | "GENERATING_FOLLOW_UP"
+    | "SPEAKING_RESPONSE"
+    | "PAUSED"
+    | "RECOVERING_CONNECTION"
+    | "COMPLETED"
+    | "FAILED"
+  >("INITIALIZING");
+
+  const [isInterviewPaused, setIsInterviewPaused] = useState<boolean>(false);
+  const [pausedDurationMs, setPausedDurationMs] = useState<number>(0);
+  const lastPauseStartTimeRef = useRef<number>(0);
+  const activeQuestionIdRef = useRef<string>("q_initial");
+
+  // Realtime Conversation Pipeline State (kept synchronized for UI and backwards compatibility)
   const [pipelineState, setPipelineState] = useState<
     "WAITING_FOR_CANDIDATE" | "CANDIDATE_SPEAKING" | "UNDERSTANDING" | "RESPONDING" | "TTS_PLAYING" | "INTERRUPTED"
   >("WAITING_FOR_CANDIDATE");
+
+  const togglePauseInterview = useCallback(() => {
+    setIsInterviewPaused((prev) => {
+      const next = !prev;
+      if (next) {
+        lastPauseStartTimeRef.current = Date.now();
+        if (typeof window !== "undefined") {
+          const w = window as any;
+          w.__veyraStopTTS?.();
+        }
+        setIsAiSpeaking(false);
+        setConversationState("PAUSED");
+      } else {
+        if (lastPauseStartTimeRef.current > 0) {
+          const pausedDelta = Date.now() - lastPauseStartTimeRef.current;
+          setPausedDurationMs((p) => p + pausedDelta);
+          lastPauseStartTimeRef.current = 0;
+        }
+        setConversationState("WAITING_FOR_CANDIDATE");
+        setPipelineState("WAITING_FOR_CANDIDATE");
+      }
+      return next;
+    });
+  }, []);
 
   // Handle Interview Timer Expiry Gracefully
   const handleTimeExpired = useCallback(() => {
@@ -743,6 +790,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
     });
     setSpeechTextToPlay(wrapupText);
     setIsAiSpeaking(true);
+    setConversationState("ASKING_QUESTION");
     setBehaviorState("QUESTIONING");
   }, [currentInterviewerName]);
 
@@ -757,11 +805,25 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
       }
     ) => {
       const trimmed = answerText.trim();
+      // 1. Never submit empty or silence
       if (!trimmed || isProcessingTurn) {
         return;
       }
 
-      // If AI is speaking, interrupt / barge-in immediately
+      // 2. Candidate response window is strictly inactive while AI is speaking or paused
+      if (isAiSpeaking || conversationState === "ASKING_QUESTION" || conversationState === "SPEAKING_RESPONSE" || isInterviewPaused) {
+        console.warn("[LiveRoom] Candidate answer rejected while AI interviewer is speaking or session paused:", trimmed);
+        return;
+      }
+
+      // 3. Acoustic Echo Suppression: reject candidate answer if it echoes interviewer question
+      const currentActiveQuestion = speechTextToPlay || speechEvent?.text || initialQuestion || "";
+      if (AudioIsolationService.isAcousticEcho(trimmed, [currentActiveQuestion, initialQuestion])) {
+        console.warn("[LiveRoom] Candidate answer rejected as acoustic echo bleed:", trimmed);
+        return;
+      }
+
+      // If AI was speaking, halt speech immediately
       if (isAiSpeaking) {
         if (typeof window !== "undefined") {
           const w = window as any;
@@ -808,6 +870,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
       currentAbortControllerRef.current = controller;
 
       setIsProcessingTurn(true);
+      setConversationState("PROCESSING_TRANSCRIPT");
       setPipelineState("UNDERSTANDING");
       setBehaviorState("THINKING");
       setEmotion("thoughtful");
@@ -817,6 +880,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
       turnRecoveryTimerRef.current = setTimeout(() => {
         if (activeTurnIdRef.current === turnId) {
           setIsProcessingTurn(false);
+          setConversationState("WAITING_FOR_CANDIDATE");
           setPipelineState("WAITING_FOR_CANDIDATE");
         }
       }, 15000);
@@ -848,6 +912,8 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
             interviewerGender: gender,
             interviewerName: currentInterviewerName,
             pasteIntegrity: currentPasteWarning,
+            questionId: activeQuestionIdRef.current,
+            turnId,
           }),
         });
 
@@ -885,7 +951,9 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
         setGesture(data.behavior.gesture);
 
         // Queue speech; speaking state activates when actual playback starts
+        setConversationState("ASKING_QUESTION");
         setPipelineState("RESPONDING");
+        setIsAiSpeaking(true);
         setSpeechEvent({
           turnId,
           text: cleanSpokenText,
@@ -1095,91 +1163,190 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
         </div>
       )}
 
-      {/* Streamlined Minimalist Top Header (Single Row, Zero Overlap across all devices) */}
-      <header className="flex items-center justify-between px-2.5 sm:px-6 py-2 bg-slate-900 border-b border-slate-800 z-20 shrink-0 gap-2">
-        {/* Left: Live Status & Role Title */}
-        <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 shrink">
-          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-          <span className="font-bold text-xs sm:text-sm text-slate-100 tracking-tight shrink-0 hidden xs:inline">
-            Veyrai Live
-          </span>
-          <span className="text-slate-700 hidden sm:inline">•</span>
-          <span className="text-[11px] sm:text-xs text-slate-300 font-medium truncate max-w-[100px] xs:max-w-[150px] sm:max-w-[240px]">
-            {roleTitle}
-          </span>
-        </div>
+      {/* Universal Responsive Header (Guaranteed End Button Visibility on Mobile & Desktop) */}
+      <header className="bg-slate-900 border-b border-slate-800 z-20 shrink-0">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between px-2.5 sm:px-6 py-2 gap-2">
+          {/* Top Row on Mobile / Left on Desktop: Status, Title, and Mobile-Only Timer & End Button */}
+          <div className="flex items-center justify-between w-full sm:w-auto min-w-0 gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 shrink">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+              <span className="font-bold text-xs sm:text-sm text-slate-100 tracking-tight shrink-0 hidden xs:inline">
+                Veyrai Live
+              </span>
+              <span className="text-slate-700 hidden sm:inline">•</span>
+              <span className="text-[11px] sm:text-xs text-slate-300 font-medium truncate max-w-[120px] xs:max-w-[160px] sm:max-w-[220px]">
+                {roleTitle}
+              </span>
+            </div>
 
-        {/* Center: Clean Workspace Mode Switcher */}
-        <div className="flex items-center gap-0.5 sm:gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800 shrink-0">
-          {[
-            { id: "avatar", label: "Face-to-Face", shortLabel: "Face", icon: User },
-            { id: "coding", label: "Live Coding", shortLabel: "Code", icon: Code },
-            { id: "whiteboard", label: "System Design", shortLabel: "Design", icon: Layers },
-          ].map((tab) => {
-            const Icon = tab.icon;
-            return (
+            {/* Mobile-Only Row 1 Right: Timer and RED End Button (Guaranteed Visible on All Screens) */}
+            <div className="flex items-center gap-1.5 sm:hidden shrink-0">
+              <TimerDisplay
+                initialMinutes={durationMinutes}
+                isActive={hasStartedSession && assessmentState === "ACTIVE_INTERVIEW" && !isSessionTerminated}
+                startedAt={sessionStartTimeRef.current}
+                onTimeExpired={handleTimeExpired}
+                isPaused={isInterviewPaused}
+                pausedDurationMs={pausedDurationMs}
+              />
               <button
-                key={tab.id}
-                onClick={() => setActiveMode(tab.id as any)}
-                className={`flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer ${
-                  activeMode === tab.id
-                    ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/30"
-                    : "text-slate-400 hover:text-slate-200"
-                }`}
+                type="button"
+                onClick={() => setShowEndModal(true)}
+                className="flex items-center gap-1 px-2.5 py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-xs font-bold shadow-md shadow-rose-900/30 transition-all cursor-pointer shrink-0"
+                aria-label="End Interview"
               >
-                <Icon className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">{tab.label}</span>
-                <span className="sm:hidden">{tab.shortLabel}</span>
+                <PhoneOff className="w-3.5 h-3.5" />
+                <span>End</span>
               </button>
-            );
-          })}
-        </div>
+            </div>
+          </div>
 
-        {/* Right Tools: Timer, On-Device Monitor, Settings, Transcript & End Session */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          {proctoringConsent && (
-            <CameraGazeMonitor
-              interviewId={interviewId}
-              isActive={proctoringConsent && hasStartedSession && assessmentState === "ACTIVE_INTERVIEW" && !isSessionTerminated}
-              detectPhones={policyRules.detectPhones}
-              onDeviceDetected={() => {
-                setPhoneDetectedModalOpen(true);
-              }}
+          {/* Center: Workspace Mode Switcher (Row 2 on mobile, Center on desktop) */}
+          <div className="flex items-center justify-between sm:justify-center w-full sm:w-auto gap-2">
+            <div className="flex items-center gap-0.5 sm:gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800 shrink-0">
+              {[
+                { id: "avatar", label: "Face-to-Face", shortLabel: "Face", icon: User },
+                { id: "coding", label: "Live Coding", shortLabel: "Code", icon: Code },
+                { id: "whiteboard", label: "System Design", shortLabel: "Design", icon: Layers },
+              ].map((tab) => {
+                const Icon = tab.icon;
+                return (
+                  <button
+                    key={tab.id}
+                    onClick={() => setActiveMode(tab.id as any)}
+                    className={`flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer ${
+                      activeMode === tab.id
+                        ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/30"
+                        : "text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">{tab.label}</span>
+                    <span className="sm:hidden">{tab.shortLabel}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Mobile-Only Row 2 Right: Proctoring Monitor, Pause, Settings, Transcript */}
+            <div className="flex items-center gap-1 sm:hidden shrink-0">
+              {proctoringConsent && (
+                <CameraGazeMonitor
+                  interviewId={interviewId}
+                  isActive={proctoringConsent && hasStartedSession && assessmentState === "ACTIVE_INTERVIEW" && !isSessionTerminated}
+                  detectPhones={policyRules.detectPhones}
+                  onDeviceDetected={() => {
+                    setPhoneDetectedModalOpen(true);
+                  }}
+                />
+              )}
+              <button
+                type="button"
+                onClick={togglePauseInterview}
+                className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
+                  isInterviewPaused
+                    ? "bg-amber-500/20 border-amber-500 text-amber-300"
+                    : "bg-slate-800 border-slate-700 text-slate-300 hover:text-white"
+                }`}
+                title={isInterviewPaused ? "Resume Interview" : "Pause Interview"}
+              >
+                {isInterviewPaused ? <Play className="w-3.5 h-3.5 fill-current text-amber-400" /> : <Pause className="w-3.5 h-3.5" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsTranscriptOpen(!isTranscriptOpen)}
+                className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
+                  isTranscriptOpen ? "bg-indigo-950 border-indigo-600 text-indigo-300" : "bg-slate-800 border-slate-700 text-slate-400 hover:text-slate-200"
+                }`}
+                title="Toggle Live Transcript Drawer"
+              >
+                <MessageSquare className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsSettingsOpen(true)}
+                className="p-1.5 rounded-lg border bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white transition-colors cursor-pointer"
+                title="Interview Settings & Persona"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
+          {/* Desktop Right Tools: Monitor, Timer, Pause, Settings, Transcript & End Session (Hidden on mobile) */}
+          <div className="hidden sm:flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {proctoringConsent && (
+              <CameraGazeMonitor
+                interviewId={interviewId}
+                isActive={proctoringConsent && hasStartedSession && assessmentState === "ACTIVE_INTERVIEW" && !isSessionTerminated}
+                detectPhones={policyRules.detectPhones}
+                onDeviceDetected={() => {
+                  setPhoneDetectedModalOpen(true);
+                }}
+              />
+            )}
+
+            <TimerDisplay
+              initialMinutes={durationMinutes}
+              isActive={hasStartedSession && assessmentState === "ACTIVE_INTERVIEW" && !isSessionTerminated}
+              startedAt={sessionStartTimeRef.current}
+              onTimeExpired={handleTimeExpired}
+              isPaused={isInterviewPaused}
+              pausedDurationMs={pausedDurationMs}
             />
-          )}
 
-          <TimerDisplay
-            initialMinutes={durationMinutes}
-            isActive={hasStartedSession && assessmentState === "ACTIVE_INTERVIEW" && !isSessionTerminated}
-            startedAt={sessionStartTimeRef.current}
-            onTimeExpired={handleTimeExpired}
-          />
+            <button
+              type="button"
+              onClick={togglePauseInterview}
+              className={`p-1.5 sm:p-2 rounded-xl border transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-semibold ${
+                isInterviewPaused
+                  ? "bg-amber-500/20 border-amber-500 text-amber-300"
+                  : "bg-slate-800 border-slate-700 text-slate-300 hover:text-white"
+              }`}
+              title={isInterviewPaused ? "Resume Interview" : "Pause Interview"}
+            >
+              {isInterviewPaused ? (
+                <>
+                  <Play className="w-3.5 h-3.5 fill-current text-amber-400" />
+                  <span className="hidden md:inline text-amber-300">Resume</span>
+                </>
+              ) : (
+                <>
+                  <Pause className="w-3.5 h-3.5 text-slate-300" />
+                  <span className="hidden md:inline">Pause</span>
+                </>
+              )}
+            </button>
 
-          <button
-            onClick={() => setIsSettingsOpen(true)}
-            className="p-1.5 sm:p-2 rounded-xl border bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white transition-colors cursor-pointer"
-            title="Interview Settings & Persona"
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-          </button>
+            <button
+              type="button"
+              onClick={() => setIsSettingsOpen(true)}
+              className="p-1.5 sm:p-2 rounded-xl border bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white transition-colors cursor-pointer"
+              title="Interview Settings & Persona"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+            </button>
 
-          <button
-            onClick={() => setIsTranscriptOpen(!isTranscriptOpen)}
-            className={`p-1.5 sm:p-2 rounded-xl border transition-colors cursor-pointer ${
-              isTranscriptOpen ? "bg-indigo-950 border-indigo-600 text-indigo-300" : "bg-slate-800 border-slate-700 text-slate-400 hover:text-slate-200"
-            }`}
-            title="Toggle Live Transcript Drawer"
-          >
-            <MessageSquare className="w-3.5 h-3.5" />
-          </button>
+            <button
+              type="button"
+              onClick={() => setIsTranscriptOpen(!isTranscriptOpen)}
+              className={`p-1.5 sm:p-2 rounded-xl border transition-colors cursor-pointer ${
+                isTranscriptOpen ? "bg-indigo-950 border-indigo-600 text-indigo-300" : "bg-slate-800 border-slate-700 text-slate-400 hover:text-slate-200"
+              }`}
+              title="Toggle Live Transcript Drawer"
+            >
+              <MessageSquare className="w-3.5 h-3.5" />
+            </button>
 
-          <button
-            onClick={() => setShowEndModal(true)}
-            className="flex items-center gap-1 px-2.5 sm:px-3 py-1.5 bg-rose-600/20 hover:bg-rose-600 border border-rose-500/40 text-rose-300 hover:text-white rounded-xl text-xs font-bold transition-all cursor-pointer"
-          >
-            <PhoneOff className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">End</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => setShowEndModal(true)}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-rose-600 hover:bg-rose-500 border border-rose-500 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-rose-900/30 cursor-pointer"
+            >
+              <PhoneOff className="w-3.5 h-3.5" />
+              <span>End</span>
+            </button>
+          </div>
         </div>
       </header>
 
@@ -1462,6 +1629,31 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
           onClose={() => setIsTranscriptOpen(false)}
           transcript={transcript}
         />
+
+        {/* Full-view Pause Overlay */}
+        {isInterviewPaused && (
+          <div className="absolute inset-0 z-30 bg-slate-950/85 backdrop-blur-md flex flex-col items-center justify-center p-4 sm:p-6 text-center animate-in fade-in">
+            <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl flex flex-col items-center gap-4">
+              <div className="w-14 h-14 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400">
+                <Pause className="w-7 h-7" />
+              </div>
+              <div className="space-y-1.5">
+                <h3 className="text-lg font-bold text-slate-100">Interview Session Paused</h3>
+                <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
+                  Audio capture and technical questions are temporarily on hold. Your progress and remaining time are preserved.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={togglePauseInterview}
+                className="mt-2 w-full flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-sm shadow-lg shadow-indigo-600/30 transition-all cursor-pointer"
+              >
+                <Play className="w-4 h-4 fill-current" />
+                <span>Resume Interview</span>
+              </button>
+            </div>
+          </div>
+        )}
       </main>
 
       {/* Bottom Communication & Media Control Bar */}
@@ -1474,18 +1666,26 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                 <div className="flex items-center gap-2 min-w-0">
                   <span
                     className={`w-2 h-2 rounded-full shrink-0 ${
-                      !isMicActive
+                      isInterviewPaused
+                        ? "bg-amber-400"
+                        : !isMicActive
                         ? "bg-rose-500 animate-pulse"
-                        : pipelineState === "CANDIDATE_SPEAKING"
+                        : conversationState === "ASKING_QUESTION" || conversationState === "SPEAKING_RESPONSE" || isAiSpeaking
+                        ? "bg-indigo-400 animate-pulse"
+                        : conversationState === "RECORDING_RESPONSE" || pipelineState === "CANDIDATE_SPEAKING"
                         ? "bg-sky-400 animate-ping"
                         : "bg-emerald-400 animate-pulse"
                     }`}
                   />
                   <span className="text-[11px] sm:text-xs font-medium text-slate-300 truncate">
-                    {!isMicActive
+                    {isInterviewPaused
+                      ? "Interview session paused — click Resume when ready"
+                      : !isMicActive
                       ? "Microphone is muted — click unmute to speak your response"
-                      : pipelineState === "CANDIDATE_SPEAKING"
-                      ? "Listening to your spoken answer..."
+                      : conversationState === "ASKING_QUESTION" || conversationState === "SPEAKING_RESPONSE" || isAiSpeaking
+                      ? "Interviewer is speaking... Listening will resume automatically"
+                      : conversationState === "RECORDING_RESPONSE" || pipelineState === "CANDIDATE_SPEAKING"
+                      ? "Recording your spoken answer..."
                       : "Voice-First Mode • Speak naturally into your microphone to answer"}
                   </span>
                 </div>
@@ -1531,14 +1731,14 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
-                    if (textInput.trim() && !isProcessingTurn) {
+                    if (textInput.trim() && !isProcessingTurn && !isInterviewPaused) {
                       handleCandidateAnswer(textInput);
                     }
                   }}
                   className="flex items-center gap-1.5 sm:gap-2"
                 >
-                  <input
-                    type="text"
+                  <textarea
+                    rows={1}
                     value={textInput}
                     onChange={(e) => {
                       if (!textInputStartTimeRef.current) textInputStartTimeRef.current = Date.now();
@@ -1547,19 +1747,25 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                     onKeyDown={(e) => {
                       if (e.key === "Enter" && !e.shiftKey) {
                         e.preventDefault();
-                        if (textInput.trim() && !isProcessingTurn) {
+                        if (textInput.trim() && !isProcessingTurn && !isInterviewPaused) {
                           handleCandidateAnswer(textInput);
                         }
                       }
                     }}
                     onPaste={handlePaste}
-                    placeholder={isProcessingTurn ? "Evaluating your response..." : "Speak naturally via mic, or type your response..."}
-                    disabled={isProcessingTurn}
-                    className="flex-1 min-w-0 bg-slate-950 border border-slate-700 rounded-xl px-3 sm:px-4 py-2 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500 placeholder-slate-500 disabled:opacity-50"
+                    placeholder={
+                      isInterviewPaused
+                        ? "Interview is paused..."
+                        : isProcessingTurn
+                        ? "Evaluating your response..."
+                        : "Type your answer (Press Enter to submit, Shift+Enter for new line)..."
+                    }
+                    disabled={isProcessingTurn || isInterviewPaused}
+                    className="flex-1 min-w-0 bg-slate-950 border border-slate-700 rounded-xl px-3 sm:px-4 py-2 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500 placeholder-slate-500 disabled:opacity-50 resize-none max-h-24"
                   />
                   <button
                     type="submit"
-                    disabled={!textInput.trim() || isProcessingTurn}
+                    disabled={!textInput.trim() || isProcessingTurn || isInterviewPaused}
                     className="px-3 sm:px-4 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-indigo-600/20 flex items-center gap-1.5 shrink-0 cursor-pointer"
                   >
                     {isProcessingTurn ? (
@@ -1578,7 +1784,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                     type="button"
                     onClick={() => setAnswerMode("voice_first")}
                     className="px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-[11px] font-semibold shrink-0 cursor-pointer transition-colors"
-                    title="Switch to Voice-Only Answering"
+                    title="Switch to Voice-Only Answering (Draft is preserved)"
                   >
                     Voice Mode
                   </button>
@@ -1635,6 +1841,31 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
               <Volume2 className="w-3.5 h-3.5 text-indigo-400" />
               <span className="hidden xs:inline">Replay</span>
             </button>
+
+            {/* Mobile Pause Button */}
+            <button
+              type="button"
+              onClick={togglePauseInterview}
+              className={`sm:hidden p-2 rounded-xl border transition-colors cursor-pointer ${
+                isInterviewPaused
+                  ? "bg-amber-500/20 border-amber-500 text-amber-300"
+                  : "bg-slate-800 border-slate-700 text-slate-300"
+              }`}
+              title={isInterviewPaused ? "Resume Interview" : "Pause Interview"}
+            >
+              {isInterviewPaused ? <Play className="w-4 h-4 fill-current text-amber-400" /> : <Pause className="w-4 h-4" />}
+            </button>
+
+            {/* Mobile Secondary End Button */}
+            <button
+              type="button"
+              onClick={() => setShowEndModal(true)}
+              className="sm:hidden flex items-center gap-1 px-2.5 py-2 rounded-xl bg-rose-600/20 border border-rose-500/40 text-rose-300 font-bold text-xs cursor-pointer ml-auto"
+              title="End Interview"
+            >
+              <PhoneOff className="w-3.5 h-3.5" />
+              <span>End</span>
+            </button>
           </div>
         </div>
       </footer>
@@ -1645,8 +1876,11 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
           <VoiceController
             minimal={true}
             interviewId={interviewId}
-            isAssessmentActive={hasStartedSession && assessmentState === "ACTIVE_INTERVIEW"}
-            onCandidateSpeechStart={() => setPipelineState("CANDIDATE_SPEAKING")}
+            isAssessmentActive={hasStartedSession && assessmentState === "ACTIVE_INTERVIEW" && !isInterviewPaused}
+            onCandidateSpeechStart={() => {
+              setConversationState("RECORDING_RESPONSE");
+              setPipelineState("CANDIDATE_SPEAKING");
+            }}
             onCandidateSpeechEnd={handleCandidateAnswer}
             onInterruptionDetected={() => {
               setPipelineState("INTERRUPTED");
@@ -1654,9 +1888,10 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
             }}
             isAiSpeaking={isAiSpeaking}
             isWelcomePlaying={isWelcomePlaying}
-            isMicActive={isMicActive}
+            isMicActive={isMicActive && !isInterviewPaused}
             onAiSpeechStart={() => {
               setIsAiSpeaking(true);
+              setConversationState("SPEAKING_RESPONSE");
               setPipelineState("TTS_PLAYING");
             }}
             onAiSpeechEnd={() => {
@@ -1664,6 +1899,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
               setIsWelcomePlaying(false);
               setSpeechTextToPlay(null);
               setSpeechEvent(null);
+              setConversationState("WAITING_FOR_CANDIDATE");
               setPipelineState("WAITING_FOR_CANDIDATE");
               setBehaviorState("LISTENING");
               setEmotion("attentive");

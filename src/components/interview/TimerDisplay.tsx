@@ -9,6 +9,8 @@ interface TimerDisplayProps {
   startedAt?: number | null;
   onTimeExpired?: () => void;
   className?: string;
+  isPaused?: boolean;
+  pausedDurationMs?: number;
 }
 
 export const TimerDisplay: React.FC<TimerDisplayProps> = ({
@@ -17,6 +19,8 @@ export const TimerDisplay: React.FC<TimerDisplayProps> = ({
   startedAt = null,
   onTimeExpired,
   className = "",
+  isPaused = false,
+  pausedDurationMs = 0,
 }) => {
   const totalSeconds = initialMinutes * 60;
 
@@ -24,7 +28,7 @@ export const TimerDisplay: React.FC<TimerDisplayProps> = ({
     if (!isActive || !startedAt) {
       return totalSeconds;
     }
-    const elapsedSeconds = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
+    const elapsedSeconds = Math.max(0, Math.floor((Date.now() - startedAt - pausedDurationMs) / 1000));
     return Math.max(0, totalSeconds - elapsedSeconds);
   };
 
@@ -34,6 +38,11 @@ export const TimerDisplay: React.FC<TimerDisplayProps> = ({
     // When the interview has not started yet, do not start countdown
     if (!isActive) {
       setSecondsRemaining(totalSeconds);
+      return;
+    }
+
+    if (isPaused) {
+      // Freeze display when paused
       return;
     }
 
@@ -51,7 +60,7 @@ export const TimerDisplay: React.FC<TimerDisplayProps> = ({
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [isActive, startedAt, initialMinutes, onTimeExpired]);
+  }, [isActive, isPaused, pausedDurationMs, startedAt, initialMinutes, onTimeExpired]);
 
   const minutes = Math.floor(secondsRemaining / 60);
   const seconds = secondsRemaining % 60;

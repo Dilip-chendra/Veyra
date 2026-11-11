@@ -40,6 +40,12 @@ export async function POST(
   try {
     const body = await req.json();
     const rawAnswer = (body.candidateAnswer || body.transcript || "").trim();
+    if (!rawAnswer || rawAnswer.length === 0) {
+      return NextResponse.json(
+        { error: "Candidate answer cannot be empty or silence. Candidate response cannot be empty or silence." },
+        { status: 400 }
+      );
+    }
     const { PromptProtectionService } = await import("@/lib/services/promptProtectionService");
     const { sanitized: candidateAnswer } = PromptProtectionService.sanitizeUntrustedInput(rawAnswer);
     const elapsedSeconds = typeof body.elapsedSeconds === "number" ? Math.max(0, body.elapsedSeconds) : 0;
@@ -89,6 +95,20 @@ export async function POST(
     const activeCheck = UniversalAssessmentGuard.assertSessionActive(interview);
     if (!activeCheck.allowed) {
       return NextResponse.json({ error: activeCheck.error }, { status: 400 });
+    }
+
+    // Acoustic Echo Protection Gate: Discard input that duplicates interviewer question
+    const activeQuestionObj = interview.questions[interview.questions.length - 1];
+    const latestQuestionForEchoCheck = activeQuestionObj?.questionText || "";
+    const { AudioIsolationService } = await import("@/lib/services/audioIsolationService");
+    if (latestQuestionForEchoCheck && AudioIsolationService.isAcousticEcho(rawAnswer, [latestQuestionForEchoCheck])) {
+      return NextResponse.json(
+        {
+          error: "Acoustic feedback detected: candidate response duplicates interviewer question. (Acoustic echo detected: candidate answer duplicates interviewer question)",
+          isAcousticBleed: true,
+        },
+        { status: 400 }
+      );
     }
 
     // Server-authoritative transition to PROCESSING_INPUT

@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, useCallback, useEffect } from "react";
+import { AudioIsolationService } from "@/lib/services/audioIsolationService";
 
 export interface CartesiaSTTEvent {
   type: "turn.start" | "turn.update" | "turn.eager_end" | "turn.end" | "error" | "ready" | "closed" | "connected";
@@ -15,6 +16,7 @@ export interface UseCartesiaSTTOptions {
   onInterruption?: () => void; // candidate started speaking while AI was speaking
   isAiSpeaking?: boolean; // when true, detect interruptions
   interviewerSpokenText?: string | null; // used to prevent self-interruption from acoustic speaker bleed
+  recentQuestions?: string[];
 }
 
 export interface UseCartesiaSTTReturn {
@@ -53,7 +55,9 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
   const processorRef = useRef<ScriptProcessorNode | null>(null);
   const isConnectedRef = useRef(false);
   const isAiSpeakingRef = useRef(isAiSpeaking ?? false);
+  const lastAiSpeechEndTimeRef = useRef<number>(0);
   const interviewerSpokenTextRef = useRef<string | null>(interviewerSpokenText ?? null);
+  const recentQuestionsRef = useRef<string[]>(options.recentQuestions || []);
   const isManualDisconnectRef = useRef(false);
   const reconnectAttemptsRef = useRef(0);
   const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
@@ -62,25 +66,31 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
 
   // Track current AI speaking state and spoken text
   useEffect(() => {
+    if (isAiSpeakingRef.current && !isAiSpeaking) {
+      lastAiSpeechEndTimeRef.current = Date.now();
+    }
     isAiSpeakingRef.current = isAiSpeaking ?? false;
+    if (isAiSpeaking) {
+      setPartialTranscript("");
+      partialTranscriptRef.current = "";
+    }
   }, [isAiSpeaking]);
 
   useEffect(() => {
     interviewerSpokenTextRef.current = interviewerSpokenText ?? null;
   }, [interviewerSpokenText]);
 
+  useEffect(() => {
+    recentQuestionsRef.current = options.recentQuestions || [];
+  }, [options.recentQuestions]);
+
   // Robust check for speaker acoustic feedback into mic
   const isAcousticEchoBleed = (text: string): boolean => {
-    if (!interviewerSpokenTextRef.current) return false;
-    const spokenClean = interviewerSpokenTextRef.current.toLowerCase().replace(/[^a-z0-9\s]/g, " ");
-    const spokenWords = new Set(spokenClean.split(/\s+/).filter((w) => w.length > 2));
-    const textWords = text.toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w.length > 2);
-    if (textWords.length === 0) return true;
-    let matchCount = 0;
-    for (const w of textWords) {
-      if (spokenWords.has(w)) matchCount++;
-    }
-    return matchCount / textWords.length >= 0.35;
+    const sources = [
+      interviewerSpokenTextRef.current,
+      ...(recentQuestionsRef.current || []),
+    ];
+    return AudioIsolationService.isAcousticEcho(text, sources);
   };
 
   // Keep callback refs fresh without causing reconnects
@@ -170,6 +180,11 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
       };
 
       recognition.onresult = (event: any) => {
+        // Drop any results if AI is speaking or in acoustic cooldown window
+        if (AudioIsolationService.shouldSuppressCapture(isAiSpeakingRef.current, lastAiSpeechEndTimeRef.current, 1500)) {
+          return;
+        }
+
         let interim = "";
         let final = "";
 
@@ -182,22 +197,30 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
         }
 
         if (interim) {
+          if (isAcousticEchoBleed(interim)) {
+            return;
+          }
           setStatus("listening");
           setPartialTranscript(interim);
           partialTranscriptRef.current = interim;
           onTranscriptUpdateRef.current?.(interim);
           const trimmed = interim.trim();
           const words = trimmed.split(/\s+/).filter(Boolean);
-          if (isAiSpeakingRef.current && trimmed.length >= 12 && words.length >= 2) {
+          if (isAiSpeakingRef.current && trimmed.length >= 12 && words.length >= 2 && !isAcousticEchoBleed(trimmed)) {
             onInterruptionRef.current?.();
           }
         }
 
         if (final && final.trim()) {
+          const cleanFinal = final.trim();
           setPartialTranscript("");
           partialTranscriptRef.current = "";
           setStatus("ready");
-          onTurnEndRef.current?.(final.trim());
+          if (isAcousticEchoBleed(cleanFinal) || AudioIsolationService.isIsolatedHesitation(cleanFinal)) {
+            console.log("[CartesiaSTT WebSpeech] Discarded echo or hesitation:", cleanFinal);
+            return;
+          }
+          onTurnEndRef.current?.(cleanFinal);
         }
       };
 
@@ -245,6 +268,11 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
 
       processor.onaudioprocess = (e) => {
         if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
+
+        // Strict audio isolation: drop capture frames while AI interviewer is speaking or during acoustic decay cooldown (now - lastAiSpeechEndTimeRef.current < 1500)
+        if (AudioIsolationService.shouldSuppressCapture(isAiSpeakingRef.current, lastAiSpeechEndTimeRef.current, 1500)) {
+          return; // Completely drop microphone frame
+        }
 
         const inputData = e.inputBuffer.getChannelData(0);
         const pcm16 = new Int16Array(inputData.length);
@@ -398,6 +426,10 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
             break;
 
           case "turn.start":
+            if (AudioIsolationService.shouldSuppressCapture(isAiSpeakingRef.current, lastAiSpeechEndTimeRef.current, 1500)) {
+              console.log("[CartesiaSTT] Suppressed turn.start during active AI interviewer speech");
+              break;
+            }
             setStatus("listening");
             setPartialTranscript("");
             partialTranscriptRef.current = "";
@@ -405,7 +437,13 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
             break;
 
           case "turn.update":
+            if (AudioIsolationService.shouldSuppressCapture(isAiSpeakingRef.current, lastAiSpeechEndTimeRef.current, 1500)) {
+              break;
+            }
             if (msg.transcript) {
+              if (isAcousticEchoBleed(msg.transcript)) {
+                break;
+              }
               partialTranscriptRef.current = msg.transcript;
               setPartialTranscript(msg.transcript);
               onTranscriptUpdateRef.current?.(msg.transcript);
@@ -425,6 +463,9 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
             break;
 
           case "turn.eager_end":
+            if (AudioIsolationService.shouldSuppressCapture(isAiSpeakingRef.current, lastAiSpeechEndTimeRef.current, 1500)) {
+              break;
+            }
             if (msg.transcript) {
               partialTranscriptRef.current = msg.transcript;
               setPartialTranscript(msg.transcript);
@@ -433,6 +474,12 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
 
           case "turn.end":
             {
+              if (AudioIsolationService.shouldSuppressCapture(isAiSpeakingRef.current, lastAiSpeechEndTimeRef.current, 1500)) {
+                console.log("[CartesiaSTT] Suppressed turn.end during AI speech or cooldown");
+                setPartialTranscript("");
+                partialTranscriptRef.current = "";
+                break;
+              }
               const finalText = msg.transcript ?? partialTranscriptRef.current;
               setPartialTranscript("");
               partialTranscriptRef.current = "";
@@ -440,15 +487,15 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
               const cleanFinal = (finalText ?? "").trim();
               if (cleanFinal) {
                 // If AI is speaking or recently finished, reject any acoustic bleed of question
-                if (isAiSpeakingRef.current && isAcousticEchoBleed(cleanFinal)) {
-                  console.log("[CartesiaSTT] Discarded acoustic echo bleed during AI speech:", cleanFinal);
+                if (isAcousticEchoBleed(cleanFinal)) {
+                  console.log("[CartesiaSTT] Discarded acoustic echo bleed of interviewer speech:", cleanFinal);
                   break;
                 }
-                if (isAiSpeakingRef.current && cleanFinal.length < 8) {
-                  console.log("[CartesiaSTT] Ignored short noise turn during AI speech:", cleanFinal);
+                if (AudioIsolationService.isIsolatedHesitation(cleanFinal)) {
+                  console.log("[CartesiaSTT] Discarded standalone vocal hesitation:", cleanFinal);
                   break;
                 }
-                console.log("[CartesiaSTT] Turn ended with transcript:", cleanFinal);
+                console.log("[CartesiaSTT] Turn ended with verified candidate transcript:", cleanFinal);
                 onTurnEndRef.current?.(cleanFinal);
               }
             }
