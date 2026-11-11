@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState, useCallback } from "react";
 import { Camera, CameraOff, Eye, EyeOff, ShieldAlert, CheckCircle2, Info, Smartphone } from "lucide-react";
+import { CameraController } from "@/lib/services/cameraController";
 
 interface CameraGazeMonitorProps {
   interviewId: string;
@@ -79,45 +80,78 @@ export const CameraGazeMonitor: React.FC<CameraGazeMonitorProps> = ({
     [interviewId, onEventLogged]
   );
 
-  // Initialize Camera
+  // Initialize Camera via unified CameraController
   useEffect(() => {
-    let currentStream: MediaStream | null = null;
+    let active = true;
+    const controller = CameraController.getInstance();
 
     if (!isActive) {
-      if (stream) {
-        stream.getTracks().forEach((t) => t.stop());
-        setStream(null);
+      controller.setProctoringActive(false);
+      setStream(null);
+      if (videoRef.current) {
+        videoRef.current.srcObject = null;
       }
       return;
     }
 
-    navigator.mediaDevices
-      ?.getUserMedia({
-        video: { width: { ideal: 320 }, height: { ideal: 240 }, facingMode: "user" },
-        audio: false,
-      })
-      .then((s) => {
-        currentStream = s;
+    controller.setProctoringActive(true);
+
+    const initStream = async () => {
+      let s = controller.getStream();
+      if (!s) {
+        s = await controller.initialize({ forProctoring: true });
+      }
+
+      if (!active) return;
+
+      if (s) {
         setStream(s);
         if (videoRef.current) {
           videoRef.current.srcObject = s;
           videoRef.current.play().catch(() => {});
         }
-      })
-      .catch((err) => {
-        console.warn("[CameraGazeMonitor] Camera access not granted:", err.message);
-        setPermissionError("Camera access not available. Assessment continues with verbal monitoring.");
-        logIntegrityEvent(
-          "PROCTORING_PERMISSION_DENIED",
-          "Camera access denied or device unavailable. Proceeding with audio & behavioral monitoring.",
-          0,
-          "LOW"
-        );
-      });
+      } else {
+        const state = controller.getState();
+        if (state.permissionState === "denied" || state.error) {
+          setPermissionError("Camera access not available. Assessment continues with verbal monitoring.");
+          logIntegrityEvent(
+            "PROCTORING_PERMISSION_DENIED",
+            "Camera access denied or device unavailable. Proceeding with audio & behavioral monitoring.",
+            0,
+            "LOW"
+          );
+        }
+      }
+    };
+
+    initStream();
+
+    // Subscribe to stream changes from CameraController
+    const unsubscribe = controller.subscribe((cState) => {
+      if (!active) return;
+      if (cState.streamState === "active") {
+        const liveStream = controller.getStream();
+        if (liveStream) {
+          setStream(liveStream);
+          if (videoRef.current && videoRef.current.srcObject !== liveStream) {
+            videoRef.current.srcObject = liveStream;
+            videoRef.current.play().catch(() => {});
+          }
+        }
+      } else if (cState.streamState === "failed" || cState.streamState === "stopped") {
+        setStream(null);
+        if (videoRef.current) {
+          videoRef.current.srcObject = null;
+        }
+      }
+    });
 
     return () => {
-      if (currentStream) {
-        currentStream.getTracks().forEach((t) => t.stop());
+      active = false;
+      unsubscribe();
+      // Unhook only the video element. Shared camera tracks remain managed by CameraController.
+      if (videoRef.current) {
+        videoRef.current.srcObject = null;
       }
     };
   }, [isActive, logIntegrityEvent]);

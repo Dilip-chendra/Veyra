@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { CameraController } from "@/lib/services/cameraController";
 import {
   ShieldCheck,
   Maximize2,
@@ -78,6 +79,7 @@ export const SecureAssessmentModal: React.FC<SecureAssessmentModalProps> = ({
             if (!active) return;
             if (status.state === "granted") {
               setCameraState("GRANTED");
+              CameraController.getInstance().initialize({ enablePreview: true }).catch(() => {});
               navigator.mediaDevices?.enumerateDevices?.().then((devices) => {
                 if (!active) return;
                 const vid = devices.find((d) => d.kind === "videoinput" && d.label);
@@ -137,11 +139,23 @@ export const SecureAssessmentModal: React.FC<SecureAssessmentModalProps> = ({
   const requestCameraAccess = async () => {
     setCheckingCamera(true);
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          width: { ideal: 640 },
+          height: { ideal: 480 },
+          facingMode: "user",
+        },
+      });
       const track = stream.getVideoTracks()[0];
-      if (track?.label) setCameraDeviceLabel(track.label);
-      stream.getTracks().forEach((t) => t.stop());
+      const label = track?.label || "Active Camera";
+      setCameraDeviceLabel(label);
       setCameraState("GRANTED");
+
+      // Keep acquired live camera stream available for CameraController and LiveRoom
+      if (typeof window !== "undefined") {
+        (window as unknown as { __veyraLocalCameraStream?: MediaStream }).__veyraLocalCameraStream = stream;
+      }
+      await CameraController.getInstance().initialize({ stream, enablePreview: true });
     } catch {
       setCameraState("DENIED");
     } finally {

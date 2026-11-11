@@ -41,6 +41,7 @@ import {
 import { AiIntegrityAuditor } from "@/lib/services/aiIntegrityAuditor";
 import { SecureAssessmentModal, AssessmentConsentState } from "./SecureAssessmentModal";
 import { CameraGazeMonitor } from "./CameraGazeMonitor";
+import { CameraController, useCameraController } from "@/lib/services/cameraController";
 import { AssessmentPolicyService } from "@/lib/services/assessmentPolicyService";
 import { DynamicAssessmentWatermark } from "@/components/watermark/DynamicAssessmentWatermark";
 import {
@@ -190,6 +191,29 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   const candidateVideoRef = useRef<HTMLVideoElement>(null);
   const screenVideoRef = useRef<HTMLVideoElement>(null);
 
+  const {
+    cameraState,
+    isCameraActive: isControllerCameraActive,
+    togglePreview: toggleCameraPreviewController,
+    attachPreview: attachCameraPreview,
+    detachPreview: detachCameraPreview,
+    initialize: initializeCamera,
+  } = useCameraController();
+
+  useEffect(() => {
+    setIsCameraActive(isControllerCameraActive);
+  }, [isControllerCameraActive]);
+
+  // Check on mount if camera was pre-authorized in Secure Assessment Preflight
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const globalStream = (window as unknown as { __veyraLocalCameraStream?: MediaStream }).__veyraLocalCameraStream;
+      if (globalStream && globalStream.active) {
+        initializeCamera({ stream: globalStream, enablePreview: true });
+      }
+    }
+  }, [initializeCamera]);
+
   // Real microphone permission state: "PROMPT" | "GRANTED" | "DENIED" | "UNSUPPORTED"
   const [micPermissionState, setMicPermissionState] = useState<"PROMPT" | "GRANTED" | "DENIED" | "UNSUPPORTED">("PROMPT");
   const [micChecking, setMicChecking] = useState<boolean>(false);
@@ -241,24 +265,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   };
 
   const toggleCameraPreview = async () => {
-    if (!isCameraActive) {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ video: true });
-        if (candidateVideoRef.current) {
-          candidateVideoRef.current.srcObject = stream;
-        }
-        setIsCameraActive(true);
-      } catch {
-        setIsCameraActive(false);
-      }
-    } else {
-      if (candidateVideoRef.current && candidateVideoRef.current.srcObject) {
-        const s = candidateVideoRef.current.srcObject as MediaStream;
-        s.getTracks().forEach((t) => t.stop());
-        candidateVideoRef.current.srcObject = null;
-      }
-      setIsCameraActive(false);
-    }
+    await toggleCameraPreviewController();
   };
 
   // Avatar & Behavior states
@@ -657,37 +664,14 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   // Audio Replay Ref
   const triggerReplayRef = useRef<(() => void) | null>(null);
 
-  // 1. Candidate Camera Stream
+  // 1. Candidate Camera Stream: Synchronized with unified CameraController
   useEffect(() => {
-    let videoStream: MediaStream | null = null;
-    const startCamera = async () => {
-      if (isCameraActive) {
-        try {
-          videoStream = await navigator.mediaDevices.getUserMedia({ video: true });
-          if (candidateVideoRef.current) {
-            candidateVideoRef.current.srcObject = videoStream;
-          }
-        } catch {
-          setIsCameraActive(false);
-        }
-      } else {
-        if (candidateVideoRef.current && candidateVideoRef.current.srcObject) {
-          const s = candidateVideoRef.current.srcObject as MediaStream;
-          s.getTracks().forEach(t => t.stop());
-          candidateVideoRef.current.srcObject = null;
-        }
-      }
-    };
-    startCamera();
-    return () => {
-      if (videoStream) videoStream.getTracks().forEach((t) => t.stop());
-      if (candidateVideoRef.current && candidateVideoRef.current.srcObject) {
-        const s = candidateVideoRef.current.srcObject as MediaStream;
-        s.getTracks().forEach((t) => t.stop());
-        candidateVideoRef.current.srcObject = null;
-      }
-    };
-  }, [isCameraActive]);
+    if (isCameraActive && candidateVideoRef.current) {
+      attachCameraPreview(candidateVideoRef.current);
+    } else if (!isCameraActive && candidateVideoRef.current) {
+      candidateVideoRef.current.srcObject = null;
+    }
+  }, [isCameraActive, attachCameraPreview]);
 
   // Overall component unmount cleanup: stop all camera and screen tracks immediately
   useEffect(() => {
@@ -957,6 +941,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   // Stop all local media tracks (camera, screen, mic, Cartesia TTS/STT)
   const stopAllMediaTracks = () => {
     try {
+      CameraController.getInstance().stopAll();
       if (candidateVideoRef.current && candidateVideoRef.current.srcObject) {
         const stream = candidateVideoRef.current.srcObject as MediaStream;
         stream.getTracks().forEach((track) => {
@@ -1433,7 +1418,12 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
               ) : (
                 <div className="w-24 xs:w-28 sm:w-36 aspect-video bg-slate-950 rounded-xl sm:rounded-2xl border border-slate-700/80 overflow-hidden shadow-2xl relative group">
                   <video
-                    ref={candidateVideoRef}
+                    ref={(el) => {
+                      (candidateVideoRef as React.MutableRefObject<HTMLVideoElement | null>).current = el;
+                      if (el) {
+                        attachCameraPreview(el);
+                      }
+                    }}
                     autoPlay
                     playsInline
                     muted
@@ -1614,9 +1604,16 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
               className={`p-2 rounded-xl border transition-colors cursor-pointer ${
                 isCameraActive ? "bg-slate-800 border-slate-700 text-slate-200" : "bg-rose-950 border-rose-800 text-rose-300"
               }`}
-              title={isCameraActive ? "Disable Camera" : "Enable Camera"}
+              title={cameraState.error || (isCameraActive ? "Disable Camera Preview" : "Enable Camera Preview")}
+              aria-label={isCameraActive ? "Disable Camera Preview" : "Enable Camera Preview"}
             >
-              {isCameraActive ? <Video className="w-4 h-4" /> : <VideoOff className="w-4 h-4" />}
+              {cameraState.streamState === "initializing" ? (
+                <Loader2 className="w-4 h-4 animate-spin text-indigo-400" />
+              ) : isCameraActive ? (
+                <Video className="w-4 h-4" />
+              ) : (
+                <VideoOff className="w-4 h-4" />
+              )}
             </button>
 
             <button
