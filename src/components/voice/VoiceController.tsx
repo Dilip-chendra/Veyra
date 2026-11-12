@@ -5,6 +5,7 @@ import { AlertCircle, Mic, MicOff, Volume2, Loader2 } from "lucide-react";
 import { useCartesiaTTS } from "@/hooks/useCartesiaTTS";
 import { useCartesiaSTT } from "@/hooks/useCartesiaSTT";
 import { AudioIsolationService } from "@/lib/services/audioIsolationService";
+import type { MicrophoneRecordingState } from "@/types";
 
 /**
  * VoiceController — Cartesia-powered voice engine.
@@ -37,7 +38,12 @@ interface VoiceControllerProps {
   isAssessmentActive?: boolean;
   onCandidateSpeechStart?: () => void;
   onCandidateSpeechEnd?: (transcript: string) => void;
+  onCandidateSpeechReset?: () => void;
   onInterruptionDetected?: () => void;
+  onFinishAnswerRef?: React.MutableRefObject<(() => void) | null>;
+  onRecordingStateChange?: (state: MicrophoneRecordingState) => void;
+  onPartialTranscriptChange?: (partial: string) => void;
+  onAudioEnergyChange?: (energy: number) => void;
   isAiSpeaking?: boolean;
   isWelcomePlaying?: boolean; // protects welcome greeting from acoustic feedback
   isMicActive?: boolean; // when false, suppress STT from processing turns
@@ -86,7 +92,12 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
   isAssessmentActive = true,
   onCandidateSpeechStart,
   onCandidateSpeechEnd,
+  onCandidateSpeechReset,
   onInterruptionDetected,
+  onFinishAnswerRef,
+  onRecordingStateChange,
+  onPartialTranscriptChange,
+  onAudioEnergyChange,
   isAiSpeaking = false,
   isWelcomePlaying = false,
   isMicActive = true,
@@ -157,10 +168,19 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
   // Fresh refs for all parent callbacks to prevent stale closures
   const onCandidateSpeechStartRef = useRef(onCandidateSpeechStart);
   const onCandidateSpeechEndRef = useRef(onCandidateSpeechEnd);
+  const onCandidateSpeechResetRef = useRef(onCandidateSpeechReset);
   const onInterruptionDetectedRef = useRef(onInterruptionDetected);
+  const onRecordingStateChangeRef = useRef(onRecordingStateChange);
+  const onPartialTranscriptChangeRef = useRef(onPartialTranscriptChange);
+  const onAudioEnergyChangeRef = useRef(onAudioEnergyChange);
+
   useEffect(() => { onCandidateSpeechStartRef.current = onCandidateSpeechStart; }, [onCandidateSpeechStart]);
   useEffect(() => { onCandidateSpeechEndRef.current = onCandidateSpeechEnd; }, [onCandidateSpeechEnd]);
+  useEffect(() => { onCandidateSpeechResetRef.current = onCandidateSpeechReset; }, [onCandidateSpeechReset]);
   useEffect(() => { onInterruptionDetectedRef.current = onInterruptionDetected; }, [onInterruptionDetected]);
+  useEffect(() => { onRecordingStateChangeRef.current = onRecordingStateChange; }, [onRecordingStateChange]);
+  useEffect(() => { onPartialTranscriptChangeRef.current = onPartialTranscriptChange; }, [onPartialTranscriptChange]);
+  useEffect(() => { onAudioEnergyChangeRef.current = onAudioEnergyChange; }, [onAudioEnergyChange]);
 
   // Keep isMicActive as a ref so callbacks don't go stale
   const isMicActiveRef = useRef(isMicActive);
@@ -180,8 +200,11 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
     connect: connectSTT,
     disconnect: disconnectSTT,
     resumeAudio,
+    finishAnswer,
     isListening,
     partialTranscript,
+    audioEnergy,
+    recordingState,
     error: sttError,
     status: sttStatus,
   } = useCartesiaSTT({
@@ -192,16 +215,24 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
       onCandidateSpeechStartRef.current?.();
     }, []),
     onTranscriptUpdate: useCallback((partial: string) => {
-      // Partial updates
+      onPartialTranscriptChangeRef.current?.(partial);
+    }, []),
+    onRecordingStateChange: useCallback((state: MicrophoneRecordingState) => {
+      onRecordingStateChangeRef.current?.(state);
+    }, []),
+    onEnergyChange: useCallback((energy: number) => {
+      onAudioEnergyChangeRef.current?.(energy);
     }, []),
     onTurnEnd: useCallback((finalTranscript: string) => {
       if (!isMicActiveRef.current) {
         console.log("[VoiceController] Ignored turn because mic is muted");
+        onCandidateSpeechResetRef.current?.();
         return;
       }
       const trimmed = finalTranscript.trim();
       if (!trimmed) {
         console.log("[VoiceController] Ignored empty final transcript");
+        onCandidateSpeechResetRef.current?.();
         return;
       }
 
@@ -210,6 +241,7 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
       // 1. Check for genuine acoustic echo bleed from laptop speakers
       if (AudioIsolationService.shouldSuppressCapture(isAiSpeakingRef.current, lastAiSpeechEndTimeRef.current, 1500) || isInterviewerAcousticBleed(trimmed)) {
         console.log("[VoiceController] Discarded confirmed speaker audio bleed during/immediately after AI speech:", trimmed);
+        onCandidateSpeechResetRef.current?.();
         return;
       }
 
@@ -231,6 +263,7 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
 
       if (words.length === 1 && FILLER_PHRASES.has(cleanCand)) {
         console.log("[VoiceController] Discarded standalone vocal hesitation:", trimmed);
+        onCandidateSpeechResetRef.current?.();
         return;
       }
 
@@ -246,6 +279,21 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
       onInterruptionDetectedRef.current?.();
     }, [stopTTS]),
   });
+
+  // Expose finishAnswer to parent ref and window for manual turn completion
+  useEffect(() => {
+    if (onFinishAnswerRef) {
+      onFinishAnswerRef.current = finishAnswer;
+    }
+  }, [onFinishAnswerRef, finishAnswer]);
+
+  useEffect(() => {
+    const w = window as any;
+    w.__veyraFinishAnswer = finishAnswer;
+    return () => {
+      delete w.__veyraFinishAnswer;
+    };
+  }, [finishAnswer]);
 
   // Sync STT errors
   useEffect(() => {

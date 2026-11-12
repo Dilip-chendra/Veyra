@@ -56,6 +56,7 @@ import {
   WhiteboardGraph,
   AssessmentPolicyTier,
   AssessmentLifecycleState,
+  MicrophoneRecordingState,
 } from "@/types";
 
 interface LiveRoomProps {
@@ -744,6 +745,18 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
     "WAITING_FOR_CANDIDATE" | "CANDIDATE_SPEAKING" | "UNDERSTANDING" | "RESPONDING" | "TTS_PLAYING" | "INTERRUPTED"
   >("WAITING_FOR_CANDIDATE");
 
+  // Realtime Recording & VAD States
+  const [recordingState, setRecordingState] = useState<MicrophoneRecordingState>("IDLE");
+  const [livePartialTranscript, setLivePartialTranscript] = useState<string>("");
+  const [micAudioEnergy, setMicAudioEnergy] = useState<number>(0);
+  const finishAnswerRef = useRef<(() => void) | null>(null);
+
+  const handleCandidateSpeechReset = useCallback(() => {
+    setConversationState("WAITING_FOR_CANDIDATE");
+    setPipelineState("WAITING_FOR_CANDIDATE");
+    setLivePartialTranscript("");
+  }, []);
+
   const togglePauseInterview = useCallback(() => {
     setIsInterviewPaused((prev) => {
       const next = !prev;
@@ -807,12 +820,14 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
       const trimmed = answerText.trim();
       // 1. Never submit empty or silence
       if (!trimmed || isProcessingTurn) {
+        handleCandidateSpeechReset();
         return;
       }
 
       // 2. Candidate response window is strictly inactive while AI is speaking or paused
       if (isAiSpeaking || conversationState === "ASKING_QUESTION" || conversationState === "SPEAKING_RESPONSE" || isInterviewPaused) {
         console.warn("[LiveRoom] Candidate answer rejected while AI interviewer is speaking or session paused:", trimmed);
+        handleCandidateSpeechReset();
         return;
       }
 
@@ -820,6 +835,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
       const currentActiveQuestion = speechTextToPlay || speechEvent?.text || initialQuestion || "";
       if (AudioIsolationService.isAcousticEcho(trimmed, [currentActiveQuestion, initialQuestion])) {
         console.warn("[LiveRoom] Candidate answer rejected as acoustic echo bleed:", trimmed);
+        handleCandidateSpeechReset();
         return;
       }
 
@@ -835,9 +851,11 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
       // Prevent duplicate turn submission
       if (lastCandidateAnswerRef.current === trimmed) {
         console.log("[LiveRoom] Ignored duplicate candidate answer:", trimmed);
+        handleCandidateSpeechReset();
         return;
       }
       lastCandidateAnswerRef.current = trimmed;
+      setLivePartialTranscript("");
 
       // Audit response for LLM copying or rapid insertion
       const typingDuration = textInputStartTimeRef.current > 0 ? Date.now() - textInputStartTimeRef.current : 0;
@@ -1662,40 +1680,70 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
           {/* Row 1 / Center on desktop: Answer Input / Voice-First Mode Dock */}
           <div className="flex-1 w-full sm:order-2 sm:max-w-2xl min-w-0">
             {answerMode === "voice_first" ? (
-              <div className="flex items-center justify-between gap-2 px-3 sm:px-4 py-2 rounded-xl bg-slate-950 border border-slate-800 shadow-inner">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span
-                    className={`w-2 h-2 rounded-full shrink-0 ${
-                      isInterviewPaused
-                        ? "bg-amber-400"
+              <div className="flex flex-col gap-1.5 px-3 sm:px-4 py-2 rounded-xl bg-slate-950 border border-slate-800 shadow-inner">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className={`w-2 h-2 rounded-full shrink-0 ${
+                        isInterviewPaused
+                          ? "bg-amber-400"
+                          : !isMicActive
+                          ? "bg-rose-500 animate-pulse"
+                          : conversationState === "ASKING_QUESTION" || conversationState === "SPEAKING_RESPONSE" || isAiSpeaking
+                          ? "bg-indigo-400 animate-pulse"
+                          : conversationState === "RECORDING_RESPONSE" || pipelineState === "CANDIDATE_SPEAKING" || recordingState === "RECORDING" || recordingState === "TRANSCRIBING"
+                          ? "bg-sky-400 animate-ping"
+                          : "bg-emerald-400 animate-pulse"
+                      }`}
+                    />
+                    <span className="text-[11px] sm:text-xs font-medium text-slate-300 truncate">
+                      {isInterviewPaused
+                        ? "Interview session paused — click Resume when ready"
                         : !isMicActive
-                        ? "bg-rose-500 animate-pulse"
+                        ? "Microphone is muted — click unmute to speak your response"
                         : conversationState === "ASKING_QUESTION" || conversationState === "SPEAKING_RESPONSE" || isAiSpeaking
-                        ? "bg-indigo-400 animate-pulse"
-                        : conversationState === "RECORDING_RESPONSE" || pipelineState === "CANDIDATE_SPEAKING"
-                        ? "bg-sky-400 animate-ping"
-                        : "bg-emerald-400 animate-pulse"
-                    }`}
-                  />
-                  <span className="text-[11px] sm:text-xs font-medium text-slate-300 truncate">
-                    {isInterviewPaused
-                      ? "Interview session paused — click Resume when ready"
-                      : !isMicActive
-                      ? "Microphone is muted — click unmute to speak your response"
-                      : conversationState === "ASKING_QUESTION" || conversationState === "SPEAKING_RESPONSE" || isAiSpeaking
-                      ? "Interviewer is speaking... Listening will resume automatically"
-                      : conversationState === "RECORDING_RESPONSE" || pipelineState === "CANDIDATE_SPEAKING"
-                      ? "Recording your spoken answer..."
-                      : "Voice-First Mode • Speak naturally into your microphone to answer"}
-                  </span>
+                        ? "Interviewer is speaking... Listening will resume automatically"
+                        : conversationState === "PROCESSING_TRANSCRIPT" || recordingState === "FINALIZING_TRANSCRIPT"
+                        ? "Finalizing your answer..."
+                        : pipelineState === "UNDERSTANDING" || conversationState === "GENERATING_FOLLOW_UP"
+                        ? "Response received. Elena is preparing her next question..."
+                        : conversationState === "RECORDING_RESPONSE" || pipelineState === "CANDIDATE_SPEAKING" || recordingState === "RECORDING" || recordingState === "TRANSCRIBING"
+                        ? "Recording your spoken answer..."
+                        : "Voice-First Mode • Speak naturally into your microphone to answer"}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {/* Prominent Manual Finish Answer Button: Available whenever recording */}
+                    {(conversationState === "RECORDING_RESPONSE" || pipelineState === "CANDIDATE_SPEAKING" || recordingState === "RECORDING" || recordingState === "TRANSCRIBING") && (
+                      <button
+                        type="button"
+                        onClick={() => finishAnswerRef.current?.()}
+                        className="flex items-center gap-1 px-2.5 sm:px-3 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-[11px] font-bold shadow-md shadow-emerald-900/30 transition-all cursor-pointer whitespace-nowrap animate-in fade-in"
+                        title="Finish and submit your answer immediately"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        <span>Finish Answer</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => setAnswerMode("allow_text")}
+                      className="text-[11px] font-semibold text-indigo-400 hover:text-indigo-300 whitespace-nowrap shrink-0 px-2.5 py-1 rounded-lg bg-indigo-950/50 border border-indigo-800/50 cursor-pointer transition-colors"
+                    >
+                      Type Answer
+                    </button>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setAnswerMode("allow_text")}
-                  className="text-[11px] font-semibold text-indigo-400 hover:text-indigo-300 whitespace-nowrap shrink-0 px-2.5 py-1 rounded-lg bg-indigo-950/50 border border-indigo-800/50 cursor-pointer transition-colors"
-                >
-                  Type Answer
-                </button>
+
+                {/* Live Interim Transcript Feedback */}
+                {livePartialTranscript && (conversationState === "RECORDING_RESPONSE" || pipelineState === "CANDIDATE_SPEAKING" || recordingState === "RECORDING" || recordingState === "TRANSCRIBING") && (
+                  <div className="flex items-center gap-1.5 text-[11px] text-indigo-300 font-mono italic truncate bg-indigo-950/30 px-2 py-0.5 rounded border border-indigo-900/40 animate-in fade-in">
+                    <span className="text-[10px] text-indigo-400 font-semibold not-italic uppercase tracking-wider shrink-0">Live:</span>
+                    <span className="truncate">&ldquo;{livePartialTranscript}&rdquo;</span>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="space-y-1.5">
@@ -1882,6 +1930,11 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
               setPipelineState("CANDIDATE_SPEAKING");
             }}
             onCandidateSpeechEnd={handleCandidateAnswer}
+            onCandidateSpeechReset={handleCandidateSpeechReset}
+            onFinishAnswerRef={finishAnswerRef}
+            onRecordingStateChange={setRecordingState}
+            onPartialTranscriptChange={setLivePartialTranscript}
+            onAudioEnergyChange={setMicAudioEnergy}
             onInterruptionDetected={() => {
               setPipelineState("INTERRUPTED");
               handleInterruption();
