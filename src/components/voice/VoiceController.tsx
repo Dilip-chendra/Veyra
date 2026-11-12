@@ -188,6 +188,8 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
 
   // Helper to detect if transcribed speech is just audio bleed of interviewer's voice
   const isInterviewerAcousticBleed = (candidateText: string): boolean => {
+    const wasAiSpeakingRecently = isAiSpeakingRef.current || (Date.now() - lastAiSpeechEndTimeRef.current < 2500);
+    if (!wasAiSpeakingRecently) return false;
     return AudioIsolationService.isAcousticEcho(candidateText, [
       lastSpokenTextRef.current,
       speechTextToPlay,
@@ -238,8 +240,9 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
 
       console.log(`[VoiceController] Candidate turn finalized: "${trimmed}" (isAiSpeaking: ${isAiSpeakingRef.current})`);
 
-      // 1. Check for genuine acoustic echo bleed from laptop speakers
-      if (AudioIsolationService.shouldSuppressCapture(isAiSpeakingRef.current, lastAiSpeechEndTimeRef.current, 1500) || isInterviewerAcousticBleed(trimmed)) {
+      // 1. Check for genuine acoustic echo bleed from laptop speakers ONLY if AI was speaking or in decay window
+      const wasAiSpeakingRecently = isAiSpeakingRef.current || (Date.now() - lastAiSpeechEndTimeRef.current < 2500);
+      if (wasAiSpeakingRecently && (AudioIsolationService.shouldSuppressCapture(isAiSpeakingRef.current, lastAiSpeechEndTimeRef.current, 1500) || isInterviewerAcousticBleed(trimmed))) {
         console.log("[VoiceController] Discarded confirmed speaker audio bleed during/immediately after AI speech:", trimmed);
         onCandidateSpeechResetRef.current?.();
         return;
@@ -343,11 +346,15 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
 
     if (speechEvent && speechEvent.text) {
       if (lastPlayedTurnIdRef.current === speechEvent.turnId) return;
+      setMicError(null);
+      setTtsError(null);
       lastPlayedTurnIdRef.current = speechEvent.turnId;
       lastSpokenTextRef.current = speechEvent.text;
       setAudioLifecycle("AUDIO_GENERATING");
       speak(speechEvent.text, interviewerGender);
     } else if (speechTextToPlay) {
+      setMicError(null);
+      setTtsError(null);
       lastSpokenTextRef.current = speechTextToPlay;
       setAudioLifecycle("AUDIO_GENERATING");
       speak(speechTextToPlay, interviewerGender);

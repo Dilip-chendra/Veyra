@@ -38,6 +38,7 @@ import {
   Check,
   Smartphone,
   Loader2,
+  Activity,
 } from "lucide-react";
 import { AiIntegrityAuditor } from "@/lib/services/aiIntegrityAuditor";
 import { SecureAssessmentModal, AssessmentConsentState } from "./SecureAssessmentModal";
@@ -46,7 +47,9 @@ import { CameraController, useCameraController } from "@/lib/services/cameraCont
 import { AudioIsolationService } from "@/lib/services/audioIsolationService";
 import { AssessmentPolicyService } from "@/lib/services/assessmentPolicyService";
 import { DynamicAssessmentWatermark } from "@/components/watermark/DynamicAssessmentWatermark";
+import { DeveloperDiagnosticsDrawer } from "./DeveloperDiagnosticsDrawer";
 import {
+  AuthoritativeInterviewState,
   BehaviorState,
   Emotion,
   GazeTarget,
@@ -207,12 +210,21 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
     setIsCameraActive(isControllerCameraActive);
   }, [isControllerCameraActive]);
 
-  // Check on mount if camera was pre-authorized in Secure Assessment Preflight
+  // Check on mount if camera was pre-authorized in Secure Assessment Preflight or browser
   useEffect(() => {
     if (typeof window !== "undefined") {
       const globalStream = (window as unknown as { __veyraLocalCameraStream?: MediaStream }).__veyraLocalCameraStream;
       if (globalStream && globalStream.active) {
         initializeCamera({ stream: globalStream, enablePreview: true });
+      } else if (navigator.permissions?.query) {
+        navigator.permissions
+          .query({ name: "camera" as PermissionName })
+          .then((p) => {
+            if (p.state === "granted") {
+              initializeCamera({ enablePreview: true }).catch(() => {});
+            }
+          })
+          .catch(() => {});
       }
     }
   }, [initializeCamera]);
@@ -295,6 +307,22 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
 
   // Settings & Controls Drawer
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
+  const [isDiagnosticsOpen, setIsDiagnosticsOpen] = useState<boolean>(false);
+
+  // Authoritative 15-state interview lifecycle state
+  const [authoritativeState, setAuthoritativeState] = useState<AuthoritativeInterviewState>("INITIALIZING");
+
+  // Keyboard shortcut to toggle Developer Diagnostics (Ctrl+Shift+D)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === "D" || e.key === "d")) {
+        e.preventDefault();
+        setIsDiagnosticsOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
 
   // Candidate PIP Corner Positioning & Minimization
   const [isPipMinimized, setIsPipMinimized] = useState<boolean>(false);
@@ -332,6 +360,8 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
     blocked?: boolean;
   } | null>(null);
 
+  const [integrityViolationsCount, setIntegrityViolationsCount] = useState<number>(0);
+
   // Secure Assessment Event Logging
   const logIntegrityEvent = useCallback(
     async (
@@ -341,6 +371,9 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
       severity?: string,
       details?: Record<string, any>
     ) => {
+      if (eventType !== "HEARTBEAT" && eventType !== "FULLSCREEN_ENTER") {
+        setIntegrityViolationsCount((c) => c + 1);
+      }
       try {
         const res = await fetch(`/api/interviews/${interviewId}/integrity-event`, {
           method: "POST",
@@ -676,12 +709,11 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
     }
   }, [isCameraActive, attachCameraPreview]);
 
-  // Overall component unmount cleanup: stop all camera and screen tracks immediately
+  // Overall component unmount cleanup: safely detach video element references.
+  // Note: Shared camera tracks remain managed by CameraController.stopAll()
   useEffect(() => {
     return () => {
-      if (candidateVideoRef.current && candidateVideoRef.current.srcObject) {
-        const s = candidateVideoRef.current.srcObject as MediaStream;
-        s.getTracks().forEach((t) => t.stop());
+      if (candidateVideoRef.current) {
         candidateVideoRef.current.srcObject = null;
       }
       if (screenVideoRef.current && screenVideoRef.current.srcObject) {
@@ -750,6 +782,71 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   const [livePartialTranscript, setLivePartialTranscript] = useState<string>("");
   const [micAudioEnergy, setMicAudioEnergy] = useState<number>(0);
   const finishAnswerRef = useRef<(() => void) | null>(null);
+
+  // Keep authoritativeState and avatar behaviorState strictly synchronized
+  useEffect(() => {
+    let nextState: AuthoritativeInterviewState = "INITIALIZING";
+
+    if (isSessionTerminated || isEnding || assessmentState === "COMPLETED") {
+      nextState = "COMPLETED";
+    } else if (isInterviewPaused) {
+      nextState = "PAUSED";
+    } else if (!hasStartedSession) {
+      nextState = "INITIALIZING";
+    } else if (isProcessingTurn) {
+      nextState = "PROCESSING_RESPONSE";
+    } else if (isAiSpeaking) {
+      nextState = "INTERVIEWER_SPEAKING";
+    } else if (recordingState === "RECORDING" || recordingState === "SPEECH_DETECTED") {
+      nextState = "CANDIDATE_SPEAKING";
+    } else if (recordingState === "TRANSCRIBING") {
+      nextState = "TRANSCRIBING";
+    } else if (recordingState === "FINALIZING_TRANSCRIPT" || recordingState === "SPEECH_END_DETECTED") {
+      nextState = "FINALIZING";
+    } else if (recordingState === "ERROR") {
+      nextState = "ERROR";
+    } else {
+      nextState = "WAITING_FOR_CANDIDATE";
+    }
+
+    setAuthoritativeState(nextState);
+
+    // Synchronize avatar behavior state so Elena's badge never gets stuck
+    switch (nextState) {
+      case "INTERVIEWER_SPEAKING":
+        setBehaviorState(isWelcomePlaying ? "INTRODUCING" : "QUESTIONING");
+        break;
+      case "WAITING_FOR_CANDIDATE":
+      case "CANDIDATE_SPEAKING":
+      case "TRANSCRIBING":
+        setBehaviorState("LISTENING");
+        break;
+      case "FINALIZING":
+      case "PROCESSING_RESPONSE":
+        setBehaviorState("THINKING");
+        break;
+      case "PAUSED":
+      case "INITIALIZING":
+        setBehaviorState("WAITING");
+        break;
+      case "COMPLETED":
+        setBehaviorState("CLOSING");
+        break;
+      default:
+        setBehaviorState("LISTENING");
+        break;
+    }
+  }, [
+    hasStartedSession,
+    isSessionTerminated,
+    isEnding,
+    assessmentState,
+    isInterviewPaused,
+    isProcessingTurn,
+    isAiSpeaking,
+    isWelcomePlaying,
+    recordingState,
+  ]);
 
   const handleCandidateSpeechReset = useCallback(() => {
     setConversationState("WAITING_FOR_CANDIDATE");
@@ -824,19 +921,21 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
         return;
       }
 
-      // 2. Candidate response window is strictly inactive while AI is speaking or paused
-      if (isAiSpeaking || conversationState === "ASKING_QUESTION" || conversationState === "SPEAKING_RESPONSE" || isInterviewPaused) {
-        console.warn("[LiveRoom] Candidate answer rejected while AI interviewer is speaking or session paused:", trimmed);
+      // 2. Candidate response window is inactive if session is paused
+      if (isInterviewPaused) {
+        console.warn("[LiveRoom] Candidate answer rejected while session is paused:", trimmed);
         handleCandidateSpeechReset();
         return;
       }
 
-      // 3. Acoustic Echo Suppression: reject candidate answer if it echoes interviewer question
-      const currentActiveQuestion = speechTextToPlay || speechEvent?.text || initialQuestion || "";
-      if (AudioIsolationService.isAcousticEcho(trimmed, [currentActiveQuestion, initialQuestion])) {
-        console.warn("[LiveRoom] Candidate answer rejected as acoustic echo bleed:", trimmed);
-        handleCandidateSpeechReset();
-        return;
+      // 3. Acoustic Echo Suppression: reject candidate answer if it echoes interviewer question while AI is speaking
+      if (isAiSpeaking) {
+        const currentActiveQuestion = speechTextToPlay || speechEvent?.text || initialQuestion || "";
+        if (AudioIsolationService.isAcousticEcho(trimmed, [currentActiveQuestion, initialQuestion])) {
+          console.warn("[LiveRoom] Candidate answer rejected as acoustic echo bleed:", trimmed);
+          handleCandidateSpeechReset();
+          return;
+        }
       }
 
       // If AI was speaking, halt speech immediately
@@ -846,6 +945,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
           w.__veyraStopTTS?.();
         }
         setIsAiSpeaking(false);
+        setIsWelcomePlaying(false);
       }
 
       // Prevent duplicate turn submission
@@ -1354,6 +1454,17 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
               title="Toggle Live Transcript Drawer"
             >
               <MessageSquare className="w-3.5 h-3.5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsDiagnosticsOpen(!isDiagnosticsOpen)}
+              className={`p-1.5 sm:p-2 rounded-xl border transition-colors cursor-pointer ${
+                isDiagnosticsOpen ? "bg-indigo-950 border-indigo-600 text-indigo-300" : "bg-slate-800 border-slate-700 text-slate-400 hover:text-slate-200"
+              }`}
+              title="Toggle Developer Diagnostics (Ctrl+Shift+D)"
+            >
+              <Activity className="w-3.5 h-3.5" />
             </button>
 
             <button
@@ -2192,6 +2303,22 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
           </div>
         </div>
       )}
+      {/* Developer Diagnostics Drawer */}
+      <DeveloperDiagnosticsDrawer
+        isOpen={isDiagnosticsOpen}
+        onClose={() => setIsDiagnosticsOpen(false)}
+        cameraState={cameraState}
+        authoritativeState={authoritativeState}
+        recordingState={recordingState}
+        partialTranscript={livePartialTranscript}
+        interviewerGender={gender}
+        isAiSpeaking={isAiSpeaking}
+        transcripts={transcript}
+        activeTurnId={activeTurnIdRef.current}
+        elapsedSeconds={Math.max(0, Math.floor((Date.now() - sessionStartTimeRef.current) / 1000))}
+        durationMinutes={durationMinutes}
+        integrityViolationsCount={integrityViolationsCount}
+      />
     </div>
   );
 };

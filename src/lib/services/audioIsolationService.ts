@@ -98,25 +98,31 @@ export class AudioIsolationService {
     if (validSources.length === 0) return false;
 
     for (const refNorm of validSources) {
-      // 1. Exact or direct substring match
+      // 1. Exact or direct match
       if (refNorm === candNorm) return true;
-      if (candNorm.length >= 10 && refNorm.includes(candNorm)) return true;
-      if (refNorm.length >= 10 && candNorm.includes(refNorm)) return true;
 
-      // 2. Token overlap ratio check
-      const overlap = this.computeOverlapRatio(candNorm, refNorm);
-      if (overlap >= 0.25) {
-        return true;
-      }
+      // 2. Direct contiguous substring match of substantial length:
+      // Candidate's entire utterance is a contiguous chunk of the interviewer's question (e.g. truncated echo)
+      if (candNorm.length >= 25 && refNorm.includes(candNorm)) return true;
+      if (refNorm.length >= 25 && candNorm.includes(refNorm)) return true;
 
-      // 3. Sequential 3-word n-gram match
-      const candWords = candNorm.split(" ");
-      if (candWords.length >= 3) {
-        for (let i = 0; i <= candWords.length - 3; i++) {
-          const triGram = candWords.slice(i, i + 3).join(" ");
-          if (triGram.length >= 10 && refNorm.includes(triGram)) {
-            // If at least one 3-word n-gram matches and overlap is > 15%, treat as echo bleed
-            if (overlap >= 0.15) {
+      // 3. Substantial token overlap ratio check:
+      // True speaker echo consists almost entirely (>= 75%) of words from the question.
+      // Genuine candidate answers that merely repeat technical keywords have lower overlap (< 50%)
+      // with many candidate-original tokens.
+      const candTokens = this.extractTokens(candNorm);
+      if (candTokens.length >= 4) {
+        const overlap = this.computeOverlapRatio(candNorm, refNorm);
+        if (overlap >= 0.75) {
+          return true;
+        }
+
+        // 4. Sequential 3-word n-gram match only if high overlap (>= 60%)
+        if (candTokens.length >= 6) {
+          const candWords = candNorm.split(" ");
+          for (let i = 0; i <= candWords.length - 3; i++) {
+            const triGram = candWords.slice(i, i + 3).join(" ");
+            if (triGram.length >= 12 && refNorm.includes(triGram) && overlap >= 0.60) {
               return true;
             }
           }

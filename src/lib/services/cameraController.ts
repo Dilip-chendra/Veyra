@@ -20,6 +20,15 @@ export type CameraBroadcastState = "enabled" | "disabled";
 export type CameraProctoringState = "active" | "inactive" | "permission_required" | "unavailable";
 
 export interface CameraState {
+  // Authoritative Separate Statuses (Section 3 Requirement)
+  permissionGranted: boolean;
+  streamAvailable: boolean;
+  videoTrackLive: boolean;
+  previewConnected: boolean;
+  previewPlaying: boolean;
+  candidateCameraEnabled: boolean;
+  proctoringCaptureActive: boolean;
+
   permissionState: CameraPermissionState;
   streamState: CameraStreamState;
   trackState: CameraTrackState;
@@ -37,6 +46,13 @@ export class CameraController {
   private static instance: CameraController | null = null;
 
   private state: CameraState = {
+    permissionGranted: false,
+    streamAvailable: false,
+    videoTrackLive: false,
+    previewConnected: false,
+    previewPlaying: false,
+    candidateCameraEnabled: false,
+    proctoringCaptureActive: false,
     permissionState: "unknown",
     streamState: "inactive",
     trackState: "none",
@@ -75,7 +91,29 @@ export class CameraController {
   }
 
   public getState(): CameraState {
-    return { ...this.state };
+    const streamAvailable = Boolean(this.stream && this.stream.active);
+    const videoTrack = this.stream?.getVideoTracks()[0];
+    const videoTrackLive = Boolean(
+      videoTrack && videoTrack.readyState === "live" && videoTrack.enabled !== false
+    );
+    const permissionGranted = this.state.permissionState === "granted";
+    const previewConnected =
+      this.previewElements.size > 0 &&
+      (this.state.previewState === "connected" || this.state.previewState === "playing");
+    const previewPlaying = this.state.previewState === "playing";
+    const candidateCameraEnabled = this.state.broadcastState === "enabled";
+    const proctoringCaptureActive = this.state.proctoringState === "active";
+
+    return {
+      ...this.state,
+      permissionGranted,
+      streamAvailable,
+      videoTrackLive,
+      previewConnected,
+      previewPlaying,
+      candidateCameraEnabled,
+      proctoringCaptureActive,
+    };
   }
 
   public subscribe(listener: CameraStateListener): () => void {
@@ -218,7 +256,7 @@ export class CameraController {
         this.state.streamState = "active";
         this.state.trackState = "live";
         this.state.deviceLabel = track.label || "Connected Camera";
-        this.state.deviceId = track.getSettings().deviceId || null;
+        this.state.deviceId = (typeof track.getSettings === "function" ? track.getSettings().deviceId : null) || null;
         this.state.error = null;
         if (options.enablePreview !== false) {
           this.state.broadcastState = "enabled";
@@ -243,9 +281,9 @@ export class CameraController {
         this.state.streamState = "active";
         this.state.trackState = "live";
         this.state.deviceLabel = track.label || "Connected Camera";
-        this.state.deviceId = track.getSettings().deviceId || null;
+        this.state.deviceId = (typeof track.getSettings === "function" ? track.getSettings().deviceId : null) || null;
         this.state.error = null;
-        if (options.enablePreview) {
+        if (options.enablePreview !== false) {
           this.state.broadcastState = "enabled";
         }
         if (options.forProctoring) {
@@ -268,7 +306,7 @@ export class CameraController {
           this.state.streamState = "active";
           this.state.trackState = "live";
           this.state.deviceLabel = track.label || "Connected Camera";
-          this.state.deviceId = track.getSettings().deviceId || null;
+          this.state.deviceId = (typeof track.getSettings === "function" ? track.getSettings().deviceId : null) || null;
           this.state.error = null;
           if (options.enablePreview !== false) {
             this.state.broadcastState = "enabled";
@@ -318,7 +356,7 @@ export class CameraController {
         this.state.streamState = "active";
         this.state.trackState = "live";
         this.state.deviceLabel = track.label || "Connected Camera";
-        this.state.deviceId = track.getSettings().deviceId || null;
+        this.state.deviceId = (typeof track.getSettings === "function" ? track.getSettings().deviceId : null) || null;
         this.state.error = null;
 
         if (options.enablePreview !== false) {
@@ -557,11 +595,21 @@ export function useCameraController() {
   const getStream = useCallback(() => controller.getStream(), [controller]);
   const stopAll = useCallback(() => controller.stopAll(), [controller]);
 
-  const isCameraActive = cameraState.broadcastState === "enabled" && cameraState.streamState === "active";
+  const isCameraActive =
+    cameraState.candidateCameraEnabled &&
+    cameraState.streamAvailable &&
+    cameraState.videoTrackLive;
 
   return {
     cameraState,
     isCameraActive,
+    permissionGranted: cameraState.permissionGranted,
+    streamAvailable: cameraState.streamAvailable,
+    videoTrackLive: cameraState.videoTrackLive,
+    previewConnected: cameraState.previewConnected,
+    previewPlaying: cameraState.previewPlaying,
+    candidateCameraEnabled: cameraState.candidateCameraEnabled,
+    proctoringCaptureActive: cameraState.proctoringCaptureActive,
     controller,
     initialize,
     togglePreview,

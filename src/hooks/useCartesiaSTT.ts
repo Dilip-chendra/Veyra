@@ -3,6 +3,7 @@
 import { useRef, useState, useCallback, useEffect } from "react";
 import { AudioIsolationService } from "@/lib/services/audioIsolationService";
 import { VoiceActivityDetector } from "@/lib/services/voiceActivityDetector";
+import { MicrophoneDiagnosticService } from "@/lib/services/microphoneDiagnosticService";
 import type { MicrophoneRecordingState } from "@/types";
 
 export interface CartesiaSTTEvent {
@@ -111,6 +112,7 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
     }
     isAiSpeakingRef.current = isAiSpeaking ?? false;
     if (isAiSpeaking) {
+      setError(null);
       setPartialTranscript("");
       partialTranscriptRef.current = "";
       vadRef.current.reset();
@@ -190,8 +192,9 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
       return;
     }
 
-    // Acoustic Echo Check: reject echo bleed
-    if (isAcousticEchoBleed(clean)) {
+    // Acoustic Echo Check: reject echo bleed ONLY if AI was speaking or within acoustic decay window
+    const wasAiSpeakingRecently = isAiSpeakingRef.current || (Date.now() - lastAiSpeechEndTimeRef.current < 2500);
+    if (wasAiSpeakingRecently && isAcousticEchoBleed(clean)) {
       console.log("[CartesiaSTT] Discarded acoustic echo bleed of interviewer speech:", clean);
       setPartialTranscript("");
       partialTranscriptRef.current = "";
@@ -236,6 +239,21 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
     const accumulated = partialTranscriptRef.current?.trim();
     if (!accumulated) {
       console.warn("[CartesiaSTT] finishAnswer called with no captured transcript");
+      // If VAD verified candidate speech onset or energy, allow a 400ms grace period for in-flight packets
+      if (vadRef.current.hasSpoken()) {
+        updateRecordingState("FINALIZING_TRANSCRIPT");
+        setTimeout(() => {
+          const delayed = partialTranscriptRef.current?.trim();
+          if (delayed) {
+            commitTurnFinalization(delayed);
+          } else {
+            setError("We couldn't recognize your response. Please try again.");
+            vadRef.current.reset();
+            updateRecordingState("LISTENING");
+          }
+        }, 400);
+        return;
+      }
       setError("We couldn't recognize your response. Please try again.");
       vadRef.current.reset();
       updateRecordingState("LISTENING");
@@ -418,18 +436,23 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
       // Inspect MediaStreamTrack state
       const audioTrack = stream.getAudioTracks()[0];
       if (audioTrack) {
+        MicrophoneDiagnosticService.getInstance().updateTrack(audioTrack);
         audioTrack.onmute = () => {
           console.warn("[CartesiaSTT] Audio track muted by hardware or system");
+          MicrophoneDiagnosticService.getInstance().updateTrack(audioTrack);
         };
         audioTrack.onunmute = () => {
           console.log("[CartesiaSTT] Audio track unmuted");
+          MicrophoneDiagnosticService.getInstance().updateTrack(audioTrack);
         };
         audioTrack.onended = () => {
           console.warn("[CartesiaSTT] Audio track ended unexpectedly");
+          MicrophoneDiagnosticService.getInstance().updateTrack(audioTrack);
           setError("Microphone disconnected. Please check your mic connection.");
           updateRecordingState("ERROR");
         };
       }
+      MicrophoneDiagnosticService.getInstance().updateAudioContextState(ctx.state as any, ctx.sampleRate);
 
       const source = ctx.createMediaStreamSource(stream);
       const processor = ctx.createScriptProcessor(2048, 1, 1);
@@ -453,11 +476,17 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
         const normalizedEnergy = Math.min(1, vadResult.energy * 10);
         setAudioEnergy(normalizedEnergy);
         onEnergyChangeRef.current?.(normalizedEnergy);
+        MicrophoneDiagnosticService.getInstance().recordAudioFrame(
+          normalizedEnergy,
+          2048 * 2,
+          recordingStateRef.current === "RECORDING"
+        );
 
         // State changes from VAD
         if (vadResult.state !== lastVadState) {
           lastVadState = vadResult.state;
           if (vadResult.state === "SPEECH_ONSET" || vadResult.state === "SPEAKING") {
+            setError(null);
             if (recordingStateRef.current !== "RECORDING" && recordingStateRef.current !== "SPEECH_DETECTED") {
               updateRecordingState("RECORDING");
               setStatus("listening");
@@ -629,6 +658,7 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
       reconnectAttemptsRef.current = 0;
       setStatus("ready");
       updateRecordingState("LISTENING");
+      MicrophoneDiagnosticService.getInstance().updateSTTConnection("ready");
       startAudioCapture(stream, ws);
     };
 
@@ -642,6 +672,7 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
             isConnectedRef.current = true;
             reconnectAttemptsRef.current = 0;
             setStatus("ready");
+            MicrophoneDiagnosticService.getInstance().updateSTTConnection("ready");
             if (recordingStateRef.current === "IDLE" || recordingStateRef.current === "RECOVERING") {
               updateRecordingState("LISTENING");
             }
@@ -653,6 +684,7 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
               console.log("[CartesiaSTT] Suppressed turn.start during active AI interviewer speech");
               break;
             }
+            setError(null);
             setStatus("listening");
             updateRecordingState("RECORDING");
             setPartialTranscript("");
@@ -666,12 +698,13 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
               break;
             }
             if (msg.transcript) {
-              if (isAcousticEchoBleed(msg.transcript)) {
+              if (isAiSpeakingRef.current && isAcousticEchoBleed(msg.transcript)) {
                 break;
               }
               partialTranscriptRef.current = msg.transcript;
               setPartialTranscript(msg.transcript);
               updateRecordingState("TRANSCRIBING");
+              MicrophoneDiagnosticService.getInstance().updateSTTConnection("listening");
               vadRef.current.notifyTranscriptUpdate();
               onTranscriptUpdateRef.current?.(msg.transcript);
 
@@ -737,11 +770,13 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
     ws.onerror = (event) => {
       console.warn("[CartesiaSTT] WebSocket error event encountered");
       isConnectedRef.current = false;
+      MicrophoneDiagnosticService.getInstance().updateSTTConnection("error", "Cartesia STT WebSocket error");
     };
 
     ws.onclose = (event) => {
       console.log("[CartesiaSTT] WebSocket closed:", event.code, event.reason);
       isConnectedRef.current = false;
+      MicrophoneDiagnosticService.getInstance().updateSTTConnection("disconnected", `Code ${event.code}: ${event.reason || "Connection closed"}`);
       handleUnexpectedClose();
     };
 

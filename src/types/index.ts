@@ -31,6 +31,23 @@ export type InterviewerStyle =
 
 export type InterviewDifficulty = "EASY" | "MEDIUM" | "HARD" | "ADAPTIVE";
 
+export type AuthoritativeInterviewState =
+  | "INITIALIZING"
+  | "READY"
+  | "INTERVIEWER_SPEAKING"
+  | "WAITING_FOR_CANDIDATE"
+  | "CANDIDATE_SPEAKING"
+  | "TRANSCRIBING"
+  | "FINALIZING"
+  | "PROCESSING_RESPONSE"
+  | "GENERATING_RESPONSE"
+  | "GENERATING_AUDIO"
+  | "PLAYING_AUDIO"
+  | "PAUSED"
+  | "RECOVERING"
+  | "ERROR"
+  | "COMPLETED";
+
 export type MicrophoneRecordingState =
   | "IDLE"
   | "LISTENING"
