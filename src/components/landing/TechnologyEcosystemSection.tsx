@@ -2,143 +2,109 @@
 
 import React from "react";
 import Image from "next/image";
-import { Sparkles, CheckCircle2, Cpu, Mic } from "lucide-react";
+import { Sparkles, CheckCircle2 } from "lucide-react";
 
 export function TechnologyEcosystemSection() {
   return (
     <section
       aria-labelledby="tech-ecosystem-heading"
-      className="relative z-20 w-full py-16 sm:py-24 bg-transparent border-t border-white/[0.04]"
+      className="relative z-20 w-full py-12 sm:py-16 bg-transparent"
     >
       <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Section Header */}
-        <div className="text-center max-w-3xl mx-auto mb-12 sm:mb-16 space-y-4">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-[11px] font-bold uppercase tracking-[0.2em] text-indigo-300 border border-indigo-500/30 bg-indigo-500/10 shadow-[0_0_24px_rgba(99,102,241,0.25)]">
-            <span className="w-1.5 h-1.5 rounded-full bg-indigo-400" />
-            <span>OUR TECHNOLOGY ECOSYSTEM</span>
+        {/* Single Unified MNC-Grade Technology Ecosystem Container */}
+        <div className="relative rounded-3xl border border-white/[0.08] bg-gradient-to-b from-white/[0.03] to-white/[0.01] backdrop-blur-xl p-6 sm:p-10 shadow-[0_8px_32px_rgba(0,0,0,0.36)] overflow-hidden">
+          {/* Subtle Ambient Glow Accents */}
+          <div className="absolute -top-24 -left-24 w-80 h-80 bg-emerald-500/[0.07] rounded-full blur-3xl pointer-events-none" />
+          <div className="absolute -bottom-24 -right-24 w-80 h-80 bg-indigo-500/[0.07] rounded-full blur-3xl pointer-events-none" />
+
+          {/* Header Block */}
+          <div className="relative z-10 text-center max-w-2xl mx-auto mb-8 sm:mb-10 space-y-3">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.2em] text-indigo-300 border border-indigo-500/30 bg-indigo-500/10">
+              <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-pulse" />
+              <span>OUR TECHNOLOGY ECOSYSTEM</span>
+            </div>
+
+            <h2
+              id="tech-ecosystem-heading"
+              className="text-2xl sm:text-3xl lg:text-4xl font-black text-white tracking-tight uppercase"
+            >
+              Powered by Leading AI Technologies
+            </h2>
+
+            <p className="text-slate-300 text-xs sm:text-sm font-normal leading-relaxed">
+              Veyrai integrates advanced AI, voice and language technologies to deliver intelligent interview, assessment and career experiences.
+            </p>
           </div>
 
-          <h2
-            id="tech-ecosystem-heading"
-            className="text-2xl sm:text-4xl lg:text-5xl font-black text-white tracking-tight uppercase leading-tight"
-          >
-            Powered by Leading AI Technologies
-          </h2>
-
-          <p className="text-slate-300 text-sm sm:text-base max-w-2xl mx-auto font-normal leading-relaxed">
-            Veyrai integrates advanced AI, voice and language technologies to deliver intelligent interview, assessment and career experiences.
-          </p>
-        </div>
-
-        {/* Provider Cards Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 lg:gap-8 max-w-4xl mx-auto">
-          {/* Provider 1: Cartesia */}
-          <div className="rounded-3xl bg-slate-900/60 border border-slate-800/80 p-6 sm:p-8 flex flex-col justify-between shadow-xl transition-all duration-300 hover:border-slate-700 hover:bg-slate-900/80 group">
-            <div className="space-y-6">
-              {/* Logo Frame: High-contrast white canvas preserving original brand geometry */}
-              <div className="h-24 sm:h-28 w-full bg-white rounded-2xl flex items-center justify-center p-4 sm:p-6 shadow-sm border border-slate-200/90 group-hover:shadow-md transition-shadow">
+          {/* Unified Logos & Integrations Dock */}
+          <div className="relative z-10 grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6 items-stretch max-w-3xl mx-auto pt-2 pb-4">
+            {/* Cartesia Integration */}
+            <div className="flex items-center gap-4 sm:gap-5 p-4 sm:p-5 rounded-2xl bg-white/[0.02] border border-white/[0.06] hover:border-emerald-500/30 transition-all duration-300 group">
+              <div className="relative shrink-0">
+                <div className="absolute -inset-1 rounded-2xl bg-emerald-500/20 blur group-hover:bg-emerald-500/30 transition-colors" />
                 <Image
                   src="/ecosystem/cartesia.png"
-                  alt="Cartesia - Voice AI Infrastructure"
-                  width={1024}
-                  height={537}
-                  className="max-h-11 sm:max-h-12 w-auto object-contain select-none pointer-events-none"
+                  alt="Cartesia"
+                  width={200}
+                  height={200}
+                  className="relative w-12 h-12 sm:w-14 sm:h-14 rounded-2xl shadow-md border border-emerald-400/30 object-cover select-none pointer-events-none"
                   priority
                 />
               </div>
 
-              {/* Provider Info */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-lg font-bold text-white tracking-tight">Cartesia</h3>
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold tracking-wide bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                    <Mic className="w-3 h-3" />
-                    <span>Voice AI Infrastructure</span>
+              <div className="space-y-1 min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-base sm:text-lg font-bold text-white tracking-tight">Cartesia</span>
+                  <span className="text-[10px] font-mono text-emerald-400 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20">
+                    Voice AI
                   </span>
                 </div>
-
-                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                <p className="text-xs text-slate-300 leading-relaxed">
                   Voice AI infrastructure supporting Veyrai&apos;s conversational voice experiences.
                 </p>
               </div>
-
-              {/* Technology Capabilities */}
-              <div className="flex flex-wrap gap-1.5 pt-1">
-                <span className="px-2 py-0.5 rounded-md bg-slate-950 border border-slate-800 text-[10px] font-mono text-slate-400">
-                  Sonic-3.6 Low-Latency TTS
-                </span>
-                <span className="px-2 py-0.5 rounded-md bg-slate-950 border border-slate-800 text-[10px] font-mono text-slate-400">
-                  Ink-2 Streaming STT
-                </span>
-                <span className="px-2 py-0.5 rounded-md bg-slate-950 border border-slate-800 text-[10px] font-mono text-slate-400">
-                  Sub-200ms Turn-Taking
-                </span>
-              </div>
             </div>
 
-            {/* Visually Distinct Startup Program Recognition */}
-            <div className="mt-6 pt-4 border-t border-slate-800/80 flex items-center gap-2 text-xs text-emerald-400/90 font-medium">
-              <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              <span>Selected for the Cartesia Startup Program</span>
-            </div>
-          </div>
-
-          {/* Provider 2: Sarvam AI */}
-          <div className="rounded-3xl bg-slate-900/60 border border-slate-800/80 p-6 sm:p-8 flex flex-col justify-between shadow-xl transition-all duration-300 hover:border-slate-700 hover:bg-slate-900/80 group">
-            <div className="space-y-6">
-              {/* Logo Frame: High-contrast white canvas preserving original brand geometry */}
-              <div className="h-24 sm:h-28 w-full bg-white rounded-2xl flex items-center justify-center p-4 sm:p-6 shadow-sm border border-slate-200/90 group-hover:shadow-md transition-shadow">
+            {/* Sarvam AI Integration */}
+            <div className="flex items-center gap-4 sm:gap-5 p-4 sm:p-5 rounded-2xl bg-white/[0.02] border border-white/[0.06] hover:border-indigo-500/30 transition-all duration-300 group">
+              <div className="shrink-0 flex items-center justify-center h-12 sm:h-14 px-3.5 rounded-2xl bg-white/[0.04] border border-white/[0.08] group-hover:border-indigo-400/30 transition-colors">
                 <Image
                   src="/ecosystem/sarvam-ai.png"
-                  alt="Sarvam AI - AI and Language Technologies"
-                  width={640}
-                  height={480}
-                  className="max-h-14 sm:max-h-16 w-auto object-contain select-none pointer-events-none"
+                  alt="Sarvam AI"
+                  width={202}
+                  height={32}
+                  className="h-6 sm:h-7 w-auto object-contain brightness-100 select-none pointer-events-none"
                   priority
                 />
               </div>
 
-              {/* Provider Info */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-lg font-bold text-white tracking-tight">Sarvam AI</h3>
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold tracking-wide bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
-                    <Cpu className="w-3 h-3" />
-                    <span>AI & Language Technologies</span>
+              <div className="space-y-1 min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-base sm:text-lg font-bold text-white tracking-tight">Sarvam AI</span>
+                  <span className="text-[10px] font-mono text-indigo-400 px-2 py-0.5 rounded-full bg-indigo-500/10 border border-indigo-500/20">
+                    Language AI
                   </span>
                 </div>
-
-                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                <p className="text-xs text-slate-300 leading-relaxed">
                   AI and language technologies integrated into Veyrai&apos;s platform.
                 </p>
               </div>
+            </div>
+          </div>
 
-              {/* Technology Capabilities */}
-              <div className="flex flex-wrap gap-1.5 pt-1">
-                <span className="px-2 py-0.5 rounded-md bg-slate-950 border border-slate-800 text-[10px] font-mono text-slate-400">
-                  Multilingual Foundation Models
-                </span>
-                <span className="px-2 py-0.5 rounded-md bg-slate-950 border border-slate-800 text-[10px] font-mono text-slate-400">
-                  Speech & Language Intelligence
-                </span>
-                <span className="px-2 py-0.5 rounded-md bg-slate-950 border border-slate-800 text-[10px] font-mono text-slate-400">
-                  Enterprise Natural Dialogue
-                </span>
-              </div>
+          {/* Distinct Cartesia Startup Recognition & Status Bar */}
+          <div className="relative z-10 mt-6 pt-5 border-t border-white/[0.06] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2 text-emerald-400 font-medium">
+              <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span>Selected for the Cartesia Startup Program</span>
             </div>
 
-            {/* Core Technology Integration Status */}
-            <div className="mt-6 pt-4 border-t border-slate-800/80 flex items-center gap-2 text-xs text-indigo-400/90 font-medium">
-              <CheckCircle2 className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
-              <span>Technology Integration</span>
+            <div className="flex items-center gap-1.5 text-slate-400 text-[11px] font-mono">
+              <CheckCircle2 className="w-3.5 h-3.5 text-indigo-400" />
+              <span>Core Technology Integrations</span>
             </div>
           </div>
         </div>
-
-        {/* Legal & Brand Transparency Notice */}
-        <p className="text-[11px] text-slate-500 text-center max-w-xl mx-auto mt-8 sm:mt-10 leading-relaxed font-mono">
-          Veyrai integrates leading third-party AI and voice infrastructure technologies to power core assessment and dialogue capabilities. All product and brand names are trademarks of their respective holders.
-        </p>
       </div>
     </section>
   );

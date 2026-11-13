@@ -38,31 +38,35 @@ export function CompactTechnologyTrust({
 
         <div className="grid grid-cols-2 gap-3 pt-1">
           {/* Cartesia */}
-          <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800/90 flex flex-col items-center justify-center gap-2 text-center group">
-            <div className="w-full h-10 bg-white rounded-xl flex items-center justify-center px-3 py-1 shadow-sm">
-              <Image
-                src="/ecosystem/cartesia.png"
-                alt="Cartesia"
-                width={1024}
-                height={537}
-                className="max-h-6 w-auto object-contain"
-              />
+          <div className="p-3 rounded-2xl bg-white/[0.02] border border-white/[0.08] flex items-center gap-2.5 group hover:border-emerald-500/30 transition-colors">
+            <Image
+              src="/ecosystem/cartesia.png"
+              alt="Cartesia"
+              width={200}
+              height={200}
+              className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg shadow-sm border border-emerald-400/30 object-cover shrink-0"
+            />
+            <div className="min-w-0">
+              <span className="text-xs font-bold text-white block truncate">Cartesia</span>
+              <span className="text-[10px] font-mono text-emerald-400 block truncate">Voice AI</span>
             </div>
-            <span className="text-[10px] font-mono text-slate-400">Voice AI Core</span>
           </div>
 
           {/* Sarvam AI */}
-          <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800/90 flex flex-col items-center justify-center gap-2 text-center group">
-            <div className="w-full h-10 bg-white rounded-xl flex items-center justify-center px-3 py-1 shadow-sm">
+          <div className="p-3 rounded-2xl bg-white/[0.02] border border-white/[0.08] flex items-center gap-2.5 group hover:border-indigo-500/30 transition-colors">
+            <div className="h-7 sm:h-8 px-2 rounded-lg bg-white/[0.04] border border-white/[0.08] flex items-center justify-center shrink-0">
               <Image
                 src="/ecosystem/sarvam-ai.png"
                 alt="Sarvam AI"
-                width={640}
-                height={480}
-                className="max-h-7 w-auto object-contain"
+                width={202}
+                height={32}
+                className="h-3.5 sm:h-4 w-auto object-contain brightness-100"
               />
             </div>
-            <span className="text-[10px] font-mono text-slate-400">Language AI</span>
+            <div className="min-w-0">
+              <span className="text-xs font-bold text-white block truncate">Sarvam AI</span>
+              <span className="text-[10px] font-mono text-indigo-400 block truncate">Language AI</span>
+            </div>
           </div>
         </div>
 
@@ -95,29 +99,30 @@ export function CompactTechnologyTrust({
       <div className="flex items-center gap-3 shrink-0">
         {/* Cartesia Logo Capsule */}
         <div
-          className="h-8 px-3 py-1 bg-white rounded-lg flex items-center justify-center shadow-sm border border-slate-200/90"
+          className="h-8 px-3 py-1 rounded-xl bg-white/[0.03] border border-white/[0.08] flex items-center gap-2 hover:border-emerald-500/30 transition-colors"
           title="Cartesia — Voice AI Infrastructure"
         >
           <Image
             src="/ecosystem/cartesia.png"
             alt="Cartesia"
-            width={1024}
-            height={537}
-            className="max-h-5 w-auto object-contain"
+            width={200}
+            height={200}
+            className="w-4 h-4 rounded-md border border-emerald-400/30 object-cover"
           />
+          <span className="text-xs font-semibold text-slate-200">Cartesia</span>
         </div>
 
         {/* Sarvam AI Logo Capsule */}
         <div
-          className="h-8 px-3 py-1 bg-white rounded-lg flex items-center justify-center shadow-sm border border-slate-200/90"
+          className="h-8 px-3 py-1 rounded-xl bg-white/[0.03] border border-white/[0.08] flex items-center justify-center hover:border-indigo-500/30 transition-colors"
           title="Sarvam AI — AI and Language Technologies"
         >
           <Image
             src="/ecosystem/sarvam-ai.png"
             alt="Sarvam AI"
-            width={640}
-            height={480}
-            className="max-h-6 w-auto object-contain"
+            width={202}
+            height={32}
+            className="h-3.5 w-auto object-contain brightness-100"
           />
         </div>
       </div>
