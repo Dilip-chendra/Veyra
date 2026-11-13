@@ -33,6 +33,7 @@ import { InterviewPaywallModal } from "@/components/billing/InterviewPaywallModa
 import { WidgetErrorBoundary } from "@/components/ui/ErrorRecovery";
 import { DashboardWidgetsSkeleton } from "@/components/ui/loading";
 import { FoundersLaunchOfferBanner } from "@/components/promotions/FoundersLaunchOfferBanner";
+import { CompactTechnologyTrust } from "@/components/trust/CompactTechnologyTrust";
 
 export default function DashboardPage() {
   const [profileData, setProfileData] = useState<any>(null);
@@ -1079,6 +1080,7 @@ export default function DashboardPage() {
               <span>Update Goals & Profile</span>
             </Link>
           </div>
+            <CompactTechnologyTrust variant="card" showStartupBadge={true} />
           </WidgetErrorBoundary>
         </div>
       </div>

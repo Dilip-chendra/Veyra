@@ -2,6 +2,7 @@ import React from "react";
 import Link from "next/link";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { Mail, Phone, MapPin } from "lucide-react";
+import { CompactTechnologyTrust } from "@/components/trust/CompactTechnologyTrust";
 
 export const Footer: React.FC = () => {
   return (
@@ -166,6 +167,11 @@ export const Footer: React.FC = () => {
               </div>
             </div>
           </div>
+        </div>
+
+        {/* Technology Ecosystem Credibility Strip */}
+        <div className="my-8">
+          <CompactTechnologyTrust showStartupBadge={true} />
         </div>
 
         <div className="pt-8 border-t border-white/5 flex flex-col sm:flex-row items-center justify-between gap-4 text-[11px] text-slate-500">

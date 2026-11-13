@@ -5,6 +5,7 @@ import { Sparkles, Shield, Cpu, Brain, CheckCircle2, ArrowRight } from "lucide-r
 import { Footer } from "@/components/layout/Footer";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { CONTACT_CONFIG } from "@/lib/config/contactConfig";
+import { CompactTechnologyTrust } from "@/components/trust/CompactTechnologyTrust";
 
 export const dynamic = "force-static";
 
@@ -129,6 +130,9 @@ export default function AboutPage() {
             </p>
           </div>
         </div>
+
+        {/* Technology Ecosystem Trust & Credibility */}
+        <CompactTechnologyTrust variant="card" showStartupBadge={true} />
 
         {/* Organization / Contact Link */}
         <div className="p-8 rounded-3xl bg-slate-900 border border-slate-800 space-y-4">

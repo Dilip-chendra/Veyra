@@ -38,6 +38,7 @@ export const metadata: Metadata = {
 };
 import { HeroExperience } from "@/components/landing/HeroExperience";
 import { SocialProofSection } from "@/components/landing/SocialProofSection";
+import { TechnologyEcosystemSection } from "@/components/landing/TechnologyEcosystemSection";
 import { CompanyLogoSlider } from "@/components/landing/CompanyLogoSlider";
 import { CinematicVideoSection } from "@/components/landing/CinematicVideoSection";
 import { KineticHeadline } from "@/components/landing/KineticHeadline";
@@ -129,7 +130,10 @@ export default async function LandingPage() {
       {/* 01b. Social Proof Trust Metrics: Members, Completed Interviews, Rating */}
       <SocialProofSection />
 
-      {/* 01c. Target Company Logo Slider: Leading Tech Benchmark Opportunities */}
+      {/* 01c. Technology Ecosystem: Powered by Leading AI Technologies (Cartesia & Sarvam AI) */}
+      <TechnologyEcosystemSection />
+
+      {/* 01d. Target Company Logo Slider: Leading Tech Benchmark Opportunities */}
       <CompanyLogoSlider />
 
       {/* 02. Authentic Cinematic Product Video Frame (Placed 2nd) */}
