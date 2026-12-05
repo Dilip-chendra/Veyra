@@ -623,6 +623,28 @@ const DDL_STATEMENTS = [
     "rolledBackByEmail" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
+
+  // AI Evaluation Audit & Founder Evaluation Quality Telemetry (Part 11)
+  `CREATE TABLE IF NOT EXISTS "AIEvaluationAuditLog" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "interviewId" TEXT NOT NULL,
+    "evaluationVersion" TEXT NOT NULL,
+    "evaluationSource" TEXT NOT NULL,
+    "evaluationStatus" TEXT NOT NULL,
+    "provider" TEXT NOT NULL,
+    "modelId" TEXT NOT NULL,
+    "overallScore" DOUBLE PRECISION,
+    "evidenceCoveragePct" INTEGER NOT NULL DEFAULT 0,
+    "scoreConfidence" TEXT NOT NULL DEFAULT 'LOW',
+    "latencyMs" INTEGER NOT NULL DEFAULT 0,
+    "validationPassed" BOOLEAN NOT NULL DEFAULT true,
+    "validationIssues" TEXT NOT NULL DEFAULT '[]',
+    "secondPassRun" BOOLEAN NOT NULL DEFAULT false,
+    "fallbackReason" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE INDEX IF NOT EXISTS "AIEvaluationAuditLog_interviewId_idx" ON "AIEvaluationAuditLog"("interviewId")`,
+  `CREATE INDEX IF NOT EXISTS "AIEvaluationAuditLog_createdAt_idx" ON "AIEvaluationAuditLog"("createdAt")`,
 ];
 
 /**

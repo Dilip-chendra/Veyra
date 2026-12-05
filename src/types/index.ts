@@ -572,6 +572,7 @@ export interface InterviewReportData {
   overallScore?: number | null;
   overallSummary: string;
   confidenceScore: number;
+  scoreConfidence?: "HIGH" | "MEDIUM" | "LOW";
   assessmentStatus?:
     | "COMPLETED_SUFFICIENT_EVIDENCE"
     | "PARTIALLY_COMPLETED_LIMITED_EVIDENCE"
@@ -579,6 +580,34 @@ export interface InterviewReportData {
     | "EVALUATION_FAILED";
   evidenceSufficiency?: any;
   rubricVersion?: string;
+  evaluationVersion?: string;
+  evaluationSource?: "AI_PRIMARY" | "AI_SECOND_PASS_VERIFIED" | "RULE_BASED_FALLBACK";
+  fallbackActivated?: boolean;
+  fallbackLabel?: string;
+  evaluationProvider?: string;
+  evaluationModel?: string;
+  evaluationTimestamp?: string;
+  assessmentCoverage?: number;
+  rubricCategory?: string;
+  questionsAskedCount?: number;
+  questionsAnsweredCount?: number;
+  technicalTasksCompleted?: number;
+  competenciesDetailed?: Array<{
+    id: string;
+    name: string;
+    status: string;
+    rating: number | null;
+    scoreOutOf100: number | null;
+    weight: number;
+    confidence: "HIGH" | "MEDIUM" | "LOW";
+    supportingQuestions: string[];
+    evidence: Array<{ questionId: string; responseId: string; quote: string }>;
+    reasoning: string;
+    knowledgeGaps: string[];
+    recommendations: string[];
+  }>;
+  strengths?: string[];
+  validationIssues?: string[];
   technicalEvidence: {
     competency: string;
     evidenceQuote: string;

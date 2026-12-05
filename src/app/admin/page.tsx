@@ -734,6 +734,81 @@ export default function AdminDashboardPage() {
                   )}
                 </div>
               )}
+
+              {/* Founder Evaluation Quality & Repeated Score Anomaly Analytics (Part 11) */}
+              {intelligence?.evaluationAnalytics && (
+                <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-5 text-xs">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-3">
+                    <div>
+                      <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                        <ShieldAlert className="w-4 h-4 text-indigo-400" />
+                        <span>Evaluation Quality, Evidence Coverage &amp; Score Integrity</span>
+                      </h3>
+                      <p className="text-[11px] text-slate-400 mt-0.5">
+                        Tracks AI-evaluated vs fallback scorecards, insufficient-evidence suppression, and repeated score anomalies.
+                      </p>
+                    </div>
+                    <span className="text-[10px] font-mono px-2.5 py-1 rounded bg-slate-950 border border-slate-700 text-indigo-300">
+                      Complete Evidence: {intelligence.evaluationAnalytics.completeEvidencePct}%
+                    </span>
+                  </div>
+
+                  {intelligence.evaluationAnalytics.repeatedScoreAlerts?.length > 0 && (
+                    <div className="p-3.5 rounded-2xl bg-amber-950/50 border border-amber-500/40 space-y-1.5 text-amber-200">
+                      <div className="font-bold flex items-center gap-1.5 text-amber-300">
+                        <AlertTriangle className="w-4 h-4 shrink-0" />
+                        <span>Repeated Score Distribution Alert</span>
+                      </div>
+                      {intelligence.evaluationAnalytics.repeatedScoreAlerts.map((al: any, i: number) => (
+                        <div key={i} className="text-[11px]">• {al.message}</div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                    <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-1">
+                      <div className="text-slate-400 text-[10px] uppercase">Total Evaluated</div>
+                      <div className="text-xl font-bold text-white font-mono">{intelligence.evaluationAnalytics.totalEvaluated}</div>
+                    </div>
+                    <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-1">
+                      <div className="text-slate-400 text-[10px] uppercase">AI / Fallback</div>
+                      <div className="text-xl font-bold text-emerald-400 font-mono">
+                        {intelligence.evaluationAnalytics.aiEvaluatedCount} / {intelligence.evaluationAnalytics.fallbackEvaluatedCount}
+                      </div>
+                    </div>
+                    <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-1">
+                      <div className="text-slate-400 text-[10px] uppercase">Insufficient Suppress</div>
+                      <div className="text-xl font-bold text-amber-300 font-mono">{intelligence.evaluationAnalytics.insufficientEvidenceCount}</div>
+                    </div>
+                    <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-1">
+                      <div className="text-slate-400 text-[10px] uppercase">Avg Coverage</div>
+                      <div className="text-xl font-bold text-indigo-300 font-mono">{intelligence.evaluationAnalytics.avgEvidenceCoveragePct}%</div>
+                    </div>
+                    <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-1">
+                      <div className="text-slate-400 text-[10px] uppercase">Validation / Model Err</div>
+                      <div className="text-xl font-bold text-rose-400 font-mono">
+                        {intelligence.evaluationAnalytics.validationFailuresCount} / {intelligence.evaluationAnalytics.modelErrorsCount}
+                      </div>
+                    </div>
+                  </div>
+
+                  {intelligence.evaluationAnalytics.scoreDistribution && (
+                    <div className="space-y-2">
+                      <div className="text-[11px] font-bold text-slate-300">Historical &amp; Current Score Distribution</div>
+                      <div className="flex flex-wrap gap-2">
+                        {Object.entries(intelligence.evaluationAnalytics.scoreDistribution).map(([scoreVal, count]: [string, any]) => (
+                          <span
+                            key={scoreVal}
+                            className="px-2.5 py-1 rounded-xl bg-slate-950 border border-slate-800 font-mono text-[11px] text-slate-200"
+                          >
+                            {scoreVal === "NOT_AVAILABLE" ? "Not Available" : `${scoreVal}/100`}: <strong className="text-indigo-300">{count}</strong>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 

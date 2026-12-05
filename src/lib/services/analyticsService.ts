@@ -151,6 +151,19 @@ export interface FounderIntelligenceSnapshot {
     independentlySupportedByCurrentDb: boolean;
     auditFlag: string;
   };
+  evaluationAnalytics: {
+    totalEvaluated: number;
+    aiEvaluatedCount: number;
+    fallbackEvaluatedCount: number;
+    insufficientEvidenceCount: number;
+    completeEvidencePct: number;
+    avgEvidenceCoveragePct: number;
+    avgLatencyMs: number | null;
+    modelErrorsCount: number;
+    validationFailuresCount: number;
+    scoreDistribution: Record<string, number>;
+    repeatedScoreAlerts: Array<{ score: string; count: number; pctOfScored: number; message: string }>;
+  };
   insights: AuthoritativeInsight[];
 }
 
@@ -187,6 +200,8 @@ export class AnalyticsService {
       cartesiaSnapshot,
       foundingSeatSummary,
       foundingGrants,
+      allReportsForAudit,
+      evalAuditLogs,
     ] = await Promise.all([
       DatabaseIntegrityService.runDryRunScan(),
       db.user.findMany({
@@ -238,6 +253,15 @@ export class AnalyticsService {
       FoundingAccessService.getRealSeatSummary(),
       db
         .$queryRawUnsafe(`SELECT * FROM "FoundingAccessGrant"`)
+        .then((r) => r as Array<Record<string, any>>)
+        .catch(() => []),
+      db.interviewReport.findMany({
+        select: { id: true, interviewId: true, problemSolvingObservations: true, communicationObservations: true },
+        orderBy: { createdAt: "desc" },
+        take: 200,
+      }),
+      db
+        .$queryRawUnsafe(`SELECT * FROM "AIEvaluationAuditLog" ORDER BY "createdAt" DESC LIMIT 200`)
         .then((r) => r as Array<Record<string, any>>)
         .catch(() => []),
     ]);
@@ -614,6 +638,86 @@ export class AnalyticsService {
           ? "Landing page marketing claims match verified DB history."
           : `DISCREPANCY FLAGGED FOR FOUNDER REVIEW: Landing page marketing banner shows 1000+ members / 800+ completed interviews (preserved per Phase 8), whereas verified DB holds ${genuineUsers.length} genuine users (${allUsers.length} raw) and ${genuineInterviewsAll.filter((i) => i.status === "COMPLETED").length} genuine completed interviews (${allInterviews.filter((i) => i.status === "COMPLETED").length} raw).`,
       },
+      evaluationAnalytics: (() => {
+        const scoreDistribution: Record<string, number> = {};
+        let aiEvaluatedCount = 0;
+        let fallbackEvaluatedCount = 0;
+        let insufficientEvidenceCount = 0;
+        let completeEvidenceCount = 0;
+        let coverageSum = 0;
+        let coverageCount = 0;
+        let latencySum = 0;
+        let latencyCount = 0;
+        let modelErrorsCount = 0;
+        let scoredTotal = 0;
+
+        for (const r of allReportsForAudit as any[]) {
+          let ps: any = {};
+          let co: any = {};
+          try { ps = JSON.parse(r.problemSolvingObservations || "{}"); } catch {}
+          try { co = JSON.parse(r.communicationObservations || "{}"); } catch {}
+
+          const s = ps?.rubricScores?.overallScore ?? null;
+          const key = s !== null && s !== undefined ? String(Math.round(Number(s))) : "NOT_AVAILABLE";
+          scoreDistribution[key] = (scoreDistribution[key] || 0) + 1;
+          if (s !== null && s !== undefined) scoredTotal++;
+
+          if (co?.evaluationSource === "AI_PRIMARY" || co?.evaluationSource === "AI_SECOND_PASS_VERIFIED") {
+            aiEvaluatedCount++;
+          } else if (co?.evaluationSource === "RULE_BASED_FALLBACK" || co?.fallbackActivated) {
+            fallbackEvaluatedCount++;
+          }
+
+          if (s === null || co?.assessmentStatus === "INCOMPLETE_INSUFFICIENT_EVIDENCE") {
+            insufficientEvidenceCount++;
+          } else {
+            completeEvidenceCount++;
+          }
+
+          const cov = ps?.assessmentCoverage ?? ps?.evidenceSufficiency?.metrics?.evidenceCoveragePercentage;
+          if (typeof cov === "number") {
+            coverageSum += cov;
+            coverageCount++;
+          }
+        }
+
+        for (const lg of evalAuditLogs as any[]) {
+          if (typeof lg.latencyMs === "number" && lg.latencyMs > 0) {
+            latencySum += lg.latencyMs;
+            latencyCount++;
+          }
+          if (lg.fallbackReason) modelErrorsCount++;
+        }
+
+        const repeatedScoreAlerts: Array<{ score: string; count: number; pctOfScored: number; message: string }> = [];
+        for (const [scoreVal, cnt] of Object.entries(scoreDistribution)) {
+          if (scoreVal === "NOT_AVAILABLE") continue;
+          const pct = scoredTotal > 0 ? Math.round((cnt / scoredTotal) * 100) : 0;
+          if (cnt >= 3 || (scoredTotal >= 5 && pct >= 25)) {
+            repeatedScoreAlerts.push({
+              score: scoreVal,
+              count: cnt,
+              pctOfScored: pct,
+              message: `Score ${scoreVal}/100 appears ${cnt} times (${pct}% of scored reports). Audit via Historical Revalidation Console if legacy fallback defaults were used.`,
+            });
+          }
+        }
+
+        const totalEvaluated = Math.max((allReportsForAudit as any[]).length, (evalAuditLogs as any[]).length);
+        return {
+          totalEvaluated,
+          aiEvaluatedCount,
+          fallbackEvaluatedCount,
+          insufficientEvidenceCount,
+          completeEvidencePct: totalEvaluated > 0 ? Math.round((completeEvidenceCount / totalEvaluated) * 100) : 0,
+          avgEvidenceCoveragePct: coverageCount > 0 ? Math.round(coverageSum / coverageCount) : 0,
+          avgLatencyMs: latencyCount > 0 ? Math.round(latencySum / latencyCount) : null,
+          modelErrorsCount,
+          validationFailuresCount: aiFailureEventsCount,
+          scoreDistribution,
+          repeatedScoreAlerts,
+        };
+      })(),
       insights,
     };
   }

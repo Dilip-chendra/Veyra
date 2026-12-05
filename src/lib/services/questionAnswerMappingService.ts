@@ -33,6 +33,7 @@ export type ResponseModality =
 export type TechnicalEvidenceClassification =
   | "SUBSTANTIVE_TECHNICAL"
   | "SPARSE_TECHNICAL"
+  | "INTRODUCTION_ONLY"
   | "NON_TECHNICAL_INTERACTION"
   | "KNOWLEDGE_GAP_ADMISSION"
   | "NO_RESPONSE";
@@ -55,10 +56,51 @@ export interface QuestionResponseMapping {
 
 export class QuestionAnswerMappingService {
   /**
-   * Evaluates candidate utterance to determine if it is a genuine technical response
-   * or a non-technical interaction intent (e.g. mode switch, skip, pause).
+   * Checks whether the prompt is an introductory / welcome icebreaker rather than a technical assessment probe.
    */
-  public static classifyUtterance(text: string): {
+  public static isIntroductionPrompt(questionText?: string): boolean {
+    if (!questionText) return false;
+    const lower = questionText.toLowerCase();
+    return /\b(introduce yourself|tell me about yourself|kick off our session|your background|walk me through your background|brief overview of your background|welcome\.)\b/i.test(
+      lower
+    );
+  }
+
+  /**
+   * Detects pure self-introduction / personal background / college intro utterances with zero technical depth.
+   */
+  public static isPureIntroductionResponse(text: string, questionText?: string): boolean {
+    const trimmed = (text || "").trim();
+    if (!trimmed) return false;
+    const lower = trimmed.toLowerCase();
+
+    const hasDeepTechnicalMechanism =
+      /\b(o\(n|o\(1|o\(log|time complexity|space complexity|database|postgres|sql|nosql|redis|cache|invalidat|kafka|queue|sharding|partition|circuit breaker|rate limit|idempoten|load balanc|microservice|algorithm|mutex|semaphore|deadlock|mutex|kubernetes|docker|latency|throughput|p99|backpressure|consistent hash|replication|failover|backpropagation|gradient|transformer|attention|rag|vector|embedding|chunking|fine-tun|quantization|unit test|exception|retry|exponential backoff)\b/i.test(
+        lower
+      );
+
+    if (hasDeepTechnicalMechanism) return false;
+
+    const introMarkers =
+      /\b(my name is|i am|i'm|hello|hi[,!.\s]|studying|pursuing|b\.?tech|m\.?tech|bachelor|master|college|university|student|graduate|fresher|currently working|years of experience|happy to be here|nice to meet)\b/i.test(
+        lower
+      );
+
+    if (this.isIntroductionPrompt(questionText) && trimmed.split(/\s+/).length < 90) {
+      return true;
+    }
+
+    return introMarkers && trimmed.split(/\s+/).length < 65;
+  }
+
+  /**
+   * Evaluates candidate utterance to determine if it is a genuine technical response
+   * or a non-technical interaction intent (e.g. mode switch, skip, pause, pure introduction).
+   */
+  public static classifyUtterance(
+    text: string,
+    questionText?: string
+  ): {
     isTechnicalEvidence: boolean;
     classification: TechnicalEvidenceClassification;
     interactionIntent?: string;
@@ -150,6 +192,15 @@ export class QuestionAnswerMappingService {
       };
     }
 
+    // 6b. Pure Self-Introduction / Background Greeting (never credit as technical competency evidence)
+    if (this.isPureIntroductionResponse(trimmed, questionText)) {
+      return {
+        isTechnicalEvidence: false,
+        classification: "INTRODUCTION_ONLY",
+        interactionIntent: "SELF_INTRODUCTION",
+      };
+    }
+
     const words = trimmed.split(/\s+/).filter(Boolean);
     if (words.length < 5) {
       return {
@@ -185,9 +236,12 @@ export class QuestionAnswerMappingService {
     const mappings: QuestionResponseMapping[] = [];
 
     for (const q of questions) {
-      const ans = q.answers && q.answers.length > 0 ? q.answers[0] : null;
-      const responseText = ans ? ans.transcriptText : "";
-      const classification = this.classifyUtterance(responseText);
+      const joinedAnswers = q.answers && q.answers.length > 0
+        ? q.answers.map((a) => a.transcriptText).filter(Boolean).join(" ").trim()
+        : "";
+      const ans = q.answers && q.answers.length > 0 ? q.answers[q.answers.length - 1] : null;
+      const responseText = joinedAnswers;
+      const classification = this.classifyUtterance(responseText, q.questionText);
       const words = responseText.split(/\s+/).filter(Boolean).length;
 
       let lifecycleState: QuestionLifecycleState = "QUESTION_PRESENTED";
@@ -210,7 +264,10 @@ export class QuestionAnswerMappingService {
         responseId: ans?.id,
         modality: "VERBAL_SPEECH",
         lifecycleState,
-        isTechnicalEvidence: classification.isTechnicalEvidence && classification.classification !== "KNOWLEDGE_GAP_ADMISSION",
+        isTechnicalEvidence:
+          classification.isTechnicalEvidence &&
+          classification.classification !== "KNOWLEDGE_GAP_ADMISSION" &&
+          classification.classification !== "INTRODUCTION_ONLY",
         classification: classification.classification,
         interactionIntent: classification.interactionIntent,
         wordCount: words,

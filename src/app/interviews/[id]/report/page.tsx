@@ -141,24 +141,28 @@ export default function InterviewReportPage() {
     doc.setFont("helvetica", "normal");
     doc.setFontSize(10);
     doc.text(`Date: ${new Date().toLocaleDateString()} | Duration: ${interview.durationMinutes} minutes`, 14, 28);
-    doc.text(`Evaluation Methodology: Multi-dimensional transcript evidence extraction (v3.0)`, 14, 34);
+    doc.text(`Evaluation Engine: ${report.evaluationProvider || "Veyrai Evaluator"} (${report.evaluationModel || report.rubricVersion || "v4.0"})`, 14, 33);
+    if (report.fallbackActivated) {
+      doc.text(`Fallback Notice: ${report.fallbackLabel || "Rule-Based Evaluation — AI Evaluation Unavailable"}`, 14, 38);
+    }
 
     const rubricScores = report.rubricScores;
-    const scoreText = rubricScores?.overallScore !== null && rubricScores?.overallScore !== undefined
-      ? `Composite Rubric Score: ${rubricScores.overallScore}/100`
-      : `Composite Rubric Score: Not Available (Insufficient Evidence)`;
+    const finalDisplayScore = report.overallScore ?? rubricScores?.overallScore ?? null;
+    const scoreText = finalDisplayScore !== null && finalDisplayScore !== undefined
+      ? `Composite Rubric Score: ${finalDisplayScore}/100 (Coverage: ${report.assessmentCoverage ?? 0}% | Confidence: ${report.scoreConfidence || "MEDIUM"})`
+      : `Composite Rubric Score: NOT AVAILABLE (Insufficient Technical Evidence)`;
     doc.setFont("helvetica", "bold");
-    doc.text(scoreText, 14, 40);
+    doc.text(scoreText, 14, 44);
 
     doc.setFont("helvetica", "bold");
     doc.setFontSize(12);
-    doc.text("Executive Summary:", 14, 48);
+    doc.text("Executive Summary:", 14, 52);
     doc.setFont("helvetica", "normal");
     doc.setFontSize(9);
     const splitSummary = doc.splitTextToSize(report.overallSummary, 180);
-    doc.text(splitSummary, 14, 54);
+    doc.text(splitSummary, 14, 58);
 
-    let y = 78;
+    let y = 82;
     doc.setFont("helvetica", "bold");
     doc.setFontSize(12);
     doc.text("Technical Evidence Demonstrations (Verbatim Quotes):", 14, y);
@@ -245,6 +249,23 @@ export default function InterviewReportPage() {
   const rubricScores = report.rubricScores || prob.rubricScores || null;
   const evidenceSufficiency = report.evidenceSufficiency || comm.evidenceSufficiency || prob.evidenceSufficiency || null;
   const assessmentStatus = report.assessmentStatus || comm.assessmentStatus || null;
+  const competenciesDetailed = report.competenciesDetailed || prob.competenciesDetailed || null;
+  const strengthsList: string[] = report.strengths || prob.strengths || [];
+  const evalProvider = report.evaluationProvider || comm.evaluationProvider || "Veyrai Evidence Evaluator";
+  const evalModel = report.evaluationModel || comm.evaluationModel || comm.rubricVersion || "v4.0";
+  const evalTimestamp = report.evaluationTimestamp || comm.evaluationTimestamp || report.createdAt;
+  const evalCoverage =
+    report.assessmentCoverage ??
+    prob.assessmentCoverage ??
+    evidenceSufficiency?.metrics?.evidenceCoveragePercentage ??
+    0;
+  const scoreConfidence = report.scoreConfidence || prob.scoreConfidence || (report.confidenceScore >= 0.8 ? "HIGH" : report.confidenceScore >= 0.55 ? "MEDIUM" : "LOW");
+  const fallbackActivated = Boolean(report.fallbackActivated ?? comm.fallbackActivated);
+  const fallbackLabel = report.fallbackLabel || comm.fallbackLabel || "Rule-Based Evaluation — AI Evaluation Unavailable";
+  const questionsAskedCount = report.questionsAskedCount ?? prob.questionsAskedCount ?? evidenceSufficiency?.metrics?.questionsPresented ?? questions.length;
+  const questionsAnsweredCount = report.questionsAnsweredCount ?? prob.questionsAnsweredCount ?? evidenceSufficiency?.metrics?.questionsAnswered ?? 0;
+  const technicalTasksCompleted = report.technicalTasksCompleted ?? prob.technicalTasksCompleted ?? evidenceSufficiency?.metrics?.codingSubmissionsReceived ?? 0;
+  const rubricCategory = report.rubricCategory || prob.rubricCategory || interview?.interviewType || "TECHNICAL";
 
   const isInsufficientEvidence =
     evidenceSufficiency?.gateStatus === "INSUFFICIENT_EVIDENCE" ||
@@ -256,6 +277,8 @@ export default function InterviewReportPage() {
     !isInsufficientEvidence &&
     (evidenceSufficiency?.gateStatus === "LIMITED_EVIDENCE" ||
       assessmentStatus === "PARTIALLY_COMPLETED_LIMITED_EVIDENCE");
+
+  const finalScoreValue = report.overallScore ?? rubricScores?.overallScore ?? null;
 
   const rubricDimensions = rubricScores ? [
     { key: "technicalCorrectness", name: "Technical Correctness & Foundations", data: rubricScores.technicalCorrectness },
@@ -298,16 +321,25 @@ export default function InterviewReportPage() {
           <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
             <span className="text-xs font-mono px-3 py-1 rounded-xl bg-slate-950 border border-slate-800 text-slate-300 flex items-center gap-1.5">
               <Award className="w-3.5 h-3.5 text-indigo-400" />
-              <span>Composite Score:</span>
-              {rubricScores?.overallScore !== null && rubricScores?.overallScore !== undefined ? (
-                <strong className="text-emerald-400 font-bold">{rubricScores.overallScore}/100</strong>
+              <span>Overall Competency Score:</span>
+              {finalScoreValue !== null && finalScoreValue !== undefined && !isInsufficientEvidence ? (
+                <strong className="text-emerald-400 font-bold">{finalScoreValue}/100</strong>
               ) : (
-                <strong className="text-amber-400 font-bold">Not Available (Insufficient Evidence)</strong>
+                <strong className="text-amber-400 font-bold">NOT AVAILABLE (INSUFFICIENT EVIDENCE)</strong>
               )}
+            </span>
+            <span className="text-xs font-mono px-3 py-1 rounded-xl bg-slate-950 border border-slate-800 text-slate-300">
+              Evidence Coverage:{" "}
+              <strong className={evalCoverage >= 60 ? "text-emerald-300" : "text-amber-300"}>
+                {evalCoverage}%
+              </strong>
+            </span>
+            <span className="text-xs font-mono px-3 py-1 rounded-xl bg-slate-950 border border-slate-800 text-slate-300">
+              Confidence: <strong className="text-indigo-300">{scoreConfidence}</strong>
             </span>
             {evidenceSufficiency?.overallResult && (
               <span className="text-xs font-mono px-3 py-1 rounded-xl bg-slate-950 border border-slate-800 text-slate-400">
-                Outcome:{" "}
+                Status:{" "}
                 <strong className={isInsufficientEvidence ? "text-rose-400 font-bold" : "text-emerald-400 font-bold"}>
                   {evidenceSufficiency.overallResult}
                 </strong>
@@ -315,8 +347,26 @@ export default function InterviewReportPage() {
             )}
           </div>
 
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-400 pt-1">
+            <span>Questions Asked: <strong className="text-slate-200">{questionsAskedCount}</strong></span>
+            <span>Answered: <strong className="text-slate-200">{questionsAnsweredCount}</strong></span>
+            <span>Technical Tasks: <strong className="text-slate-200">{technicalTasksCompleted}</strong></span>
+            <span>Rubric: <strong className="text-slate-200">{String(rubricCategory).replace(/_/g, " ")}</strong></span>
+            <span>Engine: <strong className="text-indigo-300">{evalProvider} ({evalModel})</strong></span>
+            {evalTimestamp && (
+              <span>Evaluated: <strong className="text-slate-300">{new Date(evalTimestamp).toLocaleString()}</strong></span>
+            )}
+          </div>
+
+          {fallbackActivated && (
+            <div className="mt-2 px-3 py-2 rounded-xl bg-amber-950/60 border border-amber-600/50 text-amber-200 text-xs flex items-center gap-2 font-medium">
+              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>{fallbackLabel}</span>
+            </div>
+          )}
+
           <p className="text-xs text-slate-400 pt-1">
-            Session ID: <strong className="text-slate-200">{id}</strong> • Mode: <strong className="text-slate-200">{interview?.interviewType}</strong> • Zero Unexplained Scores Policy
+            Session ID: <strong className="text-slate-200">{id}</strong> • Mode: <strong className="text-slate-200">{interview?.interviewType}</strong> • Proctoring Integrity Independent of Competency Score
           </p>
         </div>
 
@@ -331,27 +381,122 @@ export default function InterviewReportPage() {
         </div>
       </div>
 
-      {/* Overall Assessment Summary */}
-      <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-3 shadow-xl">
+      {/* Overall Assessment Summary & Demonstrated Strengths */}
+      <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-4 shadow-xl">
         <h2 className="text-sm font-bold uppercase tracking-wider text-indigo-400">Summary Findings</h2>
         <div className="text-xs sm:text-sm text-slate-200 leading-relaxed font-normal">
           {renderInlineContent(report.overallSummary || "")}
         </div>
+        {strengthsList.length > 0 && (
+          <div className="pt-2 space-y-1.5">
+            <h3 className="text-xs font-bold text-emerald-300 uppercase tracking-wider">Verified Strengths</h3>
+            <ul className="space-y-1 text-xs text-slate-300 list-disc pl-5">
+              {strengthsList.map((st, idx) => (
+                <li key={idx}>{st}</li>
+              ))}
+            </ul>
+          </div>
+        )}
         <div className="text-[11px] text-slate-500 italic pt-2 border-t border-slate-800">
           <strong>Methodology:</strong> {report.methodology}
         </div>
         <div className="pt-2 space-y-2">
           <AIModelToolbar
             context="scorecard"
-            title="Evidence Synthesis Stack (Scores Computed Deterministically via Rubric v3.0)"
+            title="Evidence Synthesis Stack (Scores Require Verified Transcript & Code Proof)"
             includePlanned={false}
             showCaption={true}
           />
           <p className="text-[10px] text-slate-400 leading-relaxed">
-            Scores are derived strictly from recorded transcript evidence and QuestionAnswerMapping gates — external AI providers do not guarantee or arbitrarily inflate assessment outcomes.
+            Scores are derived strictly from recorded transcript quotes and sandboxed code execution under 0–5 weighted rubrics. Proctoring integrity metrics remain strictly separate from technical ratings.
           </p>
         </div>
       </div>
+
+      {/* Dynamic v4 Role-Specific Competency Breakdown (Primary when available) */}
+      {Array.isArray(competenciesDetailed) && competenciesDetailed.length > 0 && (
+        <div className="p-6 sm:p-8 rounded-3xl bg-slate-900 border border-slate-800 space-y-6 shadow-xl">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <Award className="w-5 h-5 text-indigo-400" />
+                <h2 className="text-base font-bold text-white tracking-tight">
+                  Dynamic Competency Breakdown ({String(rubricCategory).replace(/_/g, " ")})
+                </h2>
+              </div>
+              <p className="text-xs text-slate-400">
+                Each criterion shows weighted contribution (0–5 scale), verbatim transcript/code evidence, confidence, and gaps. Unassessed areas display NOT ASSESSED cleanly.
+              </p>
+            </div>
+            <span className="text-xs font-mono px-3 py-1 rounded-full bg-indigo-950 border border-indigo-700 text-indigo-300">
+              {report.rubricVersion || "v4.0-ai-evidence-grounded"}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {competenciesDetailed.map((comp: any) => {
+              const isAssessed = comp.status === "ASSESSED" && comp.rating !== null;
+              return (
+                <div
+                  key={comp.id || comp.name}
+                  className="p-4 rounded-2xl bg-slate-950 border border-slate-800/90 space-y-3 text-xs flex flex-col justify-between"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span className="font-bold text-white block">{comp.name}</span>
+                        <span className="text-[10px] font-mono text-slate-500">
+                          Weight: {comp.weight}% • Confidence: {comp.confidence || "MEDIUM"}
+                        </span>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold shrink-0 border ${
+                          isAssessed
+                            ? "bg-emerald-950/80 border-emerald-800 text-emerald-300"
+                            : comp.status === "SKIPPED" || comp.status === "NOT_DEMONSTRATED"
+                            ? "bg-rose-950/80 border-rose-800 text-rose-300"
+                            : "bg-slate-900 border-slate-800 text-slate-400"
+                        }`}
+                      >
+                        {String(comp.status || "NOT_ASSESSED").replace(/_/g, " ")}
+                      </span>
+                    </div>
+
+                    <div className="flex items-baseline gap-2">
+                      <span className="text-lg font-bold text-white">
+                        {isAssessed
+                          ? `${comp.rating}/5 (${comp.scoreOutOf100}/100)`
+                          : comp.rating === 0
+                          ? "0/5 (0/100)"
+                          : "NOT ASSESSED"}
+                      </span>
+                    </div>
+
+                    {Array.isArray(comp.supportingQuestions) && comp.supportingQuestions.length > 0 && (
+                      <div className="text-[10.5px] text-indigo-300/90">
+                        <strong>Asked:</strong> {comp.supportingQuestions[0]}
+                      </div>
+                    )}
+
+                    <p className="text-[11px] text-slate-300 leading-relaxed">{comp.reasoning}</p>
+                  </div>
+
+                  {Array.isArray(comp.evidence) && comp.evidence.length > 0 && (
+                    <div className="pt-2 border-t border-slate-900 space-y-1">
+                      <span className="text-[10px] font-mono text-emerald-400 uppercase font-semibold">
+                        Verified Verbatim Evidence:
+                      </span>
+                      <div className="text-[10.5px] text-emerald-200 font-mono italic bg-emerald-950/30 p-2 rounded-xl border border-emerald-900/40">
+                        &ldquo;{comp.evidence[0].quote}&rdquo;
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Evidence-Grounded Competency Rubric (v3.0) Grid */}
       {rubricDimensions.length > 0 && (

@@ -40,6 +40,8 @@ export async function POST(
 
     // Build history
     const history: {
+      questionId?: string;
+      responseId?: string;
       role: "interviewer" | "candidate";
       speaker: string;
       text: string;
@@ -48,6 +50,7 @@ export async function POST(
 
     for (const q of interview.questions) {
       history.push({
+        questionId: q.id,
         role: "interviewer",
         speaker: "Interviewer",
         text: q.questionText,
@@ -55,6 +58,7 @@ export async function POST(
       });
       for (const a of q.answers) {
         history.push({
+          responseId: a.id,
           role: "candidate",
           speaker: "Candidate",
           text: a.transcriptText,
@@ -107,22 +111,26 @@ export async function POST(
       }
     } catch {}
 
-    // Generate evidence-backed report with Rubric v2.1
-    const reportData = EvaluationService.generateReport(
-      interview.role,
+    // Generate AI-first evidence-backed report with strict citation verification & transparent fallback
+    const reportData = await EvaluationService.evaluateInterviewWithAI({
+      assessmentId: interview.id,
+      role: interview.role,
+      interviewType: interview.interviewType,
+      durationMinutes: interview.durationMinutes,
       history,
-      interview.claims.map(c => ({
+      claims: interview.claims.map((c) => ({
         claimText: c.claimText,
         status: c.status,
         evidenceNotes: c.evidenceNotes,
       })),
       codeArtifacts,
-      {
+      whiteboardState: parsedBlueprint?.whiteboardState || null,
+      projectContext: {
         project: interview.project,
         projectIntelligence: parsedProjectIntelligence,
         integritySummary: parsedIntegritySummary,
-      }
-    );
+      },
+    });
 
     const integrityFlags = await db.interviewEvent.findMany({
       where: {
@@ -152,12 +160,27 @@ export async function POST(
           evidenceSufficiency: reportData.evidenceSufficiency,
           assessmentStatus: reportData.assessmentStatus,
           rubricVersion: reportData.rubricVersion,
+          evaluationSource: reportData.evaluationSource,
+          evaluationProvider: reportData.evaluationProvider,
+          evaluationModel: reportData.evaluationModel,
+          evaluationTimestamp: reportData.evaluationTimestamp,
+          fallbackActivated: reportData.fallbackActivated,
+          fallbackLabel: reportData.fallbackLabel,
         }),
         problemSolvingObservations: JSON.stringify({
           ...reportData.problemSolving,
           rubricScores: reportData.rubricScores,
           evidenceSufficiency: reportData.evidenceSufficiency,
           assessmentStatus: reportData.assessmentStatus,
+          competenciesDetailed: reportData.competenciesDetailed,
+          strengths: reportData.strengths,
+          scoreConfidence: reportData.scoreConfidence,
+          assessmentCoverage: reportData.assessmentCoverage,
+          rubricCategory: reportData.rubricCategory,
+          questionsAskedCount: reportData.questionsAskedCount,
+          questionsAnsweredCount: reportData.questionsAnsweredCount,
+          technicalTasksCompleted: reportData.technicalTasksCompleted,
+          validationIssues: reportData.validationIssues,
         }),
         projectDepthObservations: JSON.stringify({
           ...reportData.projectDepth,
@@ -180,12 +203,27 @@ export async function POST(
           evidenceSufficiency: reportData.evidenceSufficiency,
           assessmentStatus: reportData.assessmentStatus,
           rubricVersion: reportData.rubricVersion,
+          evaluationSource: reportData.evaluationSource,
+          evaluationProvider: reportData.evaluationProvider,
+          evaluationModel: reportData.evaluationModel,
+          evaluationTimestamp: reportData.evaluationTimestamp,
+          fallbackActivated: reportData.fallbackActivated,
+          fallbackLabel: reportData.fallbackLabel,
         }),
         problemSolvingObservations: JSON.stringify({
           ...reportData.problemSolving,
           rubricScores: reportData.rubricScores,
           evidenceSufficiency: reportData.evidenceSufficiency,
           assessmentStatus: reportData.assessmentStatus,
+          competenciesDetailed: reportData.competenciesDetailed,
+          strengths: reportData.strengths,
+          scoreConfidence: reportData.scoreConfidence,
+          assessmentCoverage: reportData.assessmentCoverage,
+          rubricCategory: reportData.rubricCategory,
+          questionsAskedCount: reportData.questionsAskedCount,
+          questionsAnsweredCount: reportData.questionsAnsweredCount,
+          technicalTasksCompleted: reportData.technicalTasksCompleted,
+          validationIssues: reportData.validationIssues,
         }),
         projectDepthObservations: JSON.stringify({
           ...reportData.projectDepth,

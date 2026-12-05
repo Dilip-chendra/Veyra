@@ -50,6 +50,7 @@ export async function GET(
     let rubricScores = null;
     let evidenceSufficiency = null;
     let assessmentStatus = null;
+    let evalMeta: Record<string, any> = {};
 
     if (interview.report) {
       try {
@@ -61,6 +62,15 @@ export async function GET(
         const prob = JSON.parse(interview.report.problemSolvingObservations || "{}");
         if (prob.rubricScores) rubricScores = prob.rubricScores;
         if (prob.evidenceSufficiency) evidenceSufficiency = prob.evidenceSufficiency;
+        if (prob.competenciesDetailed) evalMeta.competenciesDetailed = prob.competenciesDetailed;
+        if (prob.strengths) evalMeta.strengths = prob.strengths;
+        if (prob.scoreConfidence) evalMeta.scoreConfidence = prob.scoreConfidence;
+        if (prob.assessmentCoverage !== undefined) evalMeta.assessmentCoverage = prob.assessmentCoverage;
+        if (prob.rubricCategory) evalMeta.rubricCategory = prob.rubricCategory;
+        if (prob.questionsAskedCount !== undefined) evalMeta.questionsAskedCount = prob.questionsAskedCount;
+        if (prob.questionsAnsweredCount !== undefined) evalMeta.questionsAnsweredCount = prob.questionsAnsweredCount;
+        if (prob.technicalTasksCompleted !== undefined) evalMeta.technicalTasksCompleted = prob.technicalTasksCompleted;
+        if (prob.validationIssues) evalMeta.validationIssues = prob.validationIssues;
       } catch {}
 
       try {
@@ -68,6 +78,13 @@ export async function GET(
         if (comm.integrityAudit) integrityAudit = comm.integrityAudit;
         if (comm.evidenceSufficiency && !evidenceSufficiency) evidenceSufficiency = comm.evidenceSufficiency;
         if (comm.assessmentStatus) assessmentStatus = comm.assessmentStatus;
+        if (comm.rubricVersion) evalMeta.rubricVersion = comm.rubricVersion;
+        if (comm.evaluationSource) evalMeta.evaluationSource = comm.evaluationSource;
+        if (comm.evaluationProvider) evalMeta.evaluationProvider = comm.evaluationProvider;
+        if (comm.evaluationModel) evalMeta.evaluationModel = comm.evaluationModel;
+        if (comm.evaluationTimestamp) evalMeta.evaluationTimestamp = comm.evaluationTimestamp;
+        if (comm.fallbackActivated !== undefined) evalMeta.fallbackActivated = comm.fallbackActivated;
+        if (comm.fallbackLabel) evalMeta.fallbackLabel = comm.fallbackLabel;
       } catch {}
     }
 
@@ -87,6 +104,7 @@ export async function GET(
       report: interview.report
         ? {
             ...interview.report,
+            ...evalMeta,
             projectEvaluation,
             integrityAudit,
             rubricScores,

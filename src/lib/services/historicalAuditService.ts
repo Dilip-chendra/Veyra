@@ -56,6 +56,7 @@ export class HistoricalAuditService {
 
       const isCannedSummary = (report.overallSummary || "").includes("competent competence");
       const isDefault70 = previousScore === 70;
+      const isSuspicious76 = previousScore === 76;
       let hasCannedGap = false;
       try {
         const parsedGaps = JSON.parse(report.gaps || "[]");
@@ -66,7 +67,7 @@ export class HistoricalAuditService {
         );
       } catch {}
 
-      if (!isCannedSummary && !isDefault70 && !hasCannedGap) {
+      if (!isCannedSummary && !isDefault70 && !isSuspicious76 && !hasCannedGap) {
         continue;
       }
 
@@ -137,13 +138,18 @@ export class HistoricalAuditService {
 
       summary.flaggedCount++;
 
-      // Re-evaluate with Rubric v3.0 Evidence-Grounded Engine
-      const newReportData = await EvaluationService.generateReport(
+      // Re-evaluate with upgraded v4.0 Evidence-Grounded Engine (deterministic check in audit scan so bulk scans don't time out; AI pass runs cleanly via single-report reval)
+      const newReportData = EvaluationService.generateReport(
         interview.role,
         history,
         interview.claims || [],
         codeSubmissions,
-        interview.blueprint ? JSON.parse(interview.blueprint) : undefined
+        interview.blueprint ? JSON.parse(interview.blueprint) : undefined,
+        {
+          interviewType: interview.interviewType,
+          durationMinutes: interview.durationMinutes,
+          isFallback: false,
+        }
       );
 
       let remediated = false;
