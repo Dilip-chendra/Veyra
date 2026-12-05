@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, useCallback } from "react";
 import { AlertCircle, Mic, MicOff, Volume2, Loader2 } from "lucide-react";
 import { useCartesiaTTS } from "@/hooks/useCartesiaTTS";
 import { useCartesiaSTT } from "@/hooks/useCartesiaSTT";
+import { useCartesiaManagedAgent } from "@/hooks/useCartesiaManagedAgent";
 import { AudioIsolationService } from "@/lib/services/audioIsolationService";
 import type { MicrophoneRecordingState } from "@/types";
 
@@ -57,6 +58,11 @@ interface VoiceControllerProps {
   onTriggerReplayRef?: React.MutableRefObject<(() => void) | null>;
   minimal?: boolean;
   onAudioLifecycleChange?: (state: AudioLifecycleState) => void;
+  elapsedSecondsProvider?: () => number;
+  onManagedAgentTranscript?: (candidateText: string) => void;
+  onManagedAgentResponse?: (interviewerText: string) => void;
+  onManagedAgentModeSwitch?: (mode: "avatar" | "coding" | "whiteboard" | "screen") => void;
+  onTransportModeChange?: (mode: "probing" | "managed_agent" | "standalone") => void;
 }
 
 export function playWebAudioChime() {
@@ -110,14 +116,34 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
   onTriggerReplayRef,
   minimal = false,
   onAudioLifecycleChange,
+  elapsedSecondsProvider,
+  onManagedAgentTranscript,
+  onManagedAgentResponse,
+  onManagedAgentModeSwitch,
+  onTransportModeChange,
 }) => {
   const [micError, setMicError] = useState<string | null>(null);
   const [ttsError, setTtsError] = useState<string | null>(null);
   const [audioLifecycle, setAudioLifecycle] = useState<AudioLifecycleState>("IDLE");
+  const [transportMode, setTransportMode] = useState<"probing" | "managed_agent" | "standalone">(
+    interviewId ? "probing" : "standalone"
+  );
+  const transportModeRef = useRef<"probing" | "managed_agent" | "standalone">(
+    interviewId ? "probing" : "standalone"
+  );
   const lastSpokenTextRef = useRef<string | null>(null);
   const lastPlayedTurnIdRef = useRef<string | null>(null);
   const isAiSpeakingRef = useRef(isAiSpeaking);
   const isWelcomePlayingRef = useRef(isWelcomePlaying);
+
+  const updateTransportMode = useCallback(
+    (next: "probing" | "managed_agent" | "standalone") => {
+      transportModeRef.current = next;
+      setTransportMode(next);
+      onTransportModeChange?.(next);
+    },
+    [onTransportModeChange]
+  );
 
   useEffect(() => {
     onAudioLifecycleChange?.(audioLifecycle);
@@ -155,15 +181,6 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
       setTtsError(null);
     }
   }, [ttsHookError]);
-
-  // Expose TTS stop for cleanup (interview end, interruption)
-  // Expose via window so LiveRoom can call it directly on session end
-  useEffect(() => {
-    (window as unknown as { __veyraStopTTS?: () => void }).__veyraStopTTS = stopTTS;
-    return () => {
-      delete (window as unknown as { __veyraStopTTS?: () => void }).__veyraStopTTS;
-    };
-  }, [stopTTS]);
 
   // Fresh refs for all parent callbacks to prevent stale closures
   const onCandidateSpeechStartRef = useRef(onCandidateSpeechStart);
@@ -304,43 +321,154 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
     else setMicError(null);
   }, [sttError]);
 
+  const onManagedAgentTranscriptRef = useRef(onManagedAgentTranscript);
+  const onManagedAgentResponseRef = useRef(onManagedAgentResponse);
+  const onManagedAgentModeSwitchRef = useRef(onManagedAgentModeSwitch);
+  useEffect(() => { onManagedAgentTranscriptRef.current = onManagedAgentTranscript; }, [onManagedAgentTranscript]);
+  useEffect(() => { onManagedAgentResponseRef.current = onManagedAgentResponse; }, [onManagedAgentResponse]);
+  useEffect(() => { onManagedAgentModeSwitchRef.current = onManagedAgentModeSwitch; }, [onManagedAgentModeSwitch]);
+
+  // ── Cartesia Managed Agent Full-Duplex Client ────────────────────────
+  const {
+    connect: connectManagedAgent,
+    disconnect: disconnectManagedAgent,
+    stopPlayback: stopManagedPlayback,
+  } = useCartesiaManagedAgent({
+    interviewId,
+    gender: interviewerGender,
+    isMicActive,
+    elapsedSecondsProvider,
+    onCandidateSpeechStart: () => {
+      if (!isMicActiveRef.current) return;
+      onCandidateSpeechStartRef.current?.();
+    },
+    onCandidateTranscript: (text) => {
+      onManagedAgentTranscriptRef.current?.(text);
+    },
+    onAgentTurnComplete: (spokenText) => {
+      lastSpokenTextRef.current = spokenText;
+      onManagedAgentResponseRef.current?.(spokenText);
+    },
+    onAgentSpeechStart: () => {
+      setAudioLifecycle("AUDIO_PLAYING");
+      onAiSpeechStart?.();
+    },
+    onAgentSpeechEnd: () => {
+      lastAiSpeechEndTimeRef.current = Date.now();
+      setAudioLifecycle("AUDIO_COMPLETED");
+      onAiSpeechEnd?.();
+    },
+    onModeSwitchRequested: (mode) => {
+      onManagedAgentModeSwitchRef.current?.(mode);
+    },
+    onRecordingStateChange: (state) => {
+      onRecordingStateChangeRef.current?.(state);
+    },
+    onAudioEnergyChange: (energy) => {
+      onAudioEnergyChangeRef.current?.(energy);
+    },
+    onFallbackRequired: () => {
+      if (transportModeRef.current !== "standalone") {
+        updateTransportMode("standalone");
+      }
+    },
+  });
+
+  // Expose TTS stop for cleanup (interview end, interruption)
+  // Expose via window so LiveRoom can call it directly on session end
+  useEffect(() => {
+    (window as unknown as { __veyraStopTTS?: () => void }).__veyraStopTTS = () => {
+      stopTTS();
+      stopManagedPlayback();
+    };
+    return () => {
+      delete (window as unknown as { __veyraStopTTS?: () => void }).__veyraStopTTS;
+    };
+  }, [stopTTS, stopManagedPlayback]);
+
   // Expose STT disconnect and resumeAudio for cleanup and user gestures
   useEffect(() => {
     const w = window as unknown as {
       __veyraDisconnectSTT?: () => void;
       __veyraResumeAudio?: () => Promise<void>;
     };
-    w.__veyraDisconnectSTT = disconnectSTT;
+    w.__veyraDisconnectSTT = () => {
+      disconnectSTT();
+      disconnectManagedAgent();
+    };
     w.__veyraResumeAudio = resumeAudio;
     return () => {
       delete w.__veyraDisconnectSTT;
       delete w.__veyraResumeAudio;
     };
-  }, [disconnectSTT, resumeAudio]);
+  }, [disconnectSTT, disconnectManagedAgent, resumeAudio]);
 
-  // ── Strict STT Connection: Only connect when assessment is ACTIVE ────
+  // ── Mutually-Exclusive Voice Transport Lifecycle ─────────────────────
+  // Never runs Managed Agent and standalone Ink+Sonic STT/TTS simultaneously.
   useEffect(() => {
-    if (isAssessmentActive) {
-      connectSTT();
-    } else {
+    let cancelled = false;
+
+    if (!isAssessmentActive) {
       disconnectSTT();
       stopTTS();
+      disconnectManagedAgent();
+      return () => {
+        cancelled = true;
+      };
     }
-    return () => {
+
+    if (interviewId && transportMode === "probing") {
+      connectManagedAgent().then((connected) => {
+        if (cancelled) {
+          disconnectManagedAgent();
+          return;
+        }
+        if (connected) {
+          disconnectSTT();
+          stopTTS();
+          updateTransportMode("managed_agent");
+        } else {
+          updateTransportMode("standalone");
+        }
+      });
+    } else if (transportMode === "managed_agent") {
+      // Strict Audio Isolation: keep standalone Ink STT & Sonic TTS inactive
       disconnectSTT();
       stopTTS();
+    } else if (transportMode === "standalone") {
+      disconnectManagedAgent();
+      connectSTT();
+    }
+
+    return () => {
+      cancelled = true;
+      disconnectSTT();
+      stopTTS();
+      disconnectManagedAgent();
     };
-  }, [isAssessmentActive, connectSTT, disconnectSTT, stopTTS]);
+  }, [
+    isAssessmentActive,
+    interviewId,
+    transportMode,
+    connectManagedAgent,
+    disconnectManagedAgent,
+    connectSTT,
+    disconnectSTT,
+    stopTTS,
+    updateTransportMode,
+  ]);
 
-  // ── Expose AudioAnalyser for avatar visual waveform ───────────────────
-  // (Cartesia plays through AudioContext — we can tap the destination for analysis)
-  // For now, analyser is not critical for the photo-based avatar, so we skip it
-
-  // ── Strict Speech Playback: Only when assessment is ACTIVE ───────────
+  // ── Strict Speech Playback (Standalone Sonic Mode Only) ─────────────
   useEffect(() => {
     if (!isAssessmentActive) {
       stopTTS();
       setAudioLifecycle("IDLE");
+      return;
+    }
+
+    // In managed_agent mode, Cartesia Managed Agent WebSocket directly streams voice
+    // and speaks the authoritative InterviewBrain prompt; never double-synthesize via /tts!
+    if (transportMode !== "standalone") {
       return;
     }
 
@@ -359,7 +487,7 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
       setAudioLifecycle("AUDIO_GENERATING");
       speak(speechTextToPlay, interviewerGender);
     }
-  }, [isAssessmentActive, speechEvent, speechTextToPlay, speak, interviewerGender, stopTTS]);
+  }, [isAssessmentActive, transportMode, speechEvent, speechTextToPlay, speak, interviewerGender, stopTTS]);
 
   // ── Expose Replay function ────────────────────────────────────────────
   useEffect(() => {

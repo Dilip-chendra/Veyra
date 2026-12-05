@@ -51,7 +51,7 @@ export default function PrivacyPage() {
               <span>2. Transparent Media Permissions</span>
             </h2>
             <p>
-              When you enter an interview room, your microphone and camera streams are processed locally in your browser for Voice Activity Detection (VAD) and candidate preview. No video stream is secretly recorded or sold to third parties. If you choose to share your screen, visual frames are inspected exclusively for coding or architecture context during the interview.
+              When you enter an interview room, your camera stream is processed locally in your browser for Voice Activity Detection (VAD), gaze supervision, and candidate preview without silent video recording. Real-time spoken audio is streamed to Veyrai&apos;s voice infrastructure provider (Cartesia) for neural speech synthesis and streaming speech recognition. When Managed Agent voice sessions are enabled, any temporary call-log audio or transcript stored by Cartesia is automatically redacted (<code className="text-emerald-300 font-mono">DELETE /agents/calls/&#123;call_id&#125;</code>) upon interview completion after Veyrai persists your authoritative transcript and evaluation record. If you choose to share your screen, visual frames are inspected exclusively for coding or architecture context during the interview.
             </p>
           </section>
 

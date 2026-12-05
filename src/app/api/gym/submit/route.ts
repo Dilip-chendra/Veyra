@@ -1,7 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { getSessionFromRequest } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { AIProviderRouter } from "@/lib/services/aiProviderRouter";
+import { AIOrchestrator } from "@/lib/ai/aiOrchestrator";
+
+const GymEvalSchema = z.object({
+  score: z.number().min(0).max(100),
+  rubricBreakdown: z.object({
+    technicalDepth: z.string().min(5),
+    architecturalRigor: z.string().min(5),
+    communicationPrecision: z.string().min(5),
+  }),
+  strengths: z.array(z.string().min(3)).min(1).max(4),
+  weaknesses: z.array(z.string().min(3)).min(1).max(4),
+  revisedAnswer: z.string().min(20),
+});
 
 export async function POST(req: NextRequest) {
   const session = await getSessionFromRequest(req);
@@ -37,62 +50,33 @@ export async function POST(req: NextRequest) {
       criteriaList = JSON.parse(drill.idealCriteria || "[]");
     } catch {}
 
-    const evalSystemPrompt = `You are a Principal Engineering Bar Raiser evaluating a candidate's answer to a technical interview micro-drill.
-DRILL TITLE: "${drill.title}"
-DRILL PROMPT: "${drill.prompt}"
-EVALUATION CRITERIA:
-${criteriaList.map((c, i) => `${i + 1}. ${c}`).join("\n")}
-
-CANDIDATE RESPONSE:
-"${responseText.trim()}"
-
-TASK:
-1. Score the answer from 0 to 100 based on technical correctness, depth, cause-and-effect reasoning, and operational metrics.
-2. Provide a 1-sentence breakdown for: Technical Depth, Architecture/Design, and Communication Precision.
-3. List 2 concrete strengths.
-4. List 2 specific weaknesses or omissions.
-5. ANSWER REPAIR: Rewrite the candidate's answer into a gold-standard, executive-level response (120-180 words) that demonstrates perfect STAR or architectural trade-off structure while preserving the candidate's intended premise.
-
-OUTPUT STRICT JSON ONLY:
-{
-  "score": number (0 to 100),
-  "rubricBreakdown": {
-    "technicalDepth": string,
-    "architecturalRigor": string,
-    "communicationPrecision": string
-  },
-  "strengths": [string, string],
-  "weaknesses": [string, string],
-  "revisedAnswer": string
-}`;
-
-    const aiRes = await AIProviderRouter.executeChat({
-      task: "DEEP_EVALUATION",
-      systemPrompt: evalSystemPrompt,
-      userPrompt: "Evaluate candidate response and generate repaired gold-standard answer.",
-      temperature: 0.2,
-      maxTokens: 800,
-      jsonMode: true,
+    const orchestrated = await AIOrchestrator.executeStructured({
+      workflow: "GYM_DRILL_EVALUATION",
+      taskType: "DEEP_EVALUATION",
+      variables: {
+        title: drill.title,
+        prompt: drill.prompt,
+        criteria: criteriaList.map((c, i) => `${i + 1}. ${c}`).join("\n"),
+      },
+      userPrompt: `CANDIDATE RESPONSE:\n"${responseText.trim()}"\n\nEvaluate strictly against the rubric criteria and provide a repaired gold-standard answer grounded in the candidate's premise.`,
+      schema: GymEvalSchema,
+      sourceContextText: responseText.trim(),
+      userId: session.userId,
+      organizationId: session.orgId ?? null,
     });
 
-    let evalData: any = {};
-    try {
-      evalData = typeof aiRes.content === "string" ? JSON.parse(aiRes.content) : aiRes.content;
-    } catch {
-      evalData = {
-        score: 75,
-        rubricBreakdown: {
-          technicalDepth: "Articulated core concept but missed quantitative boundary conditions.",
-          architecturalRigor: "Addressed happy path; needs deeper failure mode isolation.",
-          communicationPrecision: "Good structure with room for tighter technical phrasing.",
+    if (!orchestrated.success || !orchestrated.data) {
+      return NextResponse.json(
+        {
+          error: "Drill evaluation temporarily unavailable due to malformed AI output. Your answer was not scored with a fabricated value; please retry.",
+          qualityIssues: orchestrated.issues,
         },
-        strengths: ["Clear baseline problem understanding", "Direct communication style"],
-        weaknesses: ["Omitted specific latency percentiles or telemetry", "Did not specify fallback mechanisms"],
-        revisedAnswer: "In our production architecture, when master records mutate, we employ a write-through cache with probabilistic early expiration. To prevent cache stampedes under 50k req/sec, we utilize distributed mutex locks with exponential backoff and jitter, ensuring only one worker queries the database while others receive stale-while-revalidate data. This bounds p99 latency to under 4ms during high mutation volume.",
-      };
+        { status: 503 }
+      );
     }
 
-    const finalScore = Math.max(0, Math.min(100, Math.round(Number(evalData.score) || 70)));
+    const evalData = orchestrated.data;
+    const finalScore = Math.max(0, Math.min(100, Math.round(evalData.score)));
     const prevBest = drill.bestScore || 0;
     const deltaImprovement = prevBest > 0 ? finalScore - prevBest : 0;
 

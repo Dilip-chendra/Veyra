@@ -11,11 +11,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionFromRequest } from "@/lib/auth";
 import {
-  streamCartesiaTTS,
   CartesiaConfigError,
   CartesiaAuthError,
   CartesiaQuotaError,
 } from "@/lib/providers/cartesiaTTSProvider";
+import { CartesiaSpeechService } from "@/lib/providers/cartesiaSpeechService";
 
 export const runtime = "nodejs"; // Required for fetch streaming
 
@@ -69,7 +69,26 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const cartesiaResponse = await streamCartesiaTTS(text, gender);
+    const cartesiaResponse = await CartesiaSpeechService.synthesizeSpeechStream(text, gender);
+
+    // Attribute Sonic TTS credit usage (approx 1 credit/char) to Wallet A
+    if (session?.userId) {
+      import("@/lib/services/cartesiaUsageMonitor")
+        .then(({ CartesiaUsageMonitor }) =>
+          CartesiaUsageMonitor.recordUsageAttribution({
+            candidateId: session.userId,
+            organizationId: session.orgId ?? null,
+            provider: "cartesia_sonic",
+            model: "sonic-3.6",
+            feature: "tts_synthesis",
+            metric: "TTS_CHARS",
+            quantity: text.length,
+            costUsd: 0, // Drawn from 8M monthly Scale credit pool
+            metadata: { gender },
+          })
+        )
+        .catch(() => {});
+    }
 
     // Stream the SSE response body directly to the browser
     // The browser will receive raw PCM audio chunks via Server-Sent Events

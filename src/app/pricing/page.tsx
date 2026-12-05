@@ -4,6 +4,7 @@ import { Sparkles, HelpCircle, Zap } from "lucide-react";
 import { Footer } from "@/components/layout/Footer";
 import { RazorpayPricingCards } from "@/components/checkout/RazorpayPricingCards";
 import { OneTimeInterviewCards } from "@/components/checkout/OneTimeInterviewCards";
+import { FoundingAccessBanner } from "@/components/promotions/FoundingAccessBanner";
 import { JsonLd } from "@/components/seo/JsonLd";
 
 export const metadata: Metadata = {
@@ -120,6 +121,9 @@ export default function PricingPage() {
             </a>
           </div>
         </div>
+
+        {/* VEYRAI FOUNDING ACCESS — 8 MONTHS FREE */}
+        <FoundingAccessBanner />
 
         {/* TOP: Dedicated One-Time Interview Packs Section (Featured at top beside/with all plans) */}
         <div id="one-time-packs" className="scroll-mt-28">

@@ -170,8 +170,27 @@ OUTPUT STRICT JSON ONLY:
       };
     }
 
+    // 4b. Clarification Request ("I don't understand what you mean", "What do you mean by...", "Can you clarify...")
+    if (
+      /\b(i don'?t understand (what you mean|the question|that|this)|what do you mean|could you clarify|can you clarify|clarify what you|not sure what you'?re asking|explain what you mean)\b/i.test(
+        lower
+      )
+    ) {
+      return {
+        intent: "clarification",
+        meaning: "Candidate requested clarification on the interviewer's question",
+        answerCompleteness: "none",
+        confidence: 0.95,
+        entities: [],
+        shouldAdvanceInterview: false,
+        shouldAskFollowUp: false,
+        shouldRepeatQuestion: false,
+        candidateQuery: transcript,
+      };
+    }
+
     // 5. Knowledge Gap
-    if (/\b(i don'?t know|not sure|no idea|haven'?t (used|worked with|heard of|touched)|not familiar|unfamiliar with|never used|never worked with|don'?t have experience|cannot explain|don'?t understand|don'?t really know|no experience)\b/i.test(lower)) {
+    if (/\b(i don'?t know|not sure|no idea|haven'?t (used|worked with|heard of|touched)|not familiar|unfamiliar with|never used|never worked with|don'?t have experience|cannot explain|don'?t really know|no experience)\b/i.test(lower)) {
       return {
         intent: "knowledge_gap",
         meaning: "Candidate transparently acknowledged not knowing or not having experience with the queried topic",

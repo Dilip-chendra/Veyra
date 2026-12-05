@@ -548,6 +548,81 @@ const DDL_STATEMENTS = [
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
+
+  // VEYRAI FOUNDING ACCESS — 8 MONTHS FREE Configuration & Grants
+  `CREATE TABLE IF NOT EXISTS "FoundingAccessConfig" (
+    "id" TEXT NOT NULL PRIMARY KEY DEFAULT 'FOUNDING_ACCESS_8M',
+    "offerName" TEXT NOT NULL DEFAULT 'VEYRAI FOUNDING ACCESS — 8 MONTHS FREE',
+    "status" TEXT NOT NULL DEFAULT 'ACTIVE',
+    "freeMonthsDuration" INTEGER NOT NULL DEFAULT 8,
+    "maxFoundingAccounts" INTEGER NOT NULL DEFAULT 500,
+    "eligibleAccountTypes" TEXT NOT NULL DEFAULT 'CANDIDATE,EMPLOYER',
+    "candidateFairUseMonthlyCap" INTEGER NOT NULL DEFAULT 12,
+    "employerPilotCap" INTEGER NOT NULL DEFAULT 25,
+    "requireEmailVerification" BOOLEAN NOT NULL DEFAULT true,
+    "oneGrantPerDevice" BOOLEAN NOT NULL DEFAULT true,
+    "notifyBeforeExpiryDays" INTEGER NOT NULL DEFAULT 14,
+    "offerStartsAt" TIMESTAMP(3),
+    "offerClosesAt" TIMESTAMP(3),
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS "FoundingAccessGrant" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "userId" TEXT NOT NULL UNIQUE,
+    "accountType" TEXT NOT NULL DEFAULT 'CANDIDATE',
+    "status" TEXT NOT NULL DEFAULT 'ACTIVE',
+    "activatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "expiresAt" TIMESTAMP(3) NOT NULL,
+    "autoRenew" BOOLEAN NOT NULL DEFAULT false,
+    "paymentCardRequired" BOOLEAN NOT NULL DEFAULT false,
+    "explicitRenewalConsent" BOOLEAN NOT NULL DEFAULT false,
+    "monthlyFairUseCap" INTEGER NOT NULL DEFAULT 12,
+    "totalInterviewsUsed" INTEGER NOT NULL DEFAULT 0,
+    "expiryNotificationSentAt" TIMESTAMP(3),
+    "upgradedPlan" TEXT,
+    "upgradedAt" TIMESTAMP(3),
+    "deviceInstallationId" TEXT,
+    "subscriptionId" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "FoundingAccessGrant_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE
+  )`,
+  `CREATE INDEX IF NOT EXISTS "FoundingAccessGrant_status_idx" ON "FoundingAccessGrant"("status")`,
+  `CREATE INDEX IF NOT EXISTS "FoundingAccessGrant_expiresAt_idx" ON "FoundingAccessGrant"("expiresAt")`,
+
+  // Database Integrity & Test Account Quarantine Registry
+  `CREATE TABLE IF NOT EXISTS "AccountClassificationRecord" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "userId" TEXT NOT NULL UNIQUE,
+    "classification" TEXT NOT NULL DEFAULT 'NEEDS_MANUAL_REVIEW',
+    "confidenceScore" DOUBLE PRECISION NOT NULL DEFAULT 0.5,
+    "reasons" TEXT NOT NULL DEFAULT '[]',
+    "excludedFromAnalytics" BOOLEAN NOT NULL DEFAULT false,
+    "quarantined" BOOLEAN NOT NULL DEFAULT false,
+    "reviewedByAdminEmail" TEXT,
+    "reviewedAt" TIMESTAMP(3),
+    "cleanupBatchId" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "AccountClassificationRecord_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE
+  )`,
+  `CREATE INDEX IF NOT EXISTS "AccountClassificationRecord_classification_idx" ON "AccountClassificationRecord"("classification")`,
+  `CREATE INDEX IF NOT EXISTS "AccountClassificationRecord_excluded_idx" ON "AccountClassificationRecord"("excludedFromAnalytics")`,
+
+  // Auditable Recoverable Cleanup & Rollback Batches
+  `CREATE TABLE IF NOT EXISTS "DatabaseCleanupBatch" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "initiatedByEmail" TEXT NOT NULL,
+    "actionType" TEXT NOT NULL,
+    "status" TEXT NOT NULL DEFAULT 'APPLIED',
+    "affectedUserIds" TEXT NOT NULL DEFAULT '[]',
+    "backupSnapshot" TEXT NOT NULL DEFAULT '{}',
+    "notes" TEXT NOT NULL DEFAULT '',
+    "rolledBackAt" TIMESTAMP(3),
+    "rolledBackByEmail" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
 ];
 
 /**
@@ -557,39 +632,51 @@ const DDL_STATEMENTS = [
  */
 export async function ensureDatabaseSchema(): Promise<void> {
   if (
-    globalForPrisma.hasEnsuredSchema ||
     process.env.SKIP_DB_ENSURE_SCHEMA === "true" ||
     process.env.NEXT_PHASE === "phase-production-build" ||
     process.env.npm_lifecycle_event === "build"
   ) return;
-  globalForPrisma.hasEnsuredSchema = true;
 
-  try {
-    await db.$connect();
-    for (const statement of DDL_STATEMENTS) {
-      try {
-        await db.$executeRawUnsafe(statement);
-      } catch (stmtErr: any) {
-        if (!stmtErr?.message?.includes("already exists")) {
-          // Benign notice
+  const g = globalForPrisma as typeof globalForPrisma & {
+    ensureSchemaPromise?: Promise<void>;
+  };
+
+  if (g.hasEnsuredSchema) return;
+  if (g.ensureSchemaPromise) return g.ensureSchemaPromise;
+
+  g.ensureSchemaPromise = (async () => {
+    try {
+      await db.$connect();
+      for (const statement of DDL_STATEMENTS) {
+        try {
+          await db.$executeRawUnsafe(statement);
+        } catch (stmtErr: any) {
+          if (!stmtErr?.message?.includes("already exists")) {
+            // Benign notice
+          }
         }
       }
+
+      // Guarantee founder privileges for dilip.madagari@gmail.com
+      await db.user.updateMany({
+        where: { email: "dilip.madagari@gmail.com" },
+        data: { role: "ADMIN", trustState: "EMAIL_VERIFIED" },
+      }).catch(() => {});
+
+      // Guarantee co-founder privileges for sudhavalli.ommurali@gmail.com
+      await db.user.updateMany({
+        where: { email: "sudhavalli.ommurali@gmail.com" },
+        data: { role: "COFOUNDER", trustState: "EMAIL_VERIFIED" },
+      }).catch(() => {});
+
+      g.hasEnsuredSchema = true;
+    } catch (err: any) {
+      g.ensureSchemaPromise = undefined;
+      console.warn("[DB Schema Sync]:", err?.message);
     }
+  })();
 
-    // Guarantee founder privileges for dilip.madagari@gmail.com
-    await db.user.updateMany({
-      where: { email: "dilip.madagari@gmail.com" },
-      data: { role: "ADMIN", trustState: "EMAIL_VERIFIED" },
-    }).catch(() => {});
-
-    // Guarantee co-founder privileges for sudhavalli.ommurali@gmail.com
-    await db.user.updateMany({
-      where: { email: "sudhavalli.ommurali@gmail.com" },
-      data: { role: "COFOUNDER", trustState: "EMAIL_VERIFIED" },
-    }).catch(() => {});
-  } catch (err: any) {
-    console.warn("[DB Schema Sync]:", err?.message);
-  }
+  return g.ensureSchemaPromise;
 }
 
 // Automatically ensure database schema extensions unless explicitly opted out

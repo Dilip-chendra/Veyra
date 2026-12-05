@@ -145,7 +145,7 @@ export class InterviewStrategyEngine {
           action: "SCAFFOLD_OR_PIVOT",
           directive: "Validate candidate's honesty warmly ('Appreciate your transparency.'). Adapt difficulty dynamically: provide a gentle high-level conceptual hint or simplify the question for an entry/mid-level perspective. If candidate already struggled or cannot proceed, pivot cleanly to an alternate technical domain (such as basic data modeling, APIs, or project architecture). NEVER repeat the same question.",
           targetFocus: "adaptive_scaffold_or_pivot",
-          shouldAdvanceStage: true,
+          shouldAdvanceStage: false,
           behaviorMode: "ENCOURAGING",
         };
 

@@ -724,6 +724,85 @@ export class EntitlementService {
     }
 
     // -------------------------------------------------------------
+    // PRIORITY 1.2: VEYRAI FOUNDING ACCESS — 8 MONTHS FREE
+    // Strictly honors individual activation expiry + published monthly fair-use cap.
+    // Never auto-renews or charges users silently.
+    // -------------------------------------------------------------
+    try {
+      const { FoundingAccessService } = await import("./foundingAccessService.ts");
+      const foundingStatus = await FoundingAccessService.getUserFoundingStatus(userId);
+      if (foundingStatus.isActive && foundingStatus.grant) {
+        if (!foundingStatus.fairUseCapReached) {
+          return {
+            statusCode: "ACTIVE_SUBSCRIPTION",
+            canStartInterview: true,
+            accessType: "SUBSCRIPTION",
+            freeRemaining,
+            paidRemaining,
+            subscriptionRemaining: foundingStatus.remainingThis30DayCycle,
+            totalRemaining: foundingStatus.remainingThis30DayCycle + paidRemaining,
+            freeConsumed,
+            paidConsumed,
+            subscriptionConsumed: foundingStatus.usedThis30DayCycle,
+            headline: "VEYRAI FOUNDING ACCESS — 8 MONTHS FREE",
+            subtext: `${foundingStatus.remainingThis30DayCycle} of ${foundingStatus.grant.monthlyFairUseCap} fair-use interviews remaining this 30-day cycle • Expires ${foundingStatus.grant.expiresAt.toLocaleDateString()} • No card required & zero auto-renewal.`,
+            ctaLabel: `Start Founding Access Interview (${foundingStatus.remainingThis30DayCycle} Left This Cycle)`,
+            ctaAction: "START_SUBSCRIPTION",
+            isDeviceLimit: false,
+            deviceTrialAlreadyUsed: false,
+            activeSubscription: {
+              plan: "FOUNDING_ACCESS_8M",
+              interval: "8_months_free",
+              status: "ACTIVE",
+              interviewsIncluded: foundingStatus.grant.monthlyFairUseCap,
+              interviewsUsed: foundingStatus.usedThis30DayCycle,
+              interviewsRemaining: foundingStatus.remainingThis30DayCycle,
+              currentPeriodEnd: foundingStatus.grant.expiresAt.toISOString(),
+              cancelAtPeriodEnd: true,
+            },
+            activeInterviewId: activeInterview?.id || null,
+            pricePaise: PRICE_PER_INTERVIEW_PAISE,
+            priceInr: PRICE_PER_INTERVIEW_INR,
+            currency: PAYMENT_CURRENCY,
+          };
+        } else if (paidRemaining <= 0) {
+          return {
+            statusCode: "FREE_TRIAL_EXHAUSTED",
+            canStartInterview: false,
+            accessType: "NONE",
+            freeRemaining: 0,
+            paidRemaining: 0,
+            subscriptionRemaining: 0,
+            totalRemaining: 0,
+            freeConsumed,
+            paidConsumed,
+            subscriptionConsumed: foundingStatus.usedThis30DayCycle,
+            headline: "Monthly Fair-Use Cap Reached (VEYRAI FOUNDING ACCESS)",
+            subtext: `You have completed ${foundingStatus.usedThis30DayCycle} of ${foundingStatus.grant.monthlyFairUseCap} interviews in this 30-day Founding Access cycle. To protect you from surprise charges, access pauses cleanly until the next cycle or optional credit pack purchase.`,
+            ctaLabel: "Fair-Use Cap Reached",
+            ctaAction: "UNLOCK_INTERVIEW",
+            isDeviceLimit: false,
+            deviceTrialAlreadyUsed: false,
+            activeSubscription: {
+              plan: "FOUNDING_ACCESS_8M",
+              interval: "8_months_free",
+              status: "CAP_REACHED",
+              interviewsIncluded: foundingStatus.grant.monthlyFairUseCap,
+              interviewsUsed: foundingStatus.usedThis30DayCycle,
+              interviewsRemaining: 0,
+              currentPeriodEnd: foundingStatus.grant.expiresAt.toISOString(),
+              cancelAtPeriodEnd: true,
+            },
+            activeInterviewId: activeInterview?.id || null,
+            pricePaise: PRICE_PER_INTERVIEW_PAISE,
+            priceInr: PRICE_PER_INTERVIEW_INR,
+            currency: PAYMENT_CURRENCY,
+          };
+        }
+      }
+    } catch {}
+
+    // -------------------------------------------------------------
     // PRIORITY 1.8: Limited Lifetime Demo Account Allowance
     // Invariant: Non-expiring, finite (3 credits), decreases strictly with use
     // -------------------------------------------------------------
@@ -1057,6 +1136,28 @@ export class EntitlementService {
     if (preCheckUser?.trustState === "RESTRICTED" || preCheckUser?.trustState === "SUSPENDED") {
       throw new PaymentRequiredError("Account is currently restricted.");
     }
+
+    // Check if user has an active VEYRAI FOUNDING ACCESS — 8 MONTHS FREE grant under fair-use cap
+    try {
+      const { FoundingAccessService } = await import("./foundingAccessService.ts");
+      const foundingStatus = await FoundingAccessService.getUserFoundingStatus(userId);
+      if (foundingStatus.isActive && foundingStatus.grant && !foundingStatus.fairUseCapReached) {
+        await db.$executeRawUnsafe(
+          `UPDATE "FoundingAccessGrant" SET "totalInterviewsUsed" = "totalInterviewsUsed" + 1, "updatedAt" = CURRENT_TIMESTAMP WHERE "id" = $1`,
+          foundingStatus.grant.id
+        ).catch(() => {});
+        return {
+          id: foundingStatus.grant.id,
+          userId,
+          source: "FOUNDING_ACCESS_8M",
+          status: "RESERVED",
+          reservedAt: new Date(),
+          consumedAt: null,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        };
+      }
+    } catch {}
 
     // Check if user has an active subscription with remaining allowance BEFORE starting the atomic transaction
     let activeSubId: string | null = null;

@@ -1,7 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { getSessionFromRequest } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { AIProviderRouter } from "@/lib/services/aiProviderRouter";
+import { AIOrchestrator } from "@/lib/ai/aiOrchestrator";
+
+const GymHintSchema = z.object({
+  hint: z.string().min(10),
+  focusArea: z.string().optional(),
+  keyQuestionToConsider: z.string().optional(),
+});
 
 export async function POST(req: NextRequest) {
   const session = await getSessionFromRequest(req);
@@ -48,41 +55,26 @@ export async function POST(req: NextRequest) {
 
     const promptDirective = hintPrompts[level as 1 | 2 | 3] || hintPrompts[1];
 
-    const systemPrompt = `You are an elite Engineering Mentor assisting a candidate on a technical interview practice drill.
-DRILL TITLE: "${drill.title}"
-DRILL PROMPT: "${drill.prompt}"
-EVALUATION CRITERIA:
-${criteriaList.map((c, i) => `${i + 1}. ${c}`).join("\n")}
-
-OBJECTIVE:
-${promptDirective}
-
-OUTPUT STRICT JSON ONLY:
-{
-  "hint": "the scaffolded hint text"
-}`;
-
-    const aiRes = await AIProviderRouter.executeChat({
-      task: "STANDARD_INTERVIEW_TURN",
-      systemPrompt,
-      userPrompt: `Generate level ${level} progressive hint for drill "${drill.title}".`,
-      temperature: 0.3,
-      maxTokens: 250,
-      jsonMode: true,
+    const orchestrated = await AIOrchestrator.executeStructured({
+      workflow: "GYM_HINT_GENERATION",
+      taskType: "STANDARD_INTERVIEW_TURN",
+      variables: {
+        prompt: `${drill.title}: ${drill.prompt}\nCriteria: ${criteriaList.join("; ")}\nLevel ${level}: ${promptDirective}`,
+      },
+      userPrompt: `Generate level ${level} Socratic hint for drill "${drill.title}" without revealing the complete solution.`,
+      schema: GymHintSchema,
+      userId: session.userId,
+      organizationId: session.orgId ?? null,
     });
 
-    let hintText = "";
-    try {
-      const parsed = typeof aiRes.content === "string" ? JSON.parse(aiRes.content) : aiRes.content;
-      hintText = parsed.hint || "";
-    } catch {
-      // Deterministic high-quality fallbacks based on hint level
+    let hintText = orchestrated.data?.hint || "";
+    if (!hintText) {
       if (level === 1) {
-        hintText = `Focus on the core trade-off in "${drill.title}". Start by clarifying the scale requirements (throughput vs latency) and state whether strong consistency or eventual consistency is acceptable.`;
+        hintText = `Focus on the core trade-off in "${drill.title}". Clarify the scale requirements and primary failure mode first.`;
       } else if (level === 2) {
-        hintText = `Structure your response with 3 distinct pillars: (1) Ingestion and caching layer, (2) Storage tier and partitioning strategy, and (3) Asynchronous workers with dead-letter queue handling for resilient failure recovery.`;
+        hintText = `Structure your response across data model, request flow, and asynchronous error handling boundaries.`;
       } else {
-        hintText = `Address specific operational boundaries: calculate p99 latency thresholds (e.g. <5ms for hot cache hits), configure circuit breakers with exponential backoff on downstream services, and specify idempotency keys to prevent duplicate transactions during retries.`;
+        hintText = `Specify concrete operational boundaries: latency budget, idempotency guarantees, and retry/circuit-breaker policy.`;
       }
     }
 

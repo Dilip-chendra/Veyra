@@ -2,9 +2,26 @@ import { db } from "../db.ts";
 
 export class AdminService {
   public static async getSystemMetrics() {
-    const totalUsers = await db.user.count();
-    const totalInterviews = await db.interview.count();
-    const completedInterviews = await db.interview.count({ where: { status: "COMPLETED" } });
+    let excludedCount = 0;
+    let genuineUsersCount = await db.user.count();
+    let genuineCompletedInterviews = await db.interview.count({ where: { status: "COMPLETED" } });
+    let genuineInterviewsCount = await db.interview.count();
+
+    try {
+      const { DatabaseIntegrityService } = await import("./databaseIntegrityService.ts");
+      const scan = await DatabaseIntegrityService.runDryRunScan();
+      genuineUsersCount = scan.beforeAndAfterPreview.genuineUsersAfterExclusion;
+      excludedCount = scan.beforeAndAfterPreview.rawTotalUsers - genuineUsersCount;
+      genuineCompletedInterviews = scan.beforeAndAfterPreview.genuineCompletedInterviewsAfterExclusion;
+      genuineInterviewsCount = Math.max(
+        genuineCompletedInterviews,
+        (await db.interview.count()) - scan.syntheticInterviewsCount
+      );
+    } catch {}
+
+    const totalUsers = genuineUsersCount;
+    const totalInterviews = genuineInterviewsCount;
+    const completedInterviews = genuineCompletedInterviews;
     const inProgressInterviews = await db.interview.count({ where: { status: "IN_PROGRESS" } });
     const totalReports = await db.interviewReport.count();
 
@@ -68,7 +85,8 @@ export class AdminService {
         completedInterviews,
         inProgressInterviews,
         totalReports,
-        completionRate: totalInterviews > 0 ? `${Math.round((completedInterviews / totalInterviews) * 100)}%` : "100%",
+        excludedTestAndInternalUsers: excludedCount,
+        completionRate: totalInterviews > 0 ? `${Math.round((completedInterviews / totalInterviews) * 100)}%` : "0%",
       },
       reviewerAccess,
       deviceTrialMetrics,

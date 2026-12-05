@@ -97,6 +97,7 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
 
   const isFinalizingTurnRef = useRef<boolean>(false);
   const recordingStateRef = useRef<MicrophoneRecordingState>("IDLE");
+  const wsGenerationRef = useRef<number>(0);
 
   const updateRecordingState = useCallback((nextState: MicrophoneRecordingState) => {
     if (recordingStateRef.current === nextState) return;
@@ -272,6 +273,7 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
 
   const disconnect = useCallback(() => {
     isManualDisconnectRef.current = true;
+    wsGenerationRef.current++;
     if (reconnectTimeoutRef.current) {
       clearTimeout(reconnectTimeoutRef.current);
       reconnectTimeoutRef.current = null;
@@ -636,7 +638,8 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
       return;
     }
 
-    // 4. Connect to Cartesia WebSocket
+    // 4. Connect to Cartesia WebSocket with session-generation isolation
+    const myGen = ++wsGenerationRef.current;
     let ws: WebSocket;
     try {
       ws = new WebSocket(wsUrl);
@@ -653,6 +656,7 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
     }
 
     ws.onopen = () => {
+      if (wsGenerationRef.current !== myGen) return;
       console.log("[CartesiaSTT] WebSocket connected. Initializing audio pipeline...");
       isConnectedRef.current = true;
       reconnectAttemptsRef.current = 0;
@@ -663,6 +667,7 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
     };
 
     ws.onmessage = async (event) => {
+      if (wsGenerationRef.current !== myGen) return;
       try {
         const msg = JSON.parse(event.data) as CartesiaSTTEvent;
 
@@ -768,12 +773,14 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
     };
 
     ws.onerror = (event) => {
+      if (wsGenerationRef.current !== myGen) return;
       console.warn("[CartesiaSTT] WebSocket error event encountered");
       isConnectedRef.current = false;
       MicrophoneDiagnosticService.getInstance().updateSTTConnection("error", "Cartesia STT WebSocket error");
     };
 
     ws.onclose = (event) => {
+      if (wsGenerationRef.current !== myGen) return;
       console.log("[CartesiaSTT] WebSocket closed:", event.code, event.reason);
       isConnectedRef.current = false;
       MicrophoneDiagnosticService.getInstance().updateSTTConnection("disconnected", `Code ${event.code}: ${event.reason || "Connection closed"}`);

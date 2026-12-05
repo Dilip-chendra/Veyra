@@ -33,6 +33,7 @@ import { InterviewPaywallModal } from "@/components/billing/InterviewPaywallModa
 import { WidgetErrorBoundary } from "@/components/ui/ErrorRecovery";
 import { DashboardWidgetsSkeleton } from "@/components/ui/loading";
 import { FoundersLaunchOfferBanner } from "@/components/promotions/FoundersLaunchOfferBanner";
+import { FoundingAccessBanner } from "@/components/promotions/FoundingAccessBanner";
 import { CompactTechnologyTrust } from "@/components/trust/CompactTechnologyTrust";
 
 export default function DashboardPage() {
@@ -230,7 +231,8 @@ export default function DashboardPage() {
         </div>
       </WidgetErrorBoundary>
 
-      {/* Founder's Launch Offer Spotlight */}
+      {/* VEYRAI FOUNDING ACCESS — 8 MONTHS FREE + Founder's Launch Offer Spotlight */}
+      <FoundingAccessBanner compact />
       <FoundersLaunchOfferBanner compact />
 
       {/* Main Grid */}

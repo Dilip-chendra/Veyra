@@ -329,6 +329,40 @@ export async function POST(
       },
     });
 
+    // Privacy Governance: Redact any Cartesia Managed Agent external call recordings/transcripts on completion
+    try {
+      const { EnvConfig } = await import("@/lib/config/env");
+      if (EnvConfig.isCartesiaRecordingRedactOnComplete()) {
+        const agentSessionEvents = await db.interviewEvent.findMany({
+          where: {
+            interviewId: interview.id,
+            eventType: { in: ["CARTESIA_CALL_STARTED", "CARTESIA_CALL_COMPLETED", "CANDIDATE_FINISHED_SPEAKING"] },
+          },
+          select: { payload: true },
+        });
+        const callIds = new Set<string>();
+        for (const ev of agentSessionEvents) {
+          try {
+            const p = JSON.parse(ev.payload || "{}");
+            if (p.callId && typeof p.callId === "string") callIds.add(p.callId);
+          } catch {}
+        }
+        if (callIds.size > 0) {
+          const { CartesiaManagedAgentProvider } = await import("@/lib/providers/cartesiaManagedAgentProvider");
+          for (const cid of callIds) {
+            const redaction = await CartesiaManagedAgentProvider.redactAndDeleteAgentCall(cid);
+            await db.interviewEvent.create({
+              data: {
+                interviewId: interview.id,
+                eventType: "CARTESIA_CALL_REDACTED",
+                payload: JSON.stringify(redaction),
+              },
+            }).catch(() => {});
+          }
+        }
+      }
+    } catch {}
+
     await db.interviewEvent.create({
       data: {
         interviewId: interview.id,

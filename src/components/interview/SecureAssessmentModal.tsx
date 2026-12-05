@@ -484,7 +484,7 @@ export const SecureAssessmentModal: React.FC<SecureAssessmentModalProps> = ({
         <div className="flex items-start gap-2.5 p-3 rounded-2xl bg-slate-950/50 border border-slate-800/80 text-[11px] text-slate-400">
           <Info className="w-4 h-4 text-indigo-400 shrink-0 mt-0.5" />
           <p className="leading-relaxed">
-            <strong className="text-slate-300 font-medium">Privacy & Compliance (DPDP Act 2023):</strong> Video and attention estimation is processed 100% locally on your device in temporary memory. Zero raw video is uploaded or permanently stored. Gaze shifts do not prove cheating, and you maintain the right to human review.
+            <strong className="text-slate-300 font-medium">Privacy & Compliance (DPDP Act 2023):</strong> Video and attention estimation are processed 100% locally on your device in temporary memory—zero raw video is uploaded. Real-time voice dialogue is streamed via Cartesia voice infrastructure for speech recognition and synthesis; temporary external voice call logs are automatically redacted after Veyrai saves your authoritative transcript. Gaze shifts do not prove cheating, and you maintain the right to human review.
           </p>
         </div>
 

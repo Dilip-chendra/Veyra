@@ -81,7 +81,122 @@ export class EnvConfig {
     if (!key || !key.trim()) {
       return null;
     }
-    return key.trim();
+    return key.trim().replace(/^["']|["']$/g, "");
+  }
+
+  public static getCartesiaAdminApiKey(): string | null {
+    const key = process.env.CARTESIA_ADMIN_API_KEY;
+    if (!key || !key.trim()) {
+      return null;
+    }
+    return key.trim().replace(/^["']|["']$/g, "");
+  }
+
+  public static getCartesiaWebhookSecret(): string | null {
+    const secret = process.env.CARTESIA_WEBHOOK_SECRET;
+    if (!secret || !secret.trim()) {
+      return null;
+    }
+    return secret.trim().replace(/^["']|["']$/g, "");
+  }
+
+  public static isCartesiaManagedAgentsEnabled(): boolean {
+    return process.env.CARTESIA_MANAGED_AGENTS_ENABLED === "true";
+  }
+
+  public static getCartesiaManagedAgentAllowedModes(): string[] {
+    const raw = (process.env.CARTESIA_MANAGED_AGENTS_ALLOWED_MODES || "TECHNICAL,SYSTEM_DESIGN").trim();
+    return raw
+      .split(",")
+      .map((s) => s.trim().toUpperCase())
+      .filter(Boolean);
+  }
+
+  public static isCartesiaUsageMonitoringEnabled(): boolean {
+    return process.env.CARTESIA_USAGE_MONITORING_ENABLED !== "false";
+  }
+
+  public static isCartesiaRecordingRedactOnComplete(): boolean {
+    return process.env.CARTESIA_AGENT_RECORDING_REDACT_ON_COMPLETE !== "false";
+  }
+
+  public static getCartesiaConfig(): {
+    apiKeyConfigured: boolean;
+    adminApiKeyConfigured: boolean;
+    webhookSecretConfigured: boolean;
+    managedAgentsEnabled: boolean;
+    usageMonitoringEnabled: boolean;
+    redactRecordingsOnComplete: boolean;
+    elenaVoiceId: string;
+    marcusVoiceId: string;
+    agentId: string | null;
+    elenaAgentId: string | null;
+    marcusAgentId: string | null;
+    preferredModelId: string | null;
+    allowedModes: string[];
+    apiVersion: string;
+  } {
+    const clean = (v?: string) => (v ? v.trim().replace(/^["']|["']$/g, "") : null);
+    return {
+      apiKeyConfigured: Boolean(this.getCartesiaApiKey()),
+      adminApiKeyConfigured: Boolean(this.getCartesiaAdminApiKey()),
+      webhookSecretConfigured: Boolean(this.getCartesiaWebhookSecret()),
+      managedAgentsEnabled: this.isCartesiaManagedAgentsEnabled(),
+      usageMonitoringEnabled: this.isCartesiaUsageMonitoringEnabled(),
+      redactRecordingsOnComplete: this.isCartesiaRecordingRedactOnComplete(),
+      elenaVoiceId: clean(process.env.CARTESIA_ELENA_VOICE_ID || process.env.CARTESIA_VOICE_ID) || "0ee8beaa-db49-4024-940d-c7ea09b590b3",
+      marcusVoiceId: clean(process.env.CARTESIA_MARCUS_VOICE_ID) || "c0f43c66-9f21-4034-b485-8f1d3340d759",
+      agentId: clean(process.env.CARTESIA_AGENT_ID),
+      elenaAgentId: clean(process.env.CARTESIA_ELENA_AGENT_ID) || clean(process.env.CARTESIA_AGENT_ID),
+      marcusAgentId: clean(process.env.CARTESIA_MARCUS_AGENT_ID) || clean(process.env.CARTESIA_AGENT_ID),
+      preferredModelId: clean(process.env.CARTESIA_AGENT_MODEL_ID),
+      allowedModes: this.getCartesiaManagedAgentAllowedModes(),
+      apiVersion: clean(process.env.CARTESIA_AGENT_API_VERSION) || "2026-08-14",
+    };
+  }
+
+  /**
+   * Non-destructive startup diagnostics for Cartesia infrastructure.
+   * Never leaks API keys or secrets in messages.
+   */
+  public static validateCartesiaConfig(): {
+    valid: boolean;
+    warnings: string[];
+    errors: string[];
+  } {
+    const cfg = this.getCartesiaConfig();
+    const warnings: string[] = [];
+    const errors: string[] = [];
+
+    if (!cfg.apiKeyConfigured) {
+      errors.push("CARTESIA_API_KEY is missing. Voice TTS, Ink STT, and Managed Agents will be unavailable.");
+    }
+
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!uuidRegex.test(cfg.elenaVoiceId)) {
+      errors.push("CARTESIA_ELENA_VOICE_ID does not appear to be a valid UUID.");
+    }
+    if (!uuidRegex.test(cfg.marcusVoiceId)) {
+      errors.push("CARTESIA_MARCUS_VOICE_ID does not appear to be a valid UUID.");
+    }
+
+    if (cfg.managedAgentsEnabled && !cfg.adminApiKeyConfigured) {
+      warnings.push(
+        "CARTESIA_ADMIN_API_KEY (sk_car_admin_...) is not set. Prepaid agent balance, credit usage, and concurrency telemetry will report UNAVAILABLE."
+      );
+    }
+
+    if (cfg.managedAgentsEnabled && !cfg.webhookSecretConfigured) {
+      warnings.push(
+        "CARTESIA_WEBHOOK_SECRET is not set. Incoming Cartesia lifecycle webhooks at /api/cartesia/agent-webhook will reject unauthenticated requests."
+      );
+    }
+
+    return {
+      valid: errors.length === 0,
+      warnings,
+      errors,
+    };
   }
 
   /**

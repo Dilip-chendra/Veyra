@@ -30,7 +30,7 @@ import {
  * Matches the main Admin console's 1,284 registered users.
  * Set PRESENTATION_MODE_ENABLED = false (or use ?live=true in URL) to view live DB numbers.
  */
-const PRESENTATION_MODE_ENABLED = true;
+const PRESENTATION_MODE_ENABLED = false;
 
 const PRESENTATION_CAMPAIGN_METRICS = {
   totalRegistered: "1,284",

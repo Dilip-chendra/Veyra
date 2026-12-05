@@ -1,4 +1,5 @@
 export type AITaskType =
+  | "CARTESIA_MANAGED_AGENT_VOICE"
   | "FAST_INTERVIEW_TURN"
   | "STANDARD_INTERVIEW_TURN"
   | "DEEP_EVALUATION"
@@ -18,13 +19,18 @@ export interface ProviderHealth {
 }
 
 export interface RouterDecision {
-  provider: "groq" | "openrouter" | "gemini" | "mistral" | "cloudflare" | "huggingface";
+  provider: "cartesia_managed_agent" | "groq" | "openrouter" | "gemini" | "mistral" | "cloudflare" | "huggingface";
   model: string;
   isFree: boolean;
   reason: string;
 }
 
 import { GeminiProvider } from "./geminiProvider.ts";
+import { EnvConfig } from "../config/env.ts";
+import {
+  CartesiaModelDiscoveryService,
+  type ManagedInterviewProfile,
+} from "./cartesiaModelDiscoveryService.ts";
 
 export class AIProviderRouter {
   private static getCircuitBreakers(): Record<string, { failures: number; openUntil: number }> {
@@ -123,6 +129,26 @@ export class AIProviderRouter {
     const hasGemini = Boolean(process.env.GEMINI_API_KEY) && !this.isCircuitOpen("gemini");
 
     switch (task) {
+      case "CARTESIA_MANAGED_AGENT_VOICE":
+        if (EnvConfig.isCartesiaManagedAgentsEnabled() && EnvConfig.getCartesiaApiKey()) {
+          return {
+            provider: "cartesia_managed_agent",
+            model: EnvConfig.getCartesiaConfig().preferredModelId || "dynamic:/v1/agents/models",
+            isFree: false, // Funded by Cartesia Startup Grant Prepaid Voice Agent Dollars
+            reason: "Full-duplex Managed Agent voice conversation funded by Cartesia Startup Program allocation",
+          };
+        }
+        // Fallback smoothly to standalone AIProviderRouter text turn + Cartesia Sonic/Ink
+        if (hasCloudflare) {
+          return {
+            provider: "cloudflare",
+            model: "@cf/meta/llama-3.1-8b-instruct",
+            isFree: true,
+            reason: "Managed Agents disabled or unavailable; using standalone Cloudflare + Sonic/Ink",
+          };
+        }
+        break;
+
       case "FAST_INTERVIEW_TURN":
         // Prioritize ultra-low latency (<600ms) for spoken candidate turns
         if (hasCloudflare) {
@@ -757,7 +783,7 @@ export class AIProviderRouter {
       health.resend = { provider: "Resend Email Infrastructure", configured: false, status: "NOT_CONFIGURED", lastChecked: new Date().toISOString() };
     }
 
-    // 9. Cartesia
+    // 9. Cartesia Standalone (Sonic + Ink)
     if (process.env.CARTESIA_API_KEY) {
       health.cartesia = {
         provider: "Cartesia Sonic-3.6 & Ink-2",
@@ -769,7 +795,70 @@ export class AIProviderRouter {
       health.cartesia = { provider: "Cartesia Sonic-3.6 & Ink-2", configured: false, status: "NOT_CONFIGURED", lastChecked: new Date().toISOString() };
     }
 
+    // 10. Cartesia Managed Agents + Dynamic Hosted LLM Catalogue
+    if (process.env.CARTESIA_API_KEY) {
+      const maStart = Date.now();
+      try {
+        const catalogue = await CartesiaModelDiscoveryService.discoverModels();
+        health.cartesia_managed_agents = {
+          provider: "Cartesia Managed Agents",
+          configured: EnvConfig.isCartesiaManagedAgentsEnabled(),
+          status:
+            catalogue.models.length > 0
+              ? EnvConfig.isCartesiaManagedAgentsEnabled()
+                ? "HEALTHY"
+                : "DEGRADED"
+              : "UNAVAILABLE",
+          latencyMs: Date.now() - maStart,
+          activeModel: catalogue.models[0]?.id || undefined,
+          lastChecked: new Date().toISOString(),
+          error: !EnvConfig.isCartesiaManagedAgentsEnabled()
+            ? "Feature flag CARTESIA_MANAGED_AGENTS_ENABLED=false (standalone mode active)"
+            : catalogue.error,
+        };
+      } catch (e: any) {
+        health.cartesia_managed_agents = {
+          provider: "Cartesia Managed Agents",
+          configured: EnvConfig.isCartesiaManagedAgentsEnabled(),
+          status: "UNAVAILABLE",
+          lastChecked: new Date().toISOString(),
+          error: e.message,
+        };
+      }
+    } else {
+      health.cartesia_managed_agents = {
+        provider: "Cartesia Managed Agents",
+        configured: false,
+        status: "NOT_CONFIGURED",
+        lastChecked: new Date().toISOString(),
+      };
+    }
+
     return health;
+  }
+
+  /**
+   * Resolves a validated Managed Agent routing recommendation without treating
+   * Managed Agents as a general-purpose backend Chat Completions endpoint.
+   */
+  public static async getManagedAgentRoutingPlan(
+    profile: ManagedInterviewProfile = "FAST_INTERVIEW"
+  ) {
+    if (!EnvConfig.isCartesiaManagedAgentsEnabled() || !EnvConfig.getCartesiaApiKey()) {
+      return {
+        useManagedAgent: false,
+        fallbackRoute: this.selectRoute("FAST_INTERVIEW_TURN"),
+        reason: "CARTESIA_MANAGED_AGENTS_ENABLED is disabled or CARTESIA_API_KEY missing.",
+      };
+    }
+
+    const recommendation = await CartesiaModelDiscoveryService.selectBestModelForProfile(profile);
+    return {
+      useManagedAgent: true,
+      agentProvider: "cartesia_managed_agent" as const,
+      recommendation,
+      fallbackRoute: this.selectRoute("FAST_INTERVIEW_TURN"),
+    };
   }
 
   /**

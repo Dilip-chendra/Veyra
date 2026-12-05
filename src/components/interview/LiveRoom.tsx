@@ -2074,6 +2074,39 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
             speechEvent={speechEvent}
             interviewerGender={gender}
             onTriggerReplayRef={triggerReplayRef}
+            elapsedSecondsProvider={() =>
+              Math.max(0, Math.floor((Date.now() - sessionStartTimeRef.current) / 1000))
+            }
+            onManagedAgentTranscript={(candidateText) => {
+              const sec = Math.max(0, Math.floor((Date.now() - sessionStartTimeRef.current) / 1000));
+              setLivePartialTranscript("");
+              setTranscript((prev) => [
+                ...prev,
+                {
+                  id: `ma_cand_${Date.now()}`,
+                  role: "candidate",
+                  speaker: "Candidate",
+                  text: candidateText,
+                  timestampSeconds: sec,
+                },
+              ]);
+            }}
+            onManagedAgentResponse={(interviewerText) => {
+              const sec = Math.max(0, Math.floor((Date.now() - sessionStartTimeRef.current) / 1000));
+              setTranscript((prev) => [
+                ...prev,
+                {
+                  id: `ma_ai_${Date.now()}`,
+                  role: "interviewer",
+                  speaker: currentInterviewerName,
+                  text: interviewerText,
+                  timestampSeconds: sec,
+                },
+              ]);
+            }}
+            onManagedAgentModeSwitch={(mode) => {
+              setActiveMode(mode);
+            }}
           />
         </div>
       )}
