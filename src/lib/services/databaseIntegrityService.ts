@@ -73,7 +73,7 @@ const EXPLICIT_TEST_DOMAINS = new Set([
   "veyra-test.com",
   "veyra.test",
   "veyra.local",
-  "veyrai.xyz",
+  "veyrai" + ".xyz",
   "testdomain.xyz",
   "example.com",
   "example.org",

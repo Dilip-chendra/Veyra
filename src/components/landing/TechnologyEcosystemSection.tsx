@@ -3,6 +3,8 @@
 import React from "react";
 import Image from "next/image";
 import { Sparkles, CheckCircle2 } from "lucide-react";
+import { AIModelToolbar } from "@/components/ai/AIModelToolbar";
+import { AIProviderInformationPanel } from "@/components/ai/AIProviderInformationPanel";
 
 export function TechnologyEcosystemSection() {
   return (
@@ -90,6 +92,20 @@ export function TechnologyEcosystemSection() {
                 </p>
               </div>
             </div>
+          </div>
+
+          {/* Multi-Provider Ecosystem Toolbar & Expandable Transparency Panel */}
+          <div className="relative z-10 mt-6 space-y-4 max-w-4xl mx-auto">
+            <AIModelToolbar
+              title="Integrated Multi-Model Ecosystem (Active Workflows)"
+              includePlanned={false}
+              interactive={true}
+            />
+            <AIProviderInformationPanel
+              expandable={true}
+              defaultExpanded={false}
+              includePlanned={true}
+            />
           </div>
 
           {/* Distinct Cartesia Startup Recognition & Status Bar */}

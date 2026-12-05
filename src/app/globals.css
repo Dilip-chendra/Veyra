@@ -205,6 +205,24 @@ body {
   animation: progressPulse 2s ease infinite;
 }
 
+/* ── AI Ecosystem Motion (CPU-friendly GPU transforms only) ──────────── */
+@keyframes aiOrbitFloat {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-4px); }
+}
+@keyframes aiLineFlow {
+  0% { stroke-dashoffset: 48; }
+  100% { stroke-dashoffset: 0; }
+}
+.animate-ai-float {
+  animation: aiOrbitFloat 5.5s ease-in-out infinite;
+  will-change: transform;
+}
+.animate-ai-line-flow {
+  stroke-dasharray: 8 6;
+  animation: aiLineFlow 6s linear infinite;
+}
+
 /* ── Reduced motion ──────────────────────────────────────────────────── */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
@@ -216,7 +234,9 @@ body {
     display: none !important;
   }
   .marquee-track-left,
-  .marquee-track-right {
+  .marquee-track-right,
+  .animate-ai-float,
+  .animate-ai-line-flow {
     animation: none !important;
   }
 }

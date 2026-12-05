@@ -18,6 +18,7 @@ import {
   Tag,
   AlertCircle,
 } from "lucide-react";
+import { AIProviderInformationPanel } from "@/components/ai/AIProviderInformationPanel";
 
 export default function SettingsPage() {
   const [apiKeyStatus, setApiKeyStatus] = useState<any[]>([]);
@@ -563,6 +564,14 @@ export default function SettingsPage() {
           ))}
         </div>
       </div>
+
+      {/* Multi-Provider AI Ecosystem Directory */}
+      <AIProviderInformationPanel
+        expandable={true}
+        defaultExpanded={false}
+        includePlanned={true}
+        title="Integrated & Experimental AI Providers"
+      />
 
       {/* Data Retention & Deletion */}
       <div className="p-5 sm:p-6 rounded-3xl bg-slate-900 border border-rose-900/40 space-y-4 shadow-xl">

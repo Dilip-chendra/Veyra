@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { SystemDesignCanvas } from "@/components/whiteboard/SystemDesignCanvas";
 import { Layers, Sparkles, Info, X, Zap } from "lucide-react";
+import { AIModelToolbar } from "@/components/ai/AIModelToolbar";
 import { WhiteboardGraph } from "@/types";
 
 export default function SystemDesignPage() {
@@ -76,6 +77,14 @@ export default function SystemDesignPage() {
           </div>
         </div>
       )}
+
+      {/* System Design Reasoning AI Stack */}
+      <AIModelToolbar
+        context="system_design"
+        title="Architecture Reasoning Stack"
+        showCaption={false}
+        className="mb-3 hidden sm:flex shrink-0"
+      />
 
       {/* Mobile Challenge Modal */}
       {showChallengeModal && (

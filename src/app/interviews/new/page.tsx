@@ -34,6 +34,7 @@ import {
 import { GithubIcon } from "@/components/ui/GithubIcon";
 import { InterviewPaywallModal } from "@/components/billing/InterviewPaywallModal";
 import { LoadingButton, StageProgressIndicator } from "@/components/ui/loading";
+import { AIModelToolbar } from "@/components/ai/AIModelToolbar";
 import type { ExtractedProject } from "@/types";
 
 const STANDARD_ROLES = [
@@ -718,6 +719,11 @@ export default function NewInterviewPage() {
         <p className="text-xs text-slate-400 leading-relaxed max-w-3xl">
           Provide your resume, projects, and target role. The AI interviewer synthesizes an adaptive conversational blueprint with zero pre-scripted decision trees.
         </p>
+        <AIModelToolbar
+          context="interview_config"
+          title="Voice & Adaptive Reasoning Models"
+          showCaption={true}
+        />
       </div>
 
       {errorMsg && (

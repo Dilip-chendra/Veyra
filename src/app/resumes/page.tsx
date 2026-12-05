@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { FileText, Upload, Plus, CheckCircle2, ArrowRight } from "lucide-react";
+import { AIModelToolbar } from "@/components/ai/AIModelToolbar";
 
 export default function ResumesPage() {
   const [resumes, setResumes] = useState<any[]>([]);
@@ -56,6 +57,11 @@ export default function ResumesPage() {
         <p className="text-xs text-slate-400">
           Upload resumes to extract technical claims, metrics, and experience for the interviewer to verify.
         </p>
+        <AIModelToolbar
+          context="resume"
+          title="Document & Claim Verification Stack"
+          showCaption={true}
+        />
       </div>
 
       {successMessage && (

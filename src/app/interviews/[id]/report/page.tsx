@@ -30,6 +30,7 @@ import {
 import { GithubIcon } from "@/components/ui/GithubIcon";
 import jsPDF from "jspdf";
 import { MarkdownRenderer, renderInlineContent } from "@/components/ui/MarkdownRenderer";
+import { AIModelToolbar } from "@/components/ai/AIModelToolbar";
 
 export default function InterviewReportPage() {
   const params = useParams();
@@ -338,6 +339,17 @@ export default function InterviewReportPage() {
         </div>
         <div className="text-[11px] text-slate-500 italic pt-2 border-t border-slate-800">
           <strong>Methodology:</strong> {report.methodology}
+        </div>
+        <div className="pt-2 space-y-2">
+          <AIModelToolbar
+            context="scorecard"
+            title="Evidence Synthesis Stack (Scores Computed Deterministically via Rubric v3.0)"
+            includePlanned={false}
+            showCaption={true}
+          />
+          <p className="text-[10px] text-slate-400 leading-relaxed">
+            Scores are derived strictly from recorded transcript evidence and QuestionAnswerMapping gates — external AI providers do not guarantee or arbitrarily inflate assessment outcomes.
+          </p>
         </div>
       </div>
 

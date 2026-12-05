@@ -7,6 +7,7 @@ import { ArrowRight, Lock, Mail, AlertCircle, Check, Info } from "lucide-react";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { OAuthButtons } from "@/components/auth/OAuthButtons";
 import { LoadingButton } from "@/components/ui/loading";
+import { AIProviderStack } from "@/components/ai/AIProviderStack";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -247,6 +248,10 @@ export default function LoginPage() {
           >
             Create an account
           </Link>
+        </div>
+
+        <div className="pt-3 border-t border-slate-800/80 flex justify-center">
+          <AIProviderStack context="auth" label="Powered by Veyrai AI Ecosystem" size="xs" maxItems={5} />
         </div>
       </div>
     </div>

@@ -7,6 +7,8 @@ import { ArrowRight, Lock, Mail, User, Building2, AlertCircle, Phone, Info } fro
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { OAuthButtons } from "@/components/auth/OAuthButtons";
 import { LoadingButton } from "@/components/ui/loading";
+import { FoundingAccessSignupReminder } from "@/components/promotions/FoundingAccessSignupReminder";
+import { AIProviderStack } from "@/components/ai/AIProviderStack";
 
 export default function SignupPage() {
   const router = useRouter();
@@ -177,6 +179,7 @@ export default function SignupPage() {
         )}
 
         {/* Social Authentication */}
+        <FoundingAccessSignupReminder />
         <OAuthButtons mode="signup" />
 
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -278,6 +281,10 @@ export default function SignupPage() {
           >
             Sign In
           </Link>
+        </div>
+
+        <div className="pt-3 border-t border-slate-800/80 flex justify-center">
+          <AIProviderStack context="auth" label="Multi-model AI infrastructure" size="xs" maxItems={5} />
         </div>
       </div>
     </div>

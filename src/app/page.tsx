@@ -39,6 +39,7 @@ export const metadata: Metadata = {
 import { HeroExperience } from "@/components/landing/HeroExperience";
 import { SocialProofSection } from "@/components/landing/SocialProofSection";
 import { TechnologyEcosystemSection } from "@/components/landing/TechnologyEcosystemSection";
+import { FoundingAccessLandingSection } from "@/components/promotions/FoundingAccessLandingSection";
 import { CompanyLogoSlider } from "@/components/landing/CompanyLogoSlider";
 import { CinematicVideoSection } from "@/components/landing/CinematicVideoSection";
 import { KineticHeadline } from "@/components/landing/KineticHeadline";
@@ -177,7 +178,10 @@ export default async function LandingPage() {
       {/* 14. The Human Cinematic Moment: Marcus Vance & Elena Rostova */}
       <HumanCinematicMoment />
 
-      {/* 14b. High-Quality AEO FAQ Section with FAQPage Structured Data */}
+      {/* 14b. Founding Access — 8 Months Free Full Policy & Activation Section */}
+      <FoundingAccessLandingSection />
+
+      {/* 14c. High-Quality AEO FAQ Section with FAQPage Structured Data */}
       <JsonLd data={homeFaqSchema} />
       <LandingFaqSection />
 

@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { Plus, ArrowRight, ShieldCheck, Code, AlertCircle, CheckCircle2 } from "lucide-react";
 import { GithubIcon } from "@/components/ui/GithubIcon";
+import { AIModelToolbar } from "@/components/ai/AIModelToolbar";
 
 export default function ProjectsPage() {
   const [repoUrl, setRepoUrl] = useState("https://github.com/torvalds/subsurface");
@@ -57,6 +58,11 @@ export default function ProjectsPage() {
         <p className="text-xs text-slate-400">
           Ingest real GitHub repositories to analyze architecture, dependencies, and test coverage for targeted interviewer probing.
         </p>
+        <AIModelToolbar
+          context="github"
+          title="GitHub Repository & Project Defense AI"
+          showCaption={true}
+        />
       </div>
 
       {error && (

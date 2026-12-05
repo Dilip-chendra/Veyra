@@ -48,6 +48,7 @@ import { AudioIsolationService } from "@/lib/services/audioIsolationService";
 import { AssessmentPolicyService } from "@/lib/services/assessmentPolicyService";
 import { DynamicAssessmentWatermark } from "@/components/watermark/DynamicAssessmentWatermark";
 import { DeveloperDiagnosticsDrawer } from "./DeveloperDiagnosticsDrawer";
+import { AIInfrastructureBadge } from "@/components/ai/AIInfrastructureBadge";
 import {
   AuthoritativeInterviewState,
   BehaviorState,
@@ -1295,6 +1296,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
               <span className="text-[11px] sm:text-xs text-slate-300 font-medium truncate max-w-[120px] xs:max-w-[160px] sm:max-w-[220px]">
                 {roleTitle}
               </span>
+              <AIInfrastructureBadge className="hidden md:block ml-1" />
             </div>
 
             {/* Mobile-Only Row 1 Right: Timer and RED End Button (Guaranteed Visible on All Screens) */}

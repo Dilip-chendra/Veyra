@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { CodeEditorPane } from "@/components/coding/CodeEditorPane";
 import { Sparkles, Code, Info, X, BookOpen, Layers } from "lucide-react";
+import { AIModelToolbar } from "@/components/ai/AIModelToolbar";
 
 export default function CodingArenaPage() {
   const [interviewerComment, setInterviewerComment] = useState<string | null>(
@@ -53,6 +54,14 @@ export default function CodingArenaPage() {
           </div>
         </div>
       )}
+
+      {/* AI Coding Stack Strip */}
+      <AIModelToolbar
+        context="coding"
+        title="Coding Evaluation & Voice Stack"
+        showCaption={false}
+        className="mb-3 hidden sm:flex shrink-0"
+      />
 
       {/* Mobile Challenge Instructions Modal */}
       {showInstructionsModal && (

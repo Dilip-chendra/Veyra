@@ -11,6 +11,8 @@ import {
   Zap,
   Radio,
 } from "lucide-react";
+import { AIProviderOrbit } from "@/components/ai/AIProviderOrbit";
+import { FoundingAccessHero } from "@/components/promotions/FoundingAccessHero";
 
 const TYPEWRITER_PHRASES = [
   "YOUR SYSTEM ARCHITECTURE.",
@@ -126,11 +128,28 @@ export function HeroExperience() {
             </div>
 
             {/* Subhead with strict product philosophy */}
-            <p className="mt-6 text-base sm:text-lg md:text-xl text-slate-300 font-light leading-relaxed max-w-2xl">
+            <p className="mt-5 text-base sm:text-lg text-slate-300 font-light leading-relaxed max-w-2xl">
               Veyrai doesn&apos;t just ask questions. Veyrai <strong className="text-white font-semibold underline decoration-indigo-500/50 underline-offset-4">interviews you</strong>. 
               An autonomous engineering director that inspects your actual code, listens to your architectural choices, 
               and interrogates edge cases in real time with sub-200ms voice turn latency.
             </p>
+
+            {/* Primary Ecosystem Showcase: Above the Fold */}
+            <div className="mt-6 w-full max-w-2xl space-y-3">
+              <div className="space-y-1">
+                <div className="inline-flex items-center gap-2 text-[10px] sm:text-[11px] font-mono font-bold uppercase tracking-[0.2em] text-indigo-300">
+                  <Cpu className="w-3.5 h-3.5 text-amber-300" />
+                  <span>THE INTELLIGENCE BEHIND VEYRAI</span>
+                </div>
+                <h2 className="text-lg sm:text-xl font-extrabold text-white tracking-tight">
+                  One Platform. Multiple Leading AI Models. Endless Possibilities.
+                </h2>
+                <p className="text-xs sm:text-[13px] text-slate-300 leading-relaxed">
+                  Veyrai brings together advanced AI models and voice technologies to power intelligent interviews, technical assessments, career preparation and hiring experiences.
+                </p>
+              </div>
+              <AIProviderOrbit label="Explore the AI technologies powering Veyrai" />
+            </div>
 
             {/* Autonomous Evaluators Showcase Deck */}
             <div className="mt-8 w-full max-w-2xl space-y-3">
@@ -299,9 +318,9 @@ export function HeroExperience() {
 
           </div>
 
-          {/* Right Column: Static Focal Interviewer Stage */}
+          {/* Right Column: Static Focal Interviewer Stage + Founding Access 8 Months Free Offer */}
           <div 
-            className="lg:col-span-5 flex flex-col items-center justify-center w-full"
+            className="lg:col-span-5 flex flex-col items-center justify-center w-full space-y-4"
           >
             {/* Top context badge */}
             <div className="w-full max-w-[420px] mb-3 flex items-center justify-between text-xs font-mono text-slate-400 px-1">
@@ -363,10 +382,13 @@ export function HeroExperience() {
             </div>
 
             {/* Bottom feature pill */}
-            <div className="w-full max-w-[420px] mt-3 flex items-center justify-between text-xs font-mono text-slate-400 px-1">
+            <div className="w-full max-w-[420px] flex items-center justify-between text-xs font-mono text-slate-400 px-1">
               <span className="text-slate-400">Sub-200ms Turn-Taking</span>
               <span className="text-indigo-400">Zero Scripting Engine</span>
             </div>
+
+            {/* Founding Access Hero Offer Card (Immediately Visible Above Fold) */}
+            <FoundingAccessHero className="max-w-[440px]" />
 
           </div>
 

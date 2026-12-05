@@ -20,6 +20,7 @@ import {
   Mic,
 } from "lucide-react";
 import type { AssessmentPolicyTier } from "@/types";
+import { AIModelToolbar } from "@/components/ai/AIModelToolbar";
 
 export interface AssessmentConsentState {
   identityCertified: boolean;
@@ -479,6 +480,14 @@ export const SecureAssessmentModal: React.FC<SecureAssessmentModalProps> = ({
             </ul>
           </div>
         </div>
+
+        {/* Pre-Interview AI Examination Infrastructure Summary (non-distracting) */}
+        <AIModelToolbar
+          context="pre_interview"
+          title="Assessment Voice & Telemetry Architecture"
+          interactive={false}
+          showCaption={false}
+        />
 
         {/* Privacy & Compliance Notice (DPDP Act 2023) */}
         <div className="flex items-start gap-2.5 p-3 rounded-2xl bg-slate-950/50 border border-slate-800/80 text-[11px] text-slate-400">

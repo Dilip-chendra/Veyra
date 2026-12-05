@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { UserSession } from "@/types";
 import { BrandLogo } from "@/components/ui/BrandLogo";
+import { FoundingAccessAnnouncementBar } from "@/components/promotions/FoundingAccessAnnouncementBar";
 
 export interface NavbarProps {
   initialSession?: UserSession | null;
@@ -142,14 +143,19 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
     (session?.role === "COFOUNDER" || emailNorm === "sudhavalli.ommurali@gmail.com");
   const hasLeadershipAccess = isAuthorizedFounder || isAuthorizedCoFounder;
 
+  const showAnnouncement =
+    !session && (pathname === "/" || pathname === "/pricing" || pathname === "/about");
+
   return (
-    <nav
-      className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
-        scrolled || (pathname && pathname !== "/")
-          ? "bg-[#06070d]/95 backdrop-blur-xl border-b border-white/10 shadow-lg shadow-black/40"
-          : "bg-transparent"
-      }`}
-    >
+    <div className="fixed top-0 left-0 right-0 z-50">
+      {showAnnouncement && <FoundingAccessAnnouncementBar />}
+      <nav
+        className={`w-full transition-all duration-300 ${
+          scrolled || (pathname && pathname !== "/")
+            ? "bg-[#06070d]/95 backdrop-blur-xl border-b border-white/10 shadow-lg shadow-black/40"
+            : "bg-transparent"
+        }`}
+      >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
         {/* Brand Logo */}
         <Link href={session ? "/dashboard" : "/"} className="flex items-center group shrink-0">
@@ -616,5 +622,6 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
         </div>
       )}
     </nav>
+    </div>
   );
 };

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { Mail, Phone, MapPin } from "lucide-react";
 import { CompactTechnologyTrust } from "@/components/trust/CompactTechnologyTrust";
+import { AIModelToolbar } from "@/components/ai/AIModelToolbar";
 
 export const Footer: React.FC = () => {
   return (
@@ -169,9 +170,16 @@ export const Footer: React.FC = () => {
           </div>
         </div>
 
-        {/* Technology Ecosystem Credibility Strip */}
-        <div className="my-8">
+        {/* Technology Ecosystem Credibility Strip & Multi-Provider Strip */}
+        <div className="my-8 space-y-3">
           <CompactTechnologyTrust showStartupBadge={true} />
+          <AIModelToolbar
+            context="footer"
+            title="Integrated AI Providers"
+            includePlanned={false}
+            interactive={false}
+            showCaption={false}
+          />
         </div>
 
         <div className="pt-8 border-t border-white/5 flex flex-col sm:flex-row items-center justify-between gap-4 text-[11px] text-slate-500">

@@ -34,7 +34,11 @@ import { WidgetErrorBoundary } from "@/components/ui/ErrorRecovery";
 import { DashboardWidgetsSkeleton } from "@/components/ui/loading";
 import { FoundersLaunchOfferBanner } from "@/components/promotions/FoundersLaunchOfferBanner";
 import { FoundingAccessBanner } from "@/components/promotions/FoundingAccessBanner";
+import { FoundingAccessDashboardBadge } from "@/components/promotions/FoundingAccessDashboardBadge";
 import { CompactTechnologyTrust } from "@/components/trust/CompactTechnologyTrust";
+import { AIProviderStack } from "@/components/ai/AIProviderStack";
+import { AIModelToolbar } from "@/components/ai/AIModelToolbar";
+import { AIProviderInformationPanel } from "@/components/ai/AIProviderInformationPanel";
 
 export default function DashboardPage() {
   const [profileData, setProfileData] = useState<any>(null);
@@ -155,6 +159,14 @@ export default function DashboardPage() {
             Seniority: <strong className="text-slate-200">{profile.experienceLevel || "Mid-Level"}</strong>{" "}
             • Persona: <strong className="text-slate-200">{profile.interviewerStyle || "PROFESSIONAL"}</strong>
           </p>
+          <div className="pt-2 flex flex-wrap items-center gap-3">
+            <AIProviderStack
+              context="dashboard"
+              label="Multi-Model AI Ecosystem Active"
+              size="xs"
+            />
+            <FoundingAccessDashboardBadge />
+          </div>
         </div>
 
         <div className="flex items-center gap-3">
@@ -1082,6 +1094,18 @@ export default function DashboardPage() {
               <span>Update Goals & Profile</span>
             </Link>
           </div>
+            <AIModelToolbar
+              context="dashboard"
+              title="Active Workspace AI Providers"
+              includePlanned={false}
+              showCaption={false}
+            />
+            <AIProviderInformationPanel
+              expandable={true}
+              defaultExpanded={false}
+              includePlanned={true}
+              title="AI Technology Ecosystem"
+            />
             <CompactTechnologyTrust variant="card" showStartupBadge={true} />
           </WidgetErrorBoundary>
         </div>
