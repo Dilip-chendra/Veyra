@@ -64,7 +64,7 @@ export function FoundingAccessLandingSection() {
                 <span>Zero Auto-Renewal Guarantee</span>
               </div>
               <p className="text-xs text-slate-300 leading-relaxed">
-                No payment card is collected at signup, ₹0 / \$0 subscription billing applies during Founding Access, and expired grants never auto-convert into paid subscriptions without explicit opt-in.
+                No payment card is collected at signup, ₹0 / $0 subscription billing applies during Founding Access, and expired grants never auto-convert into paid subscriptions without explicit opt-in.
               </p>
             </div>
 

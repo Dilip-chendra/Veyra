@@ -78,7 +78,7 @@ export function FoundingAccessBanner({ compact = false, className = "" }: Foundi
           </div>
 
           <h3 className="text-lg sm:text-2xl font-extrabold text-white tracking-tight">
-            {offer.freeMonthsDuration} Months of Full Platform Access — ₹0 / \$0 During Founding Access
+            {offer.freeMonthsDuration} Months of Full Platform Access — ₹0 / $0 During Founding Access
           </h3>
 
           <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
