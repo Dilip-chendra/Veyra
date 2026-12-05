@@ -5,7 +5,9 @@ import { normalizeJobFilters } from "@/lib/services/jobSearchHelpers";
 import { getSession } from "@/lib/auth";
 import { JobsPortalClient } from "./JobsPortalClient";
 
-export const revalidate = 60; // ISR cache revalidation every minute
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+export const fetchCache = "force-no-store";
 
 export const metadata: Metadata = {
   title: {

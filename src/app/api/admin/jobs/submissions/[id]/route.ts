@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { FounderAuthorizationService } from "@/lib/auth/founderAuthorization";
 import { db } from "@/lib/db";
+import { invalidateJobCaches } from "@/lib/services/jobCacheService";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -95,6 +97,14 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           status: "APPROVED",
           adminNotes,
         },
+      });
+
+      await invalidateJobCaches({
+        id: job.id,
+        slug: job.slug,
+        companySlug: company.slug,
+        categorySlug: category.slug,
+        reason: "APPROVE_SUBMISSION",
       });
 
       await db.adminAuditLog.create({

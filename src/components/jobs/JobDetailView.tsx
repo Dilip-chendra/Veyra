@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import { useRouter } from "next/navigation";
 import {
   Building2,
   MapPin,
@@ -61,8 +62,10 @@ export interface JobDetailViewProps {
 }
 
 export function JobDetailView({ initialData, isAuthenticated = false }: JobDetailViewProps) {
+  const router = useRouter();
   const { job, relatedJobs } = initialData;
   const { success: toastSuccess, info: toastInfo } = useToast();
+  const [liveUnavailable, setLiveUnavailable] = useState(false);
   const [isSaved, setIsSaved] = useState(initialData.isSaved);
   const [appStatus, setAppStatus] = useState<string | null>(initialData.applicationStatus);
   const [isPrepOpen, setIsPrepOpen] = useState(false);
@@ -196,6 +199,11 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
 
     try {
       const res = await fetch(`/api/jobs/${job.slug}/save`, { method: "POST" });
+      if (res.status === 404) {
+        setLiveUnavailable(true);
+        router.refresh();
+        return;
+      }
       const data = await res.json();
       if (res.ok) {
         setIsSaved(data.saved);
@@ -208,9 +216,15 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
     }
   };
 
-  const hasValidApplyUrl = isValidExternalUrl(job.applicationUrl);
-  const isReferralOnly = job.applicationType === "REFERRAL_ONLY" || (!hasValidApplyUrl && !job.applicationEmail && job.hasReferral);
-  const isEmailApply = job.applicationType === "EMAIL" || Boolean(job.applicationEmail && !hasValidApplyUrl);
+  const isPaused = String(job.status || "").toUpperCase() === "PAUSED";
+  const isClosed =
+    ["CLOSED", "ARCHIVED", "EXPIRED"].includes(String(job.status || "").toUpperCase()) ||
+    Boolean(job.applicationDeadline && new Date(job.applicationDeadline) < new Date());
+  const isAcceptingApplications = !isPaused && !isClosed && !liveUnavailable;
+
+  const hasValidApplyUrl = isAcceptingApplications && isValidExternalUrl(job.applicationUrl);
+  const isReferralOnly = isAcceptingApplications && (job.applicationType === "REFERRAL_ONLY" || (!hasValidApplyUrl && !job.applicationEmail && job.hasReferral));
+  const isEmailApply = isAcceptingApplications && (job.applicationType === "EMAIL" || Boolean(job.applicationEmail && !hasValidApplyUrl));
   const employmentInfo = formatJobEmploymentType(job.employmentType);
   const formattedExperience = formatJobExperience(job);
 
@@ -343,6 +357,11 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status: "APPLIED" }),
       });
+      if (res.status === 404) {
+        setLiveUnavailable(true);
+        router.refresh();
+        return;
+      }
       if (res.ok) {
         setAppStatus("APPLIED");
         toastSuccess("Application status recorded in student tracker.");
@@ -501,6 +520,20 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
           )}
         </div>
 
+        {/* Status Banner for Paused / Closed / Deleted */}
+        {(isPaused || isClosed || liveUnavailable) && (
+          <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs flex items-center gap-2.5">
+            <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
+            <span>
+              {liveUnavailable
+                ? "This job posting is no longer available."
+                : isPaused
+                ? "Applications for this role are temporarily paused by the employer."
+                : "Applications for this role have closed."}
+            </span>
+          </div>
+        )}
+
         {/* Primary Action Row: Apply Now + Prepare with AI */}
         <div className="p-4 rounded-2xl bg-gradient-to-r from-indigo-950/60 via-purple-950/40 to-slate-900 border border-indigo-500/20 flex flex-col sm:flex-row items-center justify-between gap-4">
           <div className="space-y-0.5 text-center sm:text-left">
@@ -524,7 +557,12 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
               <span>Prepare for this Job</span>
             </button>
 
-            {isReferralOnly ? (
+            {!isAcceptingApplications ? (
+              <div className="flex-1 sm:flex-initial px-5 py-2.5 rounded-xl bg-slate-800/80 border border-slate-700/60 text-slate-300 text-xs font-semibold flex items-center justify-center gap-2 cursor-not-allowed">
+                <Lock className="w-3.5 h-3.5 text-amber-400" />
+                <span>{isPaused ? "Applications Paused" : "Applications Closed"}</span>
+              </div>
+            ) : isReferralOnly ? (
               <button
                 onClick={handleReferralPassClick}
                 className="flex-1 sm:flex-initial px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 hover:brightness-110 text-slate-950 text-xs font-black shadow-lg shadow-amber-500/25 transition-all flex items-center justify-center gap-2 group cursor-pointer"

@@ -2,10 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { FounderAuthorizationService } from "@/lib/auth/founderAuthorization";
 import { JobService } from "@/lib/services/jobService";
 import { GoogleIndexingService } from "@/lib/services/googleIndexingService";
+import { NO_STORE_CACHE_HEADERS, invalidateJobCaches } from "@/lib/services/jobCacheService";
 import { syncSectionsToJobData } from "@/lib/data/jobSections";
 import { db } from "@/lib/db";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   try {
@@ -82,7 +84,10 @@ export async function POST(req: NextRequest) {
     const baseSlug = `${company.slug}-${body.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "")}`;
     let uniqueSlug = baseSlug;
     let counter = 1;
-    while (await db.job.findUnique({ where: { slug: uniqueSlug } })) {
+    while (
+      (await db.job.findUnique({ where: { slug: uniqueSlug } })) ||
+      (await db.deletedJobSlug.findUnique({ where: { slug: uniqueSlug } }).catch(() => null))
+    ) {
       uniqueSlug = `${baseSlug}-${counter++}`;
     }
 
@@ -168,12 +173,20 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    // Notify Google Indexing API if published
+    // Notify Google Indexing API and invalidate caches if published
+    await invalidateJobCaches({
+      id: job.id,
+      slug: job.slug,
+      companySlug: company.slug,
+      extraCategorySlugs: categoriesList.map((c) => c.slug),
+      reason: "CREATE_JOB",
+    });
+
     if (job.status === "PUBLISHED") {
       GoogleIndexingService.notifyJobUpdated(job.slug).catch(() => {});
     }
 
-    return NextResponse.json({ success: true, job });
+    return NextResponse.json({ success: true, job }, { headers: NO_STORE_CACHE_HEADERS });
   } catch (error: any) {
     const status = error.statusCode || 500;
     return NextResponse.json({ error: error.message || "Failed to create job" }, { status });

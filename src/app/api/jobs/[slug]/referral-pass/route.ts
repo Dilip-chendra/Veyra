@@ -2,8 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSessionFromRequest } from "@/lib/auth";
 import { ReferralPassService } from "@/lib/services/referralPassService";
 import { db } from "@/lib/db";
+import {
+  NO_STORE_CACHE_HEADERS,
+  isJobAcceptingApplications,
+  isJobPublicDetailVisible,
+} from "@/lib/services/jobCacheService";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 export async function GET(
   req: NextRequest,
@@ -21,6 +27,9 @@ export async function GET(
         id: true,
         title: true,
         slug: true,
+        status: true,
+        deletedAt: true,
+        applicationDeadline: true,
         hasReferral: true,
         referralNote: true,
         company: {
@@ -29,8 +38,21 @@ export async function GET(
       },
     });
 
-    if (!job) {
-      return NextResponse.json({ error: "Job opportunity not found." }, { status: 404 });
+    if (!job || !isJobPublicDetailVisible(job)) {
+      return NextResponse.json(
+        { error: "Job opportunity not found." },
+        { status: 404, headers: NO_STORE_CACHE_HEADERS }
+      );
+    }
+
+    if (!isJobAcceptingApplications(job)) {
+      return NextResponse.json(
+        {
+          hasReferral: false,
+          message: "Referral requests are unavailable because this role is currently paused or closed.",
+        },
+        { headers: NO_STORE_CACHE_HEADERS }
+      );
     }
 
     if (!job.hasReferral) {
@@ -91,21 +113,31 @@ export async function POST(
       );
     }
 
-    const job = await db.job.findFirst({
+    const postJob = await db.job.findFirst({
       where: {
         OR: [{ slug }, { id: slug }],
       },
       include: { company: true },
     });
 
-    if (!job) {
-      return NextResponse.json({ error: "Job opportunity not found." }, { status: 404 });
+    if (!postJob || !isJobPublicDetailVisible(postJob)) {
+      return NextResponse.json(
+        { error: "Job opportunity not found." },
+        { status: 404, headers: NO_STORE_CACHE_HEADERS }
+      );
     }
 
-    if (!job.hasReferral) {
+    if (!isJobAcceptingApplications(postJob)) {
+      return NextResponse.json(
+        { error: "Applications and referrals are currently paused or closed for this opportunity." },
+        { status: 409, headers: NO_STORE_CACHE_HEADERS }
+      );
+    }
+
+    if (!postJob.hasReferral) {
       return NextResponse.json(
         { error: "This role does not currently have an active internal employee referral program." },
-        { status: 400 }
+        { status: 400, headers: NO_STORE_CACHE_HEADERS }
       );
     }
 
@@ -114,12 +146,12 @@ export async function POST(
     // Server-side submission with strict purchase-gated access check
     const request = await ReferralPassService.submitPassRequest({
       userId: session.userId,
-      jobId: job.id,
-      companyName: job.company?.name || "Partner Employer",
-      targetRole: job.title,
+      jobId: postJob.id,
+      companyName: postJob.company?.name || "Partner Employer",
+      targetRole: postJob.title,
       fullName: body.fullName || session.name || "",
       email: body.email || session.email || "",
-      experienceLevel: body.experienceLevel || job.experienceLevel,
+      experienceLevel: body.experienceLevel || postJob.experienceLevel,
       resumeUrl: body.resumeUrl,
       portfolioUrl: body.portfolioUrl,
       skills: body.skills,

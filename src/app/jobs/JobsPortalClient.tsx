@@ -89,12 +89,23 @@ export function JobsPortalClient({
   const [isDegraded, setIsDegraded] = useState(Boolean(initialData?.initialFetchFailed));
   const [fetchError, setFetchError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (initialData) {
+      setData(initialData);
+      swrCache.current = {};
+    }
+  }, [initialData]);
+
   // Background recovery on mount if server-side render experienced transient degraded connection
   useEffect(() => {
     if (initialData?.initialFetchFailed) {
       setIsLoading(true);
       const queryString = typeof window !== "undefined" ? window.location.search.replace(/^\?/, "") : "";
-      resilientFetch(`/api/jobs${queryString ? `?${queryString}` : ""}`, { maxRetries: 3, timeoutMs: 10000 })
+      resilientFetch(`/api/jobs${queryString ? `?${queryString}` : ""}`, {
+        maxRetries: 3,
+        timeoutMs: 10000,
+        cache: "no-store",
+      })
         .then((res) => (res.ok ? res.json() : null))
         .then((fresh) => {
           if (fresh && Array.isArray(fresh.jobs)) {
@@ -196,7 +207,11 @@ export function JobsPortalClient({
         setIsLoading(true);
         setFetchError(null);
 
-        resilientFetch(`/api/jobs${queryString ? `?${queryString}` : ""}`, { maxRetries: 2, timeoutMs: 8000 })
+        resilientFetch(`/api/jobs${queryString ? `?${queryString}` : ""}`, {
+          maxRetries: 2,
+          timeoutMs: 8000,
+          cache: "no-store",
+        })
           .then((res) => (res.ok ? res.json() : null))
           .then((newData) => {
             if (newData && Array.isArray(newData.jobs)) {

@@ -529,8 +529,10 @@ function EditJobModalContent({
               >
                 <option value="PUBLISHED">PUBLISHED</option>
                 <option value="DRAFT">DRAFT</option>
+                <option value="PAUSED">PAUSED</option>
+                <option value="CLOSED">CLOSED</option>
                 <option value="ARCHIVED">ARCHIVED</option>
-                <option value="TRASH">TRASH</option>
+                <option value="DELETED">DELETED</option>
               </select>
             </div>
           </div>

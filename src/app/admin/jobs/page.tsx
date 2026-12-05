@@ -861,12 +861,12 @@ export default function FounderJobsDashboard() {
     } catch (e) {}
   };
 
-  // Move Job to Trash (Soft Delete)
+  // Delete Job (Soft Delete -> DELETED state & HTTP 404 on public URLs)
   const handleDeleteJob = async (job: JobItem) => {
     try {
-      const res = await fetch(`/api/admin/jobs/${job.id}?mode=trash`, { method: "DELETE" });
+      const res = await fetch(`/api/admin/jobs/${job.id}`, { method: "DELETE" });
       if (res.ok) {
-        setActionSuccess(`Job "${job.title}" moved to Trash. You can restore it anytime.`);
+        setActionSuccess(`Job "${job.title}" deleted. Its public URL and API endpoints now return HTTP 404.`);
         loadJobs();
         loadOverviewAndMeta();
         setTimeout(() => setActionSuccess(null), 3000);
@@ -892,13 +892,13 @@ export default function FounderJobsDashboard() {
     } catch (e) {}
   };
 
-  // Restore Job from Trash
+  // Restore Deleted/Trash Job to Draft
   const handleRestoreFromTrash = async (job: JobItem) => {
     try {
       const res = await fetch(`/api/admin/jobs/${job.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: "DRAFT" }),
+        body: JSON.stringify({ restore: true, status: "DRAFT" }),
       });
       if (res.ok) {
         setActionSuccess(`Job "${job.title}" restored to Drafts.`);
@@ -1254,9 +1254,11 @@ export default function FounderJobsDashboard() {
             {[
               { label: "All Active", value: "ALL" },
               { label: "Published", value: "PUBLISHED" },
+              { label: "Paused", value: "PAUSED" },
+              { label: "Closed", value: "CLOSED" },
               { label: "Drafts", value: "DRAFT" },
               { label: "Archived", value: "ARCHIVED" },
-              { label: "Trash / Soft-Deleted", value: "TRASH" },
+              { label: "Deleted / Trash", value: "DELETED" },
             ].map((pill) => (
               <button
                 key={pill.value}
@@ -1285,7 +1287,7 @@ export default function FounderJobsDashboard() {
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                {statusFilter === "TRASH" ? (
+                {statusFilter === "TRASH" || statusFilter === "DELETED" ? (
                   <>
                     <button
                       onClick={() => handleBulkAction("RESTORE")}
@@ -1533,7 +1535,7 @@ export default function FounderJobsDashboard() {
                             </button>
 
                             {/* Status Toggle (Publish / Unpublish) */}
-                            {job.status !== "TRASH" && (
+                            {job.status !== "TRASH" && job.status !== "DELETED" && (
                               <button
                                 onClick={() => handleToggleStatus(job)}
                                 className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition ${
@@ -1548,7 +1550,7 @@ export default function FounderJobsDashboard() {
                             )}
 
                             {/* Archive Toggle */}
-                            {job.status !== "TRASH" && (
+                            {job.status !== "TRASH" && job.status !== "DELETED" && (
                               <button
                                 onClick={() => handleArchiveJob(job)}
                                 className={`p-1.5 rounded-lg transition ${
@@ -1562,8 +1564,8 @@ export default function FounderJobsDashboard() {
                               </button>
                             )}
 
-                            {/* Trash or Restore / Permanent Delete */}
-                            {job.status === "TRASH" ? (
+                            {/* Trash/Deleted or Restore / Permanent Delete */}
+                            {job.status === "TRASH" || job.status === "DELETED" ? (
                               <>
                                 <button
                                   onClick={() => handleRestoreFromTrash(job)}
@@ -2882,7 +2884,7 @@ export default function FounderJobsDashboard() {
               </p>
               <ul className="list-disc list-inside space-y-0.5 text-slate-300">
                 <li>Permanently remove the listing and relations from database</li>
-                <li>Record URL slug in tombstone returning <strong className="text-amber-300">HTTP 410 Gone</strong></li>
+                <li>Invalidate public URLs and return <strong className="text-amber-300">HTTP 404 Not Found</strong></li>
                 <li>Submit <strong className="text-indigo-300">URL_DELETED</strong> to Google Indexing API</li>
               </ul>
             </div>

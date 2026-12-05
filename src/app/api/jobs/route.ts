@@ -2,8 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { JobService } from "@/lib/services/jobService";
 import { RateLimitService } from "@/lib/services/rateLimitService";
 import { FounderAuthorizationService } from "@/lib/auth/founderAuthorization";
+import { NO_STORE_CACHE_HEADERS } from "@/lib/services/jobCacheService";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 export async function GET(req: NextRequest) {
   try {
@@ -14,10 +17,13 @@ export async function GET(req: NextRequest) {
     });
 
     const data = await JobService.getPublishedJobs(paramsObj);
-    return NextResponse.json(data);
+    return NextResponse.json(data, { headers: NO_STORE_CACHE_HEADERS });
   } catch (error: any) {
     console.error("[API Jobs GET Error]:", error);
-    return NextResponse.json({ error: error.message || "Failed to fetch jobs" }, { status: 500 });
+    return NextResponse.json(
+      { error: error.message || "Failed to fetch jobs" },
+      { status: 500, headers: NO_STORE_CACHE_HEADERS }
+    );
   }
 }
 

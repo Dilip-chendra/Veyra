@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { FounderAuthorizationService } from "@/lib/auth/founderAuthorization";
 import { db } from "@/lib/db";
+import { invalidateJobCaches } from "@/lib/services/jobCacheService";
+import { GoogleIndexingService } from "@/lib/services/googleIndexingService";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 export async function PATCH(req: NextRequest, props: { params: Promise<{ id: string }> }) {
   try {
@@ -13,7 +16,14 @@ export async function PATCH(req: NextRequest, props: { params: Promise<{ id: str
 
     const report = await db.jobReport.findUnique({
       where: { id },
-      include: { job: true },
+      include: {
+        job: {
+          include: {
+            company: { select: { slug: true } },
+            category: { select: { slug: true } },
+          },
+        },
+      },
     });
 
     if (!report) {
@@ -21,15 +31,25 @@ export async function PATCH(req: NextRequest, props: { params: Promise<{ id: str
     }
 
     if (action === "EXPIRE_JOB" && report.jobId) {
-      await db.job.update({
-        where: { id: report.jobId },
-        data: { status: "EXPIRED" },
+      await db.job.updateMany({
+        where: { id: report.jobId, deletedAt: null },
+        data: { status: "CLOSED" },
       });
       await db.jobReport.update({
         where: { id },
         data: { status: "RESOLVED" },
       });
-      return NextResponse.json({ success: true, message: "Job marked as expired and report resolved" });
+      if (report.job) {
+        await invalidateJobCaches({
+          id: report.job.id,
+          slug: report.job.slug,
+          companySlug: report.job.company?.slug,
+          categorySlug: report.job.category?.slug,
+          reason: "EXPIRE_JOB_FROM_REPORT",
+        });
+        GoogleIndexingService.notifyJobDeleted(report.job.slug).catch(() => {});
+      }
+      return NextResponse.json({ success: true, message: "Job marked as closed and report resolved" });
     }
 
     const updated = await db.jobReport.update({

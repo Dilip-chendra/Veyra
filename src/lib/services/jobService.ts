@@ -1,6 +1,14 @@
 import { db, ensureDatabaseSchema } from "../db.ts";
 import { Prisma } from "@prisma/client";
 import {
+  DELETED_JOB_STATUSES,
+  getJobAvailabilityState,
+  invalidateJobCaches,
+  isJobAcceptingApplications,
+  isJobDeletedRecord,
+  isJobPublicDetailVisible,
+} from "./jobCacheService.ts";
+import {
   normalizeJobFilters,
   buildSearchCondition,
   buildLocationCondition,
@@ -46,6 +54,7 @@ export class JobService {
 
     const conditions: Prisma.JobWhereInput[] = [
       { status: "PUBLISHED" },
+      { deletedAt: null },
       {
         OR: [
           { applicationDeadline: null },
@@ -197,6 +206,7 @@ export class JobService {
             where: {
               AND: [
                 { status: "PUBLISHED" },
+                { deletedAt: null },
                 { OR: [{ applicationDeadline: null }, { applicationDeadline: { gte: now } }] },
                 buildCategoryCondition(c.slug),
               ],
@@ -227,13 +237,30 @@ export class JobService {
   }
 
   /**
-   * Fetch single job by slug with related jobs and view tracking
+   * Fetch single job by slug or ID with strict lifecycle visibility,
+   * related jobs, and sanitized employer contact fields for paused/closed roles.
    */
-  public static async getJobBySlug(slug: string, userId?: string | null) {
+  public static async getJobBySlug(
+    slugOrId: string,
+    userId?: string | null,
+    options?: { includeNonPublic?: boolean }
+  ) {
+    const identifier = (slugOrId || "").trim();
+    if (!identifier) return null;
+
+    if (!options?.includeNonPublic) {
+      const deletedSlug = await db.deletedJobSlug
+        .findUnique({ where: { slug: identifier } })
+        .catch(() => null);
+      if (deletedSlug) return null;
+    }
+
     let job: any = null;
     const findJob = async () => {
-      return db.job.findUnique({
-        where: { slug },
+      return db.job.findFirst({
+        where: {
+          OR: [{ slug: identifier }, { id: identifier }],
+        },
         include: {
           company: true,
           category: true,
@@ -255,12 +282,39 @@ export class JobService {
 
     if (!job) return null;
 
-    // Fetch related jobs in the same category or company
+    if (!options?.includeNonPublic && !isJobPublicDetailVisible(job)) {
+      return null;
+    }
+
+    const availability = getJobAvailabilityState(job);
+    const sanitizedJob =
+      options?.includeNonPublic || availability.canAcceptApplications
+        ? job
+        : {
+            ...job,
+            applicationUrl: null,
+            applicationEmail: null,
+            referralNote: null,
+          };
+
+    // Fetch related jobs in the same category or company (strictly live PUBLISHED & non-deleted)
+    const now = new Date();
     const relatedJobs = await db.job.findMany({
       where: {
         status: "PUBLISHED",
+        deletedAt: null,
         id: { not: job.id },
-        OR: [{ categoryId: job.categoryId }, { companyId: job.companyId }],
+        AND: [
+          {
+            OR: [
+              { applicationDeadline: null },
+              { applicationDeadline: { gte: now } },
+            ],
+          },
+          {
+            OR: [{ categoryId: job.categoryId }, { companyId: job.companyId }],
+          },
+        ],
       },
       take: 4,
       orderBy: { createdAt: "desc" },
@@ -310,7 +364,7 @@ export class JobService {
     }
 
     return {
-      job,
+      job: sanitizedJob,
       relatedJobs,
       isSaved,
       applicationStatus,
@@ -369,12 +423,12 @@ export class JobService {
       return { counted: false, reason: "BOUNCE_TOO_FAST" };
     }
 
-    const job = await db.job.findUnique({
-      where: { slug },
-      select: { id: true, status: true },
+    const job = await db.job.findFirst({
+      where: { OR: [{ slug }, { id: slug }] },
+      select: { id: true, status: true, deletedAt: true },
     });
 
-    if (!job || job.status !== "PUBLISHED") {
+    if (!job || isJobDeletedRecord(job) || job.status !== "PUBLISHED") {
       return { counted: false, reason: "JOB_NOT_PUBLISHED" };
     }
 
@@ -440,12 +494,14 @@ export class JobService {
       return { counted: false };
     }
 
-    const job = await db.job.findUnique({
-      where: { slug },
-      select: { id: true },
+    const job = await db.job.findFirst({
+      where: { OR: [{ slug }, { id: slug }] },
+      select: { id: true, status: true, deletedAt: true, applicationDeadline: true },
     });
 
-    if (!job) return { counted: false };
+    if (!job || isJobDeletedRecord(job) || !isJobAcceptingApplications(job)) {
+      return { counted: false };
+    }
 
     await db.job.update({
       where: { id: job.id },
@@ -535,7 +591,13 @@ export class JobService {
   public static async getStudentPortfolio(userId: string) {
     const [savedJobs, applications] = await Promise.all([
       db.savedJob.findMany({
-        where: { userId },
+        where: {
+          userId,
+          job: {
+            deletedAt: null,
+            status: { notIn: [...DELETED_JOB_STATUSES, "DRAFT"] },
+          },
+        },
         orderBy: { createdAt: "desc" },
         include: {
           job: {
@@ -547,7 +609,13 @@ export class JobService {
         },
       }),
       db.jobApplication.findMany({
-        where: { userId },
+        where: {
+          userId,
+          job: {
+            deletedAt: null,
+            status: { notIn: [...DELETED_JOB_STATUSES, "DRAFT"] },
+          },
+        },
         orderBy: { updatedAt: "desc" },
         include: {
           job: {
@@ -604,12 +672,17 @@ export class JobService {
    * Generate structured AI preparation plan tailored specifically to a job
    */
   public static async getJobPreparationPlan(slug: string) {
-    const job = await db.job.findUnique({
-      where: { slug },
+    const deletedSlug = await db.deletedJobSlug
+      .findUnique({ where: { slug } })
+      .catch(() => null);
+    if (deletedSlug) return null;
+
+    const job = await db.job.findFirst({
+      where: { OR: [{ slug }, { id: slug }] },
       include: { company: true, category: true },
     });
 
-    if (!job) return null;
+    if (!job || !isJobPublicDetailVisible(job)) return null;
 
     let skills: string[] = [];
     try {
@@ -749,8 +822,14 @@ export class JobService {
    * Report an expired or broken job listing
    */
   public static async reportJob(slug: string, data: { reason: string; details?: string; reporterEmail?: string; userId?: string }) {
-    const job = await db.job.findUnique({ where: { slug } });
-    if (!job) throw new Error("Job not found");
+    const job = await db.job.findFirst({
+      where: { OR: [{ slug }, { id: slug }] },
+    });
+    if (!job || !isJobPublicDetailVisible(job)) {
+      const err: any = new Error("Job not found");
+      err.statusCode = 404;
+      throw err;
+    }
 
     return await db.jobReport.create({
       data: {
@@ -765,6 +844,229 @@ export class JobService {
   }
 
   /**
+   * Transactionally delete a job (soft delete to DELETED state, or permanent removal with 404 tombstone),
+   * invalidate all related application/API/route caches, notify search indexing, and write audit logs.
+   * Repeated delete requests on an already-deleted job are safely idempotent.
+   */
+  public static async deleteJobTransactional(params: {
+    idOrSlug: string;
+    actorUserId: string;
+    actorEmail: string;
+    permanent?: boolean;
+  }): Promise<{
+    found: boolean;
+    alreadyDeleted: boolean;
+    mode: "deleted" | "permanent";
+    job?: any;
+    invalidated?: { paths: string[]; tags: string[] };
+  }> {
+    const { idOrSlug, actorUserId, actorEmail, permanent = false } = params;
+    const identifier = (idOrSlug || "").trim();
+
+    const txResult = await db.$transaction(async (tx) => {
+      const job = await tx.job.findFirst({
+        where: { OR: [{ id: identifier }, { slug: identifier }] },
+        include: {
+          company: { select: { slug: true } },
+          category: { select: { slug: true } },
+        },
+      });
+
+      if (!job) {
+        const priorAudit = await tx.adminAuditLog.findFirst({
+          where: {
+            targetType: "JOB",
+            targetId: identifier,
+            action: { in: ["PERMANENT_DELETE_JOB", "DELETE_JOB", "TRASH_JOB"] },
+          },
+          orderBy: { createdAt: "desc" },
+        });
+        const priorTombstone = await tx.deletedJobSlug
+          .findUnique({ where: { slug: identifier } })
+          .catch(() => null);
+
+        if (priorAudit || priorTombstone) {
+          return {
+            found: true,
+            alreadyDeleted: true,
+            mode: "permanent" as const,
+            job: null,
+            slug: priorTombstone?.slug || identifier,
+            categorySlug: null,
+            companySlug: null,
+            extraCategorySlugs: [] as string[],
+          };
+        }
+
+        return {
+          found: false,
+          alreadyDeleted: false,
+          mode: (permanent ? "permanent" : "deleted") as "deleted" | "permanent",
+          job: null,
+          slug: null,
+          categorySlug: null,
+          companySlug: null,
+          extraCategorySlugs: [] as string[],
+        };
+      }
+
+      let extraCategorySlugs: string[] = [];
+      try {
+        const parsedCats = JSON.parse(job.categories || "[]");
+        if (Array.isArray(parsedCats)) {
+          extraCategorySlugs = parsedCats.map((c: any) => c?.slug).filter(Boolean);
+        }
+      } catch {}
+
+      const now = new Date();
+
+      if (permanent) {
+        await Promise.all([
+          tx.deletedJobSlug.upsert({
+            where: { slug: job.slug },
+            create: {
+              slug: job.slug,
+              jobTitle: job.title,
+              reason: "PERMANENTLY_REMOVED",
+              deletedAt: now,
+            },
+            update: {
+              deletedAt: now,
+              reason: "PERMANENTLY_REMOVED",
+            },
+          }),
+          tx.jobSlugRedirect.deleteMany({
+            where: { OR: [{ fromSlug: job.slug }, { toSlug: job.slug }] },
+          }),
+          tx.referralPassRequest.updateMany({
+            where: { jobId: job.id },
+            data: { jobId: null },
+          }),
+          tx.jobView.deleteMany({ where: { jobId: job.id } }),
+          tx.savedJob.deleteMany({ where: { jobId: job.id } }),
+          tx.jobApplication.deleteMany({ where: { jobId: job.id } }),
+          tx.jobReport.deleteMany({ where: { jobId: job.id } }),
+        ]);
+
+        await tx.job.delete({ where: { id: job.id } });
+
+        await tx.adminAuditLog.create({
+          data: {
+            adminUserId: actorUserId,
+            adminEmail: actorEmail,
+            action: "PERMANENT_DELETE_JOB",
+            targetType: "JOB",
+            targetId: job.id,
+            metadata: JSON.stringify({ slug: job.slug, previousStatus: job.status }),
+          },
+        });
+
+        return {
+          found: true,
+          alreadyDeleted: false,
+          mode: "permanent" as const,
+          job: null,
+          slug: job.slug,
+          id: job.id,
+          categorySlug: job.category?.slug || null,
+          companySlug: job.company?.slug || null,
+          extraCategorySlugs,
+        };
+      }
+
+      // Soft Delete: Idempotent check
+      if (isJobDeletedRecord(job) && job.status === "DELETED" && job.deletedAt) {
+        return {
+          found: true,
+          alreadyDeleted: true,
+          mode: "deleted" as const,
+          job,
+          id: job.id,
+          slug: job.slug,
+          categorySlug: job.category?.slug || null,
+          companySlug: job.company?.slug || null,
+          extraCategorySlugs,
+        };
+      }
+
+      const [updated] = await Promise.all([
+        tx.job.update({
+          where: { id: job.id },
+          data: {
+            status: "DELETED",
+            deletedAt: job.deletedAt || now,
+            deletedBy: job.deletedBy || actorUserId,
+          },
+        }),
+        tx.deletedJobSlug.upsert({
+          where: { slug: job.slug },
+          create: {
+            slug: job.slug,
+            jobTitle: job.title,
+            reason: "SOFT_DELETED",
+            deletedAt: now,
+          },
+          update: {
+            deletedAt: now,
+            reason: "SOFT_DELETED",
+          },
+        }),
+        tx.jobSlugRedirect.deleteMany({
+          where: { toSlug: job.slug },
+        }),
+        tx.adminAuditLog.create({
+          data: {
+            adminUserId: actorUserId,
+            adminEmail: actorEmail,
+            action: "DELETE_JOB",
+            targetType: "JOB",
+            targetId: job.id,
+            metadata: JSON.stringify({ slug: job.slug, previousStatus: job.status, deletedAt: now.toISOString() }),
+          },
+        }),
+      ]);
+
+      return {
+        found: true,
+        alreadyDeleted: false,
+        mode: "deleted" as const,
+        job: updated,
+        id: job.id,
+        slug: job.slug,
+        categorySlug: job.category?.slug || null,
+        companySlug: job.company?.slug || null,
+        extraCategorySlugs,
+      };
+    }, { maxWait: 10000, timeout: 20000 });
+
+    if (!txResult.found) {
+      return { found: false, alreadyDeleted: false, mode: permanent ? "permanent" : "deleted" };
+    }
+
+    const invalidated = await invalidateJobCaches({
+      id: (txResult as any).id || identifier,
+      slug: txResult.slug,
+      categorySlug: txResult.categorySlug,
+      companySlug: txResult.companySlug,
+      extraCategorySlugs: txResult.extraCategorySlugs,
+      reason: permanent ? "PERMANENT_DELETE_JOB" : "DELETE_JOB",
+    });
+
+    if (txResult.slug && !txResult.alreadyDeleted) {
+      const { GoogleIndexingService } = await import("./googleIndexingService.ts");
+      GoogleIndexingService.notifyJobDeleted(txResult.slug).catch(() => {});
+    }
+
+    return {
+      found: true,
+      alreadyDeleted: txResult.alreadyDeleted,
+      mode: txResult.mode,
+      job: txResult.job,
+      invalidated,
+    };
+  }
+
+  /**
    * Admin: List all jobs with filters & counts
    */
   public static async getAdminJobs(params: { status?: string; search?: string; page?: number; limit?: number }) {
@@ -773,17 +1075,30 @@ export class JobService {
     const skip = (page - 1) * limit;
 
     const where: Prisma.JobWhereInput = {};
-    if (params.status && params.status !== "ALL") {
+    if (params.status === "TRASH" || params.status === "DELETED") {
+      where.OR = [
+        { status: { in: [...DELETED_JOB_STATUSES] } },
+        { deletedAt: { not: null } },
+      ];
+    } else if (params.status && params.status !== "ALL") {
       where.status = params.status;
+      where.deletedAt = null;
     } else {
-      where.status = { not: "TRASH" };
+      where.status = { notIn: [...DELETED_JOB_STATUSES] };
+      where.deletedAt = null;
     }
     if (params.search && params.search.trim()) {
       const q = params.search.trim();
-      where.OR = [
-        { title: { contains: q, mode: "insensitive" } },
-        { company: { name: { contains: q, mode: "insensitive" } } },
+      const searchOr = [
+        { title: { contains: q, mode: "insensitive" as const } },
+        { company: { name: { contains: q, mode: "insensitive" as const } } },
       ];
+      if (where.OR) {
+        where.AND = [{ OR: where.OR }, { OR: searchOr }];
+        delete where.OR;
+      } else {
+        where.OR = searchOr;
+      }
     }
 
     let total = 0;
@@ -812,14 +1127,22 @@ export class JobService {
           },
         }),
         Promise.all([
-          db.job.count({ where: { status: { not: "TRASH" } } }),
-          db.job.count({ where: { status: "PUBLISHED" } }),
-          db.job.count({ where: { status: "DRAFT" } }),
-          db.job.count({ where: { status: "EXPIRED" } }),
-          db.job.count({ where: { status: "ARCHIVED" } }),
-          db.job.count({ where: { status: "TRASH" } }),
+          db.job.count({ where: { deletedAt: null, status: { notIn: [...DELETED_JOB_STATUSES] } } }),
+          db.job.count({ where: { deletedAt: null, status: "PUBLISHED" } }),
+          db.job.count({ where: { deletedAt: null, status: "DRAFT" } }),
+          db.job.count({ where: { deletedAt: null, status: { in: ["CLOSED", "EXPIRED"] } } }),
+          db.job.count({ where: { deletedAt: null, status: "ARCHIVED" } }),
+          db.job.count({
+            where: {
+              OR: [
+                { status: { in: [...DELETED_JOB_STATUSES] } },
+                { deletedAt: { not: null } },
+              ],
+            },
+          }),
           db.jobSubmission.count({ where: { status: "PENDING" } }),
           db.jobReport.count({ where: { status: "PENDING" } }),
+          db.job.count({ where: { deletedAt: null, status: "PAUSED" } }),
         ]),
       ]);
       total = t;
@@ -850,10 +1173,12 @@ export class JobService {
         publishedJobs: statusCounts[1],
         draftJobs: statusCounts[2],
         expiredJobs: statusCounts[3],
+        closedJobs: statusCounts[3],
         archivedJobs: statusCounts[4],
         trashJobs: statusCounts[5],
         pendingSubmissions: statusCounts[6],
         pendingReports: statusCounts[7],
+        pausedJobs: statusCounts[8] ?? 0,
       },
     };
   }
@@ -875,17 +1200,17 @@ export class JobService {
       topJobs,
       categories,
     ] = await Promise.all([
-      db.job.count(),
-      db.job.count({ where: { status: "PUBLISHED" } }),
-      db.job.count({ where: { status: "EXPIRED" } }),
+      db.job.count({ where: { deletedAt: null, status: { notIn: [...DELETED_JOB_STATUSES] } } }),
+      db.job.count({ where: { deletedAt: null, status: "PUBLISHED" } }),
+      db.job.count({ where: { deletedAt: null, status: { in: ["CLOSED", "EXPIRED"] } } }),
       db.jobView.count(),
-      db.job.aggregate({ _sum: { applyClickCount: true } }),
+      db.job.aggregate({ where: { deletedAt: null, status: { notIn: [...DELETED_JOB_STATUSES] } }, _sum: { applyClickCount: true } }),
       db.savedJob.count(),
       db.jobApplication.count(),
       db.jobSubmission.count({ where: { status: "PENDING" } }),
       db.jobReport.count({ where: { status: "PENDING" } }),
       db.job.findMany({
-        where: { status: "PUBLISHED" },
+        where: { deletedAt: null, status: "PUBLISHED" },
         take: 5,
         orderBy: { viewCount: "desc" },
         select: {
@@ -899,7 +1224,13 @@ export class JobService {
       }),
       db.jobCategory.findMany({
         include: {
-          _count: { select: { jobs: true } },
+          _count: {
+            select: {
+              jobs: {
+                where: { deletedAt: null, status: "PUBLISHED" },
+              },
+            },
+          },
         },
       }),
     ]);

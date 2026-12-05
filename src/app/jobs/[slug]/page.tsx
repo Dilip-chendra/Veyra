@@ -5,33 +5,42 @@ import { JobService } from "@/lib/services/jobService";
 import { getSession } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { JobDetailView } from "@/components/jobs/JobDetailView";
-import { JobTombstoneView } from "@/components/jobs/JobTombstoneView";
 import { parseJobSections } from "@/lib/data/jobSections";
 import { buildJobPostingLocationSchema } from "@/lib/data/jobPostalAddress";
 
-export const revalidate = 60; // Revalidate every minute
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+export const fetchCache = "force-no-store";
 
 export async function generateMetadata(props: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await props.params;
 
-  // Check 1: Redirects
-  const redirectRecord = await db.jobSlugRedirect
-    .findUnique({ where: { fromSlug: slug } })
-    .catch(() => null);
-
-  if (redirectRecord) {
-    redirect(`/jobs/${redirectRecord.toSlug}`);
-  }
-
-  // Check 2: Tombstone
+  // Check 1: Tombstone / permanent deletion check (non-disclosing)
   const tombstone = await db.deletedJobSlug
     .findUnique({ where: { slug } })
     .catch(() => null);
 
   if (tombstone) {
     return {
-      title: `Opportunity Closed: ${tombstone.jobTitle} | Veyrai Jobs`,
-      description: "This job opportunity has been closed and removed from Veyrai Jobs.",
+      title: "Job Not Found | Veyrai Jobs",
+      description: "This job listing is no longer available on Veyrai Jobs.",
+      robots: { index: false, follow: false },
+    };
+  }
+
+  // Check 2: Redirect only if target job is still publicly accessible
+  const redirectRecord = await db.jobSlugRedirect
+    .findUnique({ where: { fromSlug: slug } })
+    .catch(() => null);
+
+  if (redirectRecord) {
+    const targetData = await JobService.getJobBySlug(redirectRecord.toSlug);
+    if (targetData?.job) {
+      redirect(`/jobs/${redirectRecord.toSlug}`);
+    }
+    return {
+      title: "Job Not Found | Veyrai Jobs",
+      description: "This job listing is no longer available on Veyrai Jobs.",
       robots: { index: false, follow: false },
     };
   }
@@ -39,9 +48,9 @@ export async function generateMetadata(props: { params: Promise<{ slug: string }
   const data = await JobService.getJobBySlug(slug);
   if (!data?.job) {
     return {
-      title: "Job Listing | Veyrai Jobs & Internships",
-      description: "Discover tech opportunities and internships on Veyrai Jobs.",
-      robots: { index: false, follow: true },
+      title: "Job Not Found | Veyrai Jobs",
+      description: "This job listing is no longer available on Veyrai Jobs.",
+      robots: { index: false, follow: false },
     };
   }
 
@@ -90,36 +99,31 @@ export async function generateMetadata(props: { params: Promise<{ slug: string }
 export default async function JobDetailPage(props: { params: Promise<{ slug: string }> }) {
   const { slug } = await props.params;
 
-  // 1. Check permanent redirects (HTTP 301)
-  const redirectRecord = await db.jobSlugRedirect
-    .findUnique({ where: { fromSlug: slug } })
-    .catch(() => null);
-
-  if (redirectRecord) {
-    redirect(`/jobs/${redirectRecord.toSlug}`);
-  }
-
-  // 2. Check tombstones (HTTP 410 Gone)
+  // 1. Deleted / Tombstoned slug MUST return genuine HTTP 404 without exposing old job data
   const tombstone = await db.deletedJobSlug
     .findUnique({ where: { slug } })
     .catch(() => null);
 
   if (tombstone) {
-    return (
-      <JobTombstoneView
-        slug={slug}
-        jobTitle={tombstone.jobTitle}
-        reason={tombstone.reason}
-        deletedAt={tombstone.deletedAt}
-      />
-    );
+    notFound();
   }
 
-  // 3. Fetch Job Data
-  const [data, session] = await Promise.all([
-    JobService.getJobBySlug(slug),
-    getSession(),
-  ]);
+  // 2. Permanent slug redirects ONLY resolve if target job is still publicly visible
+  const redirectRecord = await db.jobSlugRedirect
+    .findUnique({ where: { fromSlug: slug } })
+    .catch(() => null);
+
+  if (redirectRecord) {
+    const targetData = await JobService.getJobBySlug(redirectRecord.toSlug);
+    if (targetData?.job) {
+      redirect(`/jobs/${redirectRecord.toSlug}`);
+    }
+    notFound();
+  }
+
+  // 3. Fetch authoritative Job Data (automatically returns null for DELETED, TRASH, DRAFT, deletedAt != null)
+  const session = await getSession();
+  const data = await JobService.getJobBySlug(slug, session?.userId || null);
 
   if (!data?.job) {
     notFound();

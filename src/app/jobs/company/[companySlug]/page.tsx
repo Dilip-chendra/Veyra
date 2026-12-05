@@ -6,7 +6,9 @@ import { getSession } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { JobsPortalClient } from "../../JobsPortalClient";
 
-export const revalidate = 60;
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+export const fetchCache = "force-no-store";
 
 export async function generateMetadata(props: { params: Promise<{ companySlug: string }> }): Promise<Metadata> {
   const { companySlug } = await props.params;

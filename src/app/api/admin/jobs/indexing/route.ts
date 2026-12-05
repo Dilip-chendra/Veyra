@@ -14,6 +14,7 @@ export async function GET(req: NextRequest) {
 
     const [jobs, redirects, tombstones] = await Promise.all([
       db.job.findMany({
+        where: { deletedAt: null },
         include: {
           company: { select: { id: true, name: true, slug: true, logoUrl: true } },
           category: { select: { id: true, name: true, slug: true } },
@@ -53,7 +54,13 @@ export async function GET(req: NextRequest) {
         }
       } else if (job.status === "DRAFT") {
         draftCount++;
-      } else if (job.status === "ARCHIVED" || job.status === "TRASH") {
+      } else if (
+        job.status === "ARCHIVED" ||
+        job.status === "TRASH" ||
+        job.status === "DELETED" ||
+        job.status === "PAUSED" ||
+        job.status === "CLOSED"
+      ) {
         archivedCount++;
       }
 
@@ -183,6 +190,7 @@ export async function POST(req: NextRequest) {
         const publishedJobs = await db.job.findMany({
           where: {
             status: "PUBLISHED",
+            deletedAt: null,
             OR: [
               { applicationDeadline: null },
               { applicationDeadline: { gte: now } },

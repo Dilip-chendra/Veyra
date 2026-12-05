@@ -499,6 +499,10 @@ const DDL_STATEMENTS = [
   )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "DeletedJobSlug_slug_key" ON "DeletedJobSlug"("slug")`,
   `CREATE INDEX IF NOT EXISTS "DeletedJobSlug_slug_idx" ON "DeletedJobSlug"("slug")`,
+  `ALTER TABLE "Job" ADD COLUMN IF NOT EXISTS "deletedAt" TIMESTAMP(3)`,
+  `ALTER TABLE "Job" ADD COLUMN IF NOT EXISTS "deletedBy" TEXT`,
+  `CREATE INDEX IF NOT EXISTS "Job_deletedAt_idx" ON "Job"("deletedAt")`,
+  `CREATE INDEX IF NOT EXISTS "Job_status_deletedAt_idx" ON "Job"("status", "deletedAt")`,
 
   // Premium Internal Employee Referral Pass Requests
   `CREATE TABLE IF NOT EXISTS "ReferralPassRequest" (

@@ -2,6 +2,9 @@ import type { MetadataRoute } from "next";
 import { BLOG_POSTS } from "@/lib/data/blogPosts";
 import { db } from "@/lib/db";
 
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const baseUrl = "https://veyrai.world";
   const now = new Date();
@@ -73,6 +76,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       db.job.findMany({
         where: {
           status: "PUBLISHED",
+          deletedAt: null,
           OR: [
             { applicationDeadline: null },
             { applicationDeadline: { gte: now } },
@@ -91,6 +95,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
           jobs: {
             some: {
               status: "PUBLISHED",
+              deletedAt: null,
             },
           },
         },
@@ -104,6 +109,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
           jobs: {
             some: {
               status: "PUBLISHED",
+              deletedAt: null,
             },
           },
         },

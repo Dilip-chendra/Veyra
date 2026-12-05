@@ -2,9 +2,17 @@ import { NextRequest, NextResponse } from "next/server";
 import { FounderAuthorizationService } from "@/lib/auth/founderAuthorization";
 import { db } from "@/lib/db";
 import { GoogleIndexingService } from "@/lib/services/googleIndexingService";
+import { JobService } from "@/lib/services/jobService";
+import {
+  DELETED_JOB_STATUSES,
+  NO_STORE_CACHE_HEADERS,
+  invalidateJobCaches,
+  isJobDeletedRecord,
+} from "@/lib/services/jobCacheService";
 import { syncSectionsToJobData } from "@/lib/data/jobSections";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -14,11 +22,96 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
     const existingJob = await db.job.findUnique({
       where: { id },
-      include: { company: true },
+      include: { company: true, category: true },
     });
 
     if (!existingJob) {
-      return NextResponse.json({ error: "Job opportunity not found." }, { status: 404 });
+      return NextResponse.json(
+        { error: "Job opportunity not found." },
+        { status: 404, headers: NO_STORE_CACHE_HEADERS }
+      );
+    }
+
+    const ALLOWED_STATUSES = ["DRAFT", "PUBLISHED", "PAUSED", "CLOSED", "DELETED", "EXPIRED", "ARCHIVED", "TRASH"];
+    if (body.status !== undefined && !ALLOWED_STATUSES.includes(body.status)) {
+      return NextResponse.json(
+        { error: `Invalid job status "${body.status}".` },
+        { status: 400, headers: NO_STORE_CACHE_HEADERS }
+      );
+    }
+
+    // Explicitly deleting via PATCH delegates to transactional deletion
+    if (body.status === "DELETED" || body.status === "TRASH") {
+      const delRes = await JobService.deleteJobTransactional({
+        idOrSlug: id,
+        actorUserId: founder.userId,
+        actorEmail: founder.email,
+        permanent: false,
+      });
+      return NextResponse.json(
+        {
+          success: true,
+          alreadyDeleted: delRes.alreadyDeleted,
+          job: delRes.job,
+        },
+        { headers: NO_STORE_CACHE_HEADERS }
+      );
+    }
+
+    // Explicit soft-deleted restore (strictly to DRAFT, never directly to PUBLISHED)
+    if (isJobDeletedRecord(existingJob)) {
+      if (body.restore === true) {
+        const restored = await db.$transaction(async (tx) => {
+          const check = await tx.job.updateMany({
+            where: {
+              id,
+              OR: [{ deletedAt: { not: null } }, { status: { in: [...DELETED_JOB_STATUSES] } }],
+            },
+            data: {
+              status: "DRAFT",
+              deletedAt: null,
+              deletedBy: null,
+            },
+          });
+          if (check.count === 0) return null;
+          await tx.deletedJobSlug.deleteMany({
+            where: { slug: existingJob.slug, reason: "SOFT_DELETED" },
+          });
+          await tx.adminAuditLog.create({
+            data: {
+              adminUserId: founder.userId,
+              adminEmail: founder.email,
+              action: "RESTORE_JOB",
+              targetType: "JOB",
+              targetId: id,
+              metadata: JSON.stringify({ slug: existingJob.slug, restoredTo: "DRAFT" }),
+            },
+          });
+          return tx.job.findUnique({ where: { id } });
+        }, { maxWait: 10000, timeout: 15000 });
+
+        if (!restored) {
+          return NextResponse.json(
+            { error: "Job is no longer eligible for restoration." },
+            { status: 409, headers: NO_STORE_CACHE_HEADERS }
+          );
+        }
+
+        await invalidateJobCaches({
+          id,
+          slug: existingJob.slug,
+          categorySlug: existingJob.category?.slug,
+          companySlug: existingJob.company?.slug,
+          reason: "RESTORE_JOB",
+        });
+
+        return NextResponse.json({ success: true, job: restored }, { headers: NO_STORE_CACHE_HEADERS });
+      }
+
+      return NextResponse.json(
+        { error: "Deleted job cannot be modified or republished." },
+        { status: 409, headers: NO_STORE_CACHE_HEADERS }
+      );
     }
 
     const updateData: any = {};
@@ -159,25 +252,76 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       }).catch(() => {});
     }
 
-    const job = await db.job.update({
+    const updatedCount = await db.$transaction(async (tx) => {
+      const res = await tx.job.updateMany({
+        where: {
+          id,
+          deletedAt: null,
+          status: { notIn: [...DELETED_JOB_STATUSES] },
+        },
+        data: updateData,
+      });
+      if (res.count === 0) return 0;
+
+      if (slugChanged && updateData.slug) {
+        await tx.jobSlugRedirect.upsert({
+          where: { fromSlug: oldSlug },
+          create: { fromSlug: oldSlug, toSlug: updateData.slug },
+          update: { toSlug: updateData.slug },
+        });
+      }
+      return res.count;
+    }, { maxWait: 10000, timeout: 15000 });
+
+    if (updatedCount === 0) {
+      return NextResponse.json(
+        { error: "Job was concurrently deleted and cannot be updated." },
+        { status: 409, headers: NO_STORE_CACHE_HEADERS }
+      );
+    }
+
+    const job = await db.job.findUnique({
       where: { id },
-      data: updateData,
+      include: { company: { select: { slug: true } }, category: { select: { slug: true } } },
     });
 
+    if (!job) {
+      return NextResponse.json(
+        { error: "Job opportunity not found." },
+        { status: 404, headers: NO_STORE_CACHE_HEADERS }
+      );
+    }
+
     // Google Indexing API synchronization
-    const effectiveStatus = updateData.status || existingJob.status;
-    const finalSlug = updateData.slug || existingJob.slug;
+    const effectiveStatus = job.status;
+    const finalSlug = job.slug;
 
     if (effectiveStatus === "PUBLISHED") {
-      // If slug changed, delete old URL and publish new URL
       if (slugChanged) {
         GoogleIndexingService.notifyJobDeleted(oldSlug).catch(() => {});
       }
       GoogleIndexingService.notifyJobUpdated(finalSlug).catch(() => {});
     } else if (existingJob.status === "PUBLISHED" && effectiveStatus !== "PUBLISHED") {
-      // Job unpublished / archived / moved to trash
       GoogleIndexingService.notifyJobDeleted(oldSlug).catch(() => {});
     }
+
+    let extraCategorySlugs: string[] = [];
+    try {
+      const parsedCats = JSON.parse(job.categories || "[]");
+      if (Array.isArray(parsedCats)) {
+        extraCategorySlugs = parsedCats.map((c: any) => c?.slug).filter(Boolean);
+      }
+    } catch {}
+
+    await invalidateJobCaches({
+      id,
+      slug: finalSlug,
+      oldSlug: slugChanged ? oldSlug : null,
+      categorySlug: job.category?.slug,
+      companySlug: job.company?.slug,
+      extraCategorySlugs,
+      reason: `PATCH_JOB_${effectiveStatus}`,
+    });
 
     await db.adminAuditLog.create({
       data: {
@@ -190,10 +334,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       },
     });
 
-    return NextResponse.json({ success: true, job });
+    return NextResponse.json({ success: true, job }, { headers: NO_STORE_CACHE_HEADERS });
   } catch (error: any) {
     const status = error.statusCode || 500;
-    return NextResponse.json({ error: error.message || "Failed to update job" }, { status });
+    return NextResponse.json(
+      { error: error.message || "Failed to update job" },
+      { status, headers: NO_STORE_CACHE_HEADERS }
+    );
   }
 }
 
@@ -202,91 +349,41 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
     const founder = await FounderAuthorizationService.assertJobsAdmin(req);
     const { id } = await params;
     const { searchParams } = new URL(req.url);
-    const mode = searchParams.get("mode") || "trash"; // "trash" (soft delete) or "permanent"
+    const mode = searchParams.get("mode") || "deleted"; // soft delete ("deleted"/"trash") or "permanent"
 
-    const job = await db.job.findUnique({
-      where: { id },
-      select: { id: true, slug: true, title: true, status: true },
+    const result = await JobService.deleteJobTransactional({
+      idOrSlug: id,
+      actorUserId: founder.userId,
+      actorEmail: founder.email,
+      permanent: mode === "permanent",
     });
 
-    if (!job) {
-      return NextResponse.json({ error: "Job opportunity not found." }, { status: 404 });
+    if (!result.found) {
+      return NextResponse.json(
+        { error: "Job opportunity not found." },
+        { status: 404, headers: NO_STORE_CACHE_HEADERS }
+      );
     }
 
-    if (mode === "permanent") {
-      // 1. Record 410 Gone tombstone in DeletedJobSlug
-      await db.deletedJobSlug
-        .upsert({
-          where: { slug: job.slug },
-          create: {
-            slug: job.slug,
-            jobTitle: job.title,
-            reason: "PERMANENTLY_REMOVED",
-          },
-          update: {
-            deletedAt: new Date(),
-          },
-        })
-        .catch(() => {});
-
-      // 2. Clean up relations
-      await db.jobView.deleteMany({ where: { jobId: id } }).catch(() => {});
-      await db.savedJob.deleteMany({ where: { jobId: id } }).catch(() => {});
-      await db.jobApplication.deleteMany({ where: { jobId: id } }).catch(() => {});
-      await db.jobReport.deleteMany({ where: { jobId: id } }).catch(() => {});
-
-      // 3. Delete job record
-      await db.job.delete({ where: { id } });
-
-      // 4. Notify Google Indexing API of permanent removal
-      GoogleIndexingService.notifyJobDeleted(job.slug).catch(() => {});
-
-      await db.adminAuditLog.create({
-        data: {
-          adminUserId: founder.userId,
-          adminEmail: founder.email,
-          action: "PERMANENT_DELETE_JOB",
-          targetType: "JOB",
-          targetId: id,
-          metadata: JSON.stringify({ slug: job.slug, title: job.title }),
-        },
-      });
-
-      return NextResponse.json({
+    return NextResponse.json(
+      {
         success: true,
-        mode: "permanent",
-        message: "Job permanently removed with 410 tombstone recorded and Google de-indexing submitted.",
-      });
-    } else {
-      // Soft Delete: Move to Trash
-      const updated = await db.job.update({
-        where: { id },
-        data: { status: "TRASH" },
-      });
-
-      // Submit URL_DELETED to remove from Google index while in trash
-      GoogleIndexingService.notifyJobDeleted(job.slug).catch(() => {});
-
-      await db.adminAuditLog.create({
-        data: {
-          adminUserId: founder.userId,
-          adminEmail: founder.email,
-          action: "TRASH_JOB",
-          targetType: "JOB",
-          targetId: id,
-          metadata: JSON.stringify({ slug: job.slug }),
-        },
-      });
-
-      return NextResponse.json({
-        success: true,
-        mode: "trash",
-        job: updated,
-        message: "Job moved to Trash. It can be restored at any time.",
-      });
-    }
+        alreadyDeleted: result.alreadyDeleted,
+        mode: result.mode,
+        job: result.job || null,
+        invalidated: result.invalidated,
+        message:
+          result.mode === "permanent"
+            ? "Job permanently deleted, caches invalidated, and public URL removed (HTTP 404)."
+            : "Job deleted, caches invalidated, and public URL disabled (HTTP 404).",
+      },
+      { headers: NO_STORE_CACHE_HEADERS }
+    );
   } catch (error: any) {
     const status = error.statusCode || 500;
-    return NextResponse.json({ error: error.message || "Failed to delete job" }, { status });
+    return NextResponse.json(
+      { error: error.message || "Failed to delete job" },
+      { status, headers: NO_STORE_CACHE_HEADERS }
+    );
   }
 }
