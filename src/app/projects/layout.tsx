@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "GitHub Architecture Defense — Workspace | Veyrai",
+  title: "GitHub Architecture Defense — Workspace",
   robots: {
     index: false,
     follow: false,

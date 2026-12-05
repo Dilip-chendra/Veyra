@@ -46,6 +46,7 @@ export interface JobsPortalClientProps {
     totalPages: number;
     categories: any[];
     totalCompanies: number;
+    activeCompanies?: Array<{ id: string; name: string; slug: string; jobCount: number }>;
     initialFetchFailed?: boolean;
   };
   initialFilters: JobFilterValues & { search?: string; location?: string };
@@ -134,6 +135,22 @@ export function JobsPortalClient({
     totalPages: data?.totalPages || 1,
     categories: Array.isArray(data?.categories) ? data.categories : [],
     totalCompanies: typeof data?.totalCompanies === "number" ? data.totalCompanies : 0,
+    activeCompanies: Array.isArray(data?.activeCompanies) ? data.activeCompanies : [],
+  };
+
+  const buildPageHref = (targetPage: number) => {
+    const p = new URLSearchParams();
+    if (filters.search?.trim()) p.set("search", filters.search.trim());
+    if (filters.location?.trim()) p.set("location", filters.location.trim());
+    if (filters.category) p.set("category", filters.category);
+    if (filters.workMode && filters.workMode !== "ALL") p.set("workMode", filters.workMode);
+    if (filters.employmentType && filters.employmentType !== "ALL") p.set("employmentType", filters.employmentType);
+    if (filters.experienceLevel && filters.experienceLevel !== "ALL") p.set("experienceLevel", filters.experienceLevel);
+    if (filters.hasReferral) p.set("hasReferral", "true");
+    if (filters.sortBy && filters.sortBy !== "newest") p.set("sortBy", filters.sortBy);
+    if (targetPage > 1) p.set("page", String(targetPage));
+    const qs = p.toString();
+    return qs ? `/jobs?${qs}` : "/jobs";
   };
 
   // Re-sync with URL searchParams when user navigates using Browser Back/Forward buttons
@@ -602,32 +619,113 @@ export function JobsPortalClient({
             )}
           </div>
 
-          {/* Pagination Controls */}
+          {/* Pagination Controls (crawlable links + client transition) */}
           {safeData.totalPages > 1 && (
-            <div className="flex items-center justify-between pt-6 border-t border-white/10 text-xs">
-              <button
-                disabled={safeData.page <= 1 || isLoading}
-                onClick={() => updateFilters({ page: safeData.page - 1 })}
-                className="px-4 py-2 rounded-xl bg-slate-900 border border-white/10 text-slate-300 hover:text-white disabled:opacity-40 transition-colors"
-              >
-                Previous Page
-              </button>
+            <nav aria-label="Jobs pagination" className="flex flex-wrap items-center justify-between gap-3 pt-6 border-t border-white/10 text-xs">
+              {safeData.page > 1 ? (
+                <Link
+                  href={buildPageHref(safeData.page - 1)}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    updateFilters({ page: safeData.page - 1 });
+                  }}
+                  className="px-4 py-2 rounded-xl bg-slate-900 border border-white/10 text-slate-300 hover:text-white transition-colors"
+                >
+                  Previous Page
+                </Link>
+              ) : (
+                <span className="px-4 py-2 rounded-xl bg-slate-900/50 border border-white/5 text-slate-600 cursor-not-allowed">
+                  Previous Page
+                </span>
+              )}
 
-              <span className="text-slate-400 font-mono">
-                Page {safeData.page} of {safeData.totalPages} ({safeData.total} Total)
-              </span>
+              <div className="flex items-center gap-1.5">
+                {Array.from({ length: safeData.totalPages }, (_, idx) => idx + 1).map((pNum) => (
+                  <Link
+                    key={pNum}
+                    href={buildPageHref(pNum)}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      updateFilters({ page: pNum });
+                    }}
+                    className={`px-3 py-1.5 rounded-lg font-mono text-xs border transition-colors ${
+                      pNum === safeData.page
+                        ? "bg-indigo-600 text-white border-indigo-500 font-bold"
+                        : "bg-slate-900 text-slate-400 border-white/10 hover:text-white"
+                    }`}
+                  >
+                    {pNum}
+                  </Link>
+                ))}
+              </div>
 
-              <button
-                disabled={safeData.page >= safeData.totalPages || isLoading}
-                onClick={() => updateFilters({ page: safeData.page + 1 })}
-                className="px-4 py-2 rounded-xl bg-slate-900 border border-white/10 text-slate-300 hover:text-white disabled:opacity-40 transition-colors"
-              >
-                Next Page
-              </button>
-            </div>
+              {safeData.page < safeData.totalPages ? (
+                <Link
+                  href={buildPageHref(safeData.page + 1)}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    updateFilters({ page: safeData.page + 1 });
+                  }}
+                  className="px-4 py-2 rounded-xl bg-slate-900 border border-white/10 text-slate-300 hover:text-white transition-colors"
+                >
+                  Next Page
+                </Link>
+              ) : (
+                <span className="px-4 py-2 rounded-xl bg-slate-900/50 border border-white/5 text-slate-600 cursor-not-allowed">
+                  Next Page
+                </span>
+              )}
+            </nav>
           )}
         </div>
       </section>
+
+      {/* 5b. Crawlable Category & Active Hiring Companies Directory */}
+      {(safeData.categories.some((c: any) => c?._count?.jobs > 0) || safeData.activeCompanies.length > 0) && (
+        <section className="rounded-3xl bg-[#090b14]/90 border border-white/10 p-6 sm:p-8 space-y-6">
+          {safeData.categories.some((c: any) => c?._count?.jobs > 0) && (
+            <div className="space-y-3">
+              <h2 className="text-sm font-bold text-white uppercase tracking-wider flex items-center gap-2">
+                <Layers className="w-4 h-4 text-indigo-400" />
+                <span>Browse by Role Category</span>
+              </h2>
+              <div className="flex flex-wrap gap-2">
+                {safeData.categories
+                  .filter((c: any) => c?._count?.jobs > 0)
+                  .map((cat: any) => (
+                    <Link
+                      key={cat.id || cat.slug}
+                      href={`/jobs/category/${cat.slug}`}
+                      className="px-3 py-1.5 rounded-xl bg-slate-900/80 border border-white/10 hover:border-indigo-500/40 text-xs text-slate-300 hover:text-white transition-colors"
+                    >
+                      {cat.name} ({cat._count.jobs})
+                    </Link>
+                  ))}
+              </div>
+            </div>
+          )}
+
+          {safeData.activeCompanies.length > 0 && (
+            <div className="space-y-3 pt-4 border-t border-white/5">
+              <h2 className="text-sm font-bold text-white uppercase tracking-wider flex items-center gap-2">
+                <Building2 className="w-4 h-4 text-emerald-400" />
+                <span>Companies Actively Hiring ({safeData.activeCompanies.length})</span>
+              </h2>
+              <div className="flex flex-wrap gap-2">
+                {safeData.activeCompanies.map((comp) => (
+                  <Link
+                    key={comp.id}
+                    href={`/jobs/company/${comp.slug}`}
+                    className="px-3 py-1.5 rounded-xl bg-slate-900/60 border border-white/10 hover:border-emerald-500/40 text-xs text-slate-300 hover:text-white transition-colors"
+                  >
+                    {comp.name} ({comp.jobCount})
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       {/* 6. AI Preparation Banner Section */}
       <section className="rounded-3xl bg-gradient-to-r from-indigo-950/80 via-purple-950/50 to-slate-900 border border-indigo-500/30 p-8 sm:p-10 shadow-2xl flex flex-col md:flex-row items-center justify-between gap-6">

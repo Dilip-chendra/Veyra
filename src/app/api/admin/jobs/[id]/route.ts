@@ -229,27 +229,17 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     // Slug management: check if slug changed
     let slugChanged = false;
     let oldSlug = existingJob.slug;
-    if (body.slug && body.slug.trim() && body.slug.trim() !== existingJob.slug) {
+    if (body.slug && body.slug.trim()) {
       const sanitizedSlug = body.slug.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/(^-|-$)/g, "");
-      const conflicting = await db.job.findUnique({ where: { slug: sanitizedSlug } });
-      if (conflicting && conflicting.id !== id) {
-        return NextResponse.json({ error: "The requested URL slug is already in use by another job." }, { status: 400 });
+      if (sanitizedSlug && sanitizedSlug !== existingJob.slug) {
+        const conflicting = await db.job.findUnique({ where: { slug: sanitizedSlug } });
+        if (conflicting && conflicting.id !== id) {
+          return NextResponse.json({ error: "The requested URL slug is already in use by another job." }, { status: 400 });
+        }
+
+        updateData.slug = sanitizedSlug;
+        slugChanged = true;
       }
-
-      updateData.slug = sanitizedSlug;
-      slugChanged = true;
-
-      // Create permanent 301 redirect entry in JobSlugRedirect
-      await db.jobSlugRedirect.upsert({
-        where: { fromSlug: oldSlug },
-        create: {
-          fromSlug: oldSlug,
-          toSlug: sanitizedSlug,
-        },
-        update: {
-          toSlug: sanitizedSlug,
-        },
-      }).catch(() => {});
     }
 
     const updatedCount = await db.$transaction(async (tx) => {
@@ -263,7 +253,16 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       });
       if (res.count === 0) return 0;
 
-      if (slugChanged && updateData.slug) {
+      if (slugChanged && updateData.slug && updateData.slug !== oldSlug) {
+        // Prevent redirect loops (remove reverse redirect if switching back to an old slug)
+        await tx.jobSlugRedirect.deleteMany({
+          where: { fromSlug: updateData.slug },
+        });
+        // Flatten any existing chains that pointed to oldSlug
+        await tx.jobSlugRedirect.updateMany({
+          where: { toSlug: oldSlug },
+          data: { toSlug: updateData.slug },
+        });
         await tx.jobSlugRedirect.upsert({
           where: { fromSlug: oldSlug },
           create: { fromSlug: oldSlug, toSlug: updateData.slug },

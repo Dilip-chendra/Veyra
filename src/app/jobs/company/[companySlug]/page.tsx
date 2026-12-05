@@ -12,26 +12,45 @@ export const fetchCache = "force-no-store";
 
 export async function generateMetadata(props: { params: Promise<{ companySlug: string }> }): Promise<Metadata> {
   const { companySlug } = await props.params;
-  const company = await db.company.findUnique({ where: { slug: companySlug } });
+  const now = new Date();
+  const company = await db.company
+    .findUnique({ where: { slug: companySlug } })
+    .catch(() => null);
 
   if (!company) {
     return {
-      title: "Company Jobs | Veyrai Jobs",
+      title: "Company Not Found | Veyrai Jobs",
       description: "Browse verified engineering openings at top companies.",
+      robots: { index: false, follow: false },
     };
   }
 
-  const title = `${company.name} Jobs & Internships | Veyrai Jobs`;
-  const description = `Explore current open positions at ${company.name}. Read complete job descriptions and prepare for ${company.name} technical interviews with Veyrai AI.`;
+  const activeCount = await db.job
+    .count({
+      where: {
+        companyId: company.id,
+        status: "PUBLISHED",
+        deletedAt: null,
+        OR: [{ applicationDeadline: null }, { applicationDeadline: { gte: now } }],
+      },
+    })
+    .catch(() => 1);
+
+  const title = { absolute: `${company.name} Jobs & Internships | Veyrai Jobs` };
+  const description =
+    activeCount > 0
+      ? `Explore ${activeCount} verified open position${activeCount === 1 ? "" : "s"} at ${company.name}. Review job requirements and prepare for ${company.name} technical interviews with Veyrai AI.`
+      : `${company.name} career overview and engineering hiring profile on Veyrai Jobs. Explore other active tech openings and prepare with AI.`;
 
   return {
     title,
     description,
+    robots: activeCount > 0 ? { index: true, follow: true } : { index: false, follow: true },
     alternates: {
       canonical: `https://veyrai.world/jobs/company/${company.slug}`,
     },
     openGraph: {
-      title,
+      title: `${company.name} Jobs & Internships | Veyrai Jobs`,
       description,
       url: `https://veyrai.world/jobs/company/${company.slug}`,
       siteName: "Veyrai Jobs",
@@ -40,7 +59,7 @@ export async function generateMetadata(props: { params: Promise<{ companySlug: s
     },
     twitter: {
       card: "summary_large_image",
-      title,
+      title: `${company.name} Jobs & Internships | Veyrai Jobs`,
       description,
       images: ["https://veyrai.world/veyrai-og-2026.png"],
       creator: "@Dilipchendra369",

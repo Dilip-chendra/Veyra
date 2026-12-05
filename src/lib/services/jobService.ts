@@ -40,6 +40,23 @@ export interface JobFilters {
   limit?: number | string;
 }
 
+async function withTransientRetry<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err: any) {
+    const code = err?.code || "";
+    const msg = String(err?.message || "");
+    const isTransient =
+      code === "P1001" ||
+      code === "P1017" ||
+      code === "P2024" ||
+      /ECONNRESET|ETIMEDOUT|Can't reach database|Connection terminated/i.test(msg);
+    if (!isTransient) throw err;
+    await new Promise((r) => setTimeout(r, 200));
+    return fn();
+  }
+}
+
 export class JobService {
   /**
    * Search and filter published jobs with server-side pagination, relevance ranking,
@@ -183,7 +200,7 @@ export class JobService {
     };
 
     try {
-      await executeQuery();
+      await withTransientRetry(executeQuery);
     } catch (err: any) {
       if (err?.code === "P2022") {
         console.warn("[JobService] Schema column missing (P2022). Self-healing database schema...");
@@ -199,7 +216,7 @@ export class JobService {
       orderBy: { order: "asc" },
     });
 
-    const [categories, totalCompanies] = await Promise.all([
+    const [categories, totalCompanies, activeCompaniesRaw] = await Promise.all([
       Promise.all(
         rawCategories.map(async (c) => {
           const catCount = await db.job.count({
@@ -223,7 +240,45 @@ export class JobService {
         })
       ),
       db.company.count({ where: { verified: true } }),
+      db.company.findMany({
+        where: {
+          jobs: {
+            some: {
+              status: "PUBLISHED",
+              deletedAt: null,
+              OR: [{ applicationDeadline: null }, { applicationDeadline: { gte: now } }],
+            },
+          },
+        },
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          _count: {
+            select: {
+              jobs: {
+                where: {
+                  status: "PUBLISHED",
+                  deletedAt: null,
+                  OR: [{ applicationDeadline: null }, { applicationDeadline: { gte: now } }],
+                },
+              },
+            },
+          },
+        },
+        orderBy: { name: "asc" },
+        take: 100,
+      }).catch(() => []),
     ]);
+
+    const activeCompanies = activeCompaniesRaw
+      .filter((c) => c._count.jobs > 0)
+      .map((c) => ({
+        id: c.id,
+        name: c.name,
+        slug: c.slug,
+        jobCount: c._count.jobs,
+      }));
 
     return {
       jobs: paginatedJobs,
@@ -233,6 +288,7 @@ export class JobService {
       totalPages: Math.ceil(total / limit) || 1,
       categories,
       totalCompanies,
+      activeCompanies,
     };
   }
 
@@ -269,7 +325,7 @@ export class JobService {
     };
 
     try {
-      job = await findJob();
+      job = await withTransientRetry(findJob);
     } catch (err: any) {
       if (err?.code === "P2022") {
         console.warn("[JobService getJobBySlug] Schema column missing (P2022). Self-healing database schema...");

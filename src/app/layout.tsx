@@ -53,9 +53,6 @@ export const metadata: Metadata = {
   authors: [{ name: "Veyrai" }],
   creator: "Veyrai",
   publisher: "Veyrai",
-  alternates: {
-    canonical: "https://veyrai.world",
-  },
   openGraph: {
     type: "website",
     locale: "en_US",

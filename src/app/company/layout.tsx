@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Employer Calibration Dashboard — Workspace | Veyrai",
+  title: "Employer Calibration Dashboard — Workspace",
   robots: {
     index: false,
     follow: false,

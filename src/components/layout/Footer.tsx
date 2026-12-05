@@ -121,7 +121,7 @@ export const Footer: React.FC = () => {
               <li><Link href="/tools/online-c-compiler" className="hover:text-white transition-colors">C (GCC 13.2) Compiler</Link></li>
               <li><Link href="/tools/online-cpp-compiler" className="hover:text-white transition-colors">C++20 Compiler</Link></li>
               <li><Link href="/tools/online-javascript-compiler" className="hover:text-white transition-colors">JavaScript Runner</Link></li>
-              <li><Link href="/coding" className="text-indigo-300 hover:text-white font-medium transition-colors">Live Coding Arena</Link></li>
+              <li><Link href="/coding-interview" className="text-indigo-300 hover:text-white font-medium transition-colors">Coding Interview Hub</Link></li>
             </ul>
           </div>
 

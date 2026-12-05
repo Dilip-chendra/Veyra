@@ -9,40 +9,66 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 export const fetchCache = "force-no-store";
 
-export const metadata: Metadata = {
-  title: {
-    absolute: "Veyrai Jobs — Tech Internships & Openings",
-  },
-  description:
-    "Explore verified tech jobs, internships, and fresher engineering openings at top companies. Search with zero login required and prepare with voice AI.",
-  alternates: {
-    canonical: "https://veyrai.world/jobs",
-  },
-  openGraph: {
-    title: "Veyrai Jobs — Tech Internships & Openings",
+export async function generateMetadata(props: {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+}): Promise<Metadata> {
+  const sp = await props.searchParams;
+  const pageNum = typeof sp.page === "string" ? parseInt(sp.page, 10) : 1;
+  const hasFilterParams = Boolean(
+    sp.search ||
+      sp.q ||
+      sp.category ||
+      (sp.workMode && sp.workMode !== "ALL") ||
+      (sp.employmentType && sp.employmentType !== "ALL") ||
+      (sp.experienceLevel && sp.experienceLevel !== "ALL") ||
+      sp.experience ||
+      sp.location ||
+      sp.loc ||
+      sp.hasReferral === "true" ||
+      sp.referral === "true" ||
+      (sp.sortBy && sp.sortBy !== "newest") ||
+      (pageNum && pageNum > 1)
+  );
+
+  return {
+    title:
+      pageNum > 1
+        ? { absolute: `Veyrai Jobs — Page ${pageNum} | Tech Internships & Openings` }
+        : { absolute: "Veyrai Jobs — Tech Internships & Openings" },
     description:
       "Explore verified tech jobs, internships, and fresher engineering openings at top companies. Search with zero login required and prepare with voice AI.",
-    url: "https://veyrai.world/jobs",
-    siteName: "Veyrai",
-    type: "website",
-    images: [
-      {
-        url: "https://veyrai.world/veyrai-og-2026.png",
-        width: 1200,
-        height: 630,
-        alt: "Veyrai Jobs — Tech Opportunities & AI Interview Preparation",
-      },
-    ],
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "Veyrai Jobs — Tech Internships & Openings",
-    description:
-      "Explore verified tech jobs, internships, and fresher engineering openings at top companies. Search with zero login required and prepare with voice AI.",
-    images: ["https://veyrai.world/veyrai-og-2026.png"],
-    creator: "@Dilipchendra369",
-  },
-};
+    robots: hasFilterParams
+      ? { index: false, follow: true }
+      : { index: true, follow: true },
+    alternates: {
+      canonical: "https://veyrai.world/jobs",
+    },
+    openGraph: {
+      title: "Veyrai Jobs — Tech Internships & Openings",
+      description:
+        "Explore verified tech jobs, internships, and fresher engineering openings at top companies. Search with zero login required and prepare with voice AI.",
+      url: "https://veyrai.world/jobs",
+      siteName: "Veyrai",
+      type: "website",
+      images: [
+        {
+          url: "https://veyrai.world/veyrai-og-2026.png",
+          width: 1200,
+          height: 630,
+          alt: "Veyrai Jobs — Tech Opportunities & AI Interview Preparation",
+        },
+      ],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: "Veyrai Jobs — Tech Internships & Openings",
+      description:
+        "Explore verified tech jobs, internships, and fresher engineering openings at top companies. Search with zero login required and prepare with voice AI.",
+      images: ["https://veyrai.world/veyrai-og-2026.png"],
+      creator: "@Dilipchendra369",
+    },
+  };
+}
 
 export default async function JobsPage(props: {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;

@@ -12,26 +12,42 @@ export const fetchCache = "force-no-store";
 
 export async function generateMetadata(props: { params: Promise<{ category: string }> }): Promise<Metadata> {
   const { category: categorySlug } = await props.params;
-  const category = await db.jobCategory.findUnique({ where: { slug: categorySlug } });
+  const now = new Date();
+  const category = await db.jobCategory
+    .findUnique({ where: { slug: categorySlug } })
+    .catch(() => null);
 
   if (!category) {
     return {
-      title: "Job Category | Veyrai Jobs",
+      title: "Job Category Not Found | Veyrai Jobs",
       description: "Browse curated tech jobs and internships on Veyrai Jobs.",
+      robots: { index: false, follow: false },
     };
   }
 
-  const title = `${category.name} in India & Remote | Veyrai Jobs`;
-  const description = `${category.description || `Browse verified ${category.name} openings at top companies.`} Zero login required to view full job descriptions. Prepare with AI.`;
+  const activeCount = await db.job
+    .count({
+      where: {
+        status: "PUBLISHED",
+        deletedAt: null,
+        OR: [{ applicationDeadline: null }, { applicationDeadline: { gte: now } }],
+        AND: [{ OR: [{ categoryId: category.id }, { categories: { contains: category.slug } }] }],
+      },
+    })
+    .catch(() => 1);
+
+  const title = { absolute: `${category.name} in India & Remote | Veyrai Jobs` };
+  const description = `${category.description || `Browse verified ${category.name} openings at top companies.`} Compare experience levels, locations, and prepare with AI.`;
 
   return {
     title,
     description,
+    robots: activeCount > 0 ? { index: true, follow: true } : { index: false, follow: true },
     alternates: {
       canonical: `https://veyrai.world/jobs/category/${category.slug}`,
     },
     openGraph: {
-      title,
+      title: `${category.name} in India & Remote | Veyrai Jobs`,
       description,
       url: `https://veyrai.world/jobs/category/${category.slug}`,
       siteName: "Veyrai Jobs",
@@ -40,7 +56,7 @@ export async function generateMetadata(props: { params: Promise<{ category: stri
     },
     twitter: {
       card: "summary_large_image",
-      title,
+      title: `${category.name} in India & Remote | Veyrai Jobs`,
       description,
       images: ["https://veyrai.world/veyrai-og-2026.png"],
       creator: "@Dilipchendra369",
@@ -96,7 +112,7 @@ export default async function CategoryJobsPage(props: {
         "@type": "ListItem",
         position: idx + 1,
         url: `https://veyrai.world/jobs/${job.slug}`,
-        name: `${job.title} at ${job.company.name}`,
+        name: `${job.title} at ${job.company?.name || "Hiring Company"}`,
       })),
     },
   };

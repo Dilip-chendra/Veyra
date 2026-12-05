@@ -77,8 +77,6 @@ export default function robots(): MetadataRoute.Robots {
     "/settings/",
     "/onboarding",
     "/onboarding/",
-    "/login",
-    "/signup",
     "/forgot-password",
     "/reset-password",
     "/r/",

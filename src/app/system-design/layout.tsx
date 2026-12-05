@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "System Design Whiteboard — Workspace | Veyrai",
+  title: "System Design Whiteboard — Workspace",
   robots: {
     index: false,
     follow: false,

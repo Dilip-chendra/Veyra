@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Live Coding Arena — Workspace | Veyrai",
+  title: "Live Coding Arena — Workspace",
   robots: {
     index: false,
     follow: false,

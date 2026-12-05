@@ -144,6 +144,10 @@ export async function invalidateJobCaches(params: {
   const paths = new Set<string>([
     "/jobs",
     "/sitemap.xml",
+    "/sitemap-index.xml",
+    "/sitemap-jobs.xml",
+    "/sitemap-categories.xml",
+    "/sitemap-companies.xml",
     "/api/jobs",
     "/api/system/public-metrics",
   ]);

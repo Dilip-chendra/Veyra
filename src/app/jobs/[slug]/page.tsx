@@ -1,6 +1,6 @@
 import React from "react";
 import type { Metadata } from "next";
-import { notFound, redirect } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import { JobService } from "@/lib/services/jobService";
 import { getSession } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -33,10 +33,10 @@ export async function generateMetadata(props: { params: Promise<{ slug: string }
     .findUnique({ where: { fromSlug: slug } })
     .catch(() => null);
 
-  if (redirectRecord) {
-    const targetData = await JobService.getJobBySlug(redirectRecord.toSlug);
+  if (redirectRecord && redirectRecord.toSlug && redirectRecord.toSlug !== slug) {
+    const targetData = await JobService.getJobBySlug(redirectRecord.toSlug).catch(() => null);
     if (targetData?.job) {
-      redirect(`/jobs/${redirectRecord.toSlug}`);
+      permanentRedirect(`/jobs/${redirectRecord.toSlug}`);
     }
     return {
       title: "Job Not Found | Veyrai Jobs",
@@ -45,7 +45,7 @@ export async function generateMetadata(props: { params: Promise<{ slug: string }
     };
   }
 
-  const data = await JobService.getJobBySlug(slug);
+  const data = await JobService.getJobBySlug(slug).catch(() => null);
   if (!data?.job) {
     return {
       title: "Job Not Found | Veyrai Jobs",
@@ -55,12 +55,15 @@ export async function generateMetadata(props: { params: Promise<{ slug: string }
   }
 
   const { job } = data;
+  const companyName = job.company?.name || "Hiring Organization";
   const isExpired =
     job.status !== "PUBLISHED" ||
     Boolean(job.applicationDeadline && new Date(job.applicationDeadline) < new Date());
 
-  const title = `${job.title} at ${job.company.name} | Veyrai Jobs & Internships`;
-  const description = `${job.title} opening at ${job.company.name} in ${job.location}. ${job.experienceRequirement || job.experienceLevel}. Read full job description and prepare with AI.`;
+  const title = {
+    absolute: `${job.title} at ${companyName} | Veyrai Jobs`,
+  };
+  const description = `${job.title} opening at ${companyName} in ${job.location} (${job.workMode || "ONSITE"}). ${job.experienceRequirement || job.experienceLevel}. View requirements, skills, and prepare with Veyrai AI.`;
 
   return {
     title,
@@ -72,7 +75,7 @@ export async function generateMetadata(props: { params: Promise<{ slug: string }
       canonical: `https://veyrai.world/jobs/${job.slug}`,
     },
     openGraph: {
-      title,
+      title: `${job.title} at ${companyName} | Veyrai Jobs`,
       description,
       url: `https://veyrai.world/jobs/${job.slug}`,
       siteName: "Veyrai Jobs",
@@ -82,13 +85,13 @@ export async function generateMetadata(props: { params: Promise<{ slug: string }
           url: "https://veyrai.world/veyrai-og-2026.png",
           width: 1200,
           height: 630,
-          alt: `${job.title} at ${job.company.name}`,
+          alt: `${job.title} at ${companyName}`,
         },
       ],
     },
     twitter: {
       card: "summary_large_image",
-      title,
+      title: `${job.title} at ${companyName} | Veyrai Jobs`,
       description,
       images: ["https://veyrai.world/veyrai-og-2026.png"],
       creator: "@Dilipchendra369",
@@ -113,10 +116,10 @@ export default async function JobDetailPage(props: { params: Promise<{ slug: str
     .findUnique({ where: { fromSlug: slug } })
     .catch(() => null);
 
-  if (redirectRecord) {
+  if (redirectRecord && redirectRecord.toSlug && redirectRecord.toSlug !== slug) {
     const targetData = await JobService.getJobBySlug(redirectRecord.toSlug);
     if (targetData?.job) {
-      redirect(`/jobs/${redirectRecord.toSlug}`);
+      permanentRedirect(`/jobs/${redirectRecord.toSlug}`);
     }
     notFound();
   }
@@ -150,7 +153,7 @@ export default async function JobDetailPage(props: { params: Promise<{ slug: str
 
     // Resolve valid logo URL (avoid prepending domain to full URLs or data URIs)
     let orgLogo: string = "https://veyrai.world/logo.png";
-    if (job.company.logoUrl) {
+    if (job.company?.logoUrl) {
       if (job.company.logoUrl.startsWith("http") || job.company.logoUrl.startsWith("data:")) {
         orgLogo = job.company.logoUrl;
       } else if (job.company.logoUrl.startsWith("/")) {
@@ -158,12 +161,13 @@ export default async function JobDetailPage(props: { params: Promise<{ slug: str
       }
     }
 
-    const datePosted = job.createdAt ? new Date(job.createdAt) : new Date();
+    const parsedCreated = job.createdAt ? new Date(job.createdAt) : new Date();
+    const datePosted = isNaN(parsedCreated.getTime()) ? new Date() : parsedCreated;
 
     // Use actual application deadline ONLY (do not invent 90-day expiry)
-    const validThrough = job.applicationDeadline
-      ? new Date(job.applicationDeadline).toISOString()
-      : undefined;
+    const parsedDeadline = job.applicationDeadline ? new Date(job.applicationDeadline) : null;
+    const validThrough =
+      parsedDeadline && !isNaN(parsedDeadline.getTime()) ? parsedDeadline.toISOString() : undefined;
 
     // Normalize employmentType according to schema.org
     const employmentTypeMap: Record<string, string> = {
@@ -224,6 +228,8 @@ export default async function JobDetailPage(props: { params: Promise<{ slug: str
       }
     }
 
+    const safeCompanyName = job.company?.name || "Hiring Organization";
+
     jobPostingJsonLd = {
       "@context": "https://schema.org",
       "@type": "JobPosting",
@@ -234,13 +240,13 @@ export default async function JobDetailPage(props: { params: Promise<{ slug: str
       employmentType: schemaEmploymentType,
       hiringOrganization: {
         "@type": "Organization",
-        name: job.company.name,
-        sameAs: job.company.websiteUrl || undefined,
+        name: safeCompanyName,
+        sameAs: job.company?.websiteUrl || undefined,
         logo: orgLogo,
       },
       identifier: {
         "@type": "PropertyValue",
-        name: job.company.name,
+        name: safeCompanyName,
         value: job.id,
       },
       ...(() => {
@@ -294,7 +300,7 @@ export default async function JobDetailPage(props: { params: Promise<{ slug: str
       {
         "@type": "ListItem",
         position: 4,
-        name: `${job.title} at ${job.company.name}`,
+        name: `${job.title} at ${job.company?.name || "Hiring Organization"}`,
         item: `https://veyrai.world/jobs/${job.slug}`,
       },
     ],

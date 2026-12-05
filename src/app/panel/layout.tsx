@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Multi-Interviewer Panel Simulator — Workspace | Veyrai",
+  title: "Multi-Interviewer Panel Simulator — Workspace",
   robots: {
     index: false,
     follow: false,

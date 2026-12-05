@@ -15,9 +15,6 @@ export const metadata: Metadata = {
       "max-snippet": -1,
     },
   },
-  alternates: {
-    canonical: "https://veyrai.world/jobs",
-  },
 };
 
 export default function JobsLayout({ children }: { children: React.ReactNode }) {

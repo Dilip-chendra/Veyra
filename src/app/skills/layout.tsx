@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Candidate Skill Radar — Workspace | Veyrai",
+  title: "Candidate Skill Radar — Workspace",
   robots: {
     index: false,
     follow: false,

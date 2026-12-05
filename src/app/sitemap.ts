@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
 import { BLOG_POSTS } from "@/lib/data/blogPosts";
 import { db } from "@/lib/db";
+import { STATIC_CONTENT_LASTMOD, getCategorySitemapEntries } from "@/lib/seo/sitemaps";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -9,7 +10,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const baseUrl = "https://veyrai.world";
   const now = new Date();
 
-  // Core public landing and product pages
+  // Core public landing and product pages (using truthful fixed release lastmod, never new Date() per crawl)
   const publicRoutes = [
     { path: "", changeFrequency: "daily" as const, priority: 1.0 },
     { path: "/ai-interview", changeFrequency: "daily" as const, priority: 1.0 },
@@ -53,7 +54,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   const standardRoutes: MetadataRoute.Sitemap = publicRoutes.map((route) => ({
     url: `${baseUrl}${route.path}`,
-    lastModified: now,
+    lastModified: STATIC_CONTENT_LASTMOD,
     changeFrequency: route.changeFrequency,
     priority: route.priority,
   }));
@@ -72,7 +73,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   let dynamicCompanyRoutes: MetadataRoute.Sitemap = [];
 
   try {
-    const [publishedJobs, categoriesWithJobs, companiesWithJobs] = await Promise.all([
+    const [publishedJobs, categoryEntries, companiesWithJobs, tombstones] = await Promise.all([
       db.job.findMany({
         where: {
           status: "PUBLISHED",
@@ -90,26 +91,17 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         orderBy: { updatedAt: "desc" },
         take: 1000,
       }),
-      db.jobCategory.findMany({
-        where: {
-          jobs: {
-            some: {
-              status: "PUBLISHED",
-              deletedAt: null,
-            },
-          },
-        },
-        select: {
-          slug: true,
-          updatedAt: true,
-        },
-      }),
+      getCategorySitemapEntries(),
       db.company.findMany({
         where: {
           jobs: {
             some: {
               status: "PUBLISHED",
               deletedAt: null,
+              OR: [
+                { applicationDeadline: null },
+                { applicationDeadline: { gte: now } },
+              ],
             },
           },
         },
@@ -119,46 +111,42 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         },
         take: 200,
       }),
+      db.deletedJobSlug.findMany({ select: { slug: true } }).catch(() => []),
     ]);
 
-    dynamicJobRoutes = publishedJobs.map((job) => ({
-      url: `${baseUrl}/jobs/${job.slug}`,
-      lastModified: job.updatedAt || job.createdAt || now,
-      changeFrequency: "daily",
-      priority: 0.9,
-    }));
+    const deletedSet = new Set(tombstones.map((t) => t.slug));
 
-    dynamicCategoryRoutes = categoriesWithJobs.map((cat) => ({
-      url: `${baseUrl}/jobs/category/${cat.slug}`,
-      lastModified: cat.updatedAt || now,
-      changeFrequency: "daily",
-      priority: 0.9,
-    }));
+    dynamicJobRoutes = publishedJobs
+      .filter((job) => !deletedSet.has(job.slug))
+      .map((job) => ({
+        url: `${baseUrl}/jobs/${job.slug}`,
+        lastModified: job.updatedAt || job.createdAt || STATIC_CONTENT_LASTMOD,
+        changeFrequency: "daily",
+        priority: 0.9,
+      }));
+
+    dynamicCategoryRoutes = categoryEntries;
 
     dynamicCompanyRoutes = companiesWithJobs.map((comp) => ({
       url: `${baseUrl}/jobs/company/${comp.slug}`,
-      lastModified: comp.updatedAt || now,
+      lastModified: comp.updatedAt || STATIC_CONTENT_LASTMOD,
       changeFrequency: "weekly",
       priority: 0.8,
     }));
   } catch (err) {
     console.warn("[Sitemap] Could not query database during build, falling back to curated routes:", err);
-    // Curated fallback categories if DB unavailable
     const fallbackCategories = [
       "internships",
       "fresher-jobs",
       "software-engineering",
       "remote-jobs",
       "ai-ml-jobs",
-      "data-science-jobs",
       "frontend-developer-jobs",
       "backend-developer-jobs",
-      "full-stack-developer-jobs",
-      "graduate-trainee-jobs",
     ];
     dynamicCategoryRoutes = fallbackCategories.map((slug) => ({
       url: `${baseUrl}/jobs/category/${slug}`,
-      lastModified: now,
+      lastModified: STATIC_CONTENT_LASTMOD,
       changeFrequency: "daily",
       priority: 0.9,
     }));
