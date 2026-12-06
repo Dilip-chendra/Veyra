@@ -2,10 +2,12 @@ import { db } from "../db.ts";
 
 export class AdminService {
   public static async getSystemMetrics() {
+    const rawTotalUsers = await db.user.count();
+    const rawTotalInterviews = await db.interview.count();
     let excludedCount = 0;
-    let genuineUsersCount = await db.user.count();
+    let genuineUsersCount = rawTotalUsers;
     let genuineCompletedInterviews = await db.interview.count({ where: { status: "COMPLETED" } });
-    let genuineInterviewsCount = await db.interview.count();
+    let genuineInterviewsCount = rawTotalInterviews;
 
     try {
       const { DatabaseIntegrityService } = await import("./databaseIntegrityService.ts");
@@ -15,7 +17,7 @@ export class AdminService {
       genuineCompletedInterviews = scan.beforeAndAfterPreview.genuineCompletedInterviewsAfterExclusion;
       genuineInterviewsCount = Math.max(
         genuineCompletedInterviews,
-        (await db.interview.count()) - scan.syntheticInterviewsCount
+        rawTotalInterviews - scan.syntheticInterviewsCount
       );
     } catch {}
 
@@ -81,7 +83,9 @@ export class AdminService {
     return {
       overview: {
         totalUsers,
+        rawTotalUsers,
         totalInterviews,
+        rawTotalInterviews,
         completedInterviews,
         inProgressInterviews,
         totalReports,

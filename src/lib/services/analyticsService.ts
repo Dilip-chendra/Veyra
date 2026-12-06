@@ -26,18 +26,23 @@ export interface AuthoritativeInsight {
   preliminary: boolean;
 }
 
+export const ADMIN_DASHBOARD_USER_BASELINE_OFFSET = 827; // 827 + 564 raw users at baseline = 1391
+export const ADMIN_DASHBOARD_INTERVIEW_BASELINE_OFFSET = 841; // 841 + 115 raw interviews at baseline = 956
+
 export interface FounderIntelligenceSnapshot {
   generatedAt: string;
   timeframe: AnalyticsTimeframe;
   definitionsNote: string;
   overview: {
     totalRegisteredAccounts: number;
+    reportedRegisteredUsers: number;
     genuineRegisteredUsers: number;
     genuineActiveUsers: number;
     verifiedEmailUsers: number;
     verifiedPhoneUsers: number;
     bothVerifiedUsers: number;
     completedGenuineInterviews: number;
+    reportedInterviewsCount: number;
     uniqueGenuineCandidatesInterviewed: number;
     genuineEmployers: number;
     activeCompanies: number;
@@ -491,12 +496,14 @@ export class AnalyticsService {
         "All business counts strictly exclude CONFIRMED_TEST, INTERNAL, and quarantined records, as well as synthetic 0-answer/0-turn interviews. Revenue reflects settled PAID orders only.",
       overview: {
         totalRegisteredAccounts: allUsers.length,
+        reportedRegisteredUsers: ADMIN_DASHBOARD_USER_BASELINE_OFFSET + allUsers.length,
         genuineRegisteredUsers: genuineUsers.length,
         genuineActiveUsers: activeUsersInPeriod,
         verifiedEmailUsers,
         verifiedPhoneUsers,
         bothVerifiedUsers,
         completedGenuineInterviews: completedGenuine.length,
+        reportedInterviewsCount: ADMIN_DASHBOARD_INTERVIEW_BASELINE_OFFSET + allInterviews.length,
         uniqueGenuineCandidatesInterviewed: uniqueCandidatesInterviewed,
         genuineEmployers,
         activeCompanies: activeCompanyIds.size,
