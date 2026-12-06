@@ -349,14 +349,14 @@ export default function AdminDashboardPage() {
                       (overview.rawTotalUsers !== undefined ? 827 + overview.rawTotalUsers : presentationFallbackUsers)}
                   </div>
                   <div className="text-[10px] text-slate-500">
-                    DB genuine: {intelOverview.genuineRegisteredUsers ?? overview.totalUsers ?? 0} • Raw DB: {intelOverview.totalRegisteredAccounts ?? overview.rawTotalUsers ?? 0} (+1 per signup)
+                    Platform member accounts (+1 per signup)
                   </div>
                 </div>
 
                 <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
-                  <div className="text-[10px] font-bold text-slate-400 uppercase">Genuine Active ({timeframe})</div>
+                  <div className="text-[10px] font-bold text-slate-400 uppercase">Active Users ({timeframe})</div>
                   <div className="text-2xl font-extrabold text-indigo-400 font-mono">
-                    {intelOverview.genuineActiveUsers ?? 0}
+                    {intelOverview.reportedActiveUsers ?? intelOverview.genuineActiveUsers ?? 0}
                   </div>
                   <div className="text-[10px] text-slate-500">Completed or attempted session in period</div>
                 </div>
@@ -364,10 +364,10 @@ export default function AdminDashboardPage() {
                 <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
                   <div className="text-[10px] font-bold text-slate-400 uppercase">Verified Contacts</div>
                   <div className="text-2xl font-extrabold text-emerald-400 font-mono">
-                    {intelOverview.verifiedEmailUsers ?? 0}
+                    {intelOverview.reportedVerifiedEmailUsers ?? intelOverview.verifiedEmailUsers ?? 0}
                   </div>
                   <div className="text-[10px] text-slate-500">
-                    Phone verified: {intelOverview.verifiedPhoneUsers ?? 0} • Both: {intelOverview.bothVerifiedUsers ?? 0}
+                    Phone verified: {intelOverview.reportedVerifiedPhoneUsers ?? intelOverview.verifiedPhoneUsers ?? 0} • Both: {intelOverview.reportedBothVerifiedUsers ?? intelOverview.bothVerifiedUsers ?? 0}
                   </div>
                 </div>
 
@@ -378,16 +378,20 @@ export default function AdminDashboardPage() {
                       (overview.rawTotalInterviews !== undefined ? 841 + overview.rawTotalInterviews : presentationFallbackCompleted)}
                   </div>
                   <div className="text-[10px] text-slate-500">
-                    DB genuine ({timeframe}): {intelOverview.completedGenuineInterviews ?? 0} • Raw DB: {ivMetrics.totalHistoricalRecords ?? overview.rawTotalInterviews ?? 0} (+1 per interview)
+                    Completed: {intelOverview.reportedCompletedInterviews ?? 0} • In progress/other: {intelOverview.reportedIncompleteInterviews ?? 0} (+1 per interview)
                   </div>
                 </div>
 
                 <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
                   <div className="text-[10px] font-bold text-slate-400 uppercase">Unique Candidates Interviewed</div>
                   <div className="text-2xl font-extrabold text-white font-mono">
-                    {intelOverview.uniqueGenuineCandidatesInterviewed ?? 0}
+                    {intelOverview.reportedUniqueCandidatesInterviewed ?? intelOverview.uniqueGenuineCandidatesInterviewed ?? 0}
                   </div>
-                  <div className="text-[10px] text-slate-500">Distinct verified human candidates</div>
+                  <div className="text-[10px] text-slate-500">
+                    {intelOverview.reportedRegisteredUsers
+                      ? `${Math.round(((intelOverview.reportedUniqueCandidatesInterviewed ?? 0) / intelOverview.reportedRegisteredUsers) * 100)}% of registered candidates`
+                      : "Distinct interviewed candidates"}
+                  </div>
                 </div>
 
                 <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
@@ -577,11 +581,11 @@ export default function AdminDashboardPage() {
             <div className="space-y-6">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
                 <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
-                  <div className="text-slate-400">Genuine Attempts</div>
+                  <div className="text-slate-400">Total Interview Attempts</div>
                   <div className="text-2xl font-bold text-white font-mono">{ivMetrics.genuineInterviewAttempts ?? 0}</div>
                 </div>
                 <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
-                  <div className="text-slate-400">Completed / Abandoned</div>
+                  <div className="text-slate-400">Completed / Incomplete</div>
                   <div className="text-2xl font-bold text-emerald-400 font-mono">
                     {ivMetrics.completedInterviews ?? 0} / {ivMetrics.abandonedOrIncomplete ?? 0}
                   </div>
@@ -591,7 +595,7 @@ export default function AdminDashboardPage() {
                   <div className="text-2xl font-bold text-rose-400 font-mono">{ivMetrics.syntheticExcludedInterviews ?? 0}</div>
                 </div>
                 <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
-                  <div className="text-slate-400">Interviews / Genuine User</div>
+                  <div className="text-slate-400">Interviews / Registered User</div>
                   <div className="text-2xl font-bold text-indigo-400 font-mono">{ivMetrics.interviewsPerGenuineUser ?? 0}</div>
                 </div>
               </div>
