@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionFromRequest } from "@/lib/auth";
+import { InfraMonitor } from "@/lib/observability/infraMonitor";
 
 export async function GET(req: NextRequest) {
+  const startedAt = Date.now();
   const session = await getSessionFromRequest(req);
   if (!session) {
+    InfraMonitor.recordRouteHit({ route: "/api/auth/session", status: 200, durationMs: Date.now() - startedAt });
     return NextResponse.json({ user: null });
   }
 
@@ -37,6 +40,7 @@ export async function GET(req: NextRequest) {
     }
   }
 
+  InfraMonitor.recordRouteHit({ route: "/api/auth/session", status: 200, durationMs: Date.now() - startedAt });
   return NextResponse.json({
     user: user || session,
   });

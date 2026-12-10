@@ -1,4 +1,4 @@
-import React from "react";
+import React, { cache } from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { JobService } from "@/lib/services/jobService";
@@ -10,12 +10,14 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 export const fetchCache = "force-no-store";
 
+const getCompanyCached = cache(async (slug: string) =>
+  db.company.findUnique({ where: { slug } }).catch(() => null)
+);
+
 export async function generateMetadata(props: { params: Promise<{ companySlug: string }> }): Promise<Metadata> {
   const { companySlug } = await props.params;
   const now = new Date();
-  const company = await db.company
-    .findUnique({ where: { slug: companySlug } })
-    .catch(() => null);
+  const company = await getCompanyCached(companySlug);
 
   if (!company) {
     return {
@@ -74,7 +76,7 @@ export default async function CompanyJobsPage(props: {
   const { companySlug } = await props.params;
   const searchParams = await props.searchParams;
 
-  const company = await db.company.findUnique({ where: { slug: companySlug } });
+  const company = await getCompanyCached(companySlug);
   if (!company) {
     notFound();
   }

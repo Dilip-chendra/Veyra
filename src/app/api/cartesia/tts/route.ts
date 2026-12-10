@@ -16,10 +16,12 @@ import {
   CartesiaQuotaError,
 } from "@/lib/providers/cartesiaTTSProvider";
 import { CartesiaSpeechService } from "@/lib/providers/cartesiaSpeechService";
+import { InfraMonitor } from "@/lib/observability/infraMonitor";
 
 export const runtime = "nodejs"; // Required for fetch streaming
 
 export async function POST(req: NextRequest) {
+  const startedAt = Date.now();
   const session = await getSessionFromRequest(req);
 
   let text: string;
@@ -92,6 +94,12 @@ export async function POST(req: NextRequest) {
 
     // Stream the SSE response body directly to the browser
     // The browser will receive raw PCM audio chunks via Server-Sent Events
+    InfraMonitor.recordRouteHit({
+      route: "/api/cartesia/tts",
+      status: 200,
+      durationMs: Date.now() - startedAt,
+      aiMs: Date.now() - startedAt,
+    });
     return new Response(cartesiaResponse.body, {
       status: 200,
       headers: {
@@ -121,6 +129,11 @@ export async function POST(req: NextRequest) {
       );
     }
     console.error("[CartesiaTTS] Unexpected error:", err instanceof Error ? err.message : String(err));
+    InfraMonitor.recordRouteHit({
+      route: "/api/cartesia/tts",
+      status: 500,
+      durationMs: Date.now() - startedAt,
+    });
     return NextResponse.json(
       { error: "Voice synthesis unavailable. Please retry." },
       { status: 500 }

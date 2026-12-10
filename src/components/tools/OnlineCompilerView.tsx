@@ -44,8 +44,15 @@ interface OnlineCompilerViewProps {
 
 export function OnlineCompilerView({
   languageConfig,
-  isAuthenticated = false,
+  isAuthenticated: initialAuth,
 }: OnlineCompilerViewProps) {
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(Boolean(initialAuth));
+  useEffect(() => {
+    if (initialAuth !== undefined) return;
+    try {
+      setIsAuthenticated(Boolean(localStorage.getItem("veyra_user")));
+    } catch {}
+  }, [initialAuth]);
   const [code, setCode] = useState<string>(languageConfig.starterCode);
   const [stdin, setStdin] = useState<string>(languageConfig.defaultStdin || "");
   const [showStdin, setShowStdin] = useState<boolean>(Boolean(languageConfig.defaultStdin));

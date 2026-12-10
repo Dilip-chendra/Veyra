@@ -1,7 +1,8 @@
 import React from "react";
 import type { Metadata } from "next";
-import { getSession } from "@/lib/auth";
 import { ReferAndEarnClient } from "./ReferAndEarnClient";
+
+export const dynamic = "force-static";
 
 export const metadata: Metadata = {
   title: "Refer & Earn Free AI Interviews | Veyrai",
@@ -21,12 +22,6 @@ export const metadata: Metadata = {
   },
 };
 
-export default async function ReferAndEarnPage() {
-  const session = await getSession();
-
-  return (
-    <ReferAndEarnClient
-      session={session ? { userId: session.userId, name: session.name, email: session.email } : null}
-    />
-  );
+export default function ReferAndEarnPage() {
+  return <ReferAndEarnClient />;
 }

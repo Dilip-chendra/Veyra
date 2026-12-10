@@ -5,6 +5,7 @@ import { SessionSecurityService } from "@/lib/services/sessionSecurityService";
 export async function POST(req: NextRequest) {
   const token = req.cookies.get("veyra_session")?.value;
   if (token) {
+    SessionSecurityService.invalidateSessionCache(token);
     const hash = SessionSecurityService.hashSessionToken(token);
     const { db } = await import("@/lib/db");
     await db.sessionRecord.updateMany({

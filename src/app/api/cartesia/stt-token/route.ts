@@ -7,6 +7,7 @@ import {
   CARTESIA_STT_MODEL,
   CARTESIA_WS_BASE_URL,
 } from "@/lib/providers/cartesiaTTSProvider";
+import { InfraMonitor } from "@/lib/observability/infraMonitor";
 
 export const runtime = "nodejs";
 
@@ -17,6 +18,7 @@ export const runtime = "nodejs";
  * The primary CARTESIA_API_KEY is never sent to the browser.
  */
 export async function POST(req: NextRequest) {
+  const startedAt = Date.now();
   const session = await getSessionFromRequest(req);
   if (!session) {
     return NextResponse.json({ error: "Unauthorized: Active session required to generate speech recognition tokens." }, { status: 401 });
@@ -53,6 +55,12 @@ export async function POST(req: NextRequest) {
     const token = await createCartesiaSTTAccessToken(3600);
     const wsUrl = `${CARTESIA_WS_BASE_URL}/stt/turns/websocket?access_token=${encodeURIComponent(token)}&model=${CARTESIA_STT_MODEL}&cartesia_version=${CARTESIA_API_VERSION}&encoding=pcm_s16le&sample_rate=16000`;
 
+    InfraMonitor.recordRouteHit({
+      route: "/api/cartesia/stt-token",
+      status: 200,
+      durationMs: Date.now() - startedAt,
+      aiMs: Date.now() - startedAt,
+    });
     return NextResponse.json({
       success: true,
       token,
@@ -63,6 +71,11 @@ export async function POST(req: NextRequest) {
       expiresIn: 3600,
     });
   } catch (err: any) {
+    InfraMonitor.recordRouteHit({
+      route: "/api/cartesia/stt-token",
+      status: 500,
+      durationMs: Date.now() - startedAt,
+    });
     console.error("[CartesiaSTTToken] Error minting token:", err.message);
     return NextResponse.json(
       {

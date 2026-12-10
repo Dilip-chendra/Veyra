@@ -20,13 +20,28 @@ import {
 import { FoundersLaunchOfferBanner } from "@/components/promotions/FoundersLaunchOfferBanner";
 
 export interface ReferAndEarnClientProps {
-  session: { userId: string; name: string; email: string } | null;
+  session?: { userId: string; name: string; email: string } | null;
 }
 
-export function ReferAndEarnClient({ session }: ReferAndEarnClientProps) {
+export function ReferAndEarnClient({ session: initialSession = null }: ReferAndEarnClientProps) {
+  const [session, setSession] = useState<{ userId: string; name: string; email: string } | null>(initialSession);
   const [data, setData] = useState<any>(null);
-  const [loading, setLoading] = useState(Boolean(session));
+  const [loading, setLoading] = useState(Boolean(initialSession));
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (initialSession) return;
+    try {
+      const saved = localStorage.getItem("veyra_user");
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed?.userId) {
+          setSession(parsed);
+          setLoading(true);
+        }
+      }
+    } catch {}
+  }, [initialSession]);
 
   useEffect(() => {
     if (!session) return;

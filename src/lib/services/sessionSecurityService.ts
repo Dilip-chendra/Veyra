@@ -1,6 +1,18 @@
 import crypto from "crypto";
 import { db } from "../db.ts";
 
+const SESSION_CACHE_TTL_MS = 45_000;
+const SESSION_CACHE_MAX_SIZE = 500;
+
+interface CachedSessionValidity {
+  valid: boolean;
+  userId?: string;
+  expiresAtMs: number;
+  cachedUntil: number;
+}
+
+const sessionValidationCache = new Map<string, CachedSessionValidity>();
+
 export class SessionSecurityService {
   /**
    * Hashes a raw JWT session token with SHA-256 for secure database indexation.
@@ -44,11 +56,19 @@ export class SessionSecurityService {
   public static async validateSession(token: string): Promise<boolean> {
     if (!token) return false;
     const sessionTokenHash = this.hashSessionToken(token);
+    const nowMs = Date.now();
+
+    const cached = sessionValidationCache.get(sessionTokenHash);
+    if (cached && cached.cachedUntil > nowMs) {
+      if (!cached.valid || nowMs > cached.expiresAtMs) return false;
+      return true;
+    }
 
     const session = await db.sessionRecord.findUnique({
       where: { sessionTokenHash },
       select: {
         id: true,
+        userId: true,
         isRevoked: true,
         expiresAt: true,
         lastActiveAt: true,
@@ -61,25 +81,54 @@ export class SessionSecurityService {
       return true;
     }
 
-    if (session.isRevoked || new Date() > session.expiresAt) {
+    if (session.isRevoked || nowMs > session.expiresAt.getTime()) {
+      sessionValidationCache.set(sessionTokenHash, {
+        valid: false,
+        userId: session.userId,
+        expiresAtMs: session.expiresAt.getTime(),
+        cachedUntil: nowMs + SESSION_CACHE_TTL_MS,
+      });
       return false;
     }
 
-    // Throttle lastActiveAt update to once every 10 minutes to reduce DB writes
-    if (Date.now() - session.lastActiveAt.getTime() > 10 * 60 * 1000) {
-      await db.sessionRecord.update({
+    if (sessionValidationCache.size >= SESSION_CACHE_MAX_SIZE) {
+      const oldestKey = sessionValidationCache.keys().next().value;
+      if (oldestKey) sessionValidationCache.delete(oldestKey);
+    }
+    sessionValidationCache.set(sessionTokenHash, {
+      valid: true,
+      userId: session.userId,
+      expiresAtMs: session.expiresAt.getTime(),
+      cachedUntil: nowMs + SESSION_CACHE_TTL_MS,
+    });
+
+    // Throttle lastActiveAt update to once every 10 minutes to reduce DB writes (non-blocking)
+    if (nowMs - session.lastActiveAt.getTime() > 10 * 60 * 1000) {
+      db.sessionRecord.update({
         where: { id: session.id },
-        data: { lastActiveAt: new Date() },
+        data: { lastActiveAt: new Date(nowMs) },
       }).catch(() => {});
     }
 
     return true;
   }
 
+  public static invalidateSessionCache(token?: string, userId?: string): void {
+    if (token) {
+      sessionValidationCache.delete(this.hashSessionToken(token));
+    }
+    if (userId) {
+      for (const [k, v] of sessionValidationCache.entries()) {
+        if (v.userId === userId) sessionValidationCache.delete(k);
+      }
+    }
+  }
+
   /**
    * Revoke a single session record
    */
   public static async revokeSession(sessionId: string, userId: string): Promise<void> {
+    this.invalidateSessionCache(undefined, userId);
     await db.sessionRecord.updateMany({
       where: { id: sessionId, userId },
       data: { isRevoked: true },
@@ -90,6 +139,7 @@ export class SessionSecurityService {
    * Revoke all sessions for a user (e.g., "Sign out all devices")
    */
   public static async revokeAllUserSessions(userId: string, exceptToken?: string): Promise<void> {
+    this.invalidateSessionCache(undefined, userId);
     const exceptHash = exceptToken ? this.hashSessionToken(exceptToken) : null;
 
     await db.sessionRecord.updateMany({

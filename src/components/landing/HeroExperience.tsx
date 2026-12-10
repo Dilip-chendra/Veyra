@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { AIProviderOrbit } from "@/components/ai/AIProviderOrbit";
 import { FoundingAccessHero } from "@/components/promotions/FoundingAccessHero";
+import { StartupProgramSupporters } from "@/components/trust/StartupProgramSupporters";
 
 const TYPEWRITER_PHRASES = [
   "YOUR SYSTEM ARCHITECTURE.",
@@ -314,6 +315,10 @@ export function HeroExperience() {
                 <Radio className="w-3.5 h-3.5 text-cyan-400 animate-pulse shrink-0" />
                 <span className="truncate">AST Code Scrutiny</span>
               </div>
+            </div>
+
+            <div className="mt-4 w-full max-w-2xl">
+              <StartupProgramSupporters variant="compact" theme="dark" />
             </div>
 
           </div>

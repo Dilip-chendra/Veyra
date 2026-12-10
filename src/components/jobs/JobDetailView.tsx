@@ -99,7 +99,8 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
   });
 
   React.useEffect(() => {
-    if (!job.hasReferral) return;
+    // Only query personal referral eligibility/notes when authenticated; guests already have default launch-offer state
+    if (!job.hasReferral || !isAuthenticated) return;
     let isMounted = true;
     fetch(`/api/jobs/${job.slug}/referral-pass`)
       .then((r) => r.json())
@@ -125,7 +126,7 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
     return () => {
       isMounted = false;
     };
-  }, [job.hasReferral, job.slug]);
+  }, [job.hasReferral, job.slug, isAuthenticated]);
 
   // Qualified human view tracking: page visible >= 2 seconds, deduplicated
   React.useEffect(() => {

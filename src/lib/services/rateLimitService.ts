@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { db } from "../db.ts";
 
 export interface RateLimitResult {
@@ -23,6 +24,8 @@ export class RateLimitError extends Error {
  * Powered by PostgreSQL `RateLimitBucket` records.
  * Ensures rate limits survive server restarts, instance scaling, and serverless invocations.
  */
+const hotRejectCache = new Map<string, number>();
+
 export class RateLimitService {
   /**
    * Extract client IP safely from request headers
@@ -71,10 +74,79 @@ export class RateLimitService {
     windowSeconds: number
   ): Promise<RateLimitResult> {
     const now = new Date();
+    const nowMs = now.getTime();
+
+    // Fast L1 in-memory hot-reject guard: avoids hitting Neon on repeated burst abuse
+    const rejectedUntil = hotRejectCache.get(key);
+    if (rejectedUntil && rejectedUntil > nowMs) {
+      return {
+        allowed: false,
+        remaining: 0,
+        resetSeconds: Math.max(1, Math.ceil((rejectedUntil - nowMs) / 1000)),
+      };
+    } else if (rejectedUntil) {
+      hotRejectCache.delete(key);
+    }
+
     const windowMs = windowSeconds * 1000;
-    const expiresAt = new Date(now.getTime() + windowMs);
+    const expiresAt = new Date(nowMs + windowMs);
+    const isPostgres =
+      (process.env.DATABASE_URL || "").startsWith("postgres://") ||
+      (process.env.DATABASE_URL || "").startsWith("postgresql://");
 
     try {
+      // Single-round-trip atomic upsert on PostgreSQL (replaces 4-query interactive $transaction)
+      if (isPostgres) {
+        const refillRate = limit / windowSeconds;
+        const rows = (await db.$queryRawUnsafe(
+          `INSERT INTO "RateLimitBucket" ("id", "key", "tokens", "maxTokens", "refillRatePerSec", "lastRefillAt", "expiresAt")
+           VALUES ($1, $2, $3, $4, $5, $6, $7)
+           ON CONFLICT ("key") DO UPDATE SET
+             "tokens" = CASE
+               WHEN "RateLimitBucket"."expiresAt" < $6 THEN $3
+               ELSE GREATEST(
+                 -1,
+                 LEAST(
+                   "RateLimitBucket"."maxTokens",
+                   "RateLimitBucket"."tokens" + FLOOR(EXTRACT(EPOCH FROM ($6::timestamp - "RateLimitBucket"."lastRefillAt")) * "RateLimitBucket"."refillRatePerSec")::int
+                 ) - 1
+               )
+             END,
+             "maxTokens" = CASE WHEN "RateLimitBucket"."expiresAt" < $6 THEN $4 ELSE "RateLimitBucket"."maxTokens" END,
+             "refillRatePerSec" = CASE WHEN "RateLimitBucket"."expiresAt" < $6 THEN $5 ELSE "RateLimitBucket"."refillRatePerSec" END,
+             "lastRefillAt" = CASE
+               WHEN "RateLimitBucket"."expiresAt" < $6 THEN $6
+               WHEN (
+                 "RateLimitBucket"."tokens" + FLOOR(EXTRACT(EPOCH FROM ($6::timestamp - "RateLimitBucket"."lastRefillAt")) * "RateLimitBucket"."refillRatePerSec")::int
+               ) > 0 THEN $6
+               ELSE "RateLimitBucket"."lastRefillAt"
+             END,
+             "expiresAt" = CASE WHEN "RateLimitBucket"."expiresAt" < $6 THEN $7 ELSE "RateLimitBucket"."expiresAt" END
+           RETURNING "tokens", "expiresAt"`,
+          crypto.randomUUID(),
+          key,
+          limit - 1,
+          limit,
+          refillRate,
+          now,
+          expiresAt
+        )) as Array<{ tokens: number; expiresAt: Date }>;
+
+        const row = rows?.[0];
+        if (row) {
+          const resetSeconds = Math.max(1, Math.ceil((new Date(row.expiresAt).getTime() - nowMs) / 1000));
+          if (row.tokens < 0) {
+            if (hotRejectCache.size > 1000) {
+              const firstKey = hotRejectCache.keys().next().value;
+              if (firstKey) hotRejectCache.delete(firstKey);
+            }
+            hotRejectCache.set(key, new Date(row.expiresAt).getTime());
+            return { allowed: false, remaining: 0, resetSeconds };
+          }
+          return { allowed: true, remaining: row.tokens, resetSeconds };
+        }
+      }
+
       return await db.$transaction(async (tx) => {
         const bucket = await tx.rateLimitBucket.findUnique({
           where: { key },

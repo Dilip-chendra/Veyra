@@ -1,4 +1,5 @@
 import { db } from "../db.ts";
+import { InfraMonitor } from "../observability/infraMonitor.ts";
 
 export class AdminService {
   public static async getSystemMetrics() {
@@ -96,6 +97,7 @@ export class AdminService {
       deviceTrialMetrics,
       providerHealth,
       recentAuditEvents,
+      infraTelemetry: InfraMonitor.getSnapshot(),
     };
   }
 

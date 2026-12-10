@@ -5,6 +5,13 @@ export const runtime = "nodejs";
 
 export async function POST(req: NextRequest) {
   try {
+    const { RateLimitService } = await import("@/lib/services/rateLimitService");
+    const clientIp = RateLimitService.getClientIp(req);
+    const allowed = await RateLimitService.checkRateLimit(`err_mon:${clientIp}`, 12, 60);
+    if (!allowed.allowed) {
+      return NextResponse.json({ ok: true, throttled: true });
+    }
+
     let body: any = null;
     try {
       body = await req.json();

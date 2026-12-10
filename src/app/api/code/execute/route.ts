@@ -3,8 +3,10 @@ import { getSessionFromRequest } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { CodeExecutionService } from "@/lib/services/codeExecutionService";
 import { RateLimitService } from "@/lib/services/rateLimitService";
+import { InfraMonitor } from "@/lib/observability/infraMonitor";
 
 export async function POST(req: NextRequest) {
+  const startedAt = Date.now();
   const session = await getSessionFromRequest(req);
   const clientIp = RateLimitService.getClientIp(req);
   const isGuest = !session;
@@ -93,10 +95,10 @@ export async function POST(req: NextRequest) {
     const executionResult = await CodeExecutionService.executeCode(language, code, stdin, testCases);
     const complexityAnalysis = CodeExecutionService.analyzeComplexity(code);
 
-    // Record server-side audit events for authenticated users
+    // Record server-side audit events concurrently for authenticated users
     if (session) {
-      try {
-        await db.auditEvent.create({
+      await Promise.allSettled([
+        db.auditEvent.create({
           data: {
             userId: session.userId,
             action: "CODE_EXECUTED",
@@ -107,41 +109,49 @@ export async function POST(req: NextRequest) {
               codeLength: code.length,
             }),
           },
-        });
-
-        if (body.interviewId) {
-          await db.interviewEvent.create({
-            data: {
-              interviewId: body.interviewId,
-              eventType: "CODE_EXECUTED",
-              payload: JSON.stringify({
-                language,
-                code: code.slice(0, 10000),
-                exitCode: executionResult.exitCode,
-                executionTimeMs: executionResult.executionTimeMs,
-                testResults: executionResult.testResults || [],
-              }),
-            },
-          });
-        }
-
-        // Track partner activity
-        const { PartnerReferralService } = await import("@/lib/services/partnerReferralService");
-        await PartnerReferralService.trackProductActivity({
-          userId: session.userId,
-          eventType: "CODING_PRACTICE",
-          eventReference: body.interviewId || "SANDBOX",
-          metadata: { language },
-        }).catch(() => {});
-      } catch {}
+        }),
+        body.interviewId
+          ? db.interviewEvent.create({
+              data: {
+                interviewId: body.interviewId,
+                eventType: "CODE_EXECUTED",
+                payload: JSON.stringify({
+                  language,
+                  code: code.slice(0, 10000),
+                  exitCode: executionResult.exitCode,
+                  executionTimeMs: executionResult.executionTimeMs,
+                  testResults: executionResult.testResults || [],
+                }),
+              },
+            })
+          : Promise.resolve(),
+        import("@/lib/services/partnerReferralService").then(({ PartnerReferralService }) =>
+          PartnerReferralService.trackProductActivity({
+            userId: session.userId,
+            eventType: "CODING_PRACTICE",
+            eventReference: body.interviewId || "SANDBOX",
+            metadata: { language },
+          })
+        ),
+      ]);
     }
 
+    InfraMonitor.recordRouteHit({
+      route: "/api/code/execute",
+      status: 200,
+      durationMs: Date.now() - startedAt,
+    });
     return NextResponse.json({
       ...executionResult,
       complexityAnalysis,
       isGuest,
     });
   } catch (err: any) {
+    InfraMonitor.recordRouteHit({
+      route: "/api/code/execute",
+      status: 500,
+      durationMs: Date.now() - startedAt,
+    });
     return NextResponse.json({ error: err.message || "Failed to execute code" }, { status: 500 });
   }
 }

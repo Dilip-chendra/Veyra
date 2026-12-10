@@ -632,6 +632,36 @@ export default function AdminDashboardPage() {
                   ))}
                 </div>
               </div>
+
+              {/* Zero-Cost Route Telemetry (In-Memory Ring Stats) */}
+              {metrics?.infraTelemetry?.topRoutesByHits?.length > 0 && (
+                <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                      <Server className="w-4 h-4 text-indigo-400" />
+                      <span>Zero-Cost Route Latency &amp; Hit Telemetry (Current Worker)</span>
+                    </h3>
+                    <span className="text-[10px] font-mono text-slate-400">
+                      Uptime: {metrics.infraTelemetry.processUptimeSeconds}s
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                    {metrics.infraTelemetry.topRoutesByHits.slice(0, 8).map((r: any) => (
+                      <div key={r.route} className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-mono text-slate-200 truncate">{r.route}</div>
+                          <div className="text-[10px] text-slate-500 font-mono">
+                            {r.count} hits • 4xx: {r.status4xx} • 5xx: {r.status5xx}
+                          </div>
+                        </div>
+                        <span className="text-[11px] font-mono text-indigo-300 shrink-0">
+                          {r.avgMs}ms avg / {r.maxMs}ms max
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

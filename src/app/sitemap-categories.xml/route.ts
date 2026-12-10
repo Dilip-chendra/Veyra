@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCategorySitemapEntries, renderUrlSetXml } from "@/lib/seo/sitemaps";
 
-export const dynamic = "force-dynamic";
-export const revalidate = 0;
+export const revalidate = 300;
 
 export async function GET() {
   const entries = await getCategorySitemapEntries();
@@ -10,7 +9,7 @@ export async function GET() {
   return new NextResponse(xml, {
     headers: {
       "Content-Type": "application/xml; charset=utf-8",
-      "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+      "Cache-Control": "public, s-maxage=300, stale-while-revalidate=600",
     },
   });
 }

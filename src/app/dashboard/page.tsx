@@ -36,6 +36,7 @@ import { FoundersLaunchOfferBanner } from "@/components/promotions/FoundersLaunc
 import { FoundingAccessBanner } from "@/components/promotions/FoundingAccessBanner";
 import { FoundingAccessDashboardBadge } from "@/components/promotions/FoundingAccessDashboardBadge";
 import { CompactTechnologyTrust } from "@/components/trust/CompactTechnologyTrust";
+import { StartupProgramSupporters } from "@/components/trust/StartupProgramSupporters";
 import { AIProviderStack } from "@/components/ai/AIProviderStack";
 import { AIModelToolbar } from "@/components/ai/AIModelToolbar";
 import { AIProviderInformationPanel } from "@/components/ai/AIProviderInformationPanel";
@@ -74,8 +75,15 @@ export default function DashboardPage() {
   useEffect(() => {
     loadEntitlements();
 
+    let cachedSession: any = null;
+    try {
+      const saved = localStorage.getItem("veyra_user");
+      if (saved) cachedSession = JSON.parse(saved);
+    } catch {}
+    if (cachedSession) setSession(cachedSession);
+
     Promise.all([
-      fetch("/api/auth/session").then((r) => (r.ok ? r.json() : null)),
+      cachedSession ? Promise.resolve({ user: cachedSession }) : fetch("/api/auth/session").then((r) => (r.ok ? r.json() : null)),
       fetch("/api/profile").then((r) => (r.ok ? r.json() : null)),
       fetch("/api/interviews/list").then((r) => (r.ok ? r.json() : { interviews: [] })),
       fetch("/api/student/jobs").then((r) => (r.ok ? r.json() : null)),
@@ -1106,7 +1114,8 @@ export default function DashboardPage() {
               includePlanned={true}
               title="AI Technology Ecosystem"
             />
-            <CompactTechnologyTrust variant="card" showStartupBadge={true} />
+            <CompactTechnologyTrust variant="card" showStartupBadge={false} />
+            <StartupProgramSupporters variant="card" theme="dark" />
           </WidgetErrorBoundary>
         </div>
       </div>

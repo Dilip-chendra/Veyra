@@ -6,6 +6,7 @@ import { Footer } from "@/components/layout/Footer";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { CONTACT_CONFIG } from "@/lib/config/contactConfig";
 import { CompactTechnologyTrust } from "@/components/trust/CompactTechnologyTrust";
+import { StartupProgramSupporters } from "@/components/trust/StartupProgramSupporters";
 
 export const dynamic = "force-static";
 
@@ -131,8 +132,11 @@ export default function AboutPage() {
           </div>
         </div>
 
-        {/* Technology Ecosystem Trust & Credibility */}
-        <CompactTechnologyTrust variant="card" showStartupBadge={true} />
+        {/* Technology Ecosystem Trust & Global Startup Program Recognition */}
+        <div className="space-y-4">
+          <CompactTechnologyTrust variant="card" showStartupBadge={false} />
+          <StartupProgramSupporters variant="card" theme="dark" />
+        </div>
 
         {/* Organization / Contact Link */}
         <div className="p-8 rounded-3xl bg-slate-900 border border-slate-800 space-y-4">

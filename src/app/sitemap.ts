@@ -3,8 +3,7 @@ import { BLOG_POSTS } from "@/lib/data/blogPosts";
 import { db } from "@/lib/db";
 import { STATIC_CONTENT_LASTMOD, getCategorySitemapEntries } from "@/lib/seo/sitemaps";
 
-export const dynamic = "force-dynamic";
-export const revalidate = 0;
+export const revalidate = 300;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const baseUrl = "https://veyrai.world";

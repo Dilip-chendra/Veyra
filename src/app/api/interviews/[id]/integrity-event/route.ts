@@ -5,11 +5,13 @@ import { AuthorizationService } from "@/lib/auth/authorization";
 import type { IntegrityAuditEvent, IntegritySummary } from "@/types";
 import { AssessmentSessionService } from "@/lib/services/assessmentSessionService";
 import { AssessmentIntegrityEngine } from "@/lib/services/assessmentIntegrityEngine";
+import { InfraMonitor } from "@/lib/observability/infraMonitor";
 
 export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const startedAt = Date.now();
   const session = await getSessionFromRequest(req);
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -70,6 +72,21 @@ export async function POST(
       if (concurrency.hasConcurrentSession) {
         concurrentDetected = true;
       }
+    }
+
+    // Fast-path routine HEARTBEAT when no concurrent session anomaly occurred:
+    // skip DB event insert and full blueprint JSON rewrite to preserve Fluid CPU & Neon throughput
+    if (String(eventType) === "HEARTBEAT" && !concurrentDetected) {
+      InfraMonitor.recordRouteHit({
+        route: "/api/interviews/[id]/integrity-event",
+        status: 200,
+        durationMs: Date.now() - startedAt,
+      });
+      return NextResponse.json({
+        success: true,
+        concurrentSession: false,
+        lightweightHeartbeat: true,
+      });
     }
 
     // 1. Record immutable audit event in InterviewEvent table
@@ -200,12 +217,22 @@ export async function POST(
       },
     });
 
+    InfraMonitor.recordRouteHit({
+      route: "/api/interviews/[id]/integrity-event",
+      status: 200,
+      durationMs: Date.now() - startedAt,
+    });
     return NextResponse.json({
       success: true,
       summary,
       concurrentSession: concurrentDetected,
     });
   } catch (err: any) {
+    InfraMonitor.recordRouteHit({
+      route: "/api/interviews/[id]/integrity-event",
+      status: 500,
+      durationMs: Date.now() - startedAt,
+    });
     return NextResponse.json({ error: err.message || "Failed to record integrity event" }, { status: 500 });
   }
 }

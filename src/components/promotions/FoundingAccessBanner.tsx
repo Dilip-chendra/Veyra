@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { Sparkles, CheckCircle2, ShieldCheck, Calendar, CreditCard, ArrowRight, Loader2, AlertCircle } from "lucide-react";
+import { fetchFoundingAccessDeduplicated, clearFoundingAccessClientCache } from "./foundingAccessClientCache";
 
 interface FoundingAccessBannerProps {
   compact?: boolean;
@@ -14,9 +15,8 @@ export function FoundingAccessBanner({ compact = false, className = "" }: Foundi
   const [activating, setActivating] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const loadStatus = () => {
-    fetch("/api/founding-access")
-      .then((r) => (r.ok ? r.json() : null))
+  const loadStatus = (force = false) => {
+    fetchFoundingAccessDeduplicated(force)
       .then((json) => {
         if (json?.success) setData(json);
       })
@@ -37,7 +37,8 @@ export function FoundingAccessBanner({ compact = false, className = "" }: Foundi
       if (!res.ok || !json.success) {
         setErrorMsg(json.error || "Unable to activate Founding Access right now.");
       } else {
-        loadStatus();
+        clearFoundingAccessClientCache();
+        loadStatus(true);
       }
     } catch (e: any) {
       setErrorMsg(e?.message || "Activation failed");

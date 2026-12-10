@@ -44,10 +44,13 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
   const [adminMenuOpen, setAdminMenuOpen] = useState<boolean>(false);
   const [scrolled, setScrolled] = useState(false);
 
+  const lastSessionCheckRef = React.useRef<number>(initialSession ? Date.now() : 0);
+
   // Hydration-safe initial session sync
   useEffect(() => {
     if (initialSession) {
       setSession(initialSession);
+      lastSessionCheckRef.current = Date.now();
       try {
         localStorage.setItem("veyra_user", JSON.stringify(initialSession));
       } catch (e) {}
@@ -68,6 +71,40 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
   }, []);
 
   useEffect(() => {
+    setPracticeOpen(false);
+    setAdminMenuOpen(false);
+    setMobileMenuOpen(false);
+
+    // Avoid firing /api/auth/session on every public route change when unauthenticated or freshly verified
+    const hasCachedUser = (() => {
+      try {
+        return Boolean(localStorage.getItem("veyra_user"));
+      } catch {
+        return false;
+      }
+    })();
+
+    const isProtectedWorkspaceRoute = [
+      "/dashboard",
+      "/admin",
+      "/company",
+      "/interviews",
+      "/profile",
+      "/settings",
+      "/onboarding",
+    ].some((prefix) => pathname.startsWith(prefix));
+
+    if (!initialSession && !hasCachedUser && !isProtectedWorkspaceRoute) {
+      return;
+    }
+
+    // Throttle redundant background session checks to once every 45s on soft navigation
+    const nowMs = Date.now();
+    if (nowMs - lastSessionCheckRef.current < 45_000) {
+      return;
+    }
+    lastSessionCheckRef.current = nowMs;
+
     fetch("/api/auth/session")
       .then(res => res.ok ? res.json() : null)
       .then(data => {
@@ -84,10 +121,7 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
         }
       })
       .catch(() => {});
-    setPracticeOpen(false);
-    setAdminMenuOpen(false);
-    setMobileMenuOpen(false);
-  }, [pathname]);
+  }, [pathname, initialSession]);
 
   useEffect(() => {
     const handleAuthChange = () => {

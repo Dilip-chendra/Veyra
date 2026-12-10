@@ -13,6 +13,12 @@ export async function POST(
     const userAgent = req.headers.get("user-agent") || "";
     const purpose = (req.headers.get("purpose") || req.headers.get("sec-purpose") || "").toLowerCase();
     const isPrefetch = purpose.includes("prefetch") || purpose.includes("preview");
+    const isBot = /bot|crawler|spider|slurp|bingpreview|headless|lighthouse|prerender/i.test(userAgent);
+
+    // Skip session/DB work completely for crawler or browser prefetch pings
+    if (isPrefetch || isBot) {
+      return NextResponse.json({ success: true, ignored: true, reason: isPrefetch ? "prefetch" : "bot" });
+    }
 
     // Optional user session
     let userId: string | null = null;

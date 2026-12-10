@@ -1,6 +1,7 @@
 import { BLOG_POSTS } from "@/lib/data/blogPosts";
 import { db } from "@/lib/db";
 import { buildCategoryCondition } from "@/lib/services/jobSearchHelpers";
+import { registerJobCachePurgeHook } from "@/lib/services/jobCacheService";
 
 export const SITE_BASE_URL = "https://veyrai.world";
 
@@ -96,7 +97,21 @@ export function getResourceSitemapEntries(): SitemapEntry[] {
   return [...toolEntries, ...blogEntries];
 }
 
+const SITEMAP_CACHE_TTL_MS = 300_000; // 5 minutes, cleared immediately on job mutation
+let cachedJobSitemap: { expiresAt: number; entries: SitemapEntry[] } | null = null;
+let cachedCatSitemap: { expiresAt: number; entries: SitemapEntry[] } | null = null;
+let cachedCompSitemap: { expiresAt: number; entries: SitemapEntry[] } | null = null;
+
+registerJobCachePurgeHook(() => {
+  cachedJobSitemap = null;
+  cachedCatSitemap = null;
+  cachedCompSitemap = null;
+});
+
 export async function getJobSitemapEntries(): Promise<SitemapEntry[]> {
+  if (cachedJobSitemap && cachedJobSitemap.expiresAt > Date.now()) {
+    return cachedJobSitemap.entries;
+  }
   const now = new Date();
   const [jobs, tombstones] = await Promise.all([
     db.job.findMany({
@@ -113,7 +128,7 @@ export async function getJobSitemapEntries(): Promise<SitemapEntry[]> {
   ]);
 
   const deletedSet = new Set(tombstones.map((t) => t.slug));
-  return jobs
+  const entries = jobs
     .filter((j) => j.slug && !deletedSet.has(j.slug))
     .map((job) => ({
       url: `${SITE_BASE_URL}/jobs/${job.slug}`,
@@ -121,9 +136,14 @@ export async function getJobSitemapEntries(): Promise<SitemapEntry[]> {
       changeFrequency: "daily" as const,
       priority: 0.9,
     }));
+  cachedJobSitemap = { expiresAt: Date.now() + SITEMAP_CACHE_TTL_MS, entries };
+  return entries;
 }
 
 export async function getCategorySitemapEntries(): Promise<SitemapEntry[]> {
+  if (cachedCatSitemap && cachedCatSitemap.expiresAt > Date.now()) {
+    return cachedCatSitemap.entries;
+  }
   const now = new Date();
   const categories = await db.jobCategory.findMany({
     select: { slug: true, updatedAt: true },
@@ -155,10 +175,15 @@ export async function getCategorySitemapEntries(): Promise<SitemapEntry[]> {
     })
   );
 
-  return results.filter((r): r is NonNullable<typeof r> => r !== null);
+  const entries = results.filter((r): r is NonNullable<typeof r> => r !== null);
+  cachedCatSitemap = { expiresAt: Date.now() + SITEMAP_CACHE_TTL_MS, entries };
+  return entries;
 }
 
 export async function getCompanySitemapEntries(): Promise<SitemapEntry[]> {
+  if (cachedCompSitemap && cachedCompSitemap.expiresAt > Date.now()) {
+    return cachedCompSitemap.entries;
+  }
   const now = new Date();
   const companies = await db.company.findMany({
     where: {
@@ -187,12 +212,14 @@ export async function getCompanySitemapEntries(): Promise<SitemapEntry[]> {
     take: 500,
   });
 
-  return companies.map((comp) => ({
+  const entries = companies.map((comp) => ({
     url: `${SITE_BASE_URL}/jobs/company/${comp.slug}`,
     lastModified: comp.jobs[0]?.updatedAt || comp.updatedAt || STATIC_CONTENT_LASTMOD,
     changeFrequency: "weekly" as const,
     priority: 0.8,
   }));
+  cachedCompSitemap = { expiresAt: Date.now() + SITEMAP_CACHE_TTL_MS, entries };
+  return entries;
 }
 
 function escapeXml(str: string): string {

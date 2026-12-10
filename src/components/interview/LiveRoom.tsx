@@ -400,12 +400,13 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
     [interviewId, sessionId]
   );
 
-  // Periodic session heartbeat (every 25 seconds) to ensure continuous presence & detect concurrent sessions
+  // Periodic session heartbeat (every 60s when visible) to ensure continuous presence & detect concurrent sessions
   useEffect(() => {
     if (!hasStartedSession || isSessionTerminated) return;
     const interval = setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       logIntegrityEvent("HEARTBEAT", "Active assessment heartbeat");
-    }, 25000);
+    }, 60000);
     return () => clearInterval(interval);
   }, [hasStartedSession, isSessionTerminated, logIntegrityEvent]);
 

@@ -3,13 +3,13 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Sparkles, CheckCircle2, Calendar, ArrowRight } from "lucide-react";
+import { fetchFoundingAccessDeduplicated } from "./foundingAccessClientCache";
 
 export function FoundingAccessDashboardBadge({ className = "" }: { className?: string }) {
   const [status, setStatus] = useState<any>(null);
 
   useEffect(() => {
-    fetch("/api/founding-access")
-      .then((r) => (r.ok ? r.json() : null))
+    fetchFoundingAccessDeduplicated()
       .then((json) => {
         if (json?.success) setStatus(json.userStatus);
       })

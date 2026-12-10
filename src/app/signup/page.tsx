@@ -9,6 +9,7 @@ import { OAuthButtons } from "@/components/auth/OAuthButtons";
 import { LoadingButton } from "@/components/ui/loading";
 import { FoundingAccessSignupReminder } from "@/components/promotions/FoundingAccessSignupReminder";
 import { AIProviderStack } from "@/components/ai/AIProviderStack";
+import { StartupProgramSupporters } from "@/components/trust/StartupProgramSupporters";
 
 export default function SignupPage() {
   const router = useRouter();
@@ -283,8 +284,9 @@ export default function SignupPage() {
           </Link>
         </div>
 
-        <div className="pt-3 border-t border-slate-800/80 flex justify-center">
+        <div className="pt-3 border-t border-slate-800/80 flex flex-col items-center gap-3">
           <AIProviderStack context="auth" label="Multi-model AI infrastructure" size="xs" maxItems={5} />
+          <StartupProgramSupporters variant="compact" theme="dark" />
         </div>
       </div>
     </div>

@@ -2,8 +2,9 @@ import React from "react";
 import type { Metadata } from "next";
 import { COMPILER_LANGUAGES } from "@/lib/data/compilerLanguages";
 import { OnlineCompilerView } from "@/components/tools/OnlineCompilerView";
-import { getSession } from "@/lib/auth";
 import { Footer } from "@/components/layout/Footer";
+
+export const dynamic = "force-static";
 
 const config = COMPILER_LANGUAGES.python;
 
@@ -38,9 +39,7 @@ export const metadata: Metadata = {
   },
 };
 
-export default async function OnlinePythonCompilerPage() {
-  const session = await getSession();
-
+export default function OnlinePythonCompilerPage() {
   const breadcrumbsSchema = {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
@@ -94,7 +93,7 @@ export default async function OnlinePythonCompilerPage() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(softwareAppSchema) }}
       />
       <main className="flex-1 max-w-7xl mx-auto w-full px-2.5 sm:px-6 lg:px-8 pt-18 sm:pt-20 md:pt-24 pb-12 sm:pb-16">
-        <OnlineCompilerView languageConfig={config} isAuthenticated={Boolean(session?.userId)} />
+        <OnlineCompilerView languageConfig={config} />
       </main>
       <Footer />
     </>

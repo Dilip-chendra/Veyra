@@ -1,4 +1,4 @@
-import React from "react";
+import React, { cache } from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { JobService } from "@/lib/services/jobService";
@@ -10,12 +10,14 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 export const fetchCache = "force-no-store";
 
+const getCategoryCached = cache(async (slug: string) =>
+  db.jobCategory.findUnique({ where: { slug } }).catch(() => null)
+);
+
 export async function generateMetadata(props: { params: Promise<{ category: string }> }): Promise<Metadata> {
   const { category: categorySlug } = await props.params;
   const now = new Date();
-  const category = await db.jobCategory
-    .findUnique({ where: { slug: categorySlug } })
-    .catch(() => null);
+  const category = await getCategoryCached(categorySlug);
 
   if (!category) {
     return {
@@ -71,7 +73,7 @@ export default async function CategoryJobsPage(props: {
   const { category: categorySlug } = await props.params;
   const searchParams = await props.searchParams;
 
-  const category = await db.jobCategory.findUnique({ where: { slug: categorySlug } });
+  const category = await getCategoryCached(categorySlug);
   if (!category) {
     notFound();
   }

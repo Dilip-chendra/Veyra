@@ -8,28 +8,32 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const profile = await db.candidateProfile.findUnique({
-    where: { userId: session.userId },
-  });
-
-  const claims = await db.candidateClaim.findMany({
-    where: { userId: session.userId },
-    orderBy: { createdAt: "desc" },
-  });
-
-  const skillAssessments = await db.skillAssessment.findMany({
-    where: { userId: session.userId },
-    include: { skill: true },
-  });
-
-  const resumes = await db.resume.findMany({
-    where: { userId: session.userId },
-    select: { id: true, filename: true, createdAt: true },
-  });
-
-  const projects = await db.project.findMany({
-    where: { userId: session.userId },
-  });
+  const [profile, claims, skillAssessments, resumes, projects] = await Promise.all([
+    db.candidateProfile.findUnique({
+      where: { userId: session.userId },
+    }),
+    db.candidateClaim.findMany({
+      where: { userId: session.userId },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+    }),
+    db.skillAssessment.findMany({
+      where: { userId: session.userId },
+      include: { skill: true },
+      take: 100,
+    }),
+    db.resume.findMany({
+      where: { userId: session.userId },
+      select: { id: true, filename: true, createdAt: true },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+    }),
+    db.project.findMany({
+      where: { userId: session.userId },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+    }),
+  ]);
 
   return NextResponse.json({
     profile: profile || {

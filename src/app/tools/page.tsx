@@ -16,6 +16,8 @@ import {
 import { COMPILER_LANGUAGES } from "@/lib/data/compilerLanguages";
 import { Footer } from "@/components/layout/Footer";
 
+export const dynamic = "force-static";
+
 export const metadata: Metadata = {
   title: "Online Compilers & Developer Tools | Veyrai",
   description:

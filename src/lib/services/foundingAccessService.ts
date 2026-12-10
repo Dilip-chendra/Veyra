@@ -90,11 +90,31 @@ export function addCalendarMonths(start: Date, months: number): Date {
   return result;
 }
 
+const FOUNDING_CACHE_TTL_MS = 30_000;
+let cachedConfig: { expiresAt: number; value: FoundingAccessConfigData } | null = null;
+let cachedSeatSummary: {
+  expiresAt: number;
+  value: {
+    config: FoundingAccessConfigData;
+    activatedGenuineAccounts: number;
+    remainingCapacity: number;
+    offerCurrentlyOpen: boolean;
+  };
+} | null = null;
+
 export class FoundingAccessService {
+  public static clearCache(): void {
+    cachedConfig = null;
+    cachedSeatSummary = null;
+  }
+
   /**
    * Retrieves configurable VEYRAI FOUNDING ACCESS settings from DB (or safe defaults).
    */
   public static async getConfig(): Promise<FoundingAccessConfigData> {
+    if (cachedConfig && cachedConfig.expiresAt > Date.now()) {
+      return cachedConfig.value;
+    }
     try {
       const rows = (await db.$queryRawUnsafe(
         `SELECT * FROM "FoundingAccessConfig" WHERE "id" = 'FOUNDING_ACCESS_8M' LIMIT 1`
@@ -125,7 +145,7 @@ export class FoundingAccessService {
         .map((s) => s.trim().toUpperCase())
         .filter((s): s is "CANDIDATE" | "EMPLOYER" => s === "CANDIDATE" || s === "EMPLOYER");
 
-      return {
+      const cfg: FoundingAccessConfigData = {
         id: row.id,
         offerName: row.offerName || DEFAULT_FOUNDING_ACCESS_CONFIG.offerName,
         status: (row.status as FoundingOfferStatus) || "ACTIVE",
@@ -140,6 +160,8 @@ export class FoundingAccessService {
         offerStartsAt: row.offerStartsAt ? new Date(row.offerStartsAt) : null,
         offerClosesAt: row.offerClosesAt ? new Date(row.offerClosesAt) : null,
       };
+      cachedConfig = { expiresAt: Date.now() + FOUNDING_CACHE_TTL_MS, value: cfg };
+      return cfg;
     } catch {
       return { ...DEFAULT_FOUNDING_ACCESS_CONFIG };
     }
@@ -185,6 +207,7 @@ export class FoundingAccessService {
       merged.offerClosesAt
     );
 
+    this.clearCache();
     return this.getConfig();
   }
 
@@ -197,6 +220,9 @@ export class FoundingAccessService {
     remainingCapacity: number;
     offerCurrentlyOpen: boolean;
   }> {
+    if (cachedSeatSummary && cachedSeatSummary.expiresAt > Date.now()) {
+      return cachedSeatSummary.value;
+    }
     const config = await this.getConfig();
     let activatedGenuineAccounts = 0;
 
@@ -218,12 +244,14 @@ export class FoundingAccessService {
       (!config.offerClosesAt || now <= config.offerClosesAt);
     const remainingCapacity = Math.max(0, config.maxFoundingAccounts - activatedGenuineAccounts);
 
-    return {
+    const summary = {
       config,
       activatedGenuineAccounts,
       remainingCapacity,
       offerCurrentlyOpen: config.status === "ACTIVE" && withinWindow && remainingCapacity > 0,
     };
+    cachedSeatSummary = { expiresAt: Date.now() + FOUNDING_CACHE_TTL_MS, value: summary };
+    return summary;
   }
 
   /**
@@ -471,6 +499,7 @@ export class FoundingAccessService {
       })
       .catch(() => {});
 
+    this.clearCache();
     const updated = await this.getUserFoundingStatus(user.id);
     return {
       activated: true,
@@ -496,6 +525,8 @@ export class FoundingAccessService {
       params.userId,
       params.targetPlan
     );
+
+    this.clearCache();
 
     await db.auditEvent
       .create({

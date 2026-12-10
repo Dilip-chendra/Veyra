@@ -8,8 +8,7 @@ import {
   renderSitemapIndexXml,
 } from "@/lib/seo/sitemaps";
 
-export const dynamic = "force-dynamic";
-export const revalidate = 0;
+export const revalidate = 300;
 
 export async function GET() {
   const [jobs, cats, comps] = await Promise.all([

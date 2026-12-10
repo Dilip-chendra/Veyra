@@ -2,16 +2,19 @@
 
 import React from "react";
 import Image from "next/image";
-import { Cpu, Sparkles } from "lucide-react";
+import { Cpu } from "lucide-react";
+import { StartupProgramSupporters } from "@/components/trust/StartupProgramSupporters";
 
 interface CompactTechnologyTrustProps {
   variant?: "horizontal" | "card";
+  theme?: "dark" | "light" | "auto";
   className?: string;
   showStartupBadge?: boolean;
 }
 
 export function CompactTechnologyTrust({
   variant = "horizontal",
+  theme = "dark",
   className = "",
   showStartupBadge = false,
 }: CompactTechnologyTrustProps) {
@@ -68,9 +71,8 @@ export function CompactTechnologyTrust({
         </div>
 
         {showStartupBadge && (
-          <div className="pt-2 border-t border-slate-800/60 flex items-center gap-1.5 text-[11px] text-emerald-400 font-medium">
-            <Sparkles className="w-3 h-3 text-emerald-400 shrink-0" />
-            <span>Selected for the Cartesia Startup Program</span>
+          <div className="pt-2 border-t border-slate-800/60">
+            <StartupProgramSupporters variant="compact" theme={theme} className="w-full justify-between" />
           </div>
         )}
       </div>
@@ -86,10 +88,9 @@ export function CompactTechnologyTrust({
           Veyrai integrates advanced AI and voice technologies from leading infrastructure providers.
         </p>
         {showStartupBadge && (
-          <p className="text-[11px] text-emerald-400 flex items-center justify-center sm:justify-start gap-1 mt-0.5 font-medium">
-            <Sparkles className="w-3 h-3 text-emerald-400 inline" />
-            <span>Selected for the Cartesia Startup Program</span>
-          </p>
+          <div className="mt-2.5 flex justify-center sm:justify-start">
+            <StartupProgramSupporters variant="compact" theme={theme} />
+          </div>
         )}
       </div>
 

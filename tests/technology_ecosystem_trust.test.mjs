@@ -25,15 +25,19 @@ const ROOT = process.cwd();
 test("ECOSYSTEM ASSETS: Official logo assets exist in public/ecosystem/", () => {
   const cartesiaPath = path.join(ROOT, "public", "ecosystem", "cartesia.png");
   const sarvamPath = path.join(ROOT, "public", "ecosystem", "sarvam-ai.png");
+  const backblazePath = path.join(ROOT, "public", "ecosystem", "backblaze.png");
 
   assert.ok(fs.existsSync(cartesiaPath), "public/ecosystem/cartesia.png must exist");
   assert.ok(fs.existsSync(sarvamPath), "public/ecosystem/sarvam-ai.png must exist");
+  assert.ok(fs.existsSync(backblazePath), "public/ecosystem/backblaze.png must exist");
 
   const cartesiaStats = fs.statSync(cartesiaPath);
   const sarvamStats = fs.statSync(sarvamPath);
+  const backblazeStats = fs.statSync(backblazePath);
 
   assert.ok(cartesiaStats.size > 1000, `Cartesia logo should be a valid file, got ${cartesiaStats.size} bytes`);
   assert.ok(sarvamStats.size > 1000, `Sarvam AI logo should be a valid file, got ${sarvamStats.size} bytes`);
+  assert.ok(backblazeStats.size > 1000, `Backblaze logo should be a valid file, got ${backblazeStats.size} bytes`);
 });
 
 test("ECOSYSTEM SECTION: Component content hierarchy & provider specifications", () => {
@@ -72,8 +76,8 @@ test("ECOSYSTEM SECTION: Component content hierarchy & provider specifications",
   );
   assert.match(
     content,
-    /Selected\s+for\s+the\s+Cartesia\s+Startup\s+Program/i,
-    "Must feature distinct Cartesia Startup Program recognition"
+    /StartupProgramSupporters/,
+    "TechnologyEcosystemSection must render StartupProgramSupporters for Cartesia & Backblaze startup program recognition"
   );
 
   // Sarvam AI Provider Card
@@ -117,11 +121,14 @@ test("LEGAL & BRAND COMPLIANCE: No prohibited sponsor/partner claims in ecosyste
   );
 });
 
-test("IN-APP TRUST: CompactTechnologyTrust component specification", () => {
+test("IN-APP TRUST: CompactTechnologyTrust & StartupProgramSupporters specification", () => {
   const trustPath = path.join(ROOT, "src", "components", "trust", "CompactTechnologyTrust.tsx");
   assert.ok(fs.existsSync(trustPath), "CompactTechnologyTrust.tsx must exist");
+  const supportersPath = path.join(ROOT, "src", "components", "trust", "StartupProgramSupporters.tsx");
+  assert.ok(fs.existsSync(supportersPath), "StartupProgramSupporters.tsx must exist");
 
   const content = fs.readFileSync(trustPath, "utf-8");
+  const supportersContent = fs.readFileSync(supportersPath, "utf-8");
 
   // Core trust statement
   assert.match(
@@ -130,24 +137,57 @@ test("IN-APP TRUST: CompactTechnologyTrust component specification", () => {
     "Must feature exact trust statement: 'Veyrai integrates advanced AI and voice technologies from leading infrastructure providers.'"
   );
 
-  // Startup badge support
+  // Global Startup Program Supporters component verification
   assert.ok(
-    content.includes("Selected for the Cartesia Startup Program"),
-    "CompactTechnologyTrust must support Cartesia Startup Program recognition"
+    content.includes("StartupProgramSupporters"),
+    "CompactTechnologyTrust must delegate startup program recognition to StartupProgramSupporters"
   );
+  assert.ok(
+    supportersContent.includes("Supported Through Global Startup Programs"),
+    "StartupProgramSupporters must display 'Supported Through Global Startup Programs'"
+  );
+  assert.ok(supportersContent.includes("Cartesia"), "Must display Cartesia");
+  assert.ok(supportersContent.includes("Startup Program"), "Must display Cartesia Startup Program");
+  assert.ok(supportersContent.includes("Backblaze"), "Must display Backblaze");
+  assert.ok(
+    supportersContent.includes("Flamethrower Startup Program"),
+    "Must display Backblaze Flamethrower Startup Program"
+  );
+  assert.ok(supportersContent.includes("/ecosystem/cartesia.png"), "Must reference local Cartesia logo");
+  assert.ok(supportersContent.includes("/ecosystem/backblaze.png"), "Must reference local Backblaze logo");
+  assert.ok(supportersContent.includes("https://cartesia.ai"), "Must link to Cartesia official site");
+  assert.ok(supportersContent.includes("https://www.backblaze.com"), "Must link to Backblaze official site");
 
-  // Logo references
+  // Strict financial confidentiality & legal compliance
+  const lower = (content + "\n" + supportersContent).toLowerCase();
+  for (const forbidden of [
+    "official partner",
+    "strategic partner",
+    "investor",
+    "backed by",
+    "endorsed",
+    "endorser",
+    "sponsored by",
+    "credits",
+    "$299",
+    "$598",
+  ]) {
+    assert.equal(lower.includes(forbidden), false, `Supporters component must NOT contain '${forbidden}'`);
+  }
+  assert.equal(/[$₹]\s*\d/.test(supportersContent), false, "StartupProgramSupporters must NOT expose financial amounts");
+
+  // Logo references in CompactTechnologyTrust
   assert.ok(content.includes("/ecosystem/cartesia.png"), "Must reference Cartesia logo");
   assert.ok(content.includes("/ecosystem/sarvam-ai.png"), "Must reference Sarvam AI logo");
-
-  // Legal compliance
-  const lower = content.toLowerCase();
-  assert.equal(lower.includes("official partner"), false, "Compact trust must NOT claim official partner");
-  assert.equal(lower.includes("backed by"), false, "Compact trust must NOT claim backed by");
 });
 
-test("PLACEMENT INTEGRITY: Landing Page, Footer, About, and Dashboard integration", () => {
-  // 1. Landing page
+test("BOUNDARY CHECK: Backblaze must not appear in AI Voice or LLM provider registry", () => {
+  const registrySrc = fs.readFileSync(path.join(ROOT, "src", "lib", "ai", "providerRegistry.ts"), "utf-8").toLowerCase();
+  assert.equal(registrySrc.includes("backblaze"), false, "Backblaze must NOT be registered as an AI/voice/LLM provider");
+});
+
+test("PLACEMENT INTEGRITY: Landing Hero, Ecosystem, Footer, About, Dashboard, and Auth integration", () => {
+  // 1. Landing page & Hero
   const landingPath = path.join(ROOT, "src", "app", "page.tsx");
   const landingContent = fs.readFileSync(landingPath, "utf-8");
   assert.ok(
@@ -159,29 +199,38 @@ test("PLACEMENT INTEGRITY: Landing Page, Footer, About, and Dashboard integratio
     "Landing page must render <TechnologyEcosystemSection />"
   );
 
+  const heroContent = fs.readFileSync(path.join(ROOT, "src", "components", "landing", "HeroExperience.tsx"), "utf-8");
+  assert.ok(heroContent.includes("StartupProgramSupporters"), "HeroExperience must render StartupProgramSupporters");
+
   // 2. Footer
   const footerPath = path.join(ROOT, "src", "components", "layout", "Footer.tsx");
   const footerContent = fs.readFileSync(footerPath, "utf-8");
   assert.ok(
-    footerContent.includes("CompactTechnologyTrust"),
-    "Footer must import and render CompactTechnologyTrust"
+    footerContent.includes("CompactTechnologyTrust") && footerContent.includes("StartupProgramSupporters"),
+    "Footer must import and render CompactTechnologyTrust and StartupProgramSupporters"
   );
 
   // 3. About page
   const aboutPath = path.join(ROOT, "src", "app", "about", "page.tsx");
   const aboutContent = fs.readFileSync(aboutPath, "utf-8");
   assert.ok(
-    aboutContent.includes("CompactTechnologyTrust"),
-    "About page must import and render CompactTechnologyTrust"
+    aboutContent.includes("CompactTechnologyTrust") && aboutContent.includes("StartupProgramSupporters"),
+    "About page must import and render CompactTechnologyTrust and StartupProgramSupporters"
   );
 
   // 4. Dashboard page
   const dashboardPath = path.join(ROOT, "src", "app", "dashboard", "page.tsx");
   const dashboardContent = fs.readFileSync(dashboardPath, "utf-8");
   assert.ok(
-    dashboardContent.includes("CompactTechnologyTrust"),
-    "Dashboard page must import and render CompactTechnologyTrust"
+    dashboardContent.includes("CompactTechnologyTrust") && dashboardContent.includes("StartupProgramSupporters"),
+    "Dashboard page must import and render CompactTechnologyTrust and StartupProgramSupporters"
   );
+
+  // 5. Auth pages
+  for (const authFile of ["src/app/login/page.tsx", "src/app/signup/page.tsx"]) {
+    const authContent = fs.readFileSync(path.join(ROOT, authFile), "utf-8");
+    assert.ok(authContent.includes("StartupProgramSupporters"), `${authFile} must render StartupProgramSupporters`);
+  }
 });
 
 test("INTERVIEW FOCUS PRESERVATION: LiveRoom does not contain provider marketing logos", () => {

@@ -3,12 +3,14 @@ import { JobService } from "@/lib/services/jobService";
 import { RateLimitService } from "@/lib/services/rateLimitService";
 import { FounderAuthorizationService } from "@/lib/auth/founderAuthorization";
 import { NO_STORE_CACHE_HEADERS } from "@/lib/services/jobCacheService";
+import { InfraMonitor } from "@/lib/observability/infraMonitor";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 export async function GET(req: NextRequest) {
+  const startedAt = Date.now();
   try {
     const { searchParams } = new URL(req.url);
     const paramsObj: Record<string, string> = {};
@@ -17,8 +19,10 @@ export async function GET(req: NextRequest) {
     });
 
     const data = await JobService.getPublishedJobs(paramsObj);
+    InfraMonitor.recordRouteHit({ route: "/api/jobs", status: 200, durationMs: Date.now() - startedAt });
     return NextResponse.json(data, { headers: NO_STORE_CACHE_HEADERS });
   } catch (error: any) {
+    InfraMonitor.recordRouteHit({ route: "/api/jobs", status: 500, durationMs: Date.now() - startedAt });
     console.error("[API Jobs GET Error]:", error);
     return NextResponse.json(
       { error: error.message || "Failed to fetch jobs" },

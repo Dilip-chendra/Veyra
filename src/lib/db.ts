@@ -8,12 +8,26 @@ const globalForPrisma = globalThis as unknown as {
 function getDatabaseUrl(): string | undefined {
   const original = process.env.DATABASE_URL;
   if (!original) return undefined;
-  if (process.platform === "win32" && original.includes("ep-green-tree-b50u9l0u-pooler.c-7.us-east-2.aws.neon.tech")) {
-    return original
-      .replace("ep-green-tree-b50u9l0u-pooler.c-7.us-east-2.aws.neon.tech", "3.141.122.14")
-      + (original.includes("options=") ? "" : "&options=endpoint%3Dep-green-tree-b50u9l0u-pooler");
+  let resolved = original;
+  if (process.platform === "win32" && resolved.includes("ep-green-tree-b50u9l0u-pooler.c-7.us-east-2.aws.neon.tech")) {
+    resolved =
+      resolved.replace("ep-green-tree-b50u9l0u-pooler.c-7.us-east-2.aws.neon.tech", "3.141.122.14") +
+      (resolved.includes("options=") ? "" : "&options=endpoint%3Dep-green-tree-b50u9l0u-pooler");
   }
-  return original;
+  // Ensure serverless/Fluid instances reuse Neon's PgBouncer pooler with bounded 1-connection pool
+  if (resolved.includes("-pooler.") || resolved.includes("neon.tech")) {
+    const sep = resolved.includes("?") ? "&" : "?";
+    if (!resolved.includes("pgbouncer=")) {
+      resolved += `${sep}pgbouncer=true`;
+    }
+    if (!resolved.includes("connection_limit=")) {
+      resolved += `&connection_limit=${process.env.VERCEL ? "1" : "5"}`;
+    }
+    if (!resolved.includes("connect_timeout=")) {
+      resolved += "&connect_timeout=10";
+    }
+  }
+  return resolved;
 }
 
 export const db =
@@ -705,7 +719,12 @@ export async function ensureDatabaseSchema(): Promise<void> {
   return g.ensureSchemaPromise;
 }
 
-// Automatically ensure database schema extensions unless explicitly opted out
-if (process.env.SKIP_DB_ENSURE_SCHEMA !== "true" && process.env.NEXT_PHASE !== "phase-production-build") {
+// Only auto-run runtime DDL sync when explicitly enabled via ENABLE_RUNTIME_DB_SYNC=true.
+// Running ~35 DDL statements on every serverless cold start saturates Neon and burns Vercel Fluid CPU.
+if (
+  process.env.ENABLE_RUNTIME_DB_SYNC === "true" &&
+  process.env.SKIP_DB_ENSURE_SCHEMA !== "true" &&
+  process.env.NEXT_PHASE !== "phase-production-build"
+) {
   ensureDatabaseSchema().catch(() => {});
 }

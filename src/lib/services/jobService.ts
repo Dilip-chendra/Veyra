@@ -7,6 +7,7 @@ import {
   isJobAcceptingApplications,
   isJobDeletedRecord,
   isJobPublicDetailVisible,
+  registerJobCachePurgeHook,
 } from "./jobCacheService.ts";
 import {
   normalizeJobFilters,
@@ -56,6 +57,18 @@ async function withTransientRetry<T>(fn: () => Promise<T>): Promise<T> {
     return fn();
   }
 }
+
+const JOB_FACETS_TTL_MS = 45_000;
+let cachedJobFacets: {
+  expiresAt: number;
+  categories: any[];
+  totalCompanies: number;
+  activeCompanies: Array<{ id: string; name: string; slug: string; jobCount: number }>;
+} | null = null;
+
+registerJobCachePurgeHook(() => {
+  cachedJobFacets = null;
+});
 
 export class JobService {
   /**
@@ -211,6 +224,21 @@ export class JobService {
       }
     }
 
+    // Reuse short-lived in-process facet cache (purged immediately via invalidateJobCaches on any job mutation)
+    const nowMs = Date.now();
+    if (cachedJobFacets && cachedJobFacets.expiresAt > nowMs) {
+      return {
+        jobs: paginatedJobs,
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit) || 1,
+        categories: cachedJobFacets.categories,
+        totalCompanies: cachedJobFacets.totalCompanies,
+        activeCompanies: cachedJobFacets.activeCompanies,
+      };
+    }
+
     // Calculate dynamic, live category facet counts directly from database
     const rawCategories = await db.jobCategory.findMany({
       orderBy: { order: "asc" },
@@ -279,6 +307,13 @@ export class JobService {
         slug: c.slug,
         jobCount: c._count.jobs,
       }));
+
+    cachedJobFacets = {
+      expiresAt: Date.now() + JOB_FACETS_TTL_MS,
+      categories,
+      totalCompanies,
+      activeCompanies,
+    };
 
     return {
       jobs: paginatedJobs,

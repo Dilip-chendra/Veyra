@@ -11,6 +11,7 @@ import { InterviewStateMachine } from "@/lib/services/interviewStateMachine";
 import { QuestionAnswerMappingService } from "@/lib/services/questionAnswerMappingService";
 import { UniversalAssessmentGuard } from "@/lib/services/universalAssessmentGuard";
 import { InterviewTurnResponse } from "@/types";
+import { InfraMonitor } from "@/lib/observability/infraMonitor";
 
 export const runtime = "nodejs";
 
@@ -18,6 +19,7 @@ export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const startedAt = Date.now();
   const session = await getSessionFromRequest(req);
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -714,8 +716,18 @@ export async function POST(
       },
     };
 
+    InfraMonitor.recordRouteHit({
+      route: "/api/interviews/[id]/turn",
+      status: 200,
+      durationMs: Date.now() - startedAt,
+    });
     return NextResponse.json(turnResponse);
   } catch (err: any) {
+    InfraMonitor.recordRouteHit({
+      route: "/api/interviews/[id]/turn",
+      status: 500,
+      durationMs: Date.now() - startedAt,
+    });
     console.error("[Turn Route] Fatal error in turn handler:", err);
     await InterviewStateMachine.transition(interviewId, "WAITING_FOR_INPUT", {
       reason: "TURN_ERROR_FALLBACK",

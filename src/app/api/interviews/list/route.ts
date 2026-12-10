@@ -12,7 +12,19 @@ export async function GET(req: NextRequest) {
     const interviews = await db.interview.findMany({
       where: { userId: session.userId },
       orderBy: { createdAt: "desc" },
-      include: {
+      take: 50,
+      select: {
+        id: true,
+        userId: true,
+        title: true,
+        role: true,
+        interviewType: true,
+        difficulty: true,
+        status: true,
+        durationMinutes: true,
+        startedAt: true,
+        completedAt: true,
+        createdAt: true,
         report: { select: { id: true } },
       },
     });

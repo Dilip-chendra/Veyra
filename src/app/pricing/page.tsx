@@ -7,6 +7,8 @@ import { OneTimeInterviewCards } from "@/components/checkout/OneTimeInterviewCar
 import { FoundingAccessBanner } from "@/components/promotions/FoundingAccessBanner";
 import { JsonLd } from "@/components/seo/JsonLd";
 
+export const dynamic = "force-static";
+
 export const metadata: Metadata = {
   title: {
     absolute: "Veyrai Pricing — Free AI Mock Interview & Plans",

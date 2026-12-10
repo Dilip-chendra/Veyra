@@ -2,9 +2,10 @@
 
 import React from "react";
 import Image from "next/image";
-import { Sparkles, CheckCircle2 } from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
 import { AIModelToolbar } from "@/components/ai/AIModelToolbar";
 import { AIProviderInformationPanel } from "@/components/ai/AIProviderInformationPanel";
+import { StartupProgramSupporters } from "@/components/trust/StartupProgramSupporters";
 
 export function TechnologyEcosystemSection() {
   return (
@@ -108,14 +109,10 @@ export function TechnologyEcosystemSection() {
             />
           </div>
 
-          {/* Distinct Cartesia Startup Recognition & Status Bar */}
-          <div className="relative z-10 mt-6 pt-5 border-t border-white/[0.06] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
-            <div className="flex items-center gap-2 text-emerald-400 font-medium">
-              <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              <span>Selected for the Cartesia Startup Program</span>
-            </div>
-
-            <div className="flex items-center gap-1.5 text-slate-400 text-[11px] font-mono">
+          {/* Global Startup Program Recognition & Status Bar */}
+          <div className="relative z-10 mt-6 pt-5 border-t border-white/[0.06] space-y-3">
+            <StartupProgramSupporters variant="horizontal" theme="dark" />
+            <div className="flex items-center justify-end gap-1.5 text-slate-400 text-[11px] font-mono">
               <CheckCircle2 className="w-3.5 h-3.5 text-indigo-400" />
               <span>Core Technology Integrations</span>
             </div>

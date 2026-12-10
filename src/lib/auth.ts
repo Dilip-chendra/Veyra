@@ -1,6 +1,7 @@
 import { SignJWT, jwtVerify } from "jose";
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
+import { cache } from "react";
 import type { UserSession, UserRole } from "../types/index.ts";
 
 import { EnvConfig } from "./config/env.ts";
@@ -62,7 +63,7 @@ export async function verifySessionToken(token: string): Promise<UserSession | n
   }
 }
 
-export async function getSession(): Promise<UserSession | null> {
+export const getSession = cache(async (): Promise<UserSession | null> => {
   try {
     const { cookies } = await import("next/headers");
     const cookieStore = await cookies();
@@ -72,7 +73,7 @@ export async function getSession(): Promise<UserSession | null> {
   } catch {
     return null;
   }
-}
+});
 
 export async function getSessionFromRequest(req: any): Promise<UserSession | null> {
   try {

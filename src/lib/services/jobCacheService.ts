@@ -124,6 +124,20 @@ const invalidationHistory: Array<{
   reason: string;
 }> = [];
 
+const purgeCallbacks = new Set<() => void>();
+
+export function registerJobCachePurgeHook(cb: () => void): void {
+  purgeCallbacks.add(cb);
+}
+
+export function clearInProcessJobCaches(): void {
+  for (const cb of purgeCallbacks) {
+    try {
+      cb();
+    } catch {}
+  }
+}
+
 export function getRecentJobCacheInvalidations(limit = 20) {
   return invalidationHistory.slice(-limit);
 }
@@ -197,6 +211,8 @@ export async function invalidateJobCaches(params: {
 
   const pathList = Array.from(paths);
   const tagList = Array.from(tags);
+
+  clearInProcessJobCaches();
 
   try {
     const nextCache = await import("next/cache");
