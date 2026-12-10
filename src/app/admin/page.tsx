@@ -289,17 +289,6 @@ export default function AdminDashboardPage() {
         </div>
       )}
 
-      {/* Landing-Page Claim Discrepancy Flag (Phase 8 Compliance) */}
-      {intelligence?.landingPageClaimAudit && !intelligence.landingPageClaimAudit.independentlySupportedByCurrentDb && (
-        <div className="p-4 rounded-2xl bg-amber-950/40 border border-amber-600/40 flex items-start gap-3 text-xs text-amber-200">
-          <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-          <div className="space-y-1">
-            <div className="font-bold text-amber-300">Landing Page Claim Audit Flag (Preserved per Founder Request)</div>
-            <p className="leading-relaxed text-amber-100/90">{intelligence.landingPageClaimAudit.auditFlag}</p>
-          </div>
-        </div>
-      )}
-
       {/* Navigation Tabs */}
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-800 pb-3">
         {[
