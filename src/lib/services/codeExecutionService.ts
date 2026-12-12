@@ -8,6 +8,7 @@ interface TestCase {
 
 export class CodeExecutionService {
   private static PISTON_URL = process.env.PISTON_API_URL || "https://emkc.org/api/v2/piston";
+  private static JUDGE0_URL = (process.env.JUDGE0_API_URL || "https://ce.judge0.com").replace(/\/+$/, "");
 
   public static readonly ALLOWED_LANGUAGES = new Set([
     "python",
@@ -33,25 +34,54 @@ export class CodeExecutionService {
     sql: { language: "sqlite3", version: "3.36.0" },
   };
 
+  private static JUDGE0_LANGUAGE_IDS: Record<string, number> = {
+    python: 100, // Python 3.12.5
+    javascript: 102, // Node.js 22.08.0
+    typescript: 101, // TypeScript 5.6.2
+    java: 91, // OpenJDK 17.0.6
+    cpp: 105, // GCC 14.1.0
+    c: 103, // GCC 14.1.0
+    go: 107, // Go 1.23.5
+    rust: 108, // Rust 1.85.0
+    sql: 82, // SQLite 3.27.2
+  };
+
   private static WANDBOX_COMPILER_MAP: Record<string, string> = {
-    python: "cpython-3.10.15",
+    python: "cpython-3.12.16",
     javascript: "nodejs-20.17.0",
     typescript: "typescript-5.6.2",
     java: "openjdk-jdk-22+36",
     cpp: "gcc-13.2.0",
     c: "gcc-13.2.0-c",
-    go: "go-1.23.2",
-    rust: "rust-1.82.0",
+    go: "go-1.23.12",
+    rust: "rust-1.85.1",
     sql: "sqlite-3.46.1",
   };
+
+  private static WANDBOX_MATCHERS: Record<string, RegExp[]> = {
+    python: [/^cpython-3\.12\.\d+$/, /^cpython-3\.10\.\d+$/, /^cpython-3\.\d+\.\d+$/, /^cpython-head$/],
+    javascript: [/^nodejs-20\./, /^nodejs-\d+/],
+    typescript: [/^typescript-\d+/],
+    java: [/^openjdk-jdk-22/, /^openjdk-jdk-/],
+    cpp: [/^gcc-13\./, /^gcc-\d+\.\d+\.\d+$/, /^gcc-head$/],
+    c: [/^gcc-13\..*-c$/, /^gcc-\d+\.\d+\.\d+-c$/, /^gcc-head-c$/],
+    go: [/^go-1\.\d+\.\d+$/],
+    rust: [/^rust-1\.\d+\.\d+$/],
+    sql: [/^sqlite-3\./, /^sqlite-/],
+  };
+
+  private static wandboxListCache: { names: string[]; fetchedAt: number } | null = null;
+  private static WANDBOX_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 
   /**
    * Executes code in an isolated remote sandbox.
    * PHASE 2 GUARANTEE: Never executes untrusted candidate code inside the application process.
    * Multi-Tier Architecture:
-   * 1. Wandbox remote isolated sandbox (high-availability, zero-auth, supports all 9 languages)
-   * 2. Piston remote sandbox (supports custom self-hosted PISTON_API_URL if configured)
-   * 3. Fallback to SANDBOX_UNAVAILABLE if all sandboxes are unreachable
+   * 1. Custom Piston server (if PISTON_API_URL is configured to a non-default host)
+   * 2. Judge0 CE remote isolated sandbox (primary zero-auth multi-language runner)
+   * 3. Wandbox remote isolated sandbox with dynamic compiler discovery failover
+   * 4. Public Piston fallback (if whitelisted/configured)
+   * 5. Strict SANDBOX_UNAVAILABLE if all remote sandboxes fail
    */
   private static normalizeLanguage(lang: string): string {
     const raw = (lang || "").toLowerCase().trim();
@@ -115,22 +145,31 @@ export class CodeExecutionService {
       try {
         return await this.executeWithPiston(langKey, codeToExecute, stdin, testCases, startTime);
       } catch (err: any) {
-        console.warn("[CodeExecutionService] Custom Piston failed, failing over to Wandbox sandbox:", err.message);
+        console.warn("[CodeExecutionService] Custom Piston failed, failing over to Judge0 sandbox:", err.message);
       }
     }
 
-    // Tier 2: Isolated remote Wandbox Sandbox (supports Python, JS, TS, Java, C++, C, Go, Rust, SQLite)
+    // Tier 2: Isolated remote Judge0 CE Sandbox (reliable, high-availability across all 9 languages)
+    try {
+      return await this.executeWithJudge0(langKey, codeToExecute, stdin, testCases, startTime);
+    } catch (err: any) {
+      console.warn("[CodeExecutionService] Judge0 sandbox error, failing over to Wandbox:", err.message);
+    }
+
+    // Tier 3: Isolated remote Wandbox Sandbox (dynamic compiler resolution on stale compiler versions)
     try {
       return await this.executeWithWandbox(langKey, codeToExecute, stdin, testCases, startTime);
     } catch (err: any) {
       console.warn("[CodeExecutionService] Wandbox sandbox invocation error:", err.message);
     }
 
-    // Tier 3: If Wandbox failed, try Piston endpoint as fallback
-    try {
-      return await this.executeWithPiston(langKey, codeToExecute, stdin, testCases, startTime);
-    } catch (err: any) {
-      console.warn("[CodeExecutionService] Piston fallback error:", err.message);
+    // Tier 4: If Wandbox also failed and Piston auth/endpoint is configured, try Piston as last fallback
+    if (process.env.PISTON_API_URL || process.env.PISTON_API_KEY) {
+      try {
+        return await this.executeWithPiston(langKey, codeToExecute, stdin, testCases, startTime);
+      } catch (err: any) {
+        console.warn("[CodeExecutionService] Piston fallback error:", err.message);
+      }
     }
 
     // Strict Security Boundary: Return SANDBOX_UNAVAILABLE if all external isolated sandboxes are unreachable
@@ -142,6 +181,204 @@ export class CodeExecutionService {
     };
   }
 
+  private static decodeBase64Utf8(value: string | null | undefined): string {
+    if (!value) return "";
+    try {
+      return Buffer.from(value, "base64").toString("utf8");
+    } catch {
+      return String(value);
+    }
+  }
+
+  private static buildExecutionResult(
+    rawStdout: string,
+    stderr: string,
+    exitCode: number,
+    testCases: TestCase[] | undefined,
+    startTime: number
+  ): CodeRunResult {
+    const cleanRawStdout = rawStdout.slice(0, 65536);
+    const cleanStderr = stderr.slice(0, 65536);
+
+    const testResults = testCases?.map((tc, idx) => {
+      const marker = `__TC_${idx}__:`;
+      let actual = "";
+      let passed = false;
+
+      if (cleanRawStdout.includes(marker)) {
+        const line = cleanRawStdout.split("\n").find((l: string) => l.includes(marker));
+        actual = line ? line.replace(marker, "").trim() : "";
+        passed = actual === tc.expected.trim() || actual.replace(/\s+/g, "") === tc.expected.replace(/\s+/g, "");
+      } else {
+        actual = cleanRawStdout.trim();
+        passed = cleanRawStdout.trim().includes(tc.expected.trim());
+      }
+
+      return {
+        testName: tc.name,
+        passed,
+        input: tc.input,
+        expected: tc.expected,
+        actual,
+      };
+    });
+
+    const stdout = cleanRawStdout
+      .split("\n")
+      .filter((l: string) => !l.startsWith("__TC_"))
+      .join("\n");
+
+    return {
+      stdout,
+      stderr: cleanStderr,
+      exitCode,
+      executionTimeMs: Date.now() - startTime,
+      testResults,
+    };
+  }
+
+  private static normalizeJavaForJudge0(code: string): string {
+    if (/\bclass\s+Main\b/.test(code)) {
+      return code;
+    }
+    const pubClassMatch = code.match(/\bpublic\s+class\s+([A-Za-z_][A-Za-z0-9_]*)\b/);
+    if (pubClassMatch && pubClassMatch[1] !== "Main" && /\bpublic\s+static\s+void\s+main\b/.test(code)) {
+      return code.replace(new RegExp(`\\bpublic\\s+class\\s+${pubClassMatch[1]}\\b`), "public class Main");
+    }
+    return code;
+  }
+
+  private static async executeWithJudge0(
+    langKey: string,
+    code: string,
+    stdin: string,
+    testCases: TestCase[] | undefined,
+    startTime: number
+  ): Promise<CodeRunResult> {
+    const languageId = this.JUDGE0_LANGUAGE_IDS[langKey];
+    if (!languageId) {
+      throw new Error(`No Judge0 language mapped for ${langKey}`);
+    }
+
+    const codeToExecute = langKey === "java" ? this.normalizeJavaForJudge0(code) : code;
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (process.env.JUDGE0_AUTH_TOKEN) {
+      headers["X-Auth-Token"] = process.env.JUDGE0_AUTH_TOKEN;
+    }
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 20000);
+
+    try {
+      const response = await fetch(`${this.JUDGE0_URL}/submissions?base64_encoded=true&wait=true`, {
+        method: "POST",
+        headers,
+        signal: controller.signal,
+        body: JSON.stringify({
+          language_id: languageId,
+          source_code: Buffer.from(codeToExecute, "utf8").toString("base64"),
+          stdin: Buffer.from(stdin || "", "utf8").toString("base64"),
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error(`Judge0 responded with status ${response.status}`);
+      }
+
+      let data = await response.json();
+
+      // If Judge0 returned In Queue (1) or Processing (2), poll briefly before giving up
+      if (data?.token && (data?.status?.id === 1 || data?.status?.id === 2)) {
+        for (let attempt = 0; attempt < 6; attempt++) {
+          await new Promise((r) => setTimeout(r, 450));
+          const pollRes = await fetch(
+            `${this.JUDGE0_URL}/submissions/${encodeURIComponent(data.token)}?base64_encoded=true`,
+            { headers, signal: controller.signal }
+          );
+          if (!pollRes.ok) break;
+          data = await pollRes.json();
+          if (data?.status?.id && data.status.id > 2) break;
+        }
+      }
+
+      const statusId: number = data?.status?.id ?? 0;
+      // Status 13 = Internal Error, 14 = Exec Format Error -> treat as sandbox failure so next tier runs
+      if (statusId === 0 || statusId === 1 || statusId === 2 || statusId === 13 || statusId === 14) {
+        throw new Error(`Judge0 internal/incomplete status ${statusId}: ${data?.status?.description || "unknown"}`);
+      }
+
+      const rawStdout = this.decodeBase64Utf8(data.stdout);
+      const decodedStderr = this.decodeBase64Utf8(data.stderr);
+      const decodedCompile = this.decodeBase64Utf8(data.compile_output);
+      const decodedMessage = this.decodeBase64Utf8(data.message);
+
+      let combinedStderr = [decodedCompile, decodedStderr, statusId !== 3 ? decodedMessage : ""]
+        .filter((part) => Boolean(part && part.trim()))
+        .join("\n");
+
+      let exitCode = 0;
+      if (statusId === 3) {
+        exitCode = combinedStderr && !rawStdout ? 1 : 0;
+      } else if (statusId === 5) {
+        exitCode = 124;
+        combinedStderr = combinedStderr || "Time Limit Exceeded";
+      } else {
+        exitCode = 1;
+        if (!combinedStderr) {
+          combinedStderr = data?.status?.description || "Execution Error";
+        }
+      }
+
+      return this.buildExecutionResult(rawStdout, combinedStderr, exitCode, testCases, startTime);
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  }
+
+  private static async resolveWandboxCompiler(langKey: string, forceRefresh = false): Promise<string> {
+    const defaultCompiler = this.WANDBOX_COMPILER_MAP[langKey];
+    if (!defaultCompiler) {
+      throw new Error(`No Wandbox compiler mapped for ${langKey}`);
+    }
+
+    const now = Date.now();
+    if (!forceRefresh && this.wandboxListCache && now - this.wandboxListCache.fetchedAt < this.WANDBOX_CACHE_TTL_MS) {
+      const cachedMatch = this.pickMatchingWandboxCompiler(langKey, this.wandboxListCache.names, defaultCompiler);
+      if (cachedMatch) return cachedMatch;
+    }
+
+    if (!forceRefresh) {
+      return defaultCompiler;
+    }
+
+    const listRes = await fetch("https://wandbox.org/api/list.json", {
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!listRes.ok) {
+      return defaultCompiler;
+    }
+    const listData = (await listRes.json()) as Array<{ name?: string }>;
+    const names = listData.map((x) => String(x?.name || "")).filter(Boolean);
+    this.wandboxListCache = { names, fetchedAt: Date.now() };
+    return this.pickMatchingWandboxCompiler(langKey, names, defaultCompiler) || defaultCompiler;
+  }
+
+  private static pickMatchingWandboxCompiler(
+    langKey: string,
+    availableNames: string[],
+    preferred: string
+  ): string | null {
+    if (availableNames.includes(preferred)) {
+      return preferred;
+    }
+    const patterns = this.WANDBOX_MATCHERS[langKey] || [];
+    for (const pattern of patterns) {
+      const match = availableNames.find((n) => pattern.test(n));
+      if (match) return match;
+    }
+    return null;
+  }
+
   private static async executeWithWandbox(
     langKey: string,
     code: string,
@@ -149,96 +386,74 @@ export class CodeExecutionService {
     testCases: TestCase[] | undefined,
     startTime: number
   ): Promise<CodeRunResult> {
-    const compiler = this.WANDBOX_COMPILER_MAP[langKey];
-    if (!compiler) {
-      throw new Error(`No Wandbox compiler mapped for ${langKey}`);
-    }
+    let compiler = await this.resolveWandboxCompiler(langKey, false);
 
     let codeToExecute = code;
     if (langKey === "java") {
       codeToExecute = codeToExecute.replace(/\bpublic\s+class\b/g, "class");
     }
 
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 25000); // 25s timeout for heavy compilers (Go, Rust)
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 20000);
 
-    try {
-      const response = await fetch("https://wandbox.org/api/compile.json", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: controller.signal,
-        body: JSON.stringify({
-          compiler,
-          code: codeToExecute,
-          stdin: stdin || "",
-        }),
-      });
+      try {
+        const response = await fetch("https://wandbox.org/api/compile.json", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({
+            compiler,
+            code: codeToExecute,
+            stdin: stdin || "",
+          }),
+        });
 
-      clearTimeout(timeoutId);
+        clearTimeout(timeoutId);
 
-      if (!response.ok) {
-        throw new Error(`Wandbox responded with status ${response.status}`);
-      }
-
-      const data = await response.json();
-      const executionTimeMs = Date.now() - startTime;
-
-      const rawStdout = (data.program_output ?? data.run?.stdout ?? "").slice(0, 65536);
-      const stderr = (
-        (data.compiler_error || "") +
-        (data.program_error || "") +
-        (data.run?.stderr || "") +
-        (data.compile?.stderr || "")
-      ).slice(0, 65536);
-      const statusNum = data.status !== undefined
-        ? parseInt(data.status || "0", 10)
-        : (data.run?.code ?? (stderr ? 1 : 0));
-      const exitCode = isNaN(statusNum)
-        ? (stderr && !rawStdout ? 1 : 0)
-        : statusNum !== 0
-        ? statusNum
-        : stderr && !rawStdout
-        ? 1
-        : 0;
-
-      const testResults = testCases?.map((tc, idx) => {
-        const marker = `__TC_${idx}__:`;
-        let actual = "";
-        let passed = false;
-
-        if (rawStdout.includes(marker)) {
-          const line = rawStdout.split("\n").find((l: string) => l.includes(marker));
-          actual = line ? line.replace(marker, "").trim() : "";
-          passed = actual === tc.expected.trim() || actual.replace(/\s+/g, "") === tc.expected.replace(/\s+/g, "");
-        } else {
-          actual = rawStdout.trim();
-          passed = rawStdout.trim().includes(tc.expected.trim());
+        if (!response.ok) {
+          const errText = await response.text().catch(() => "");
+          if (attempt === 0 && /unknown compiler/i.test(errText)) {
+            compiler = await this.resolveWandboxCompiler(langKey, true);
+            continue;
+          }
+          throw new Error(`Wandbox responded with status ${response.status}${errText ? `: ${errText.slice(0, 120)}` : ""}`);
         }
 
-        return {
-          testName: tc.name,
-          passed,
-          input: tc.input,
-          expected: tc.expected,
-          actual,
-        };
-      });
+        const data = await response.json();
+        const rawStdout = data.program_output ?? data.run?.stdout ?? "";
+        const stderr =
+          (data.compiler_error || "") +
+          (data.program_error || "") +
+          (data.run?.stderr || "") +
+          (data.compile?.stderr || "");
 
-      const stdout = rawStdout
-        .split("\n")
-        .filter((l: string) => !l.startsWith("__TC_"))
-        .join("\n");
+        // Detect host container runtime crash (e.g. OCI crun clone failure) so caller triggers failover
+        if (/OCI runtime error|crun:\s*clone/i.test(stderr) && !rawStdout) {
+          throw new Error(`Wandbox sandbox runtime failure: ${stderr.slice(0, 140)}`);
+        }
 
-      return {
-        stdout,
-        stderr,
-        exitCode,
-        executionTimeMs,
-        testResults,
-      };
-    } finally {
-      clearTimeout(timeoutId);
+        const statusNum =
+          data.status !== undefined
+            ? parseInt(data.status || "0", 10)
+            : data.run?.code ?? (stderr ? 1 : 0);
+        const exitCode = isNaN(statusNum)
+          ? stderr && !rawStdout
+            ? 1
+            : 0
+          : statusNum !== 0
+          ? statusNum
+          : stderr && !rawStdout
+          ? 1
+          : 0;
+
+        return this.buildExecutionResult(rawStdout, stderr, exitCode, testCases, startTime);
+      } finally {
+        clearTimeout(timeoutId);
+      }
     }
+
+    throw new Error("Wandbox execution exhausted retry attempts");
   }
 
   private static async executeWithPiston(
@@ -253,9 +468,14 @@ export class CodeExecutionService {
     const timeoutId = setTimeout(() => controller.abort(), 8000);
 
     try {
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (process.env.PISTON_API_KEY) {
+        headers["Authorization"] = process.env.PISTON_API_KEY;
+      }
+
       const response = await fetch(`${this.PISTON_URL}/execute`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         signal: controller.signal,
         body: JSON.stringify({
           language: config.language,
@@ -279,47 +499,11 @@ export class CodeExecutionService {
       }
 
       const data = await response.json();
-      const executionTimeMs = Date.now() - startTime;
-
-      let rawStdout = (data.run?.stdout || "").slice(0, 65536);
-      let stderr = (data.run?.stderr || data.compile?.stderr || "").slice(0, 65536);
+      const rawStdout = data.run?.stdout || "";
+      const stderr = data.run?.stderr || data.compile?.stderr || "";
       const exitCode = data.run?.code ?? (stderr ? 1 : 0);
 
-      const testResults = testCases?.map((tc, idx) => {
-        const marker = `__TC_${idx}__:`;
-        let actual = "";
-        let passed = false;
-
-        if (rawStdout.includes(marker)) {
-          const line = rawStdout.split("\n").find((l: string) => l.includes(marker));
-          actual = line ? line.replace(marker, "").trim() : "";
-          passed = actual === tc.expected.trim() || actual.replace(/\s+/g, "") === tc.expected.replace(/\s+/g, "");
-        } else {
-          actual = rawStdout.trim();
-          passed = rawStdout.trim().includes(tc.expected.trim());
-        }
-
-        return {
-          testName: tc.name,
-          passed,
-          input: tc.input,
-          expected: tc.expected,
-          actual,
-        };
-      });
-
-      const stdout = rawStdout
-        .split("\n")
-        .filter((l: string) => !l.startsWith("__TC_"))
-        .join("\n");
-
-      return {
-        stdout,
-        stderr,
-        exitCode,
-        executionTimeMs,
-        testResults,
-      };
+      return this.buildExecutionResult(rawStdout, stderr, exitCode, testCases, startTime);
     } finally {
       clearTimeout(timeoutId);
     }
