@@ -7,7 +7,10 @@ export async function GET(req: NextRequest) {
   const session = await getSessionFromRequest(req);
   if (!session) {
     InfraMonitor.recordRouteHit({ route: "/api/auth/session", status: 200, durationMs: Date.now() - startedAt });
-    return NextResponse.json({ user: null });
+    return NextResponse.json(
+      { user: null },
+      { headers: { "Cache-Control": "private, no-store, no-cache, must-revalidate, max-age=0" } }
+    );
   }
 
   const { db } = await import("@/lib/db");
@@ -41,7 +44,10 @@ export async function GET(req: NextRequest) {
   }
 
   InfraMonitor.recordRouteHit({ route: "/api/auth/session", status: 200, durationMs: Date.now() - startedAt });
-  return NextResponse.json({
-    user: user || session,
-  });
+  return NextResponse.json(
+    {
+      user: user || session,
+    },
+    { headers: { "Cache-Control": "private, no-store, no-cache, must-revalidate, max-age=0" } }
+  );
 }

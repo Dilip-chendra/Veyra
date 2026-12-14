@@ -18,9 +18,34 @@ export async function GET(req: NextRequest) {
     ]);
 
     if (!session) {
-      return NextResponse.json({
+      return NextResponse.json(
+        {
+          success: true,
+          authenticated: false,
+          offer: {
+            offerName: seatSummary.config.offerName,
+            status: seatSummary.config.status,
+            freeMonthsDuration: seatSummary.config.freeMonthsDuration,
+            candidateFairUseMonthlyCap: seatSummary.config.candidateFairUseMonthlyCap,
+            employerPilotCap: seatSummary.config.employerPilotCap,
+            maxFoundingAccounts: seatSummary.config.maxFoundingAccounts,
+            activatedGenuineAccounts: seatSummary.activatedGenuineAccounts,
+            remainingCapacity: seatSummary.remainingCapacity,
+            offerCurrentlyOpen: seatSummary.offerCurrentlyOpen,
+            paymentCardRequired: false,
+            autoRenew: false,
+          },
+        },
+        { headers: { "Cache-Control": "private, no-store, no-cache, must-revalidate, max-age=0" } }
+      );
+    }
+
+    const userStatus = await FoundingAccessService.getUserFoundingStatus(session.userId);
+
+    return NextResponse.json(
+      {
         success: true,
-        authenticated: false,
+        authenticated: true,
         offer: {
           offerName: seatSummary.config.offerName,
           status: seatSummary.config.status,
@@ -34,29 +59,10 @@ export async function GET(req: NextRequest) {
           paymentCardRequired: false,
           autoRenew: false,
         },
-      });
-    }
-
-    const userStatus = await FoundingAccessService.getUserFoundingStatus(session.userId);
-
-    return NextResponse.json({
-      success: true,
-      authenticated: true,
-      offer: {
-        offerName: seatSummary.config.offerName,
-        status: seatSummary.config.status,
-        freeMonthsDuration: seatSummary.config.freeMonthsDuration,
-        candidateFairUseMonthlyCap: seatSummary.config.candidateFairUseMonthlyCap,
-        employerPilotCap: seatSummary.config.employerPilotCap,
-        maxFoundingAccounts: seatSummary.config.maxFoundingAccounts,
-        activatedGenuineAccounts: seatSummary.activatedGenuineAccounts,
-        remainingCapacity: seatSummary.remainingCapacity,
-        offerCurrentlyOpen: seatSummary.offerCurrentlyOpen,
-        paymentCardRequired: false,
-        autoRenew: false,
+        userStatus,
       },
-      userStatus,
-    });
+      { headers: { "Cache-Control": "private, no-store, no-cache, must-revalidate, max-age=0" } }
+    );
   } catch (err: unknown) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to load Founding Access status" },

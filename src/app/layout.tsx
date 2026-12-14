@@ -7,7 +7,6 @@ import { ReferralTracker } from "@/components/referrals/ReferralTracker";
 import { GlobalClientErrorMonitoring } from "@/components/common/GlobalClientErrorMonitoring";
 import { RootClientErrorBoundary } from "@/components/common/RootClientErrorBoundary";
 import { GlobalLoadingProvider, ToastProvider, PageNavigationIndicator } from "@/components/ui/loading";
-import { getSession } from "@/lib/auth";
 
 const inter = Inter({ subsets: ["latin"], display: "swap" });
 
@@ -335,13 +334,11 @@ const jsonLdData = [
   }
 ];
 
-export default async function RootLayout({
+export default function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const session = await getSession();
-
   return (
     <html lang="en" className="dark">
       <head>
@@ -383,7 +380,7 @@ export default async function RootLayout({
               <Suspense fallback={null}>
                 <ReferralTracker />
               </Suspense>
-              <Navbar initialSession={session} />
+              <Navbar />
               <div className="flex-1 flex flex-col min-w-0">{children}</div>
             </RootClientErrorBoundary>
           </ToastProvider>

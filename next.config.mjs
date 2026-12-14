@@ -3,6 +3,17 @@ const nextConfig = {
   reactStrictMode: true,
   compress: true,
   serverExternalPackages: ["@prisma/client", ".prisma/client", "bcryptjs"],
+  webpack: (config, { isServer }) => {
+    if (isServer) {
+      config.resolve = config.resolve || {};
+      config.resolve.alias = {
+        ...config.resolve.alias,
+        jspdf: false,
+        three: false,
+      };
+    }
+    return config;
+  },
   experimental: {
     workerThreads: false,
     cpus: 1,
@@ -14,6 +25,15 @@ const nextConfig = {
       "node_modules/@esbuild",
       "node_modules/webpack",
       "node_modules/typescript",
+      "node_modules/puppeteer-core/**",
+      "node_modules/razorpay/**",
+      ...(process.env.BUILD_STANDALONE === "true"
+        ? []
+        : [
+            "node_modules/ws/**",
+            "node_modules/@prisma/engines/**",
+            "node_modules/.prisma/client/*.node",
+          ]),
       "tests/**",
       "docs/**",
       "assets/**",

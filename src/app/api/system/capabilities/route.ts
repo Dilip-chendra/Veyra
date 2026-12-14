@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 
+export const revalidate = 300;
+
 export async function GET() {
   const hasCartesia = Boolean(process.env.CARTESIA_API_KEY);
   const marcusVoiceId = process.env.CARTESIA_MARCUS_VOICE_ID ?? "c0f43c66-9f21-4034-b485-8f1d3340d759";
@@ -51,6 +53,10 @@ export async function GET() {
         active: "POSTGRESQL_NEON",
         status: "CONNECTED",
       },
+    },
+  }, {
+    headers: {
+      "Cache-Control": "public, s-maxage=300, stale-while-revalidate=600",
     },
   });
 }

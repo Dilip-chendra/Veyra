@@ -54,5 +54,8 @@ export async function GET() {
     timestamp: new Date().toISOString(),
   }, {
     status: isHealthy ? 200 : 503,
+    headers: {
+      "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+    },
   });
 }

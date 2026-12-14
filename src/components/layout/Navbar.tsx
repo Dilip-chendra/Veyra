@@ -92,6 +92,12 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
       "/profile",
       "/settings",
       "/onboarding",
+      "/sessions",
+      "/projects",
+      "/progress",
+      "/resumes",
+      "/coding",
+      "/system-design",
     ].some((prefix) => pathname.startsWith(prefix));
 
     if (!initialSession && !hasCachedUser && !isProtectedWorkspaceRoute) {
