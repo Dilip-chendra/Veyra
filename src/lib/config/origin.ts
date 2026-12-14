@@ -7,6 +7,7 @@ const ALLOWED_CANONICAL_HOSTS: Readonly<Record<string, string>> = {
   "veyrai.world": "https://veyrai.world",
   "www.veyrai.world": "https://veyrai.world",
   "veyra.soultech351.workers.dev": "https://veyra.soultech351.workers.dev",
+  "veyra-staging.soultech351.workers.dev": "https://veyra-staging.soultech351.workers.dev",
   "localhost:3000": "http://localhost:3000",
   "127.0.0.1:3000": "http://localhost:3000",
 };

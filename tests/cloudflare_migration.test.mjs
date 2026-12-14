@@ -58,6 +58,10 @@ test("Cloudflare OAuth Origin Resolution: Supports production, workers.dev, and 
     validateAllowedOAuthOrigin("https://veyra.soultech351.workers.dev"),
     "https://veyra.soultech351.workers.dev"
   );
+  assert.equal(
+    validateAllowedOAuthOrigin("https://veyra-staging.soultech351.workers.dev"),
+    "https://veyra-staging.soultech351.workers.dev"
+  );
 });
 
 test("Wrangler & OpenNext Configuration: Single wrangler.jsonc with keep_vars=true and zero secrets", () => {
