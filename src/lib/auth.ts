@@ -92,12 +92,12 @@ export async function getSessionFromRequest(req: any): Promise<UserSession | nul
   }
 }
 
-export function setSessionCookie(token: string) {
+export function setSessionCookie(token: string, secureOverride?: boolean) {
   return {
     name: SESSION_COOKIE,
     value: token,
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
+    secure: secureOverride ?? process.env.NODE_ENV === "production",
     sameSite: "lax" as const,
     path: "/",
     maxAge: 60 * 60 * 24 * 7, // 7 days

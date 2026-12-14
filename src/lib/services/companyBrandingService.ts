@@ -1,6 +1,3 @@
-import dns from "dns/promises";
-import fs from "fs/promises";
-import path from "path";
 import crypto from "crypto";
 
 export interface DiscoveredCompanyInfo {
@@ -122,10 +119,46 @@ export class CompanyBrandingService {
         return { valid: false, error: "Access to private or local hostnames is strictly prohibited." };
       }
 
-      // Resolve DNS to verify IP address
-      const lookupResult = await dns.lookup(hostname, { all: true });
-      for (const entry of lookupResult) {
-        if (this.isPrivateIp(entry.address)) {
+      // Resolve DNS to verify IP address (Node dns/promises with Cloudflare DoH fallback for Workers)
+      const addresses: string[] = [];
+      let dnsResolved = false;
+      try {
+        const dnsMod = await import("dns/promises");
+        if (dnsMod && typeof dnsMod.lookup === "function") {
+          const lookupResult = await dnsMod.lookup(hostname, { all: true });
+          for (const entry of lookupResult) {
+            addresses.push(entry.address);
+          }
+          dnsResolved = true;
+        }
+      } catch {
+        // Cloudflare Workers workerd does not expose full dns.lookup; use DoH below
+      }
+
+      if (!dnsResolved) {
+        try {
+          const dohRes = await fetch(
+            `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(hostname)}&type=A`,
+            {
+              headers: { Accept: "application/dns-json" },
+              signal: AbortSignal.timeout(4000),
+            }
+          );
+          if (dohRes.ok) {
+            const dohJson = (await dohRes.json()) as { Answer?: Array<{ data?: string; type?: number }> };
+            for (const ans of dohJson.Answer || []) {
+              if (ans.type === 1 && ans.data) {
+                addresses.push(ans.data);
+              }
+            }
+          }
+        } catch {
+          // If DoH check is unavailable, hostname/IP literal checks above still enforce private-range blocking
+        }
+      }
+
+      for (const addr of addresses) {
+        if (this.isPrivateIp(addr)) {
           return { valid: false, error: "Target host resolves to a private or reserved network IP address." };
         }
       }

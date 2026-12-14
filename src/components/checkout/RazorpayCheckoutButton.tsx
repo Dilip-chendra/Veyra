@@ -138,7 +138,15 @@ export const RazorpayCheckoutButton: React.FC<RazorpayCheckoutButtonProps> = ({
         process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID ||
         orderData.key_id ||
         orderData.keyId ||
-        "rzp_live_Tkee6Qg2OkX83F";
+        "";
+
+      if (!keyId) {
+        const errorMsg = "Payment gateway key is not configured.";
+        setStatusMessage({ type: "error", text: errorMsg });
+        onError?.(errorMsg);
+        setLoading(false);
+        return;
+      }
 
       const options = {
         key: keyId,

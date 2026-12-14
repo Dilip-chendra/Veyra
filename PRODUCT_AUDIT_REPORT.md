@@ -22,12 +22,12 @@ An independent, evidence-based release gate audit was conducted on the Veyra AI 
 | **Interview Gym Learning Loop** | **PASS** | 3-tier progressive hints, answer repair, weakness resolution (score &ge; 75), and auto-transfer exercise creation (score &ge; 80) verified (2/2 tests passing). |
 | **Multi-User Tenant Isolation** | **PASS** | User A cannot access User B's interviews, transcripts, claims, or reports. Cross-tenant resume/project attachment blocked (4/4 tests passing). |
 | **Code Execution Sandbox** | **PASS** | Remote isolated sandbox (Wandbox primary, Piston fallback) with 64KB code limit, 16KB stdin limit, language allowlist, and 25s timeout (3/3 tests passing). Node process isolation enforced. |
-| **Cartesia Voice AI** | **PASS (LIVE)** | Live credential `sk_car_6iPS2Q73YiohjWpeNHHM8t` tested against Cartesia API; returned 1,026 active voices and 622,509 bytes of streamed PCM audio chunks. |
+| **Cartesia Voice AI** | **PASS (LIVE)** | Live credential `[REDACTED_ROTATE_CARTESIA_KEY]` tested against Cartesia API; returned 1,026 active voices and 622,509 bytes of streamed PCM audio chunks. |
 | **Razorpay Payments & Webhooks** | **PASS** | Live order creation, HMAC-SHA256 signature verification over raw request body, replay defense, and atomic credit grants verified (8/8 tests passing). |
 | **AI Fallback & Zero-Cost Router** | **PASS (LIVE)** | Live failover verified in real-time: Groq 429 rate limit triggered circuit breaker &rarr; fell back to Gemini &rarr; fell back to Cloudflare Workers AI with 100% utterance completion (4/4 tests passing). |
 | **Secret & Security Isolation** | **PASS** | 0 server secrets exposed with `NEXT_PUBLIC_` prefix; client components maintain strict boundary from server engines (3/3 tests passing). |
 | **SEO & Discovery** | **PASS** | Production domain `veyrai.world`, OpenGraph cards, JSON-LD schemas, sitemap, and robots.txt verified (8/8 tests passing). |
-| **Cloud PostgreSQL (Neon)** | **BLOCKED (CREDENTIAL ROTATION)** | Neon hostname corrected to `ep-green-tree-b50u9l0u-pooler.us-east-2.aws.neon.tech`. Neon server rejects password `npg_TUesONRjG09M` (`Authentication failed against database server`). Requires console password update. |
+| **Cloud PostgreSQL (Neon)** | **BLOCKED (CREDENTIAL ROTATION)** | Neon hostname corrected to `ep-green-tree-b50u9l0u-pooler.us-east-2.aws.neon.tech`. Neon server rejected previous password `[REDACTED_ROTATE_DB_PASSWORD]` (`Authentication failed against database server`). Requires console password update. |
 
 ---
 
@@ -164,7 +164,7 @@ An independent, evidence-based release gate audit was conducted on the Veyra AI 
   Authentication failed against database server, the provided database credentials for (not available) are not valid.
   ```
 - **Action Required for Production Deployment:**
-  The database password `npg_TUesONRjG09M` has been rotated in the Neon project console. Update `DATABASE_URL` in `.env` with the active password from the Neon dashboard. Once updated, run `npx prisma db push` to synchronize any schema updates.
+  The previous database password `[REDACTED_ROTATE_DB_PASSWORD]` must be rotated in the Neon project console. Update `DATABASE_URL` in `.env` with the active password from the Neon dashboard. Once updated, run `npx prisma db push` to synchronize any schema updates.
 
 ---
 

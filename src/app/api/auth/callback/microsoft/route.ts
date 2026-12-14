@@ -5,11 +5,14 @@ import { SessionSecurityService } from "@/lib/services/sessionSecurityService";
 import { EntitlementService } from "@/lib/services/entitlementService";
 import { PartnerReferralService, REFERRAL_ATTRIBUTION_COOKIE, DEFAULT_ATTRIBUTION_WINDOW_DAYS } from "@/lib/services/partnerReferralService";
 import { OAuthStateService } from "@/lib/services/oauthStateService";
+import { resolveOAuthOrigin, validateAllowedOAuthOrigin, isSecureOrigin } from "@/lib/config/origin";
 
 export const runtime = "nodejs";
 
 export async function GET(req: NextRequest) {
-  const origin = req.nextUrl.origin || process.env.NEXT_PUBLIC_APP_URL || "https://veyrai.world";
+  const cookieOrigin = validateAllowedOAuthOrigin(req.cookies.get("veyra_oauth_microsoft_origin")?.value);
+  const origin = cookieOrigin || resolveOAuthOrigin(req);
+  const secureCookie = isSecureOrigin(origin);
   const searchParams = req.nextUrl.searchParams;
   const code = searchParams.get("code");
   const state = searchParams.get("state");
@@ -36,8 +39,8 @@ export async function GET(req: NextRequest) {
 
   const safeReturnUrl = OAuthStateService.sanitizeReturnUrl(validation.returnUrl);
 
-  const clientId = process.env.MICROSOFT_CLIENT_ID || "a16cd1af-4b6c-464c-8577-de4997025c43";
-  const clientSecret = process.env.MICROSOFT_CLIENT_SECRET || "t~F8Q~TyhJG4xecVYNVgGK7OR5.wi~J.tjgWQcLj";
+  const clientId = (process.env.MICROSOFT_CLIENT_ID || "").trim();
+  const clientSecret = (process.env.MICROSOFT_CLIENT_SECRET || "").trim();
   const redirectUri = `${origin}/api/auth/callback/microsoft`;
 
   if (!clientId || !clientSecret) {
@@ -216,9 +219,10 @@ export async function GET(req: NextRequest) {
     }).catch(() => {});
 
     const response = NextResponse.redirect(new URL(safeReturnUrl, origin));
-    const cookie = setSessionCookie(token);
+    const cookie = setSessionCookie(token, secureCookie);
     response.cookies.set(cookie.name, cookie.value, cookie);
     response.cookies.delete("veyra_oauth_microsoft_state");
+    response.cookies.delete("veyra_oauth_microsoft_origin");
 
     // Persist attribution cookie on response
     if (effectiveRef) {
@@ -228,14 +232,14 @@ export async function GET(req: NextRequest) {
         maxAge: maxAgeSeconds,
         httpOnly: false,
         sameSite: "lax",
-        secure: process.env.NODE_ENV === "production",
+        secure: secureCookie,
       });
       response.cookies.set("veyra_referral_attribution", effectiveRef, {
         path: "/",
         maxAge: maxAgeSeconds,
         httpOnly: false,
         sameSite: "lax",
-        secure: process.env.NODE_ENV === "production",
+        secure: secureCookie,
       });
     }
 

@@ -24,6 +24,10 @@ export async function GET() {
 
   const isHealthy = dbStatus === "connected" && (groqConfigured || openrouterConfigured || geminiConfigured);
 
+  const isCloudflareWorker =
+    typeof (globalThis as Record<string, unknown>).WebSocketPair !== "undefined" ||
+    (typeof navigator !== "undefined" && navigator.userAgent === "Cloudflare-Workers");
+
   return NextResponse.json({
     status: isHealthy ? "healthy" : "degraded",
     environment: process.env.NODE_ENV || "development",
@@ -37,11 +41,13 @@ export async function GET() {
         gemini: geminiConfigured ? "ready" : "unconfigured",
       },
       storage: process.env.R2_ACCOUNT_ID ? "Cloudflare_R2" : "database_fallback",
-      realtimeTransport: process.env.NEXT_PUBLIC_CLOUDFLARE_WS_URL ? "CloudflareDurableObjectTransport" : "ServerRelayTransport",
+      realtimeTransport: process.env.NEXT_PUBLIC_CLOUDFLARE_WS_URL
+        ? "CloudflareDurableObjectTransport"
+        : "CartesiaDirectTokenWebSocket",
     },
     architecture: {
       framework: "Next.js 15 App Router",
-      platform: "Vercel / Node.js",
+      platform: isCloudflareWorker ? "Cloudflare Workers (OpenNext)" : process.env.VERCEL ? "Vercel" : "Node.js",
       databaseTarget: "PostgreSQL (Neon Free)",
       paymentRequired: false,
     },

@@ -2,7 +2,7 @@
 const nextConfig = {
   reactStrictMode: true,
   compress: true,
-  serverExternalPackages: ["@prisma/client", "bcryptjs"],
+  serverExternalPackages: ["@prisma/client", ".prisma/client", "bcryptjs"],
   experimental: {
     workerThreads: false,
     cpus: 1,
@@ -23,6 +23,7 @@ const nextConfig = {
     ],
   },
   images: {
+    unoptimized: true,
     remotePatterns: [
       {
         protocol: "https",
@@ -126,6 +127,24 @@ const nextConfig = {
         ],
       },
       {
+        source: "/ecosystem/:path*",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=86400, stale-while-revalidate=604800",
+          },
+        ],
+      },
+      {
+        source: "/avatars/:path*",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=86400, stale-while-revalidate=604800",
+          },
+        ],
+      },
+      {
         source: "/(.*)",
         headers: [
           {
@@ -157,5 +176,11 @@ const nextConfig = {
     ];
   },
 };
+
+if (process.env.NODE_ENV === "development") {
+  import("@opennextjs/cloudflare")
+    .then((mod) => mod.initOpenNextCloudflareForDev())
+    .catch(() => {});
+}
 
 export default nextConfig;

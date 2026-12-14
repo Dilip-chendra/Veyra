@@ -1,27 +1,41 @@
 import { PrismaClient } from "@prisma/client";
+import { PrismaNeon } from "@prisma/adapter-neon";
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
   hasEnsuredSchema?: boolean;
 };
 
+function isCloudflareWorkersRuntime(): boolean {
+  return (
+    typeof (globalThis as Record<string, unknown>).WebSocketPair !== "undefined" ||
+    (typeof navigator !== "undefined" && navigator.userAgent === "Cloudflare-Workers")
+  );
+}
+
 function getDatabaseUrl(): string | undefined {
   const original = process.env.DATABASE_URL;
   if (!original) return undefined;
   let resolved = original;
-  if (process.platform === "win32" && resolved.includes("ep-green-tree-b50u9l0u-pooler.c-7.us-east-2.aws.neon.tech")) {
+  if (
+    !isCloudflareWorkersRuntime() &&
+    typeof process !== "undefined" &&
+    process.platform === "win32" &&
+    resolved.includes("ep-green-tree-b50u9l0u-pooler.c-7.us-east-2.aws.neon.tech")
+  ) {
     resolved =
       resolved.replace("ep-green-tree-b50u9l0u-pooler.c-7.us-east-2.aws.neon.tech", "3.141.122.14") +
       (resolved.includes("options=") ? "" : "&options=endpoint%3Dep-green-tree-b50u9l0u-pooler");
   }
-  // Ensure serverless/Fluid instances reuse Neon's PgBouncer pooler with bounded 1-connection pool
+  // Ensure serverless/Fluid/Worker instances reuse Neon's PgBouncer pooler with bounded 1-connection pool
   if (resolved.includes("-pooler.") || resolved.includes("neon.tech")) {
     const sep = resolved.includes("?") ? "&" : "?";
     if (!resolved.includes("pgbouncer=")) {
       resolved += `${sep}pgbouncer=true`;
     }
     if (!resolved.includes("connection_limit=")) {
-      resolved += `&connection_limit=${process.env.VERCEL ? "1" : "5"}`;
+      const limit = process.env.VERCEL || isCloudflareWorkersRuntime() ? "1" : "5";
+      resolved += `&connection_limit=${limit}`;
     }
     if (!resolved.includes("connect_timeout=")) {
       resolved += "&connect_timeout=10";
@@ -30,14 +44,51 @@ function getDatabaseUrl(): string | undefined {
   return resolved;
 }
 
-export const db =
-  globalForPrisma.prisma ??
-  new PrismaClient({
-    datasources: getDatabaseUrl() ? { db: { url: getDatabaseUrl() } } : undefined,
+function createWorkerPrismaClient(): PrismaClient {
+  const connectionString = getDatabaseUrl();
+  if (!connectionString) {
+    return new PrismaClient({
+      log: ["error"],
+    });
+  }
+  const adapter = new PrismaNeon({ connectionString });
+  return new PrismaClient({
+    adapter,
+    log: ["error"],
+  });
+}
+
+function createNodePrismaClient(): PrismaClient {
+  const url = getDatabaseUrl();
+  return new PrismaClient({
+    datasources: url ? { db: { url } } : undefined,
     log: process.env.NODE_ENV === "development" ? ["warn", "error"] : ["error"],
   });
+}
 
-if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = db;
+const nodePrismaClient: PrismaClient | undefined = isCloudflareWorkersRuntime()
+  ? undefined
+  : globalForPrisma.prisma ?? createNodePrismaClient();
+
+if (!isCloudflareWorkersRuntime() && process.env.NODE_ENV !== "production" && nodePrismaClient) {
+  globalForPrisma.prisma = nodePrismaClient;
+}
+
+/**
+ * Runtime-adaptive Prisma Client:
+ * - In Cloudflare Workers (`workerd`), creates request-scoped WASM/Neon WebSocket instances safely
+ *   so sockets/IO are never held across isolated Worker requests.
+ * - In Node.js / Vercel / local tests, reuses standard PostgreSQL connection pooling.
+ */
+export const db: PrismaClient = isCloudflareWorkersRuntime()
+  ? (new Proxy({} as PrismaClient, {
+      get(_target, prop) {
+        const client = createWorkerPrismaClient();
+        const value = Reflect.get(client, prop);
+        return typeof value === "function" ? value.bind(client) : value;
+      },
+    }) as PrismaClient)
+  : (nodePrismaClient as PrismaClient);
 
 const DDL_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS "Subscription" (

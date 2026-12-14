@@ -1,4 +1,3 @@
-import Razorpay from "razorpay";
 import crypto from "crypto";
 
 export interface CreateOrderParams {
@@ -25,35 +24,33 @@ export interface VerifySignatureParams {
 
 export class RazorpayService {
   public static getKeyId(): string {
-    const keyId = process.env.RAZORPAY_KEY_ID || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
-    if (keyId && keyId.trim()) {
-      return keyId.trim();
+    const keyId = (process.env.RAZORPAY_KEY_ID || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || "").trim();
+    if (keyId) {
+      return keyId;
     }
-    // Fallback to configured test credential provided for staging and development
-    return "rzp_test_Tk2xTo5xAuGiZx";
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("RAZORPAY_KEY_ID is not configured in production environment.");
+    }
+    return "rzp_test_local_unconfigured";
   }
 
   public static getKeySecret(): string {
-    const keySecret = process.env.RAZORPAY_KEY_SECRET;
-    if (keySecret && keySecret.trim()) {
-      return keySecret.trim();
+    const keySecret = (process.env.RAZORPAY_KEY_SECRET || "").trim();
+    if (keySecret) {
+      return keySecret;
     }
-    // Fallback to configured test credential provided for staging and development
-    return "kBWjtjJzDWjw3pae9vZkAIJs";
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("RAZORPAY_KEY_SECRET is not configured in production environment.");
+    }
+    return "razorpay_test_local_secret_unconfigured";
   }
 
   public static getClientKeyId(): string {
     return this.getKeyId();
   }
 
-  public static getClient(): Razorpay {
-    const key_id = this.getKeyId();
-    const key_secret = this.getKeySecret();
-    return new Razorpay({ key_id, key_secret });
-  }
-
   /**
-   * Create a Razorpay Order
+   * Create a Razorpay Order using standard fetch (Cloudflare Workers + Node.js compatible)
    * @param params { amount, currency, receipt, notes }
    * @throws Error with status code indicators if validation or API fails
    */
@@ -67,9 +64,11 @@ export class RazorpayService {
       throw err;
     }
 
-    let client: Razorpay;
+    let keyId: string;
+    let keySecret: string;
     try {
-      client = this.getClient();
+      keyId = this.getKeyId();
+      keySecret = this.getKeySecret();
     } catch (e: any) {
       const err: any = new Error(e.message || "Razorpay credentials not configured.");
       err.status = 401;
@@ -78,12 +77,32 @@ export class RazorpayService {
 
     try {
       const sanitizedReceipt = receipt || `rcpt_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-      const order = await client.orders.create({
-        amount: Math.round(amount),
-        currency: currency.toUpperCase(),
-        receipt: sanitizedReceipt,
-        notes,
+      const authHeader = `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString("base64")}`;
+
+      const apiRes = await fetch("https://api.razorpay.com/v1/orders", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: authHeader,
+        },
+        body: JSON.stringify({
+          amount: Math.round(amount),
+          currency: currency.toUpperCase(),
+          receipt: sanitizedReceipt,
+          notes,
+        }),
+        signal: AbortSignal.timeout(12000),
       });
+
+      const order = await apiRes.json().catch(() => ({}));
+      if (!apiRes.ok || !order?.id) {
+        const err: any = new Error(
+          order?.error?.description || order?.message || `Razorpay API returned HTTP ${apiRes.status}`
+        );
+        err.status = apiRes.status || 500;
+        err.details = order;
+        throw err;
+      }
 
       return {
         order_id: order.id,
@@ -91,12 +110,13 @@ export class RazorpayService {
         amount: Number(order.amount),
         currency: order.currency,
         receipt: order.receipt || undefined,
-        key_id: this.getKeyId(),
+        key_id: keyId,
       };
     } catch (apiError: any) {
+      if (apiError?.status) throw apiError;
       console.error("[RazorpayService] Order creation error:", apiError);
-      const err: any = new Error(apiError?.error?.description || apiError?.message || "Failed to create Razorpay order.");
-      err.status = apiError?.statusCode || 500;
+      const err: any = new Error(apiError?.message || "Failed to create Razorpay order.");
+      err.status = 500;
       err.details = apiError;
       throw err;
     }
@@ -141,11 +161,14 @@ export class RazorpayService {
   }
 
   public static getWebhookSecret(): string {
-    const secret = process.env.RAZORPAY_WEBHOOK_SECRET || "veyra_live_whsec_98a7f43b120c45d6e7f8";
-    if (secret && secret.trim()) {
-      return secret.trim();
+    const secret = (process.env.RAZORPAY_WEBHOOK_SECRET || "").trim();
+    if (secret) {
+      return secret;
     }
-    return "veyra_live_whsec_98a7f43b120c45d6e7f8";
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("RAZORPAY_WEBHOOK_SECRET is not configured in production environment.");
+    }
+    return (process.env.RAZORPAY_KEY_SECRET || "razorpay_test_local_webhook_secret").trim();
   }
 
   /**
