@@ -25,6 +25,25 @@ const TYPEWRITER_PHRASES = [
 export function HeroExperience() {
   const [selectedPersona] = useState<"marcus" | "elena">("marcus");
 
+  useEffect(() => {
+    try {
+      if (typeof window !== "undefined" && localStorage.getItem("veyra_user")) {
+        fetch("/api/auth/session")
+          .then((res) => (res.ok ? res.json() : null))
+          .then((data) => {
+            if (data?.user) {
+              window.location.replace("/dashboard");
+            } else {
+              try {
+                localStorage.removeItem("veyra_user");
+              } catch {}
+            }
+          })
+          .catch(() => {});
+      }
+    } catch {}
+  }, []);
+
   // Typewriter effect state for headline - initialized with first phrase to prevent CLS
   const [headlineIndex, setHeadlineIndex] = useState(0);
   const [headlineText, setHeadlineText] = useState(TYPEWRITER_PHRASES[0]);

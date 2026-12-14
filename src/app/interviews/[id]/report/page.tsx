@@ -28,7 +28,6 @@ import {
   UserCheck,
 } from "lucide-react";
 import { GithubIcon } from "@/components/ui/GithubIcon";
-import jsPDF from "jspdf";
 import { MarkdownRenderer, renderInlineContent } from "@/components/ui/MarkdownRenderer";
 import { AIModelToolbar } from "@/components/ai/AIModelToolbar";
 
@@ -131,9 +130,11 @@ export default function InterviewReportPage() {
     }
   };
 
-  const handleExportPDF = () => {
+  const handleExportPDF = async () => {
     if (!report || !interview) return;
-    const doc = new jsPDF();
+    const jspdfMod: any = await import("jspdf");
+    const JsPdfCtor = jspdfMod.jsPDF || jspdfMod.default;
+    const doc = new JsPdfCtor();
     doc.setFont("helvetica", "bold");
     doc.setFontSize(18);
     doc.text(`Veyrai Evidence-Based Scorecard: ${interview.role}`, 14, 20);

@@ -1,8 +1,8 @@
 import React from "react";
 import type { Metadata } from "next";
-import { getSession } from "@/lib/auth";
-import { redirect } from "next/navigation";
 import { GlobalSpatialBackground } from "@/components/landing/GlobalSpatialBackground";
+
+export const dynamic = "force-static";
 
 export const metadata: Metadata = {
   title: "Veyrai — AI Technical Interview Preparation & Jobs",
@@ -114,12 +114,7 @@ const homeFaqSchema = {
   ],
 };
 
-export default async function LandingPage() {
-  const session = await getSession();
-  if (session) {
-    redirect("/dashboard");
-  }
-
+export default function LandingPage() {
   return (
     <main className="veyra-grain relative flex flex-col w-full overflow-x-hidden bg-[#06070d] text-white">
       {/* Global 3D Spatial Constellation & Particle Background Across Entire Page */}

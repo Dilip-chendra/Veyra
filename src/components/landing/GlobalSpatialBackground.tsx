@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef } from "react";
-import * as THREE from "three";
+import type * as THREETypes from "three";
 
 export function GlobalSpatialBackground() {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -14,8 +14,14 @@ export function GlobalSpatialBackground() {
     const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (prefersReducedMotion) return;
 
-    // 1. Scene, Camera, Renderer
-    const scene = new THREE.Scene();
+    let disposed = false;
+    let cleanupFn: (() => void) | null = null;
+
+    import("three").then((THREE) => {
+      if (disposed || !containerRef.current) return;
+
+      // 1. Scene, Camera, Renderer
+      const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(
       60,
       window.innerWidth / window.innerHeight,
@@ -24,7 +30,7 @@ export function GlobalSpatialBackground() {
     );
     camera.position.z = 48;
 
-    let renderer: THREE.WebGLRenderer | null = null;
+    let renderer: THREETypes.WebGLRenderer | null = null;
     try {
       renderer = new THREE.WebGLRenderer({
         antialias: true,
@@ -151,7 +157,7 @@ export function GlobalSpatialBackground() {
 
     // 4. Floating Geometric Data Nodes (Drifting Wireframe Icosahedrons)
     const nodeCount = window.innerWidth < 768 ? 4 : 8;
-    const nodes: THREE.Mesh[] = [];
+    const nodes: THREETypes.Mesh[] = [];
     const nodeGeo = new THREE.IcosahedronGeometry(2.8, 1);
 
     for (let i = 0; i < nodeCount; i++) {
@@ -249,28 +255,34 @@ export function GlobalSpatialBackground() {
 
     animate();
 
-    return () => {
-      cancelAnimationFrame(animId);
-      window.removeEventListener("mousemove", handleMouseMove);
-      window.removeEventListener("scroll", handleScroll);
-      window.removeEventListener("resize", handleResize);
-      if (renderer) {
-        renderer.dispose();
-        if (renderer.domElement.parentElement) {
-          renderer.domElement.parentElement.removeChild(renderer.domElement);
+    cleanupFn = () => {
+        cancelAnimationFrame(animId);
+        window.removeEventListener("mousemove", handleMouseMove);
+        window.removeEventListener("scroll", handleScroll);
+        window.removeEventListener("resize", handleResize);
+        if (renderer) {
+          renderer.dispose();
+          if (renderer.domElement.parentElement) {
+            renderer.domElement.parentElement.removeChild(renderer.domElement);
+          }
         }
-      }
-      geometry.dispose();
-      particleMaterial.dispose();
-      starTexture?.dispose();
-      ring1Geo.dispose();
-      ring1Mat.dispose();
-      ring2Geo.dispose();
-      ring2Mat.dispose();
-      ring3Geo.dispose();
-      ring3Mat.dispose();
-      nodeGeo.dispose();
-      nodes.forEach((n) => (n.material as THREE.Material).dispose());
+        geometry.dispose();
+        particleMaterial.dispose();
+        starTexture?.dispose();
+        ring1Geo.dispose();
+        ring1Mat.dispose();
+        ring2Geo.dispose();
+        ring2Mat.dispose();
+        ring3Geo.dispose();
+        ring3Mat.dispose();
+        nodeGeo.dispose();
+        nodes.forEach((n) => (n.material as THREETypes.Material).dispose());
+      };
+    });
+
+    return () => {
+      disposed = true;
+      cleanupFn?.();
     };
   }, []);
 

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import * as THREE from "three";
+import type * as THREETypes from "three";
 
 export function InterviewIntelligence3D() {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -16,8 +16,14 @@ export function InterviewIntelligence3D() {
     // Check prefers-reduced-motion
     const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    // Scene, Camera, Renderer
-    const scene = new THREE.Scene();
+    let disposed = false;
+    let cleanupFn: (() => void) | null = null;
+
+    import("three").then((THREE) => {
+      if (disposed || !containerRef.current) return;
+
+      // Scene, Camera, Renderer
+      const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(
       45,
       container.clientWidth / container.clientHeight,
@@ -26,7 +32,7 @@ export function InterviewIntelligence3D() {
     );
     camera.position.z = 7.5;
 
-    let renderer: THREE.WebGLRenderer | null = null;
+    let renderer: THREETypes.WebGLRenderer | null = null;
     try {
       renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
       renderer.setSize(container.clientWidth, container.clientHeight);
@@ -48,7 +54,7 @@ export function InterviewIntelligence3D() {
       new THREE.MeshBasicMaterial({ color: 0xc084fc, wireframe: true, transparent: true, opacity: 0.25 }),
     ];
 
-    const rings: THREE.Mesh[] = [];
+    const rings: THREETypes.Mesh[] = [];
     const radii = [2.2, 1.8, 1.4, 1.0];
     radii.forEach((r, i) => {
       const geo = new THREE.TorusGeometry(r, 0.02, 16, 100);
@@ -158,7 +164,7 @@ export function InterviewIntelligence3D() {
     };
     window.addEventListener("resize", onResize);
 
-    return () => {
+    cleanupFn = () => {
       cancelAnimationFrame(animId);
       window.removeEventListener("mousemove", onMouseMove);
       window.removeEventListener("resize", onResize);
@@ -177,6 +183,12 @@ export function InterviewIntelligence3D() {
       if (renderer?.domElement && container.contains(renderer.domElement)) {
         container.removeChild(renderer.domElement);
       }
+    };
+    });
+
+    return () => {
+      disposed = true;
+      cleanupFn?.();
     };
   }, []);
 
