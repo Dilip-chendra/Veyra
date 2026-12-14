@@ -1,5 +1,7 @@
 import { PrismaClient } from "@prisma/client";
 import { PrismaNeon } from "@prisma/adapter-neon";
+import { neonConfig } from "@neondatabase/serverless";
+import { cache } from "react";
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
@@ -11,6 +13,13 @@ function isCloudflareWorkersRuntime(): boolean {
     typeof (globalThis as Record<string, unknown>).WebSocketPair !== "undefined" ||
     (typeof navigator !== "undefined" && navigator.userAgent === "Cloudflare-Workers")
   );
+}
+
+if (isCloudflareWorkersRuntime()) {
+  // Route non-transactional queries via stateless HTTP fetch() in Cloudflare Workers
+  // to avoid per-query WebSocket handshake latency/CPU while keeping interactive
+  // $transaction() calls on Neon's WebSocket Pool automatically.
+  neonConfig.poolQueryViaFetch = true;
 }
 
 function getDatabaseUrl(): string | undefined {
@@ -58,6 +67,8 @@ function createWorkerPrismaClient(): PrismaClient {
   });
 }
 
+const getRequestScopedWorkerPrismaClient = cache(() => createWorkerPrismaClient());
+
 function createNodePrismaClient(): PrismaClient {
   const url = getDatabaseUrl();
   return new PrismaClient({
@@ -76,14 +87,15 @@ if (!isCloudflareWorkersRuntime() && process.env.NODE_ENV !== "production" && no
 
 /**
  * Runtime-adaptive Prisma Client:
- * - In Cloudflare Workers (`workerd`), creates request-scoped WASM/Neon WebSocket instances safely
- *   so sockets/IO are never held across isolated Worker requests.
+ * - In Cloudflare Workers (`workerd`), reuses one request-scoped instance across RSC/Server queries
+ *   with `neonConfig.poolQueryViaFetch = true` (zero per-query WebSocket setup for reads/writes)
+ *   without holding WebSockets across isolated Worker requests.
  * - In Node.js / Vercel / local tests, reuses standard PostgreSQL connection pooling.
  */
 export const db: PrismaClient = isCloudflareWorkersRuntime()
   ? (new Proxy({} as PrismaClient, {
       get(_target, prop) {
-        const client = createWorkerPrismaClient();
+        const client = getRequestScopedWorkerPrismaClient();
         const value = Reflect.get(client, prop);
         return typeof value === "function" ? value.bind(client) : value;
       },
