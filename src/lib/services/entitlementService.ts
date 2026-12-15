@@ -369,12 +369,12 @@ export class EntitlementService {
         }
       }
 
-      // Check if user is part of an actively restricted identity cluster (e.g. flagged bot farming ring)
+      // Check if user is part of a restricted or already-claimed identity cluster (e.g. hardware farming ring)
       try {
         const { IdentityClusterService } = await import("./identityClusterService.ts");
         const clusterEval = await IdentityClusterService.evaluateClusterEntitlement(userId);
-        if (clusterEval && clusterEval.isRestricted) {
-          console.warn(`[EntitlementService] Restricted cluster for user ${userId}. Free entitlement held.`);
+        if (clusterEval && (clusterEval.isRestricted || !clusterEval.canClaimFreeQuota)) {
+          console.warn(`[EntitlementService] Cluster quota restricted for user ${userId}. Free entitlement held.`);
           return;
         }
       } catch {}
@@ -639,13 +639,13 @@ export class EntitlementService {
         const { DeviceService } = await import("./deviceService.ts");
         const isDeviceConsumed = await DeviceService.isDeviceTrialConsumed(installationId);
         
-        // Fair device rule: Device trial limit only consumes initial free trial.
-        // It NEVER denies or blocks earned referral credits or purchased credits!
+        // Fair device rule: Device trial limit blocks an additional free trial on an already-consumed device.
+        // It NEVER denies or blocks earned referral credits, purchased credits, demo grants, or subscriptions!
         if (isDeviceConsumed) {
-          if (hasAccountUsedFreeTrial || (freeTrialRemaining === 0 && referralRemaining === 0 && paidRemaining === 0 && demoRemaining === 0)) {
+          freeTrialRemaining = 0;
+          if (referralRemaining === 0 && paidRemaining === 0 && demoRemaining === 0 && subscriptionRemaining === 0) {
             deviceTrialAlreadyUsed = true;
-            deviceTrialMessage = "You've reached the free-trial limit on this account. Choose a plan or earn free interviews with Refer & Earn.";
-            freeTrialRemaining = 0;
+            deviceTrialMessage = "You've reached the free-trial limit on this device. Choose a plan or earn free interviews with Refer & Earn.";
           }
         } else {
           // Check multi-account cluster linked to device
@@ -659,10 +659,12 @@ export class EntitlementService {
 
           if (device) {
             const hasConsumedOnDevice = device.hasConsumedTrial || (device.deviceTrials && device.deviceTrials.length > 0);
-            if (hasConsumedOnDevice && (hasAccountUsedFreeTrial || (freeTrialRemaining === 0 && referralRemaining === 0 && paidRemaining === 0 && demoRemaining === 0))) {
-              deviceTrialAlreadyUsed = true;
-              deviceTrialMessage = "You've reached the free-trial limit on this account. Choose a plan to continue using Veyrai.";
+            if (hasConsumedOnDevice) {
               freeTrialRemaining = 0;
+              if (referralRemaining === 0 && paidRemaining === 0 && demoRemaining === 0 && subscriptionRemaining === 0) {
+                deviceTrialAlreadyUsed = true;
+                deviceTrialMessage = "You've reached the free-trial limit on this device. Choose a plan to continue using Veyrai.";
+              }
             }
           }
         }
@@ -906,10 +908,10 @@ export class EntitlementService {
         statusCode: "INTERVIEW_IN_PROGRESS",
         canStartInterview: true,
         accessType: "RESUME",
-        freeRemaining: Math.max(1, freeRemaining),
+        freeRemaining,
         paidRemaining,
         subscriptionRemaining,
-        totalRemaining: Math.max(1, totalRemaining),
+        totalRemaining,
         freeConsumed,
         paidConsumed,
         subscriptionConsumed,
@@ -1020,15 +1022,45 @@ export class EntitlementService {
 
     // -------------------------------------------------------------
     // PRIORITY 6: Eligible New User with 1 Free Lifetime Interview
+    // Only grant FREE_TRIAL_AVAILABLE when ensureInitialEntitlements actually seeded free quota
+    // (never override cluster-held, duplicate-phone, or exhausted zero-credit states!)
     // -------------------------------------------------------------
+    if (user && freeRemaining <= 0) {
+      return {
+        statusCode: "FREE_TRIAL_EXHAUSTED",
+        canStartInterview: false,
+        accessType: "NONE",
+        freeRemaining: 0,
+        referralRemaining: 0,
+        paidRemaining: 0,
+        subscriptionRemaining: 0,
+        totalRemaining: 0,
+        freeConsumed,
+        paidConsumed,
+        subscriptionConsumed,
+        headline: "Free interview quota unavailable",
+        subtext:
+          "Free calibration quota is unavailable on this account or identity cluster. Unlock single interviews, choose a plan, or earn referral credits to continue.",
+        ctaLabel: "Unlock Interview",
+        ctaAction: "UNLOCK_INTERVIEW",
+        isDeviceLimit: false,
+        deviceTrialAlreadyUsed: false,
+        activeSubscription: null,
+        pricePaise: PRICE_PER_INTERVIEW_PAISE,
+        priceInr: PRICE_PER_INTERVIEW_INR,
+        currency: PAYMENT_CURRENCY,
+      };
+    }
+
+    const effectiveFreeRemaining = freeRemaining > 0 ? freeRemaining : 1;
     return {
       statusCode: "FREE_TRIAL_AVAILABLE",
       canStartInterview: true,
       accessType: "FREE",
-      freeRemaining: 1,
+      freeRemaining: effectiveFreeRemaining,
       paidRemaining: 0,
       subscriptionRemaining: 0,
-      totalRemaining: 1,
+      totalRemaining: effectiveFreeRemaining,
       freeConsumed: 0,
       paidConsumed: 0,
       subscriptionConsumed: 0,
@@ -1176,6 +1208,14 @@ export class EntitlementService {
       // Table may not exist yet or query failed
     }
 
+    let isDeviceConsumed = false;
+    if (installationId) {
+      try {
+        const { DeviceService } = await import("./deviceService.ts");
+        isDeviceConsumed = await DeviceService.isDeviceTrialConsumed(installationId);
+      } catch {}
+    }
+
     return await db.$transaction(async (tx) => {
       // 1. Prioritize active SUBSCRIPTION allowance if found outside transaction
       if (activeSubId) {
@@ -1239,8 +1279,13 @@ export class EntitlementService {
         });
       }
 
-      // 4. Fall back to PROMO / FREE trial credits
+      // 4. Fall back to PROMO / FREE trial credits (blocked if device trial limit already reached)
       if (!candidate) {
+        if (isDeviceConsumed) {
+          throw new DeviceTrialLimitError(
+            "You've reached the free-trial limit on this device. Choose a plan to continue using Veyrai."
+          );
+        }
         candidate = await tx.interviewEntitlement.findFirst({
           where: {
             userId,
@@ -1578,6 +1623,7 @@ export class EntitlementService {
 
       return {
         order: updatedOrder,
+        entitlement: newEntitlements[0],
         entitlements: newEntitlements,
         creditsGranted: creditsToGrant,
         granted: true,

@@ -35,11 +35,13 @@ console.log("Running Client Error Resilience & Reliability Tests...\n");
 {
   console.log("\nTest 2: Verify ChunkLoadError and deployment skew detection logic");
   const rootErrorContent = fs.readFileSync("src/app/error.tsx", "utf8");
-  assert.ok(rootErrorContent.includes("ChunkLoadError"), "Must detect ChunkLoadError");
-  assert.ok(rootErrorContent.includes("Loading chunk"), "Must detect Loading chunk failure");
-  assert.ok(rootErrorContent.includes("sessionStorage"), "Must use sessionStorage safeguard");
-  assert.ok(rootErrorContent.includes("window.location.reload"), "Must allow controlled reload");
-  assert.ok(rootErrorContent.includes("Try Again"), "Must offer Try Again");
+  const recoveryContent = fs.readFileSync("src/components/ui/ErrorRecovery.tsx", "utf8");
+  assert.ok(rootErrorContent.includes("MinimalPageRecovery"), "Root error boundary must delegate to MinimalPageRecovery");
+  assert.ok(recoveryContent.includes("ChunkLoadError"), "Must detect ChunkLoadError");
+  assert.ok(recoveryContent.toLowerCase().includes("loading chunk"), "Must detect Loading chunk failure");
+  assert.ok(recoveryContent.includes("sessionStorage"), "Must use sessionStorage safeguard");
+  assert.ok(recoveryContent.includes("window.location.reload"), "Must allow controlled reload");
+  assert.ok(recoveryContent.includes("Try Again"), "Must offer Try Again");
   assert.ok(rootErrorContent.includes("Return Home"), "Must offer Return Home");
 
   const globalErrorContent = fs.readFileSync("src/app/global-error.tsx", "utf8");

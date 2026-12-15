@@ -190,10 +190,10 @@ test("Scenario 2: Legitimate Multi-User Campus Wi-Fi Simulation (10 Students)", 
     students.push({ user, phone, email, deviceId });
   }
 
-  // Verify all 5 independent students on the same shared university Wi-Fi received their 3 free credits
+  // Verify all 5 independent students on the same shared university Wi-Fi received their 1 initial free credit
   for (const s of students) {
     const ent = await EntitlementService.getEntitlements(s.user.id);
-    assert.equal(ent.freeRemaining, 3, `${s.email} must receive legitimate free credits on shared IP`);
+    assert.equal(ent.freeRemaining, 1, `${s.email} must receive legitimate free credit on shared IP`);
   }
 
   // Cleanup

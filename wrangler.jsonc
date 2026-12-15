@@ -40,5 +40,35 @@
     "CARTESIA_MARCUS_VOICE_ID": "c0f43c66-9f21-4034-b485-8f1d3340d759",
     "CARTESIA_AGENT_RECORDING_REDACT_ON_COMPLETE": "true",
     "CARTESIA_USAGE_MONITORING_ENABLED": "true"
+  },
+  "env": {
+    "staging": {
+      "name": "veyra-staging",
+      "workers_dev": true,
+      "services": [
+        {
+          "binding": "WORKER_SELF_REFERENCE",
+          "service": "veyra-staging"
+        }
+      ],
+      "observability": {
+        "enabled": true
+      },
+      "vars": {
+        "APP_URL": "https://veyra-staging.soultech351.workers.dev",
+        "NEXT_PUBLIC_APP_URL": "https://veyra-staging.soultech351.workers.dev",
+        "SKIP_DB_ENSURE_SCHEMA": "true",
+        "STRICT_FREE_MODE": "true",
+        "FREE_ONLY": "true",
+        "PAYMENT_REQUIRED": "false",
+        "CAREER_APPLICATION_RATE_LIMIT": "5",
+        "CAREER_APPLICATION_SHEET_NAME": "Applications",
+        "CAREER_MAX_RESUME_SIZE": "5242880",
+        "CARTESIA_ELENA_VOICE_ID": "0ee8beaa-db49-4024-940d-c7ea09b590b3",
+        "CARTESIA_MARCUS_VOICE_ID": "c0f43c66-9f21-4034-b485-8f1d3340d759",
+        "CARTESIA_AGENT_RECORDING_REDACT_ON_COMPLETE": "true",
+        "CARTESIA_USAGE_MONITORING_ENABLED": "true"
+      }
+    }
   }
 }

@@ -122,17 +122,30 @@ export class CompanyBrandingService {
       // Resolve DNS to verify IP address (Node dns/promises with Cloudflare DoH fallback for Workers)
       const addresses: string[] = [];
       let dnsResolved = false;
+      let dnsNotFound = false;
       try {
         const dnsMod = await import("dns/promises");
         if (dnsMod && typeof dnsMod.lookup === "function") {
-          const lookupResult = await dnsMod.lookup(hostname, { all: true });
-          for (const entry of lookupResult) {
-            addresses.push(entry.address);
+          try {
+            const lookupResult = await dnsMod.lookup(hostname, { all: true });
+            for (const entry of lookupResult) {
+              addresses.push(entry.address);
+            }
+            dnsResolved = true;
+          } catch (lookupErr: any) {
+            const code = lookupErr?.code;
+            if (code === "ENOTFOUND" || code === "EAI_NONAME" || code === "ENODATA") {
+              dnsNotFound = true;
+              dnsResolved = true;
+            }
           }
-          dnsResolved = true;
         }
       } catch {
         // Cloudflare Workers workerd does not expose full dns.lookup; use DoH below
+      }
+
+      if (dnsNotFound) {
+        return { valid: false, error: "Target domain could not be resolved in DNS." };
       }
 
       if (!dnsResolved) {
@@ -145,11 +158,14 @@ export class CompanyBrandingService {
             }
           );
           if (dohRes.ok) {
-            const dohJson = (await dohRes.json()) as { Answer?: Array<{ data?: string; type?: number }> };
+            const dohJson = (await dohRes.json()) as { Status?: number; Answer?: Array<{ data?: string; type?: number }> };
             for (const ans of dohJson.Answer || []) {
               if (ans.type === 1 && ans.data) {
                 addresses.push(ans.data);
               }
+            }
+            if (dohJson.Status === 3 || (Array.isArray(dohJson.Answer) && dohJson.Answer.length === 0)) {
+              return { valid: false, error: "Target domain could not be resolved in DNS." };
             }
           }
         } catch {
@@ -589,6 +605,7 @@ export class CompanyBrandingService {
     let candidateDescription: string | undefined = undefined;
     let candidateLinkedinUrl: string | undefined = undefined;
     let atsDetected = false;
+    let explicitNonAtsJobDomainFailed = false;
 
     // STEP 1: If official company website is provided, discover branding directly from employer domain!
     if (candidateWebsite && candidateWebsite.trim()) {
@@ -613,6 +630,14 @@ export class CompanyBrandingService {
     // STEP 2: Inspect Job URL if provided and logo still needed
     if (!candidateLogoUrl && jobUrl && jobUrl.trim()) {
       const jobUrlValidation = await this.validateSafeUrl(jobUrl);
+      if (!jobUrlValidation.valid) {
+        try {
+          const parsedHost = new URL(jobUrl.trim()).hostname;
+          if (!this.isAtsDomain(parsedHost)) {
+            explicitNonAtsJobDomainFailed = true;
+          }
+        } catch {}
+      }
       if (jobUrlValidation.valid && jobUrlValidation.url) {
         const hostname = jobUrlValidation.url.hostname;
         atsDetected = this.isAtsDomain(hostname);
@@ -662,7 +687,7 @@ export class CompanyBrandingService {
     }
 
     // STEP 3: Fallback heuristic for company website if name was given without website
-    if ((!candidateLogoUrl || !candidateDescription) && !candidateWebsite && candidateName) {
+    if (!explicitNonAtsJobDomainFailed && (!candidateLogoUrl || !candidateDescription) && !candidateWebsite && candidateName) {
       const cleanName = candidateName.toLowerCase().replace(/[^a-z0-9]/g, "");
       const targetSiteUrl = `https://www.${cleanName}.com`;
 
@@ -693,7 +718,7 @@ export class CompanyBrandingService {
       try {
         domain = new URL(candidateWebsite).hostname.replace(/^www\./, "");
       } catch {}
-    } else if (candidateName) {
+    } else if (!explicitNonAtsJobDomainFailed && candidateName) {
       const cleanKeywords = this.cleanCompanyNameForDomain(candidateName);
       if (cleanKeywords.length > 0) {
         domain = `${cleanKeywords[0]}.com`;
@@ -731,7 +756,7 @@ export class CompanyBrandingService {
       if (domain) candidateDomains.push(domain);
       if (rootDomain && rootDomain !== domain) candidateDomains.push(rootDomain);
 
-      if (candidateName) {
+      if (!explicitNonAtsJobDomainFailed && candidateName) {
         const nameKeywords = this.cleanCompanyNameForDomain(candidateName);
         for (const kw of nameKeywords) {
           candidateDomains.push(`${kw}.com`);
@@ -744,6 +769,9 @@ export class CompanyBrandingService {
       const uniqueDomains = Array.from(new Set(candidateDomains)).filter((d) => d && !this.isAtsDomain(d));
 
       for (const d of uniqueDomains) {
+        const domainCheck = await this.validateSafeUrl(`https://${d}`);
+        if (!domainCheck.valid) continue;
+
         // 1. Google Favicon High-Res (128px)
         const googleFaviconUrl = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(d)}&sz=128`;
         const cachedGoogle = await this.cacheImageAsset(googleFaviconUrl, candidateName || d);

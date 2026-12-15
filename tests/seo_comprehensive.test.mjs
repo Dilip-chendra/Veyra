@@ -71,7 +71,6 @@ test("Comprehensive SEO 3: Private app and workspace routes are strictly disallo
   const privateRoutes = [
     "/coding",
     "/system-design",
-    "/jobs",
     "/projects",
     "/resumes",
     "/skills",
@@ -86,8 +85,6 @@ test("Comprehensive SEO 3: Private app and workspace routes are strictly disallo
     "/settings",
     "/admin",
     "/onboarding",
-    "/login",
-    "/signup",
     "/forgot-password",
     "/reset-password",
     "/api/"

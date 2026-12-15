@@ -7,10 +7,10 @@ import { InterviewStrategyEngine } from "../src/lib/services/interviewStrategyEn
 
 test("Scenario A & Policy: Multi-Tier Assessment Policies and Controls", () => {
   const standardPolicy = AssessmentPolicyService.getRules("STANDARD");
-  assert.equal(standardPolicy.pastePolicy, "STANDARD");
-  assert.equal(standardPolicy.assistancePolicy, "OPEN_RESOURCE");
+  assert.equal(standardPolicy.pastePolicy, "SUPERVISED");
+  assert.equal(standardPolicy.assistancePolicy, "RESTRICTED_ASSISTANCE");
   assert.equal(standardPolicy.detectPhones, false);
-  assert.equal(standardPolicy.dynamicWatermark, false);
+  assert.equal(standardPolicy.dynamicWatermark, true);
 
   const controlledPolicy = AssessmentPolicyService.getRules("CONTROLLED");
   assert.equal(controlledPolicy.pastePolicy, "SUPERVISED");
@@ -293,7 +293,7 @@ test("Scenario F: Strict Anti-Paste Enforcement vs Supervised Auditing", () => {
   assert.equal(supervisedRules.pastePolicy, "SUPERVISED");
 
   const standardRules = AssessmentPolicyService.getRules("STANDARD");
-  assert.equal(standardRules.pastePolicy, "STANDARD");
+  assert.equal(standardRules.pastePolicy, "SUPERVISED");
 });
 
 test("Scenario G: Dynamic Candidate-Specific Watermark Generation", () => {

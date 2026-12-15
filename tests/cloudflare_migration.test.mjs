@@ -328,8 +328,13 @@ test("Static Asset Allowlist Safety & Blog Sitemap Metadata Parity", () => {
 });
 
 test("Email OTP Lifecycle, Bcrypt Preservation, Replay Lockout, Suspension & Logout Revocation", async (t) => {
-  if (!process.env.DATABASE_URL || !process.env.AUTH_SECRET) {
-    t.skip("Skipping live DB Email OTP lifecycle test without DATABASE_URL/AUTH_SECRET");
+  if (
+    !process.env.DATABASE_URL ||
+    !process.env.AUTH_SECRET ||
+    process.env.SKIP_DB_TESTS === "true" ||
+    process.env.DATABASE_URL.includes("@localhost:5432/ci_db")
+  ) {
+    t.skip("Skipping live DB Email OTP lifecycle test without live DATABASE_URL/AUTH_SECRET");
     return;
   }
 

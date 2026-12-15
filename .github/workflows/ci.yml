@@ -1,24 +1,32 @@
-name: Veyra Production CI
+name: Veyra CI & Cloudflare Deploy
 
 on:
   push:
-    branches: [ main ]
+    branches:
+      - main
+      - feat/cloudflare-workers-migration
   pull_request:
-    branches: [ main ]
+    branches:
+      - main
+
+concurrency:
+  group: veyra-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  verify:
+  build_and_test:
+    name: Build, Typecheck & Validate
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Set up Node.js
+      - name: Set up Node.js 22
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: 'npm'
+          cache: npm
 
       - name: Install dependencies
         run: npm ci
@@ -26,27 +34,83 @@ jobs:
       - name: Generate Prisma Client
         run: npx prisma generate
 
-      - name: Run ESLint
+      - name: TypeScript Validation
         run: npm run lint
 
-      - name: Run Test Suite
+      - name: Run Offline Contract & Security Tests
         env:
-          AUTH_SECRET: "ci_secret_super_secure_testing_token_minimum_32_chars_long_xyz"
-          DATABASE_URL: "postgresql://ci_user:ci_password@localhost:5432/ci_db"
+          AUTH_SECRET: ci_secret_super_secure_testing_token_minimum_32_chars_long_xyz
+          DATABASE_URL: postgresql://ci_user:ci_password@localhost:5432/ci_db
           STRICT_FREE_MODE: "true"
           FREE_ONLY: "true"
           PAYMENT_REQUIRED: "false"
         run: |
-          echo "AUTH_SECRET=\"ci_secret_super_secure_testing_token_minimum_32_chars_long_xyz\"" > .env
-          echo "DATABASE_URL=\"postgresql://ci_user:ci_password@localhost:5432/ci_db\"" >> .env
-          echo "STRICT_FREE_MODE=true" >> .env
-          echo "FREE_ONLY=true" >> .env
-          echo "PAYMENT_REQUIRED=false" >> .env
-          node --env-file=.env --test tests/seo_discovery.test.mjs tests/security_secrets.test.mjs tests/referral_pass_security.test.mjs tests/smart_paste_job_parser.test.mjs tests/modal_hook_integrity.test.mjs tests/test_amazon_jd_sections.mjs tests/cofounder_rbac_and_restrictions.test.mjs tests/mobile_ux_and_integrity.test.mjs tests/aeo_seo_geo_verification.test.mjs
+          cat > .env << 'EOF'
+          AUTH_SECRET="ci_secret_super_secure_testing_token_minimum_32_chars_long_xyz"
+          DATABASE_URL="postgresql://ci_user:ci_password@localhost:5432/ci_db"
+          STRICT_FREE_MODE=true
+          FREE_ONLY=true
+          PAYMENT_REQUIRED=false
+          EOF
+          node --env-file=.env --test --test-concurrency=1 \
+            tests/seo_discovery.test.mjs \
+            tests/security_secrets.test.mjs \
+            tests/referral_pass_security.test.mjs \
+            tests/smart_paste_job_parser.test.mjs \
+            tests/modal_hook_integrity.test.mjs \
+            tests/test_amazon_jd_sections.mjs \
+            tests/cofounder_rbac_and_restrictions.test.mjs \
+            tests/mobile_ux_and_integrity.test.mjs \
+            tests/aeo_seo_geo_verification.test.mjs \
+            tests/advanced_adversarial_integrity.test.mjs \
+            tests/client_error_resilience.test.mjs \
+            tests/enterprise_security_integrity.test.mjs \
+            tests/interview-intelligence.test.mjs \
+            tests/persona_and_info_ingestion.test.mjs \
+            tests/seo_comprehensive.test.mjs \
+            tests/universal_mandatory_security_protocol.test.mjs \
+            tests/cloudflare_migration.test.mjs \
+            tests/subscriptions_and_oauth.test.mjs
 
-      - name: Verify Production Next.js Build
+      - name: Build OpenNext Cloudflare Worker Bundle
         env:
-          AUTH_SECRET: "ci_secret_super_secure_testing_token_minimum_32_chars_long_xyz"
-          DATABASE_URL: "postgresql://ci_user:ci_password@localhost:5432/ci_db"
+          AUTH_SECRET: ci_secret_super_secure_testing_token_minimum_32_chars_long_xyz
+          DATABASE_URL: postgresql://ci_user:ci_password@localhost:5432/ci_db
           NEXT_TELEMETRY_DISABLED: "1"
-        run: npm run build
+          NEXT_PUBLIC_APP_URL: ${{ github.ref == 'refs/heads/main' && 'https://veyrai.world' || 'https://veyra-staging.soultech351.workers.dev' }}
+          APP_URL: ${{ github.ref == 'refs/heads/main' && 'https://veyrai.world' || 'https://veyra-staging.soultech351.workers.dev' }}
+        run: |
+          npm run build:cloudflare
+          if [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            npx wrangler deploy --env="" --dry-run
+          else
+            npx wrangler deploy --env staging --dry-run
+          fi
+
+      - name: Deploy to Cloudflare Workers
+        if: github.event_name == 'push'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::notice::CLOUDFLARE_API_TOKEN repository secret is not configured yet. Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in GitHub Settings -> Secrets and variables -> Actions to enable automatic Cloudflare deploys on every push."
+            exit 0
+          fi
+
+          if [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            TARGET_URL="https://veyrai.world"
+            npx wrangler deploy --env=""
+          else
+            TARGET_URL="https://veyra-staging.soultech351.workers.dev"
+            npx wrangler deploy --env staging
+          fi
+
+          echo "Verifying live Cloudflare deployment at $TARGET_URL ..."
+          BUILD_ID=$(cat .open-next/assets/BUILD_ID)
+          LIVE_BUILD=$(curl -fsSL "$TARGET_URL/BUILD_ID")
+          echo "Expected BUILD_ID=$BUILD_ID | Live BUILD_ID=$LIVE_BUILD"
+          test "$LIVE_BUILD" = "$BUILD_ID"
+          curl -fsS -o /dev/null "$TARGET_URL/api/health"
+          curl -fsS -o /dev/null "$TARGET_URL/jobs"
+          echo "Cloudflare post-deploy verification succeeded for $TARGET_URL"

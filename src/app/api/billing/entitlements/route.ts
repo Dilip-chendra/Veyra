@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "next/server.js";
 import { getSessionFromRequest } from "../../../../lib/auth.ts";
 import { EntitlementService } from "../../../../lib/services/entitlementService.ts";
 import { DeviceService } from "../../../../lib/services/deviceService.ts";

@@ -340,7 +340,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="dark">
+    <html lang="en" className="dark" suppressHydrationWarning>
       <head>
         <link rel="icon" href="/favicon.ico" sizes="any" />
         <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -369,7 +369,7 @@ export default function RootLayout({
           }}
         />
       </head>
-      <body className={`${inter.className} min-h-screen overflow-x-hidden text-slate-100 flex flex-col antialiased`}>
+      <body suppressHydrationWarning className={`${inter.className} min-h-screen overflow-x-hidden text-slate-100 flex flex-col antialiased`}>
         <GlobalClientErrorMonitoring />
         <GlobalLoadingProvider>
           <ToastProvider>

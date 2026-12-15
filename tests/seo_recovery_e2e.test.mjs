@@ -200,7 +200,26 @@ test("Google Search Indexing Recovery & Technical SEO E2E Verification (TESTS 1-
     }
 
     // TEST 7: Intentional noindex routes + self-referencing canonicals (no canonical leakage to /)
-    for (const utilPath of ["/login", "/signup", "/unsubscribe", "/careers/agentic-ai-engineer-intern/apply", "/careers/application-submitted", "/jobs/company/adobe", "/jobs/category/graduate-trainee-jobs"]) {
+    const allCats = await db.jobCategory.findMany({ select: { id: true, slug: true } });
+    const now = new Date();
+    let emptyCatSlug = null;
+    for (const c of allCats) {
+      const cnt = await db.job.count({
+        where: {
+          status: "PUBLISHED",
+          deletedAt: null,
+          OR: [{ applicationDeadline: null }, { applicationDeadline: { gte: now } }],
+          AND: [{ OR: [{ categoryId: c.id }, { categories: { contains: c.slug } }] }],
+        },
+      });
+      if (cnt === 0) {
+        emptyCatSlug = c.slug;
+        break;
+      }
+    }
+    const utilPaths = ["/login", "/signup", "/unsubscribe", "/careers/agentic-ai-engineer-intern/apply", "/careers/application-submitted", "/jobs/company/adobe"];
+    if (emptyCatSlug) utilPaths.push(`/jobs/category/${emptyCatSlug}`);
+    for (const utilPath of utilPaths) {
       const uRes = await fetch(`${baseUrl}${utilPath}`);
       assert.equal(uRes.status, 200, `TEST 7: ${utilPath} loads cleanly`);
       const uHtml = await uRes.text();

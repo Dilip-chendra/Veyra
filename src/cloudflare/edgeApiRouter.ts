@@ -571,7 +571,7 @@ export async function handleEdgeApi(
   ctx: EdgeExecutionContext
 ): Promise<Response | null> {
   const url = new URL(request.url);
-  const host = (request.headers.get("host") || url.host || "").toLowerCase();
+  const host = (request.headers.get("host") || url.host || "").toLowerCase().split(":")[0];
 
   if (host === "www.veyrai.world") {
     return Response.redirect(`https://veyrai.world${url.pathname}${url.search}`, 308);

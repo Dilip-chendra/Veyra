@@ -39,8 +39,8 @@ import {
 import type {
   SectionContentType,
   JobSectionConfig,
-} from "./jobSectionsParser";
-import { parseJobSections } from "./jobSectionsParser";
+} from "./jobSectionsParser.ts";
+import { parseJobSections } from "./jobSectionsParser.ts";
 
 export type { SectionContentType, JobSectionConfig };
 export { parseJobSections };

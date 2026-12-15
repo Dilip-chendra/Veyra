@@ -281,151 +281,30 @@ test("Career Portal: Stipend Configuration Verification", () => {
   assert.equal(CAREER_CONFIG.minimumRequiredInterviews, 1);
 });
 
-test("Career Portal: POST /api/careers/applications Validation, Duplication & Execution", async () => {
-  const origKey = process.env.GOOGLE_SHEETS_PRIVATE_KEY;
-  process.env.GOOGLE_SHEETS_PRIVATE_KEY = "";
-  try {
-    const { POST } = await import("../src/app/api/careers/applications/route.ts");
-
-    // 1. Invalid payload returns 400
-    const invalidReq = {
-      headers: { get: () => "127.0.0.1" },
-      json: async () => ({ personalInfo: { fullName: "A" } }),
-    };
-    const invalidRes = await POST(invalidReq);
-    assert.equal(invalidRes.status, 400, "Invalid payload must return 400");
-
-    // 2. Missing Contribution in Project returns clear 400 error
-    const missingContributionSubmission = {
+test("Career Portal: POST /api/careers/applications Closed Role Enforcement (HTTP 410 Gone)", async () => {
+  const { POST } = await import("../src/app/api/careers/applications/route.ts");
+  for (const body of [
+    { personalInfo: { fullName: "A" } },
+    {
       personalInfo: {
         fullName: "Test Candidate",
-        email: `missing.contrib.${Date.now()}@test.com`,
+        email: `closed.role.${Date.now()}@test.com`,
         phone: "+91 9999999999",
         country: "India",
         city: "Hyderabad",
       },
-      education: {
-        highestEducation: "Bachelor's Degree",
-        degree: "B.Tech",
-        branch: "Computer Science",
-        college: "IIIT Hyderabad",
-        graduationYear: "2026",
-        status: "CURRENT_STUDENT",
-      },
-      skills: {
-        programmingLanguages: ["Python"],
-        aiMlConcepts: ["LLMs"],
-        aiTools: ["ChatGPT"],
-        familiarityLevel: "INTERMEDIATE",
-      },
-      projects: [
-        {
-          name: "Project Alpha",
-          description: "An AI search project",
-          problemSolved: "Fast doc indexing",
-          techStack: "Python, ChromaDB",
-          contribution: "", // Missing contribution
-        },
-      ],
-      productAnalysis: {
-        mostImportantProblems: "Turn-taking latency between STT and speech synthesis causes conversational pause ambiguity.",
-        bugsAndDefects: "Audio visualizer hangs when switching between tabs during active interview.",
-        userExperience: "Need intermediate processing visualizer so user knows AI is formulating follow-up.",
-        aiBehavior: "AI asks scripted questions rather than challenging unverified claims on project defense.",
-        missingFeatures: "Need interactive sandbox for database queries during technical interviews.",
-        agenticOpportunities: "Agent could dynamically generate mock APIs and tests on candidate code.",
-        technicalImprovements: "Switch from HTTP polling to bidirectional WebSockets for low-latency turns.",
-        prioritizationTop3: "1. WebSockets 2. Intermediate indicator 3. Code sandbox",
-      },
-      thoughtQuestions: {
-        whyAgenticAi: "Autonomous execution with reflection unlocks superhuman developer leverage.",
-        admiredAiProduct: "Cursor for its proactive inline edits and contextual repo awareness.",
-        singleImmediateImprovement: "Add intermediate thinking indicators during speech synthesis pause.",
-        difficultProblemSolved: "Implemented distributed consensus for microservice cache invalidation.",
-        aiToolVerificationMethod: "Strict automated test suites, type checking, and boundary assertion testing.",
-      },
       consentAccurate: true,
       consentProcess: true,
-    };
-
-    const missingContribRes = await POST({
+    },
+  ]) {
+    const res = await POST({
       headers: { get: () => "127.0.0.1" },
-      json: async () => missingContributionSubmission,
+      json: async () => body,
     });
-    assert.equal(missingContribRes.status, 400);
-    const missingContribData = await missingContribRes.json();
-    assert.match(missingContribData.error, /contribution is required/i);
-
-    // 3. Valid payload returns 200 and applicationId
-    const testEmail = `candidate.${Date.now()}@veyra-test.com`;
-    const idempotencyKey = `idem_${Date.now()}`;
-
-    // Ensure candidate account exists for mandatory profile verification
-    const { db } = await import("../src/lib/db.ts");
-    await db.user.create({
-      data: {
-        id: `usr_test_${Date.now()}`,
-        email: testEmail,
-        name: "Test Candidate",
-        passwordHash: "dummyhash",
-      },
-    }).catch(() => {});
-
-    const validSubmission = {
-      ...missingContributionSubmission,
-      personalInfo: {
-        ...missingContributionSubmission.personalInfo,
-        email: testEmail,
-        linkedInUrl: "linkedin.com/in/testcandidate", // Test URL normalization without https://
-      },
-      socialProof: {
-        platform: "LinkedIn",
-        postUrl: "https://linkedin.com/posts/testcandidate-review",
-      },
-      projects: [
-        {
-          name: "VoiceAgent",
-          description: "Low latency audio pipeline",
-          problemSolved: "Turn-taking feedback",
-          techStack: "Node.js, WebSockets",
-          aiTechUsed: "Cartesia, Gemini",
-          contribution: "Engineered audio buffering and WebRTC pipeline",
-          githubUrl: "https://github.com/maya/voiceagent",
-          liveUrl: "https://voiceagent.dev",
-        },
-      ],
-      idempotencyKey,
-    };
-
-    const validReq = {
-      headers: { get: () => "127.0.0.1" },
-      json: async () => validSubmission,
-    };
-
-    const validRes = await POST(validReq);
-    assert.equal(validRes.status, 200, "Valid submission must return 200");
-    const data = await validRes.json();
-    assert.equal(data.success, true);
-    assert.match(data.applicationId, /^VAI-2026-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6}$/);
-
-    // 4. Idempotent submission returns HTTP 200 with same applicationId
-    const idempotentRes = await POST(validReq);
-    assert.equal(idempotentRes.status, 200, "Idempotent submission must return 200 OK");
-    const idempData = await idempotentRes.json();
-    assert.equal(idempData.applicationId, data.applicationId);
-    assert.equal(idempData.idempotent, true);
-
-    // 5. Duplicate submission with different idempotency key returns 409
-    const dupReq = {
-      headers: { get: () => "127.0.0.1" },
-      json: async () => ({ ...validSubmission, idempotencyKey: `diff_${Date.now()}` }),
-    };
-    const dupRes = await POST(dupReq);
-    assert.equal(dupRes.status, 409, "Duplicate submission with same email must return 409 Conflict");
-    const dupData = await dupRes.json();
-    assert.match(dupData.error, /already been submitted for/i);
-  } finally {
-    process.env.GOOGLE_SHEETS_PRIVATE_KEY = origKey;
+    assert.equal(res.status, 410, "Closed role endpoint must reject submissions with 410 Gone");
+    const data = await res.json();
+    assert.equal(data.success, false);
+    assert.equal(data.closed, true);
   }
 });
 
@@ -557,9 +436,9 @@ test("Career Portal: LinkedIn & Social URL Flexible Normalization", async () => 
       json: async () => payload,
     });
 
-    assert.equal(res.status, 200, `Expected 200 for LinkedIn URL variation: "${rawLinkedIn}"`);
+    assert.equal(res.status, 410, `Expected 410 Closed Role for LinkedIn URL variation: "${rawLinkedIn}"`);
     const data = await res.json();
-    assert.equal(data.success, true);
+    assert.equal(data.closed, true);
   }
 });
 
@@ -656,10 +535,9 @@ test("Career Portal: Multi-Platform Social Proof Acceptance (Twitter/X, Instagra
       json: async () => payload,
     });
 
-    assert.equal(res.status, 200, `Expected 200 for platform "${item.platform}" with URL "${item.url}"`);
+    assert.equal(res.status, 410, `Expected 410 Closed Role for platform "${item.platform}" with URL "${item.url}"`);
     const data = await res.json();
-    assert.equal(data.success, true);
-    assert.match(data.applicationId, /^VAI-2026-/);
+    assert.equal(data.closed, true);
   }
 });
 
@@ -776,10 +654,9 @@ test("Career Portal: Unconstrained Social & Portfolio Links (lnkd.in, plain text
       json: async () => payload,
     });
 
-    assert.equal(res.status, 200, `Expected 200 for case "${c.label}"`);
+    assert.equal(res.status, 410, `Expected 410 Closed Role for case "${c.label}"`);
     const data = await res.json();
-    assert.equal(data.success, true);
-    assert.match(data.applicationId, /^VAI-2026-/);
+    assert.equal(data.closed, true);
   }
 });
 
