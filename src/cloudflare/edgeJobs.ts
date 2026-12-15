@@ -404,7 +404,14 @@ async function queryJobsAndFacets(
 
   const jobsQuery = sql(
     `SELECT
-      j.*,
+      j."id", j."title", j."slug", j."location", j."workMode",
+      j."employmentType", j."experienceLevel", j."experienceRequirement",
+      j."salaryRange", j."salaryCurrency", j."applicationDeadline",
+      j."applicationType", j."applicationUrl", j."applicationEmail",
+      j."createdAt", j."updatedAt", j."requiredSkills", j."categories",
+      j."logoBackground", j."featured", j."hasReferral", j."referralNote",
+      j."status", j."viewCount", j."applyClickCount",
+      LEFT(COALESCE(j."aboutRole", ''), 240) AS "aboutRole",
       COUNT(*) OVER()::int AS "__totalCount",
       json_build_object(
         'id', c."id",

@@ -501,8 +501,25 @@ export async function handleOAuthCallback(
     if (!profileRes.ok || !rawEmail) {
       return Response.redirect(`${origin}/login?error=profile_fetch_failed`, 302);
     }
-    if (provider === "google" && profile.email_verified === false) {
+    if (provider === "google" && profile.email_verified !== true) {
       return Response.redirect(`${origin}/login?error=email_not_verified`, 302);
+    }
+    if (provider === "microsoft") {
+      // Inspect OIDC id_token claims if returned; reject external guest (#EXT#) or explicitly unverified domains
+      let msClaims: Record<string, any> = {};
+      if (typeof tokenData.id_token === "string" && tokenData.id_token.includes(".")) {
+        try {
+          const seg = tokenData.id_token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+          msClaims = JSON.parse(atob(seg));
+        } catch {}
+      }
+      const isExternalGuest = String(rawEmail).includes("#EXT#");
+      const unverifiedClaim =
+        msClaims.xms_edov === false || msClaims.xms_edov === 0 || msClaims.email_verified === false;
+      const missingVerifiedMail = !profile.mail && msClaims.xms_edov !== true && msClaims.email_verified !== true;
+      if (isExternalGuest || unverifiedClaim || missingVerifiedMail) {
+        return Response.redirect(`${origin}/login?error=email_not_verified`, 302);
+      }
     }
 
     const cleanEmail = String(rawEmail).trim().toLowerCase();

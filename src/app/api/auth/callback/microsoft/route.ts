@@ -78,6 +78,20 @@ export async function GET(req: NextRequest) {
       console.error("[Microsoft OAuth Callback] Profile fetch failed:", profile);
       return NextResponse.redirect(new URL("/login?error=profile_fetch_failed", origin));
     }
+    let msClaims: Record<string, any> = {};
+    if (typeof tokenData.id_token === "string" && tokenData.id_token.includes(".")) {
+      try {
+        const seg = tokenData.id_token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+        msClaims = JSON.parse(Buffer.from(seg, "base64").toString("utf8"));
+      } catch {}
+    }
+    const isExternalGuest = String(rawEmail).includes("#EXT#");
+    const unverifiedClaim =
+      msClaims.xms_edov === false || msClaims.xms_edov === 0 || msClaims.email_verified === false;
+    const missingVerifiedMail = !profile.mail && msClaims.xms_edov !== true && msClaims.email_verified !== true;
+    if (isExternalGuest || unverifiedClaim || missingVerifiedMail) {
+      return NextResponse.redirect(new URL("/login?error=email_not_verified", origin));
+    }
 
     const email = normalizeEmail(rawEmail);
     const microsoftId = String(profile.id);

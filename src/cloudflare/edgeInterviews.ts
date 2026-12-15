@@ -1951,23 +1951,24 @@ async function runEdgeEvaluationJob(
   forceRegenerate: boolean
 ): Promise<Record<string, any>> {
   const lockKey = `eval_lock:${interviewId}`;
+  const lockToken = generateId("ltok");
   let acquiredDistributedLock = false;
 
   if (!forceRegenerate) {
     try {
       const lockRows = (await sql(
         `INSERT INTO "RateLimitBucket" ("id", "key", "tokens", "maxTokens", "refillRatePerSec", "lastRefillAt", "expiresAt")
-         VALUES ($1, $2, 1, 1, 0, NOW(), NOW() + INTERVAL '45 seconds')
-         ON CONFLICT ("key") DO UPDATE SET "expiresAt" = NOW() + INTERVAL '45 seconds'
+         VALUES ($1, $2, 1, 1, 0, NOW(), NOW() + INTERVAL '120 seconds')
+         ON CONFLICT ("key") DO UPDATE SET "id" = $1, "lastRefillAt" = NOW(), "expiresAt" = NOW() + INTERVAL '120 seconds'
          WHERE "RateLimitBucket"."expiresAt" <= NOW()
          RETURNING "id"`,
-        [generateId("elock"), lockKey]
+        [lockToken, lockKey]
       )) as any[];
-      acquiredDistributedLock = lockRows.length > 0;
+      acquiredDistributedLock = lockRows[0]?.id === lockToken;
 
       if (!acquiredDistributedLock) {
         // Another Worker isolate is currently evaluating this interview; wait briefly for its report
-        for (let attempt = 0; attempt < 12; attempt++) {
+        for (let attempt = 0; attempt < 15; attempt++) {
           await new Promise((resolve) => setTimeout(resolve, 400));
           const repRows = (await sql(
             `SELECT "id" FROM "InterviewReport" WHERE "interviewId" = $1 LIMIT 1`,
@@ -1990,7 +1991,8 @@ async function runEdgeEvaluationJob(
     return await executeEdgeEvaluationJob(interviewId, session, env, sql, forceRegenerate);
   } finally {
     if (acquiredDistributedLock) {
-      await sql(`DELETE FROM "RateLimitBucket" WHERE "key" = $1`, [lockKey]).catch(() => {});
+      // Owner-scoped release: an isolate whose 120s lease expired will never delete a newer isolate's lock
+      await sql(`DELETE FROM "RateLimitBucket" WHERE "key" = $1 AND "id" = $2`, [lockKey, lockToken]).catch(() => {});
     }
   }
 }

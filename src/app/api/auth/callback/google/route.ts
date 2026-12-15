@@ -77,6 +77,9 @@ export async function GET(req: NextRequest) {
       console.error("[Google OAuth Callback] Profile fetch failed:", profile);
       return NextResponse.redirect(new URL("/login?error=profile_fetch_failed", origin));
     }
+    if (profile.email_verified !== true) {
+      return NextResponse.redirect(new URL("/login?error=email_not_verified", origin));
+    }
 
     const email = normalizeEmail(profile.email);
     const googleId = String(profile.sub);
