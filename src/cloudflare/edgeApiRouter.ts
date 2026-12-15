@@ -49,6 +49,8 @@ import {
   handleReferralsStudentGet,
   handleCreateOrderEdgePost,
   handleVerifyPaymentEdgePost,
+  handleBillingEntitlementsGet,
+  handleRazorpayWebhookGuardPost,
 } from "./edgeWorkspace.ts";
 import {
   handleInterviewLiveShellGet,
@@ -61,6 +63,15 @@ import {
   handleInterviewIntegrityEventPost,
   handleInterviewSwitchInterviewerPost,
 } from "./edgeInterviews.ts";
+import {
+  handleCartesiaTtsPost,
+  handleCartesiaSttToken,
+  handleCartesiaAgentSessionPost,
+  handleCartesiaAgentWebhookPost,
+  handleCartesiaCallRedactPost,
+  handleCartesiaHealthGet,
+  handleCodeExecutePost,
+} from "./edgeVoice.ts";
 
 export type { EdgeEnv, EdgeExecutionContext };
 
@@ -641,6 +652,10 @@ export async function handleEdgeApi(
     if (pathname === "/api/system/capabilities") return handleCapabilities(env);
     if (pathname === "/api/system/providers") return handleProviders();
     if (pathname === "/api/health") return handleHealth(env);
+    if (pathname === "/api/cartesia/health" || pathname === "/api/health/cartesia") {
+      return handleCartesiaHealthGet(env, pathname);
+    }
+    if (pathname === "/api/cartesia/stt-token") return handleCartesiaSttToken(request, env, ctx);
     if (pathname === "/api/system/public-metrics") return handlePublicMetrics(env);
     if (pathname === "/api/founding-access") return handleFoundingAccessGet(request, env, ctx);
 
@@ -652,6 +667,7 @@ export async function handleEdgeApi(
 
     // Workspace & Dashboard APIs
     if (pathname === "/api/profile") return handleProfileGet(request, env, ctx);
+    if (pathname === "/api/billing/entitlements") return handleBillingEntitlementsGet(request, env, ctx);
     if (pathname === "/api/payments/history") return handlePaymentsHistoryGet(request, env, ctx);
     if (pathname === "/api/referrals/student") return handleReferralsStudentGet(request, env, ctx);
     if (pathname === "/api/interviews/list") return handleInterviewsListGet(request, env, ctx);
@@ -712,6 +728,11 @@ export async function handleEdgeApi(
     if (pathname === "/api/verify-payment" || pathname === "/api/razorpay/verify-payment") {
       return handleVerifyPaymentEdgePost(request, env);
     }
+    if (pathname === "/api/webhooks/razorpay") {
+      const rejected = await handleRazorpayWebhookGuardPost(request, env);
+      if (rejected) return rejected;
+      return null;
+    }
 
     const saveMatch = pathname.match(/^\/api\/jobs\/([^/]+)\/save$/);
     if (saveMatch) return handleJobSavePost(saveMatch[1], request, env, ctx);
@@ -721,10 +742,18 @@ export async function handleEdgeApi(
       return handleJobViewOrClickPost(viewMatch[1], viewMatch[2] as "view" | "click", request, env, ctx);
     }
 
+    if (pathname === "/api/cartesia/tts") return handleCartesiaTtsPost(request, env, ctx);
+    if (pathname === "/api/cartesia/stt-token") return handleCartesiaSttToken(request, env, ctx);
+    if (pathname === "/api/cartesia/agent-session") return handleCartesiaAgentSessionPost(request, env, ctx);
+    if (pathname === "/api/cartesia/agent-webhook") return handleCartesiaAgentWebhookPost(request, env, ctx);
+    const redactCallMatch = pathname.match(/^\/api\/cartesia\/calls\/([^/]+)\/redact$/);
+    if (redactCallMatch) {
+      return handleCartesiaCallRedactPost(decodeURIComponent(redactCallMatch[1]), request, env, ctx);
+    }
+    if (pathname === "/api/code/execute") return handleCodeExecutePost(request, env, ctx);
+
     if (
-      (pathname === "/api/cartesia/tts" ||
-        pathname === "/api/cartesia/stt-token" ||
-        pathname === "/api/payments/create-order" ||
+      (pathname === "/api/payments/create-order" ||
         pathname.startsWith("/api/admin/")) &&
       !getCookie(request, SESSION_COOKIE)
     ) {

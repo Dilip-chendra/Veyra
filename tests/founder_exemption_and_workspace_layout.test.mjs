@@ -78,16 +78,17 @@ assert.ok(
   "trialEligibilityService evaluateTrialEligibility must grant founder unlimited demo allowance"
 );
 assert.ok(
-  trialEligibilityCode.includes("Never mark device or user trial consumed for the founder demonstration account"),
+  trialEligibilityCode.includes("Never mark device or user trial consumed for founder"),
   "trialEligibilityService recordTrialConsumption must bypass founder account"
 );
 console.log("  ✓ trialEligibilityService founder exemption verified");
 
-// Verify API turn route never consumes founder trial on Turn 1
+// Verify API turn route never consumes founder/leadership trial on Turn 1
 const turnRouteCode = fs.readFileSync("src/app/api/interviews/[id]/turn/route.ts", "utf8");
 assert.ok(
-  turnRouteCode.includes("isFounderSession") &&
-  turnRouteCode.includes("existingTurns.length === 0 && !isFounderSession"),
+  (turnRouteCode.includes("isLeadershipSession") || turnRouteCode.includes("isFounderSession")) &&
+  (turnRouteCode.includes("existingTurns.length === 0 && !isLeadershipSession") ||
+    turnRouteCode.includes("existingTurns.length === 0 && !isFounderSession")),
   "Turn route Turn 1 finalization must strictly bypass founder demo sessions"
 );
 console.log("  ✓ Turn route Turn 1 founder credit exemption verified");

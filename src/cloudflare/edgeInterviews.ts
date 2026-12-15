@@ -24,6 +24,8 @@ const EVALUATION_VERSION = "v4.0-ai-evidence-grounded";
 const interviewRateBuckets = new Map<string, { count: number; resetAt: number }>();
 // Lightweight isolate heartbeat tracker to avoid hitting DB on routine 60s heartbeats
 const activeHeartbeats = new Map<string, { sessionId: string; lastSeen: number }>();
+// In-flight evaluation coalescer prevents duplicate LLM charges & DB contention under concurrent requests
+const inFlightEvaluateJobs = new Map<string, Promise<any>>();
 
 function checkIsolateRateLimit(key: string, maxRequests: number, windowSec: number): boolean {
   const now = Date.now();
@@ -72,71 +74,82 @@ async function callEdgeLlmJson(
 
   const groqKey = getEnvVar(env, "GROQ_API_KEY");
   if (groqKey) {
-    try {
-      const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${groqKey}`,
-        },
-        body: JSON.stringify({
-          model: "llama-3.3-70b-versatile",
-          messages: [
-            { role: "system", content: systemPrompt },
-            { role: "user", content: userPrompt },
-          ],
-          temperature,
-          max_tokens: maxTokens,
-          response_format: { type: "json_object" },
-        }),
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-      if (res.ok) {
-        const data: any = await res.json();
-        const content = data?.choices?.[0]?.message?.content;
-        if (typeof content === "string" && content.trim()) {
-          return { content, provider: "Groq", model: "llama-3.3-70b-versatile" };
+    for (const groqModel of ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]) {
+      try {
+        const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${groqKey}`,
+          },
+          body: JSON.stringify({
+            model: groqModel,
+            messages: [
+              { role: "system", content: systemPrompt },
+              { role: "user", content: userPrompt },
+            ],
+            temperature,
+            max_tokens: maxTokens,
+            response_format: { type: "json_object" },
+          }),
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        if (res.ok) {
+          const data: any = await res.json();
+          const content = data?.choices?.[0]?.message?.content;
+          if (typeof content === "string" && content.trim()) {
+            return { content, provider: "Groq", model: groqModel };
+          }
         }
-      }
-    } catch {}
+      } catch {}
+    }
   }
 
   const openRouterKey = getEnvVar(env, "OPENROUTER_API_KEY");
   if (openRouterKey) {
-    try {
-      const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${openRouterKey}`,
-        },
-        body: JSON.stringify({
-          model: "openai/gpt-4o-mini",
+    for (const includeResponseFormat of [true, false]) {
+      try {
+        const payload: Record<string, unknown> = {
+          model: "openrouter/free",
           messages: [
             { role: "system", content: systemPrompt },
             { role: "user", content: userPrompt },
           ],
           temperature,
           max_tokens: maxTokens,
-          response_format: { type: "json_object" },
-        }),
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-      if (res.ok) {
-        const data: any = await res.json();
-        const content = data?.choices?.[0]?.message?.content;
-        if (typeof content === "string" && content.trim()) {
-          return { content, provider: "OpenRouter", model: "openai/gpt-4o-mini" };
+        };
+        if (includeResponseFormat) {
+          payload.response_format = { type: "json_object" };
         }
-      }
-    } catch {}
+        const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${openRouterKey}`,
+          },
+          body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        if (res.ok) {
+          const data: any = await res.json();
+          const content = data?.choices?.[0]?.message?.content;
+          if (typeof content === "string" && content.trim()) {
+            return { content, provider: "OpenRouter", model: "openrouter/free" };
+          }
+        } else if (includeResponseFormat && res.status === 400) {
+          continue;
+        } else {
+          break;
+        }
+      } catch {}
+    }
   }
 
   const geminiKey = getEnvVar(env, "GEMINI_API_KEY");
   if (geminiKey) {
     try {
       const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(geminiKey)}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -156,7 +169,7 @@ async function callEdgeLlmJson(
         const data: any = await res.json();
         const content = data?.candidates?.[0]?.content?.parts?.[0]?.text;
         if (typeof content === "string" && content.trim()) {
-          return { content, provider: "Google Gemini", model: "gemini-2.5-flash" };
+          return { content, provider: "Google Gemini", model: "gemini-3.5-flash-lite" };
         }
       }
     } catch {}
@@ -1278,6 +1291,32 @@ Respond naturally as ${interviewerName}. If the candidate gave specifics, probe 
     tx.push(sql(`UPDATE "Interview" SET "status" = 'WAITING_FOR_INPUT' WHERE "id" = $1`, [interviewId]));
   }
 
+  // Turn 1 entitlement finalization for non-leadership accounts (conditional WHERE status = 'RESERVED' prevents duplicate consumption)
+  if (turnRows.length === 0) {
+    const founderEmail = (
+      (env as Record<string, string | undefined>).FOUNDER_ADMIN_EMAIL ||
+      (typeof process !== "undefined" ? process.env.FOUNDER_ADMIN_EMAIL : undefined) ||
+      "dilip.madagari@gmail.com"
+    )
+      .trim()
+      .toLowerCase();
+    const sessionEmailNorm = (session.email || "").trim().toLowerCase();
+    const isLeadershipSession =
+      sessionEmailNorm === founderEmail ||
+      sessionEmailNorm === "sudhavalli.ommurali@gmail.com" ||
+      session.role === "COFOUNDER";
+    if (!isLeadershipSession) {
+      tx.push(
+        sql(
+          `UPDATE "InterviewEntitlement"
+           SET "status" = 'CONSUMED', "consumedAt" = COALESCE("consumedAt", NOW())
+           WHERE "interviewSessionId" = $1 AND "status" = 'RESERVED'`,
+          [interviewId]
+        )
+      );
+    }
+  }
+
   await sql.transaction(tx);
 
   return jsonResponse(
@@ -1753,6 +1792,11 @@ function buildEdgeReportPayload(params: {
         clarity: "Evaluated directly from recorded session responses.",
         pacing: `${questionsFormatted.length} questions covered.`,
         integrityFlags: integrityFlagsCount,
+        ...(integrityFlagsCount > 0
+          ? {
+              integrityObservation: `External clipboard pasting detected on ${integrityFlagsCount} response(s). Candidate responses were audited for authentic conversational reasoning.`,
+            }
+          : {}),
       },
       problemSolving: { approach: "Grounded in recorded problem-solving walkthroughs." },
       projectDepth: { summary: "Assessed via technical ownership explanations." },
@@ -1869,6 +1913,44 @@ export async function handleInterviewEvaluatePost(
   const url = new URL(req.url);
   const forceRegenerate = url.searchParams.get("force") === "true";
 
+  // Pre-auth & ownership + cached report check before coalescing
+  const [preIvRows, preReportRows] = await sql.transaction([
+    sql(`SELECT "id", "userId", "orgId" FROM "Interview" WHERE "id" = $1 LIMIT 1`, [interviewId]),
+    sql(`SELECT "id" FROM "InterviewReport" WHERE "interviewId" = $1 LIMIT 1`, [interviewId]),
+  ]);
+  const preIv = preIvRows[0] as Record<string, any> | undefined;
+  if (!preIv) return jsonResponse({ error: "Interview not found" }, 404, PRIVATE_NO_STORE_HEADERS);
+  if (!canAccessInterviewRow(session, preIv as any)) {
+    return jsonResponse({ error: "Forbidden" }, 403, PRIVATE_NO_STORE_HEADERS);
+  }
+  const existingRepId = (preReportRows[0] as any)?.id as string | undefined;
+  if (existingRepId && !forceRegenerate) {
+    return jsonResponse(
+      { success: true, evaluationStatus: "READY", reportId: existingRepId, cached: true },
+      200,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  let evalPromise = inFlightEvaluateJobs.get(interviewId);
+  if (!evalPromise) {
+    evalPromise = runEdgeEvaluationJob(interviewId, session, env, sql, forceRegenerate).finally(() => {
+      inFlightEvaluateJobs.delete(interviewId);
+    });
+    inFlightEvaluateJobs.set(interviewId, evalPromise);
+  }
+  const payload = await evalPromise;
+  return jsonResponse(payload, 200, PRIVATE_NO_STORE_HEADERS);
+}
+
+async function runEdgeEvaluationJob(
+  interviewId: string,
+  session: { userId: string; role: string; orgId?: string | null },
+  env: EdgeEnv,
+  sql: any,
+  forceRegenerate: boolean
+): Promise<Record<string, any>> {
+
   const [ivRows, existingReportRows, qRows, ansRows, turnRows, codeEventRows, flagRows, planRows] =
     await sql.transaction([
       sql(
@@ -1907,25 +1989,19 @@ export async function handleInterviewEvaluatePost(
       ),
     ]);
 
-  const interview = ivRows[0] as Record<string, any> | undefined;
-  if (!interview) return jsonResponse({ error: "Interview not found" }, 404, PRIVATE_NO_STORE_HEADERS);
-  if (!canAccessInterviewRow(session, interview as any)) {
-    return jsonResponse({ error: "Forbidden" }, 403, PRIVATE_NO_STORE_HEADERS);
+  const interview = ivRows[0] as Record<string, any>;
+  if (!interview) {
+    throw new Error("Interview not found");
   }
-
   const existingReportId = (existingReportRows[0] as any)?.id as string | undefined;
   if (existingReportId && !forceRegenerate) {
-    return jsonResponse(
-      {
-        success: true,
-        evaluationStatus: "READY",
-        reportId: existingReportId,
-        trainingPlanId: (planRows[0] as any)?.id || null,
-        cached: true,
-      },
-      200,
-      PRIVATE_NO_STORE_HEADERS
-    );
+    return {
+      success: true,
+      evaluationStatus: "READY",
+      reportId: existingReportId,
+      trainingPlanId: (planRows[0] as any)?.id || null,
+      cached: true,
+    };
   }
 
   // Reconstruct formatted questions + answers + conversation turn fallback
@@ -2063,21 +2139,22 @@ export async function handleInterviewEvaluatePost(
 STRICT RULES:
 - Cite ONLY exact verbatim substrings that appear word-for-word inside the candidate's transcript or submitted code.
 - If a competency was not probed or has no evidence, set status="NOT_ASSESSED", rating=null, evidence=[].
-- Return STRICT JSON ONLY:
+- Otherwise rating must be an integer 1 to 5.
+- Return STRICT JSON ONLY (no markdown fences) matching this valid JSON structure:
 {
   "executiveSummary": "2-3 sentence evidence-grounded overview",
-  "strengths": ["..."],
-  "knowledgeGaps": ["..."],
-  "recommendations": [{ "title": "...", "priority": "HIGH" | "MEDIUM", "description": "..." }],
+  "strengths": ["Concrete verified strength"],
+  "knowledgeGaps": ["Concrete technical gap or unprobed area"],
+  "recommendations": [{ "title": "Focused recommendation", "priority": "HIGH", "description": "Actionable next step" }],
   "competencies": [
     {
-      "id": "...",
-      "name": "...",
-      "status": "ASSESSED" | "NOT_ASSESSED",
-      "rating": 1..5 or null,
+      "id": "competency_id",
+      "name": "Competency Name",
+      "status": "ASSESSED",
+      "rating": 4,
       "supportingQuestions": ["question text"],
-      "evidence": [{ "questionId": "...", "responseId": "...", "quote": "exact verbatim quote" }],
-      "reasoning": "..."
+      "evidence": [{ "questionId": "q_id", "responseId": "r_id", "quote": "exact verbatim quote" }],
+      "reasoning": "Concise technical rationale"
     }
   ]
 }`;
@@ -2092,7 +2169,8 @@ Transcript Evidence:\n${questionsFormatted
       )
       .join("\n---\n")
       .slice(0, 9000)}
-${codeArtifacts.length > 0 ? `\nCode Submissions:\n${codeArtifacts.map((c) => c.code.slice(0, 1500)).join("\n")}` : ""}`;
+${codeArtifacts.length > 0 ? `\nCode Submissions:\n${codeArtifacts.map((c) => c.code.slice(0, 1500)).join("\n")}` : ""}
+${hasWhiteboardTask ? `\nSystem Design Whiteboard Components (${bp.whiteboardState.nodes.length} nodes, ${bp.whiteboardState.edges?.length || 0} connections): ${JSON.stringify(bp.whiteboardState).slice(0, 1500)}` : ""}`;
 
     const llmRes = await callEdgeLlmJson(env, evalSys, evalUser, {
       temperature: 0.15,
@@ -2101,7 +2179,17 @@ ${codeArtifacts.length > 0 ? `\nCode Submissions:\n${codeArtifacts.map((c) => c.
     });
     if (llmRes?.content) {
       try {
-        aiJson = JSON.parse(llmRes.content);
+        const cleaned = llmRes.content
+          .trim()
+          .replace(/^```(?:json)?\s*/i, "")
+          .replace(/\s*```$/i, "");
+        const firstBrace = cleaned.indexOf("{");
+        const lastBrace = cleaned.lastIndexOf("}");
+        const jsonSlice =
+          firstBrace !== -1 && lastBrace > firstBrace
+            ? cleaned.slice(firstBrace, lastBrace + 1)
+            : cleaned;
+        aiJson = JSON.parse(jsonSlice);
         aiMeta = { provider: llmRes.provider, model: llmRes.model };
       } catch {}
     }
@@ -2198,7 +2286,8 @@ ${codeArtifacts.length > 0 ? `\nCode Submissions:\n${codeArtifacts.map((c) => c.
     tx.push(
       sql(
         `INSERT INTO "TrainingPlan" ("id", "userId", "interviewId", "title", "summary", "targetGaps", "status")
-         VALUES ($1, $2, $3, $4, $5, $6, 'ACTIVE')`,
+         SELECT $1::text, $2::text, $3::text, $4::text, $5::text, $6::text, 'ACTIVE'
+         WHERE NOT EXISTS (SELECT 1 FROM "TrainingPlan" WHERE "interviewId" = $3::text)`,
         [
           trainingPlanId,
           interview.userId || session.userId,
@@ -2213,7 +2302,8 @@ ${codeArtifacts.length > 0 ? `\nCode Submissions:\n${codeArtifacts.map((c) => c.
       tx.push(
         sql(
           `INSERT INTO "TrainingExercise" ("id", "trainingPlanId", "title", "exerciseType", "content")
-           VALUES ($1, $2, $3, $4, $5)`,
+           SELECT $1::text, $2::text, $3::text, $4::text, $5::text
+           WHERE EXISTS (SELECT 1 FROM "TrainingPlan" WHERE "id" = $2::text)`,
           [generateId("ex"), trainingPlanId, ex.title, ex.exerciseType || "CONCEPT_LESSON", ex.content]
         )
       );
@@ -2230,15 +2320,11 @@ ${codeArtifacts.length > 0 ? `\nCode Submissions:\n${codeArtifacts.map((c) => c.
 
   await sql.transaction(tx);
 
-  return jsonResponse(
-    {
-      success: true,
-      evaluationStatus: "READY",
-      reportId,
-      trainingPlanId,
-      report: reportData,
-    },
-    200,
-    PRIVATE_NO_STORE_HEADERS
-  );
+  return {
+    success: true,
+    evaluationStatus: "READY",
+    reportId,
+    trainingPlanId,
+    report: reportData,
+  };
 }

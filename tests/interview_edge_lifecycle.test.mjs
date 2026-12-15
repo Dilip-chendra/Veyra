@@ -42,6 +42,11 @@ test("Edge Router Enforces Auth on Live Interview Shell & All Interview Mutation
     ["POST", "/api/interviews/iv_demo_123/evaluate"],
     ["POST", "/api/interviews/iv_demo_123/integrity-event"],
     ["POST", "/api/interviews/iv_demo_123/switch-interviewer"],
+    ["POST", "/api/cartesia/tts"],
+    ["POST", "/api/cartesia/stt-token"],
+    ["GET", "/api/cartesia/stt-token"],
+    ["POST", "/api/cartesia/agent-session"],
+    ["POST", "/api/cartesia/calls/call_demo/redact"],
   ];
 
   for (const [method, endpoint] of protectedEndpoints) {
@@ -49,13 +54,47 @@ test("Edge Router Enforces Auth on Live Interview Shell & All Interview Mutation
       new Request(`https://veyra-staging.soultech351.workers.dev${endpoint}`, {
         method,
         headers: method === "POST" ? { "Content-Type": "application/json" } : {},
-        body: method === "POST" ? "{}" : undefined,
+        body: method === "POST" ? JSON.stringify({ text: "Long unauthorized TTS string exceeding 150 chars ".repeat(4) }) : undefined,
       }),
       fakeEnv,
       noopCtx
     );
     assert.equal(res?.status, 401, `${method} ${endpoint} must return 401 when unauthenticated`);
   }
+
+  // Cartesia health & code execute handled on Edge without OpenNext fallback
+  const cartesiaHealthRes = await handleEdgeApi(
+    new Request("https://veyra-staging.soultech351.workers.dev/api/health/cartesia"),
+    { ...fakeEnv, CARTESIA_API_KEY: "test_cartesia_key" },
+    noopCtx
+  );
+  assert.equal(cartesiaHealthRes?.status, 200);
+  const chJson = await cartesiaHealthRes.json();
+  assert.equal(chJson.status, "configured");
+  assert.equal(chJson.ttsModel, "sonic-3.6");
+  assert.equal(chJson.sttModel, "ink-2");
+
+  const webhookUnauthRes = await handleEdgeApi(
+    new Request("https://veyra-staging.soultech351.workers.dev/api/cartesia/agent-webhook", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-webhook-secret": "wrong_secret" },
+      body: JSON.stringify({ type: "call_started" }),
+    }),
+    { ...fakeEnv, CARTESIA_WEBHOOK_SECRET: "expected_secret" },
+    noopCtx
+  );
+  assert.equal(webhookUnauthRes?.status, 401);
+
+  const codeInvalidLangRes = await handleEdgeApi(
+    new Request("https://veyra-staging.soultech351.workers.dev/api/code/execute", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "cf-connecting-ip": "198.51.100.99" },
+      body: JSON.stringify({ language: "ruby_disallowed", code: "puts 1" }),
+    }),
+    fakeEnv,
+    noopCtx
+  );
+  assert.equal(codeInvalidLangRes?.status, 400);
 });
 
 test("Responsive Redesign & Decoupled Evaluation Contracts Across UI Components", () => {

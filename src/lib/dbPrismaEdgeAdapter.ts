@@ -27,17 +27,20 @@ export function createPrismaSqlAdapter(): any {
 
   sqlFn.transaction = async (items: any[]) => {
     const results: any[] = [];
-    await db.$transaction(async (tx) => {
-      for (const item of items) {
-        const returnsRows = /^\s*SELECT\b|\bRETURNING\b/i.test(item.__q);
-        if (returnsRows) {
-          results.push(await tx.$queryRawUnsafe(item.__q, ...(item.__params || [])));
-        } else {
-          await tx.$executeRawUnsafe(item.__q, ...(item.__params || []));
-          results.push([]);
+    await db.$transaction(
+      async (tx) => {
+        for (const item of items) {
+          const returnsRows = /^\s*SELECT\b|\bRETURNING\b/i.test(item.__q);
+          if (returnsRows) {
+            results.push(await tx.$queryRawUnsafe(item.__q, ...(item.__params || [])));
+          } else {
+            await tx.$executeRawUnsafe(item.__q, ...(item.__params || []));
+            results.push([]);
+          }
         }
-      }
-    });
+      },
+      { maxWait: 10000, timeout: 15000 }
+    );
     return results;
   };
 

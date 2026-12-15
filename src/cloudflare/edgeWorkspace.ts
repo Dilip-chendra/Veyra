@@ -6,6 +6,7 @@ import {
   type EdgeExecutionContext,
   PRIVATE_NO_STORE_HEADERS,
   getSql,
+  getCookie,
   getEnvVar,
   hmacSha256Hex,
   constantTimeEqualHex,
@@ -618,4 +619,585 @@ export async function handleVerifyPaymentEdgePost(req: Request, env: EdgeEnv): P
     200,
     PRIVATE_NO_STORE_HEADERS
   );
+}
+
+const EDGE_ONE_TIME_PRODUCTS = {
+  single: {
+    id: "single",
+    name: "Single Interview",
+    priceInr: 100,
+    pricePaise: 10000,
+    credits: 1,
+    effectivePricePerInterviewInr: 100,
+    savingsInr: 0,
+    description: "1 full-length adaptive AI interview session with instant diagnostic scorecard.",
+  },
+  pack: {
+    id: "pack",
+    name: "Interview Pack",
+    priceInr: 300,
+    pricePaise: 30000,
+    credits: 4,
+    effectivePricePerInterviewInr: 75,
+    savingsInr: 100,
+    badge: "Save \u20B9100",
+    description: "4 full-length adaptive AI interview sessions (\u20B975/interview). No expiration.",
+  },
+} as const;
+
+export async function handleBillingEntitlementsGet(
+  req: Request,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext
+): Promise<Response> {
+  const session = await verifyEdgeSession(req, env, ctx);
+  if (!session) {
+    return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  const sql = getSql(env);
+  if (!sql) {
+    return jsonResponse({ error: "Database service unavailable" }, 503, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  const secret = (
+    getEnvVar(env, "AUTH_SECRET") ||
+    getEnvVar(env, "JWT_SECRET") ||
+    "fallback_veyra_device_security_key_32_characters_minimum"
+  ).trim();
+
+  const rawHeaderToken =
+    getCookie(req, "veyra_device_id") ||
+    getCookie(req, "veyra_inst_id") ||
+    req.headers.get("x-veyra-device-id") ||
+    req.headers.get("x-veyra-installation-id") ||
+    "";
+
+  let installationId = "";
+  let signedDeviceToken = "";
+  const trimmed = rawHeaderToken.trim();
+  const dotIdx = trimmed.indexOf(".");
+  if (dotIdx > 0) {
+    const rawId = trimmed.slice(0, dotIdx);
+    const sig = trimmed.slice(dotIdx + 1);
+    if (rawId.startsWith("inst_") && rawId.length >= 16) {
+      const expectedSig = (await hmacSha256Hex(secret, rawId)).slice(0, 32);
+      if (sig.length === expectedSig.length && constantTimeEqualHex(sig, expectedSig)) {
+        installationId = rawId;
+        signedDeviceToken = trimmed;
+      }
+    }
+  } else if (trimmed.startsWith("inst_") && trimmed.length >= 16 && !trimmed.includes(".")) {
+    installationId = trimmed;
+    const sig = (await hmacSha256Hex(secret, installationId)).slice(0, 32);
+    signedDeviceToken = `${installationId}.${sig}`;
+  }
+
+  if (!installationId) {
+    const rnd = new Uint8Array(18);
+    crypto.getRandomValues(rnd);
+    const hex = Array.from(rnd, (b) => b.toString(16).padStart(2, "0")).join("");
+    installationId = `inst_${hex}`;
+    const sig = (await hmacSha256Hex(secret, installationId)).slice(0, 32);
+    signedDeviceToken = `${installationId}.${sig}`;
+  }
+
+  const [userRows, subRows, grantRows, entRows, interviewRows, devRows] = await Promise.all([
+    sql(`SELECT "id", "email", "trustState", "role" FROM "User" WHERE "id" = $1 LIMIT 1`, [session.userId]).catch(() => []),
+    sql(
+      `SELECT "plan", "interval", "status", "interviewsIncluded", "interviewsUsed", "currentPeriodEnd", "cancelAtPeriodEnd"
+       FROM "Subscription"
+       WHERE "userId" = $1 AND "status" = 'ACTIVE' AND "currentPeriodEnd" > NOW()
+       ORDER BY "createdAt" DESC
+       LIMIT 1`,
+      [session.userId]
+    ).catch(() => []),
+    sql(
+      `SELECT "id", "status", "expiresAt", "monthlyFairUseCap", "totalInterviewsUsed"
+       FROM "FoundingAccessGrant"
+       WHERE "userId" = $1 AND "status" = 'ACTIVE' AND "expiresAt" > NOW()
+       LIMIT 1`,
+      [session.userId]
+    ).catch(() => []),
+    sql(
+      `SELECT "source", "status", COUNT(*)::int AS cnt
+       FROM "InterviewEntitlement"
+       WHERE "userId" = $1
+       GROUP BY "source", "status"`,
+      [session.userId]
+    ).catch(() => []),
+    sql(
+      `SELECT "id", "status", "createdAt"
+       FROM "Interview"
+       WHERE "userId" = $1
+       ORDER BY "createdAt" DESC
+       LIMIT 40`,
+      [session.userId]
+    ).catch(() => []),
+    sql(
+      `SELECT "hasConsumedTrial" FROM "DeviceInstance" WHERE "installationId" = $1 LIMIT 1`,
+      [installationId]
+    ).catch(() => []),
+  ]);
+
+  const user = (userRows[0] || {}) as Record<string, any>;
+  const founderEmail = (getEnvVar(env, "FOUNDER_ADMIN_EMAIL") || "dilip.madagari@gmail.com").trim().toLowerCase();
+  const userEmailNorm = String(user.email || session.email || "").trim().toLowerCase();
+  const userRole = user.role || session.role;
+  const isLeadershipDemo =
+    userEmailNorm === founderEmail ||
+    userEmailNorm === "sudhavalli.ommurali@gmail.com" ||
+    userRole === "COFOUNDER";
+
+  const dayAgoMs = Date.now() - 24 * 60 * 60 * 1000;
+  const activeStatuses = new Set(["IN_PROGRESS", "SCHEDULED", "READY", "WAITING_FOR_INPUT", "PROCESSING_INPUT"]);
+  const activeInterview = (interviewRows as Record<string, any>[]).find(
+    (iv) => activeStatuses.has(iv.status) && new Date(iv.createdAt).getTime() >= dayAgoMs
+  );
+
+  let accessStatus: Record<string, any>;
+
+  if (isLeadershipDemo) {
+    accessStatus = {
+      statusCode: "FOUNDER_UNLIMITED",
+      canStartInterview: true,
+      accessType: "FOUNDER_UNLIMITED",
+      freeRemaining: 9999,
+      referralRemaining: 0,
+      paidRemaining: 9999,
+      subscriptionRemaining: 9999,
+      totalRemaining: 9999,
+      freeConsumed: 0,
+      paidConsumed: 0,
+      subscriptionConsumed: 0,
+      headline: "Founder & Leadership Unrestricted Access",
+      subtext: "Unlimited adaptive AI interviews and full executive diagnostics active.",
+      ctaLabel: "Start Interview",
+      ctaAction: "START_FREE",
+      isDeviceLimit: false,
+      deviceTrialAlreadyUsed: false,
+      activeSubscription: null,
+      activeInterviewId: activeInterview?.id || null,
+      pricePaise: 10000,
+      priceInr: 100,
+      currency: "INR",
+    };
+  } else {
+    let freeTrialRemaining = 0;
+    let freeTrialReserved = 0;
+    let freeTrialConsumed = 0;
+    let referralRemaining = 0;
+    let referralConsumed = 0;
+    let promoRemaining = 0;
+    let promoConsumed = 0;
+    let paidRemaining = 0;
+    let paidConsumed = 0;
+    let demoRemaining = 0;
+    let demoConsumed = 0;
+
+    for (const row of entRows as Record<string, any>[]) {
+      const cnt = Number(row.cnt || 0);
+      if (row.source === "FREE") {
+        if (row.status === "AVAILABLE") freeTrialRemaining += cnt;
+        else if (row.status === "CONSUMED") freeTrialConsumed += cnt;
+        else if (row.status === "RESERVED") freeTrialReserved += cnt;
+      } else if (row.source === "REFERRAL") {
+        if (row.status === "AVAILABLE") referralRemaining += cnt;
+        else if (row.status === "CONSUMED") referralConsumed += cnt;
+      } else if (row.source === "PROMO") {
+        if (row.status === "AVAILABLE") promoRemaining += cnt;
+        else if (row.status === "CONSUMED") promoConsumed += cnt;
+      } else if (row.source === "PURCHASE") {
+        if (row.status === "AVAILABLE") paidRemaining += cnt;
+        else if (row.status === "CONSUMED") paidConsumed += cnt;
+      } else if (row.source === "LIFETIME_DEMO_GRANT" || row.source === "DEMO_GRANT") {
+        if (row.status === "AVAILABLE") demoRemaining += cnt;
+        else if (row.status === "CONSUMED") demoConsumed += cnt;
+      }
+    }
+
+    const completedCount = (interviewRows as Record<string, any>[]).filter((iv) => iv.status === "COMPLETED").length;
+    const hasAccountUsedFreeTrial = freeTrialConsumed > 0 || completedCount > 0 || freeTrialReserved > 0;
+    if (hasAccountUsedFreeTrial) {
+      freeTrialRemaining = 0;
+    }
+
+    const activeSub = (subRows as Record<string, any>[])[0] || null;
+    const subIncluded = activeSub ? Number(activeSub.interviewsIncluded || 0) : 0;
+    const subUsed = activeSub ? Number(activeSub.interviewsUsed || 0) : 0;
+    const subscriptionRemaining = activeSub ? Math.max(0, subIncluded - subUsed) : 0;
+    const subscriptionConsumed = subUsed;
+    const activeSubscriptionData = activeSub
+      ? {
+          plan: activeSub.plan,
+          interval: activeSub.interval,
+          status: activeSub.status,
+          interviewsIncluded: subIncluded,
+          interviewsUsed: subUsed,
+          interviewsRemaining: subscriptionRemaining,
+          currentPeriodEnd: new Date(activeSub.currentPeriodEnd).toISOString(),
+          cancelAtPeriodEnd: Boolean(activeSub.cancelAtPeriodEnd),
+        }
+      : null;
+
+    const freeRemaining = freeTrialRemaining + referralRemaining + promoRemaining;
+    const freeConsumed = freeTrialConsumed + referralConsumed + promoConsumed;
+    const totalRemaining = freeRemaining + paidRemaining + subscriptionRemaining + demoRemaining;
+    const devConsumed = Boolean((devRows[0] as any)?.hasConsumedTrial);
+    const deviceTrialAlreadyUsed =
+      devConsumed && (hasAccountUsedFreeTrial || (freeTrialRemaining === 0 && referralRemaining === 0 && paidRemaining === 0 && demoRemaining === 0));
+
+    const grant = (grantRows as Record<string, any>[])[0] || null;
+    const thirtyDaysAgoMs = Date.now() - 30 * 24 * 60 * 60 * 1000;
+    const used30d = (interviewRows as Record<string, any>[]).filter(
+      (iv) => new Date(iv.createdAt).getTime() >= thirtyDaysAgoMs
+    ).length;
+
+    if (subscriptionRemaining > 0 && activeSubscriptionData) {
+      accessStatus = {
+        statusCode: "ACTIVE_SUBSCRIPTION",
+        canStartInterview: true,
+        accessType: "SUBSCRIPTION",
+        freeRemaining,
+        paidRemaining,
+        subscriptionRemaining,
+        totalRemaining,
+        freeConsumed,
+        paidConsumed,
+        subscriptionConsumed,
+        headline: "Active Subscription Allowance Available",
+        subtext: `You have ${subscriptionRemaining} of ${subIncluded} interviews remaining under your ${activeSub.plan} plan.`,
+        ctaLabel: `Start Interview (${subscriptionRemaining} Left)`,
+        ctaAction: "START_SUBSCRIPTION",
+        isDeviceLimit: false,
+        deviceTrialAlreadyUsed: false,
+        activeSubscription: activeSubscriptionData,
+        activeInterviewId: activeInterview?.id || null,
+        pricePaise: 10000,
+        priceInr: 100,
+        currency: "INR",
+      };
+    } else if (grant) {
+      const cap = Number(grant.monthlyFairUseCap || 20);
+      const rem30d = Math.max(0, cap - used30d);
+      if (rem30d > 0) {
+        accessStatus = {
+          statusCode: "ACTIVE_SUBSCRIPTION",
+          canStartInterview: true,
+          accessType: "SUBSCRIPTION",
+          freeRemaining,
+          paidRemaining,
+          subscriptionRemaining: rem30d,
+          totalRemaining: rem30d + paidRemaining,
+          freeConsumed,
+          paidConsumed,
+          subscriptionConsumed: used30d,
+          headline: "VEYRAI FOUNDING ACCESS — 8 MONTHS FREE",
+          subtext: `${rem30d} of ${cap} fair-use interviews remaining this 30-day cycle • No card required & zero auto-renewal.`,
+          ctaLabel: `Start Founding Access Interview (${rem30d} Left This Cycle)`,
+          ctaAction: "START_SUBSCRIPTION",
+          isDeviceLimit: false,
+          deviceTrialAlreadyUsed: false,
+          activeSubscription: {
+            plan: "FOUNDING_ACCESS_8M",
+            interval: "8_months_free",
+            status: "ACTIVE",
+            interviewsIncluded: cap,
+            interviewsUsed: used30d,
+            interviewsRemaining: rem30d,
+            currentPeriodEnd: new Date(grant.expiresAt).toISOString(),
+            cancelAtPeriodEnd: true,
+          },
+          activeInterviewId: activeInterview?.id || null,
+          pricePaise: 10000,
+          priceInr: 100,
+          currency: "INR",
+        };
+      } else {
+        accessStatus = {
+          statusCode: "FREE_TRIAL_EXHAUSTED",
+          canStartInterview: false,
+          accessType: "NONE",
+          freeRemaining: 0,
+          paidRemaining: 0,
+          subscriptionRemaining: 0,
+          totalRemaining: 0,
+          freeConsumed,
+          paidConsumed,
+          subscriptionConsumed: used30d,
+          headline: "Monthly Fair-Use Cap Reached (VEYRAI FOUNDING ACCESS)",
+          subtext: `You have completed ${used30d} of ${cap} interviews in this 30-day Founding Access cycle.`,
+          ctaLabel: "Fair-Use Cap Reached",
+          ctaAction: "UNLOCK_INTERVIEW",
+          isDeviceLimit: false,
+          deviceTrialAlreadyUsed: false,
+          activeSubscription: {
+            plan: "FOUNDING_ACCESS_8M",
+            interval: "8_months_free",
+            status: "CAP_REACHED",
+            interviewsIncluded: cap,
+            interviewsUsed: used30d,
+            interviewsRemaining: 0,
+            currentPeriodEnd: new Date(grant.expiresAt).toISOString(),
+            cancelAtPeriodEnd: true,
+          },
+          activeInterviewId: activeInterview?.id || null,
+          pricePaise: 10000,
+          priceInr: 100,
+          currency: "INR",
+        };
+      }
+    } else if (demoRemaining > 0) {
+      accessStatus = {
+        statusCode: "DEMO_CREDITS_AVAILABLE",
+        canStartInterview: true,
+        accessType: "PURCHASE",
+        isDemoAccount: true,
+        demoRemaining,
+        freeRemaining,
+        referralRemaining,
+        paidRemaining: paidRemaining + demoRemaining,
+        subscriptionRemaining: 0,
+        totalRemaining,
+        freeConsumed,
+        paidConsumed: paidConsumed + demoConsumed,
+        subscriptionConsumed,
+        headline: `Lifetime Demo Account (${demoRemaining} Session${demoRemaining > 1 ? "s" : ""} Available)`,
+        subtext: "Platform demonstration privileges active with full AI evaluation and rubrics.",
+        ctaLabel: `Start Demo Interview (${demoRemaining} Left)`,
+        ctaAction: "START_PAID",
+        isDeviceLimit: false,
+        deviceTrialAlreadyUsed: false,
+        activeSubscription: null,
+        activeInterviewId: activeInterview?.id || null,
+        pricePaise: 10000,
+        priceInr: 100,
+        currency: "INR",
+      };
+    } else if (paidRemaining > 0) {
+      accessStatus = {
+        statusCode: "PURCHASED_CREDITS_AVAILABLE",
+        canStartInterview: true,
+        accessType: "PURCHASE",
+        freeRemaining,
+        referralRemaining,
+        paidRemaining,
+        subscriptionRemaining: 0,
+        totalRemaining,
+        freeConsumed,
+        paidConsumed,
+        subscriptionConsumed,
+        headline: `${paidRemaining} Interview Credit${paidRemaining > 1 ? "s" : ""} Available`,
+        subtext: "You can start your full-length adaptive interview with your purchased credits.",
+        ctaLabel: `Start Interview (${paidRemaining} Available)`,
+        ctaAction: "START_PAID",
+        isDeviceLimit: false,
+        deviceTrialAlreadyUsed: false,
+        activeSubscription: null,
+        activeInterviewId: activeInterview?.id || null,
+        pricePaise: 10000,
+        priceInr: 100,
+        currency: "INR",
+      };
+    } else if (referralRemaining > 0) {
+      accessStatus = {
+        statusCode: "REFERRAL_CREDITS_AVAILABLE",
+        canStartInterview: true,
+        accessType: "FREE",
+        freeRemaining,
+        referralRemaining,
+        paidRemaining,
+        subscriptionRemaining: 0,
+        totalRemaining,
+        freeConsumed,
+        paidConsumed,
+        subscriptionConsumed,
+        headline: `${referralRemaining} Free Referral Interview${referralRemaining > 1 ? "s" : ""} Available`,
+        subtext: "Complimentary mock interview session earned through the Veyrai Refer & Earn program.",
+        ctaLabel: referralRemaining === 1 ? "Start 1 Free Interview" : `Start Interview (${referralRemaining} Available)`,
+        ctaAction: "START_FREE",
+        isDeviceLimit: false,
+        deviceTrialAlreadyUsed: false,
+        activeSubscription: null,
+        activeInterviewId: activeInterview?.id || null,
+        pricePaise: 10000,
+        priceInr: 100,
+        currency: "INR",
+      };
+    } else if (activeInterview) {
+      const isScheduled = activeInterview.status === "SCHEDULED";
+      accessStatus = {
+        statusCode: "INTERVIEW_IN_PROGRESS",
+        canStartInterview: true,
+        accessType: "RESUME",
+        freeRemaining: Math.max(1, freeRemaining),
+        paidRemaining,
+        subscriptionRemaining,
+        totalRemaining: Math.max(1, totalRemaining),
+        freeConsumed,
+        paidConsumed,
+        subscriptionConsumed,
+        headline: isScheduled ? "Interview Session Ready" : "Interview Session in Progress",
+        subtext: isScheduled
+          ? "You have a scheduled interview session ready to launch. You can enter now without using additional credits."
+          : "You have an active interview session in progress. You can resume it now.",
+        ctaLabel: isScheduled ? "Enter Interview Room" : "Resume Active Interview",
+        ctaAction: "RESUME",
+        isDeviceLimit: false,
+        deviceTrialAlreadyUsed: false,
+        activeInterviewId: activeInterview.id,
+        pricePaise: 10000,
+        priceInr: 100,
+        currency: "INR",
+      };
+    } else if (deviceTrialAlreadyUsed) {
+      accessStatus = {
+        statusCode: "DEVICE_TRIAL_ALREADY_USED",
+        canStartInterview: false,
+        accessType: "NONE",
+        freeRemaining: 0,
+        paidRemaining: 0,
+        subscriptionRemaining: 0,
+        totalRemaining: 0,
+        freeConsumed,
+        paidConsumed,
+        subscriptionConsumed,
+        headline: "Free interview limit reached",
+        subtext: "You've already used your free interview. You can purchase additional interview credits or choose a subscription to continue.",
+        supportingText: "You've reached the free-trial limit on this device.",
+        ctaLabel: "Unlock Interview",
+        ctaAction: "UNLOCK_INTERVIEW",
+        isDeviceLimit: true,
+        deviceTrialAlreadyUsed: true,
+        deviceTrialMessage: "You've reached the free-trial limit on this account.",
+        activeSubscription: null,
+        pricePaise: 10000,
+        priceInr: 100,
+        currency: "INR",
+      };
+    } else if (hasAccountUsedFreeTrial) {
+      accessStatus = {
+        statusCode: "FREE_TRIAL_EXHAUSTED",
+        canStartInterview: false,
+        accessType: "NONE",
+        freeRemaining: 0,
+        paidRemaining: 0,
+        subscriptionRemaining: 0,
+        totalRemaining: 0,
+        freeConsumed: Math.max(1, freeConsumed),
+        paidConsumed,
+        subscriptionConsumed,
+        headline: "Free interview limit reached",
+        subtext: "You've already used your free interview. You can purchase additional interview credits or choose a subscription to continue.",
+        ctaLabel: "Unlock Interview",
+        ctaAction: "UNLOCK_INTERVIEW",
+        isDeviceLimit: false,
+        deviceTrialAlreadyUsed: false,
+        activeSubscription: null,
+        pricePaise: 10000,
+        priceInr: 100,
+        currency: "INR",
+      };
+    } else {
+      accessStatus = {
+        statusCode: "FREE_TRIAL_AVAILABLE",
+        canStartInterview: true,
+        accessType: "FREE",
+        freeRemaining: 1,
+        paidRemaining: 0,
+        subscriptionRemaining: 0,
+        totalRemaining: 1,
+        freeConsumed: 0,
+        paidConsumed: 0,
+        subscriptionConsumed: 0,
+        headline: "1 free interview available",
+        subtext: "1 Free Lifetime Calibration Session Available (100% Free • No Credit Card Required)",
+        ctaLabel: "Start 1 Free Interview",
+        ctaAction: "START_FREE",
+        isDeviceLimit: false,
+        deviceTrialAlreadyUsed: false,
+        activeSubscription: null,
+        pricePaise: 10000,
+        priceInr: 100,
+        currency: "INR",
+      };
+    }
+  }
+
+  const secureFlag = new URL(req.url).protocol === "https:" ? "; Secure" : "";
+  const headers = new Headers(PRIVATE_NO_STORE_HEADERS);
+  headers.set("Content-Type", "application/json");
+  headers.append(
+    "Set-Cookie",
+    `veyra_device_id=${signedDeviceToken}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000${secureFlag}`
+  );
+  headers.append(
+    "Set-Cookie",
+    `veyra_inst_id=${installationId}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000${secureFlag}`
+  );
+
+  return new Response(
+    JSON.stringify({
+      success: true,
+      accessStatus,
+      freeRemaining: accessStatus.freeRemaining,
+      referralRemaining: accessStatus.referralRemaining ?? 0,
+      paidRemaining: accessStatus.paidRemaining,
+      subscriptionRemaining: accessStatus.subscriptionRemaining,
+      totalRemaining: accessStatus.totalRemaining,
+      freeConsumed: accessStatus.freeConsumed,
+      paidConsumed: accessStatus.paidConsumed,
+      subscriptionConsumed: accessStatus.subscriptionConsumed,
+      requiresPayment: !accessStatus.canStartInterview,
+      deviceTrialAlreadyUsed: accessStatus.deviceTrialAlreadyUsed,
+      deviceTrialMessage: accessStatus.deviceTrialMessage,
+      isDemoAccount: accessStatus.isDemoAccount,
+      demoRemaining: accessStatus.demoRemaining,
+      activeSubscription: accessStatus.activeSubscription,
+      statusCode: accessStatus.statusCode,
+      canStartInterview: accessStatus.canStartInterview,
+      accessType: accessStatus.accessType,
+      headline: accessStatus.headline,
+      subtext: accessStatus.subtext,
+      supportingText: accessStatus.supportingText,
+      ctaLabel: accessStatus.ctaLabel,
+      ctaAction: accessStatus.ctaAction,
+      isDeviceLimit: accessStatus.isDeviceLimit,
+      activeInterviewId: accessStatus.activeInterviewId ?? null,
+      oneTimeProducts: EDGE_ONE_TIME_PRODUCTS,
+      pricePaise: 10000,
+      priceInr: 100,
+      currency: "INR",
+    }),
+    { status: 200, headers }
+  );
+}
+
+/**
+ * Fast-reject missing/invalid Razorpay webhook signatures at the Edge (<1ms CPU)
+ * so unauthenticated bogus webhook requests never boot Next.js + Prisma WASM.
+ * Verified webhooks fall through untouched (returns null) to OpenNext.
+ */
+export async function handleRazorpayWebhookGuardPost(req: Request, env: EdgeEnv): Promise<Response | null> {
+  const signature = req.headers.get("x-razorpay-signature")?.trim();
+  if (!signature) {
+    return jsonResponse({ error: "Missing x-razorpay-signature header" }, 400, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  const secret = (getEnvVar(env, "RAZORPAY_WEBHOOK_SECRET") || "").trim();
+  if (!secret) {
+    return null;
+  }
+
+  const rawBody = await req.clone().text().catch(() => "");
+  if (!rawBody) {
+    return jsonResponse({ error: "Missing webhook payload" }, 400, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  const expected = await hmacSha256Hex(secret, rawBody);
+  if (!constantTimeEqualHex(expected, signature)) {
+    return jsonResponse({ error: "Invalid webhook signature" }, 400, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  return null;
 }
