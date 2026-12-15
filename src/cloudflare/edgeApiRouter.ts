@@ -1,12 +1,4 @@
-import { neon } from "@neondatabase/serverless";
-import { jwtVerify } from "jose";
-import { resolveOAuthOrigin, isSecureOrigin } from "../lib/config/origin.ts";
 import { AIProviderRegistry } from "../lib/ai/providerRegistry.ts";
-import {
-  NO_STORE_CACHE_HEADERS,
-  isJobPublicDetailVisible,
-  getJobAvailabilityState,
-} from "../lib/jobs/jobVisibility.ts";
 import {
   SITE_BASE_URL,
   STATIC_CONTENT_LASTMOD,
@@ -17,42 +9,49 @@ import {
   renderSitemapIndexXml,
   type SitemapEntry,
 } from "../lib/seo/sitemapCore.ts";
+import {
+  type EdgeEnv,
+  type EdgeExecutionContext,
+  SESSION_COOKIE,
+  PRIVATE_NO_STORE_HEADERS,
+  getSql,
+  getCookie,
+  jsonResponse,
+} from "./edgeShared.ts";
+import {
+  verifyEdgeSession,
+  clearAllEdgeSessionCache,
+  handleSessionGet,
+  handleLogoutPost,
+  handleSessionsGet,
+  handleSessionsDelete,
+  handleOAuthInit,
+  handleEmailOtpRequest,
+  handleEmailOtpVerify,
+} from "./edgeAuth.ts";
+import {
+  clearJobsEdgeCaches,
+  handleJobsListApiGet,
+  handleJobDetailApiGet,
+  handleJobSavePost,
+  handleJobViewOrClickPost,
+  handleStudentJobsGet,
+  handleJobsPortalHtmlGet,
+  handleJobDetailHtmlGet,
+} from "./edgeJobs.ts";
+import {
+  handleAuthenticatedShellGet,
+  handleInterviewsListGet,
+  handleInterviewReportDataGet,
+  handleProfileGet,
+  handleProfilePost,
+  handlePaymentsHistoryGet,
+  handleReferralsStudentGet,
+  handleCreateOrderEdgePost,
+  handleVerifyPaymentEdgePost,
+} from "./edgeWorkspace.ts";
 
-export interface EdgeEnv {
-  DATABASE_URL?: string;
-  AUTH_SECRET?: string;
-  CARTESIA_API_KEY?: string;
-  CARTESIA_MARCUS_VOICE_ID?: string;
-  CARTESIA_ELENA_VOICE_ID?: string;
-  GROQ_API_KEY?: string;
-  OPENROUTER_API_KEY?: string;
-  GEMINI_API_KEY?: string;
-  R2_ACCOUNT_ID?: string;
-  NEXT_PUBLIC_CLOUDFLARE_WS_URL?: string;
-  STRICT_FREE_MODE?: string;
-  GOOGLE_CLIENT_ID?: string;
-  GOOGLE_CLIENT_SECRET?: string;
-  MICROSOFT_CLIENT_ID?: string;
-  MICROSOFT_CLIENT_SECRET?: string;
-  NODE_ENV?: string;
-}
-
-export interface EdgeExecutionContext {
-  waitUntil(promise: Promise<unknown>): void;
-}
-
-const SESSION_COOKIE = "veyra_session";
-const PRIVATE_NO_STORE_HEADERS: Record<string, string> = {
-  "Cache-Control": "private, no-store, no-cache, must-revalidate, max-age=0",
-  "CDN-Cache-Control": "no-store",
-};
-
-const SESSION_CACHE_TTL_MS = 45_000;
-const SESSION_CACHE_MAX = 500;
-const sessionCache = new Map<
-  string,
-  { valid: boolean; expiresAtMs: number; cachedUntil: number }
->();
+export type { EdgeEnv, EdgeExecutionContext };
 
 const PUBLIC_METRICS_TTL_MS = 60_000;
 let cachedPublicMetrics: { expiresAt: number; payload: any } | null = null;
@@ -60,166 +59,12 @@ let cachedPublicMetrics: { expiresAt: number; payload: any } | null = null;
 const FOUNDING_OFFER_TTL_MS = 30_000;
 let cachedFoundingOffer: { expiresAt: number; payload: any } | null = null;
 
-const JOBS_FACET_TTL_MS = 30_000;
-let cachedJobsFacets: {
-  expiresAt: number;
-  categories: any[];
-  totalCompanies: number;
-  activeCompanies: Array<{ id: string; name: string; slug: string; jobCount: number }>;
-} | null = null;
-
 const SITEMAP_CACHE_TTL_MS = 300_000;
 const XML_CACHE_HEADERS: Record<string, string> = {
   "Content-Type": "application/xml; charset=utf-8",
   "Cache-Control": "public, s-maxage=300, stale-while-revalidate=600",
 };
 const cachedSitemaps = new Map<string, { expiresAt: number; xml: string }>();
-
-function getCookie(req: Request, name: string): string | null {
-  const raw = req.headers.get("cookie");
-  if (!raw) return null;
-  for (const part of raw.split(";")) {
-    const eq = part.indexOf("=");
-    if (eq === -1) continue;
-    if (part.slice(0, eq).trim() === name) {
-      return decodeURIComponent(part.slice(eq + 1).trim());
-    }
-  }
-  return null;
-}
-
-async function sha256Hex(value: string): Promise<string> {
-  const bytes = new TextEncoder().encode(value.trim());
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(digest))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-}
-
-function getSql(env: EdgeEnv) {
-  const url = env.DATABASE_URL || (typeof process !== "undefined" ? process.env.DATABASE_URL : undefined);
-  if (!url) return null;
-  return neon(url);
-}
-
-function getAuthSecret(env: EdgeEnv): string | null {
-  return (
-    env.AUTH_SECRET ||
-    (typeof process !== "undefined" ? process.env.AUTH_SECRET || process.env.JWT_SECRET : undefined) ||
-    null
-  );
-}
-
-function formatCookie(
-  name: string,
-  value: string,
-  opts: { maxAge: number; secure: boolean; httpOnly?: boolean; sameSite?: "lax" | "strict" | "none" }
-): string {
-  const parts = [
-    `${name}=${encodeURIComponent(value)}`,
-    "Path=/",
-    `Max-Age=${opts.maxAge}`,
-    `SameSite=${opts.sameSite === "strict" ? "Strict" : opts.sameSite === "none" ? "None" : "Lax"}`,
-  ];
-  if (opts.httpOnly !== false) parts.push("HttpOnly");
-  if (opts.secure) parts.push("Secure");
-  return parts.join("; ");
-}
-
-function normalizeUserRole(email: string, dbRole: string, emailVerified: unknown) {
-  const normalized = email.toLowerCase().trim();
-  let role = dbRole;
-  let verified = emailVerified;
-  if (normalized === "dilip.madagari@gmail.com") {
-    role = "ADMIN";
-    if (!verified) verified = new Date().toISOString();
-  } else if (normalized === "sudhavalli.ommurali@gmail.com" || role === "COFOUNDER") {
-    role = "COFOUNDER";
-    if (!verified) verified = new Date().toISOString();
-  }
-  return { role, emailVerified: verified };
-}
-
-async function verifyEdgeSession(
-  req: Request,
-  env: EdgeEnv,
-  ctx?: EdgeExecutionContext
-): Promise<{
-  userId: string;
-  email: string;
-  name: string;
-  role: string;
-  orgId: string | null;
-} | null> {
-  const token = getCookie(req, SESSION_COOKIE);
-  if (!token) return null;
-  const secret = getAuthSecret(env);
-  if (!secret) return null;
-
-  let payload: Record<string, unknown>;
-  try {
-    const res = await jwtVerify(token, new TextEncoder().encode(secret));
-    payload = res.payload as Record<string, unknown>;
-  } catch {
-    return null;
-  }
-
-  const sql = getSql(env);
-  if (!sql) return null;
-
-  const tokenHash = await sha256Hex(token);
-  const nowMs = Date.now();
-  const cached = sessionCache.get(tokenHash);
-  if (cached && cached.cachedUntil > nowMs) {
-    if (!cached.valid || nowMs > cached.expiresAtMs) return null;
-  } else {
-    const rows = await sql(
-      `SELECT "id", "userId", "isRevoked", "expiresAt", "lastActiveAt"
-       FROM "SessionRecord" WHERE "sessionTokenHash" = $1 LIMIT 1`,
-      [tokenHash]
-    );
-    const rec = rows[0] as Record<string, any> | undefined;
-    if (rec) {
-      const expiresAtMs = new Date(rec.expiresAt).getTime();
-      const isValid = !rec.isRevoked && nowMs <= expiresAtMs;
-      if (sessionCache.size >= SESSION_CACHE_MAX) {
-        const firstKey = sessionCache.keys().next().value;
-        if (firstKey) sessionCache.delete(firstKey);
-      }
-      sessionCache.set(tokenHash, {
-        valid: isValid,
-        expiresAtMs,
-        cachedUntil: nowMs + SESSION_CACHE_TTL_MS,
-      });
-      if (!isValid) return null;
-
-      const lastActiveMs = new Date(rec.lastActiveAt).getTime();
-      if (ctx && nowMs - lastActiveMs > 5 * 60_000) {
-        ctx.waitUntil(
-          sql(`UPDATE "SessionRecord" SET "lastActiveAt" = NOW() WHERE "id" = $1`, [rec.id]).catch(() => {})
-        );
-      }
-    }
-  }
-
-  return {
-    userId: String(payload.userId || ""),
-    email: String(payload.email || ""),
-    name: String(payload.name || ""),
-    role: String(payload.role || "CANDIDATE"),
-    orgId: (payload.orgId as string) || null,
-  };
-}
-
-function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: {
-      "Content-Type": "application/json; charset=utf-8",
-      ...headers,
-    },
-  });
-}
 
 function handleCapabilities(env: EdgeEnv): Response {
   const hasCartesia = Boolean(env.CARTESIA_API_KEY);
@@ -365,35 +210,11 @@ async function handlePublicMetrics(env: EdgeEnv): Promise<Response> {
   }
 }
 
-async function handleSessionGet(req: Request, env: EdgeEnv, ctx: EdgeExecutionContext): Promise<Response> {
-  const session = await verifyEdgeSession(req, env, ctx);
-  if (!session) {
-    return jsonResponse({ user: null }, 200, PRIVATE_NO_STORE_HEADERS);
-  }
-
-  const sql = getSql(env);
-  if (!sql) {
-    return jsonResponse({ user: session }, 200, PRIVATE_NO_STORE_HEADERS);
-  }
-
-  const rows = await sql(
-    `SELECT "id", "email", "name", "role", "phone", "phoneVerified", "emailVerified", "trustState"
-     FROM "User" WHERE "id" = $1 LIMIT 1`,
-    [session.userId]
-  );
-  const user = rows[0] as Record<string, any> | undefined;
-  if (user) {
-    const norm = normalizeUserRole(String(user.email || ""), String(user.role || "CANDIDATE"), user.emailVerified);
-    user.role = norm.role;
-    user.emailVerified = norm.emailVerified;
-  }
-
-  return jsonResponse({ user: user || session }, 200, PRIVATE_NO_STORE_HEADERS);
-}
-
-async function handleFoundingAccessGet(req: Request, env: EdgeEnv, ctx: EdgeExecutionContext): Promise<Response | null> {
-  // Fast path handles unauthenticated visitors (~95%+ of traffic); authenticated requests
-  // pass through cleanly to Next.js FoundingAccessService.getUserFoundingStatus()
+async function handleFoundingAccessGet(
+  req: Request,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext
+): Promise<Response | null> {
   if (getCookie(req, SESSION_COOKIE)) {
     const session = await verifyEdgeSession(req, env, ctx);
     if (session) return null;
@@ -409,8 +230,16 @@ async function handleFoundingAccessGet(req: Request, env: EdgeEnv, ctx: EdgeExec
 
   try {
     const [cfgRows, countRows] = await sql.transaction([
-      sql(`SELECT "offerName", "status", "freeMonthsDuration", "maxFoundingAccounts", "candidateFairUseMonthlyCap", "employerPilotCap", "offerStartsAt", "offerClosesAt" FROM "FoundingAccessConfig" WHERE "id" = 'FOUNDING_ACCESS_8M' LIMIT 1`),
-      sql(`SELECT COUNT(*)::int AS cnt FROM "FoundingAccessGrant" fg LEFT JOIN "AccountClassificationRecord" acr ON acr."userId" = fg."userId" WHERE COALESCE(acr."excludedFromAnalytics", false) = false`),
+      sql(
+        `SELECT "offerName", "status", "freeMonthsDuration", "maxFoundingAccounts",
+                "candidateFairUseMonthlyCap", "employerPilotCap", "offerStartsAt", "offerClosesAt"
+         FROM "FoundingAccessConfig" WHERE "id" = 'FOUNDING_ACCESS_8M' LIMIT 1`
+      ),
+      sql(
+        `SELECT COUNT(*)::int AS cnt FROM "FoundingAccessGrant" fg
+         LEFT JOIN "AccountClassificationRecord" acr ON acr."userId" = fg."userId"
+         WHERE COALESCE(acr."excludedFromAnalytics", false) = false`
+      ),
     ]);
 
     const cfg = (cfgRows[0] as Record<string, any>) || {};
@@ -421,7 +250,6 @@ async function handleFoundingAccessGet(req: Request, env: EdgeEnv, ctx: EdgeExec
     const now = new Date();
     const startsOk = !cfg.offerStartsAt || now >= new Date(cfg.offerStartsAt);
     const closesOk = !cfg.offerClosesAt || now <= new Date(cfg.offerClosesAt);
-    const offerCurrentlyOpen = status === "ACTIVE" && startsOk && closesOk && remainingCapacity > 0;
 
     const payload = {
       success: true,
@@ -435,7 +263,7 @@ async function handleFoundingAccessGet(req: Request, env: EdgeEnv, ctx: EdgeExec
         maxFoundingAccounts,
         activatedGenuineAccounts,
         remainingCapacity,
-        offerCurrentlyOpen,
+        offerCurrentlyOpen: status === "ACTIVE" && startsOk && closesOk && remainingCapacity > 0,
         paymentCardRequired: false,
         autoRenew: false,
       },
@@ -447,346 +275,7 @@ async function handleFoundingAccessGet(req: Request, env: EdgeEnv, ctx: EdgeExec
   }
 }
 
-function handleOAuthInit(req: Request, env: EdgeEnv, provider: "google" | "microsoft"): Response {
-  const reqUrl = new URL(req.url);
-  const origin = resolveOAuthOrigin({ headers: req.headers, nextUrl: reqUrl });
-  const secureCookie = isSecureOrigin(origin);
-  const state = crypto.randomUUID();
-  const redirectUri = `${origin}/api/auth/callback/${provider}`;
-
-  let authUrl: string;
-  if (provider === "google") {
-    const clientId = env.GOOGLE_CLIENT_ID;
-    const clientSecret = env.GOOGLE_CLIENT_SECRET;
-    if (!clientId || !clientSecret) {
-      const target = !clientId
-        ? `${origin}/login?error=oauth_config_missing&provider=google`
-        : `${origin}/login?error=oauth_credentials_missing&provider=google`;
-      return Response.redirect(target, 302);
-    }
-    const u = new URL("https://accounts.google.com/o/oauth2/v2/auth");
-    u.searchParams.set("client_id", clientId);
-    u.searchParams.set("redirect_uri", redirectUri);
-    u.searchParams.set("response_type", "code");
-    u.searchParams.set("scope", "openid email profile");
-    u.searchParams.set("state", state);
-    u.searchParams.set("prompt", "select_account");
-    authUrl = u.toString();
-  } else {
-    const clientId = env.MICROSOFT_CLIENT_ID;
-    const clientSecret = env.MICROSOFT_CLIENT_SECRET;
-    if (!clientId || !clientSecret) {
-      const target = !clientId
-        ? `${origin}/login?error=oauth_config_missing&provider=microsoft`
-        : `${origin}/login?error=oauth_credentials_missing&provider=microsoft`;
-      return Response.redirect(target, 302);
-    }
-    const u = new URL("https://login.microsoftonline.com/common/oauth2/v2.0/authorize");
-    u.searchParams.set("client_id", clientId);
-    u.searchParams.set("redirect_uri", redirectUri);
-    u.searchParams.set("response_type", "code");
-    u.searchParams.set("scope", "openid email profile User.Read");
-    u.searchParams.set("state", state);
-    u.searchParams.set("prompt", "select_account");
-    authUrl = u.toString();
-  }
-
-  const headers = new Headers({
-    Location: authUrl,
-    ...PRIVATE_NO_STORE_HEADERS,
-  });
-  headers.append("Set-Cookie", formatCookie(`veyra_oauth_${provider}_state`, state, { maxAge: 600, secure: secureCookie }));
-  headers.append("Set-Cookie", formatCookie(`veyra_oauth_${provider}_origin`, origin, { maxAge: 600, secure: secureCookie }));
-  return new Response(null, { status: 307, headers });
-}
-
-async function handleInterviewsListGet(req: Request, env: EdgeEnv, ctx: EdgeExecutionContext): Promise<Response> {
-  const session = await verifyEdgeSession(req, env, ctx);
-  if (!session) {
-    return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
-  }
-  const sql = getSql(env);
-  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
-
-  const rows = await sql(
-    `SELECT i."id", i."userId", i."title", i."role", i."interviewType", i."difficulty", i."status",
-            i."durationMinutes", i."startedAt", i."completedAt", i."createdAt",
-            r."id" AS "reportId"
-     FROM "Interview" i
-     LEFT JOIN "InterviewReport" r ON r."interviewId" = i."id"
-     WHERE i."userId" = $1
-     ORDER BY i."createdAt" DESC
-     LIMIT 50`,
-    [session.userId]
-  );
-
-  const interviews = rows.map((row: any) => ({
-    id: row.id,
-    userId: row.userId,
-    title: row.title,
-    role: row.role,
-    interviewType: row.interviewType,
-    difficulty: row.difficulty,
-    status: row.status,
-    durationMinutes: row.durationMinutes,
-    startedAt: row.startedAt,
-    completedAt: row.completedAt,
-    createdAt: row.createdAt,
-    report: row.reportId ? { id: row.reportId } : null,
-  }));
-
-  return jsonResponse({ interviews }, 200, PRIVATE_NO_STORE_HEADERS);
-}
-
-async function handleJobsListGet(url: URL, env: EdgeEnv): Promise<Response | null> {
-  const p = url.searchParams;
-  // Let Next/Prisma handle complex search/category/location/experience/employmentType semantic aliases
-  if (
-    p.get("search") ||
-    p.get("q") ||
-    p.get("category") ||
-    p.get("location") ||
-    p.get("loc") ||
-    p.get("experienceLevel") ||
-    p.get("experience") ||
-    p.get("exp") ||
-    p.get("employmentType") ||
-    p.get("type")
-  ) {
-    return null;
-  }
-
-  const sql = getSql(env);
-  if (!sql) return null;
-
-  const page = Math.max(1, parseInt(p.get("page") || "1", 10) || 1);
-  const limit = Math.min(50, Math.max(1, parseInt(p.get("limit") || "12", 10) || 12));
-  const offset = (page - 1) * limit;
-
-  const rawWorkMode = (p.get("workMode") || "").trim().toUpperCase();
-  const workMode =
-    rawWorkMode === "REMOTE" || rawWorkMode === "HYBRID" || rawWorkMode === "ONSITE" ? rawWorkMode : null;
-  const companySlug = (p.get("companySlug") || p.get("company") || "").trim() || null;
-  const hasReferral = p.get("hasReferral") === "true" || p.get("referral") === "true";
-  const sortBy = p.get("sortBy") || p.get("sort") || "newest";
-
-  const whereParts = [
-    `j."status" = 'PUBLISHED'`,
-    `j."deletedAt" IS NULL`,
-    `(j."applicationDeadline" IS NULL OR j."applicationDeadline" >= NOW())`,
-  ];
-  const params: any[] = [];
-  if (workMode) {
-    params.push(workMode);
-    whereParts.push(`j."workMode" = $${params.length}`);
-  }
-  if (hasReferral) {
-    whereParts.push(`j."hasReferral" = true`);
-  }
-  if (companySlug) {
-    params.push(companySlug);
-    whereParts.push(`c."slug" = $${params.length}`);
-  }
-
-  let orderSql = `j."createdAt" DESC`;
-  if (sortBy === "deadline") {
-    orderSql = `j."applicationDeadline" ASC NULLS LAST, j."createdAt" DESC`;
-  } else if (sortBy === "popular") {
-    orderSql = `j."viewCount" DESC, j."applyClickCount" DESC, j."createdAt" DESC`;
-  }
-
-  params.push(limit, offset);
-  const limitParam = `$${params.length - 1}`;
-  const offsetParam = `$${params.length}`;
-
-  const jobsQuery = sql(
-    `SELECT
-      j.*,
-      COUNT(*) OVER()::int AS "__totalCount",
-      json_build_object(
-        'id', c."id",
-        'name', c."name",
-        'slug', c."slug",
-        'logoUrl', c."logoUrl",
-        'verified', c."verified",
-        'headquarters', c."headquarters"
-      ) AS "company",
-      json_build_object(
-        'id', cat."id",
-        'name', cat."name",
-        'slug', cat."slug",
-        'icon', cat."icon"
-      ) AS "category"
-    FROM "Job" j
-    INNER JOIN "Company" c ON c."id" = j."companyId"
-    INNER JOIN "JobCategory" cat ON cat."id" = j."categoryId"
-    WHERE ${whereParts.join(" AND ")}
-    ORDER BY ${orderSql}
-    LIMIT ${limitParam} OFFSET ${offsetParam}`,
-    params
-  );
-
-  const nowMs = Date.now();
-  const needFacets = !cachedJobsFacets || cachedJobsFacets.expiresAt <= nowMs;
-
-  if (!needFacets && cachedJobsFacets) {
-    const rows = (await jobsQuery) as Array<Record<string, any>>;
-    const total = Number(rows[0]?.__totalCount || 0);
-    const jobs = rows.map(({ __totalCount, ...rest }) => rest);
-    return jsonResponse(
-      {
-        jobs,
-        total,
-        page,
-        limit,
-        totalPages: Math.ceil(total / limit) || 1,
-        categories: cachedJobsFacets.categories,
-        totalCompanies: cachedJobsFacets.totalCompanies,
-        activeCompanies: cachedJobsFacets.activeCompanies,
-      },
-      200,
-      NO_STORE_CACHE_HEADERS
-    );
-  }
-
-  const [rows, catRows, compCountRows, activeCompRows] = await sql.transaction([
-    jobsQuery,
-    sql(
-      `SELECT cat."id", cat."name", cat."slug", cat."icon", cat."order",
-        (SELECT COUNT(*)::int FROM "Job" jj
-         WHERE jj."status" = 'PUBLISHED' AND jj."deletedAt" IS NULL
-           AND (jj."applicationDeadline" IS NULL OR jj."applicationDeadline" >= NOW())
-           AND (jj."categoryId" = cat."id" OR jj."categories" ILIKE '%' || cat."slug" || '%')) AS "jobCount"
-       FROM "JobCategory" cat
-       ORDER BY cat."order" ASC`
-    ),
-    sql(`SELECT COUNT(*)::int AS cnt FROM "Company" WHERE "verified" = true`),
-    sql(
-      `SELECT c."id", c."name", c."slug", COUNT(j."id")::int AS "jobCount"
-       FROM "Company" c
-       INNER JOIN "Job" j ON j."companyId" = c."id"
-       WHERE j."status" = 'PUBLISHED' AND j."deletedAt" IS NULL
-         AND (j."applicationDeadline" IS NULL OR j."applicationDeadline" >= NOW())
-       GROUP BY c."id", c."name", c."slug"
-       ORDER BY c."name" ASC
-       LIMIT 100`
-    ),
-  ]);
-
-  const categories = (catRows as any[]).map((c) => ({
-    id: c.id,
-    name: c.name,
-    slug: c.slug,
-    icon: c.icon,
-    order: c.order,
-    _count: { jobs: Number(c.jobCount || 0) },
-  }));
-  const totalCompanies = Number((compCountRows[0] as any)?.cnt || 0);
-  const activeCompanies = (activeCompRows as any[]).map((c) => ({
-    id: c.id,
-    name: c.name,
-    slug: c.slug,
-    jobCount: Number(c.jobCount || 0),
-  }));
-
-  cachedJobsFacets = {
-    expiresAt: nowMs + JOBS_FACET_TTL_MS,
-    categories,
-    totalCompanies,
-    activeCompanies,
-  };
-
-  const total = Number((rows[0] as any)?.__totalCount || 0);
-  const jobs = (rows as any[]).map(({ __totalCount, ...rest }) => rest);
-
-  return jsonResponse(
-    {
-      jobs,
-      total,
-      page,
-      limit,
-      totalPages: Math.ceil(total / limit) || 1,
-      categories,
-      totalCompanies,
-      activeCompanies,
-    },
-    200,
-    NO_STORE_CACHE_HEADERS
-  );
-}
-
-async function handleJobDetailGet(slugOrId: string, req: Request, env: EdgeEnv, ctx: EdgeExecutionContext): Promise<Response | null> {
-  const identifier = decodeURIComponent(slugOrId || "").trim();
-  if (!identifier) return null;
-
-  const sql = getSql(env);
-  if (!sql) return null;
-
-  const [deletedRows, jobRows] = await sql.transaction([
-    sql(`SELECT "slug" FROM "DeletedJobSlug" WHERE "slug" = $1 LIMIT 1`, [identifier]),
-    sql(
-      `SELECT j.*, row_to_json(c.*) AS "company", row_to_json(cat.*) AS "category"
-       FROM "Job" j
-       INNER JOIN "Company" c ON c."id" = j."companyId"
-       INNER JOIN "JobCategory" cat ON cat."id" = j."categoryId"
-       WHERE j."slug" = $1 OR j."id" = $1
-       LIMIT 1`,
-      [identifier]
-    ),
-  ]);
-
-  if (deletedRows.length > 0 || jobRows.length === 0) {
-    return jsonResponse({ error: "Job listing not found" }, 404, NO_STORE_CACHE_HEADERS);
-  }
-
-  const job = jobRows[0] as Record<string, any>;
-  if (!isJobPublicDetailVisible(job)) {
-    return jsonResponse({ error: "Job listing not found" }, 404, NO_STORE_CACHE_HEADERS);
-  }
-
-  const availability = getJobAvailabilityState(job);
-  const sanitizedJob = availability.canAcceptApplications
-    ? job
-    : { ...job, applicationUrl: null, applicationEmail: null, referralNote: null };
-
-  const session = await verifyEdgeSession(req, env, ctx);
-  const relatedPromise = sql(
-    `SELECT j.*,
-       json_build_object('name', c."name", 'slug', c."slug", 'logoUrl', c."logoUrl") AS "company",
-       json_build_object('name', cat."name", 'slug', cat."slug") AS "category"
-     FROM "Job" j
-     INNER JOIN "Company" c ON c."id" = j."companyId"
-     INNER JOIN "JobCategory" cat ON cat."id" = j."categoryId"
-     WHERE j."status" = 'PUBLISHED' AND j."deletedAt" IS NULL AND j."id" <> $1
-       AND (j."applicationDeadline" IS NULL OR j."applicationDeadline" >= NOW())
-       AND (j."categoryId" = $2 OR j."companyId" = $3)
-     ORDER BY j."createdAt" DESC
-     LIMIT 4`,
-    [job.id, job.categoryId, job.companyId]
-  );
-
-  let isSaved = false;
-  let applicationStatus: string | null = null;
-  if (session?.userId) {
-    const [relatedJobs, savedRows, appRows] = await sql.transaction([
-      relatedPromise,
-      sql(`SELECT "id" FROM "SavedJob" WHERE "userId" = $1 AND "jobId" = $2 LIMIT 1`, [session.userId, job.id]),
-      sql(`SELECT "status" FROM "JobApplication" WHERE "userId" = $1 AND "jobId" = $2 LIMIT 1`, [session.userId, job.id]),
-    ]);
-    isSaved = savedRows.length > 0;
-    applicationStatus = (appRows[0] as any)?.status || null;
-    return jsonResponse({ job: sanitizedJob, relatedJobs, isSaved, applicationStatus }, 200, NO_STORE_CACHE_HEADERS);
-  }
-
-  const relatedJobs = await relatedPromise;
-  return jsonResponse({ job: sanitizedJob, relatedJobs, isSaved, applicationStatus }, 200, NO_STORE_CACHE_HEADERS);
-}
-
-function matchesCategorySlug(
-  job: Record<string, any>,
-  jobCategorySlug: string,
-  targetSlug: string
-): boolean {
+function matchesCategorySlug(job: Record<string, any>, jobCategorySlug: string, targetSlug: string): boolean {
   const slug = targetSlug.toLowerCase().trim();
   const cats = String(job.categories || "").toLowerCase();
   const title = String(job.title || "").toLowerCase();
@@ -953,7 +442,6 @@ async function handleSitemapGet(pathname: string, env: EdgeEnv): Promise<Respons
     return xmlResponse(xml);
   }
 
-  // Shared single-roundtrip fetch for /sitemap.xml, /sitemap-index.xml, and /sitemap-categories.xml
   const [catRows, activeJobRows, tombstoneRows, compRows] = await sql.transaction([
     sql(`SELECT "id", "slug", "updatedAt" FROM "JobCategory" ORDER BY "order" ASC`),
     sql(
@@ -1032,7 +520,6 @@ async function handleSitemapGet(pathname: string, env: EdgeEnv): Promise<Respons
     return xmlResponse(xml);
   }
 
-  // /sitemap.xml
   const toolEntries: SitemapEntry[] = STATIC_TOOL_PAGES.map((t) => ({
     url: `${SITE_BASE_URL}${t.path}`,
     lastModified: STATIC_CONTENT_LASTMOD,
@@ -1053,7 +540,7 @@ async function handleSitemapGet(pathname: string, env: EdgeEnv): Promise<Respons
 
 /**
  * Lightweight Cloudflare Workers edge router executed prior to OpenNext middleware/handler.
- * Returns null to fall through to OpenNext for dynamic SSR pages and non-edge-ported mutations.
+ * Returns null to fall through to OpenNext for unsupported dynamic SSR routes and complex mutations.
  */
 export async function handleEdgeApi(
   request: Request,
@@ -1070,12 +557,31 @@ export async function handleEdgeApi(
   const method = request.method.toUpperCase();
   const pathname = url.pathname;
 
-  // Invalidate isolate facet/metric caches immediately on job/campaign mutations
-  if (method !== "GET" && method !== "HEAD" && (pathname.startsWith("/api/admin/jobs") || pathname === "/api/jobs")) {
-    cachedJobsFacets = null;
-    cachedPublicMetrics = null;
-    cachedFoundingOffer = null;
-    cachedSitemaps.clear();
+  // Block external access to internal static shell templates unconditionally
+  if (
+    pathname.startsWith("/_auth_shells") ||
+    pathname.startsWith("/_edge_shells") ||
+    pathname.startsWith("/_edge") ||
+    pathname.startsWith("/edge-shell")
+  ) {
+    return new Response("Not Found", { status: 404, headers: PRIVATE_NO_STORE_HEADERS });
+  }
+
+  // Invalidate isolate caches immediately on job/campaign or permission/account mutations
+  if (method !== "GET" && method !== "HEAD") {
+    if (pathname.startsWith("/api/admin/jobs") || pathname === "/api/jobs") {
+      clearJobsEdgeCaches();
+      cachedPublicMetrics = null;
+      cachedFoundingOffer = null;
+      cachedSitemaps.clear();
+    }
+    if (
+      pathname.startsWith("/api/admin/") ||
+      pathname === "/api/auth/delete-data" ||
+      pathname === "/api/auth/reset-password"
+    ) {
+      clearAllEdgeSessionCache();
+    }
   }
 
   if (method === "GET") {
@@ -1088,23 +594,67 @@ export async function handleEdgeApi(
     ) {
       return handleSitemapGet(pathname, env);
     }
+
+    // Dynamic public job HTML pages with full server-rendered SEO metadata, JSON-LD & shell hydration
+    if (pathname === "/jobs") {
+      return handleJobsPortalHtmlGet(url, request, env, ctx, { type: "all" });
+    }
+    const jobCatMatch = pathname.match(/^\/jobs\/category\/([^/]+)$/);
+    if (jobCatMatch) {
+      return handleJobsPortalHtmlGet(url, request, env, ctx, {
+        type: "category",
+        slug: decodeURIComponent(jobCatMatch[1]),
+      });
+    }
+    const jobCompMatch = pathname.match(/^\/jobs\/company\/([^/]+)$/);
+    if (jobCompMatch) {
+      return handleJobsPortalHtmlGet(url, request, env, ctx, {
+        type: "company",
+        slug: decodeURIComponent(jobCompMatch[1]),
+      });
+    }
+    const jobDetailPageMatch = pathname.match(/^\/jobs\/([^/]+)$/);
+    if (jobDetailPageMatch) {
+      return handleJobDetailHtmlGet(jobDetailPageMatch[1], request, env, ctx);
+    }
+
+    // Authenticated workspace shells & interview report shell (session-gated)
+    const authShellRes = await handleAuthenticatedShellGet(pathname, url, request, env, ctx);
+    if (authShellRes) return authShellRes;
+
+    // Public/System APIs
     if (pathname === "/api/system/capabilities") return handleCapabilities(env);
     if (pathname === "/api/system/providers") return handleProviders();
     if (pathname === "/api/health") return handleHealth(env);
     if (pathname === "/api/system/public-metrics") return handlePublicMetrics(env);
-    if (pathname === "/api/auth/session") return handleSessionGet(request, env, ctx);
     if (pathname === "/api/founding-access") return handleFoundingAccessGet(request, env, ctx);
+
+    // Auth APIs
+    if (pathname === "/api/auth/session") return handleSessionGet(request, env, ctx);
+    if (pathname === "/api/auth/sessions") return handleSessionsGet(request, env, ctx);
     if (pathname === "/api/auth/oauth/google") return handleOAuthInit(request, env, "google");
     if (pathname === "/api/auth/oauth/microsoft") return handleOAuthInit(request, env, "microsoft");
-    if (pathname === "/api/interviews/list") return handleInterviewsListGet(request, env, ctx);
-    if (pathname === "/api/jobs") return handleJobsListGet(url, env);
 
-    const jobSlugMatch = pathname.match(/^\/api\/jobs\/([^/]+)$/);
-    if (jobSlugMatch) {
-      return handleJobDetailGet(jobSlugMatch[1], request, env, ctx);
+    // Workspace & Dashboard APIs
+    if (pathname === "/api/profile") return handleProfileGet(request, env, ctx);
+    if (pathname === "/api/payments/history") return handlePaymentsHistoryGet(request, env, ctx);
+    if (pathname === "/api/referrals/student") return handleReferralsStudentGet(request, env, ctx);
+    if (pathname === "/api/interviews/list") return handleInterviewsListGet(request, env, ctx);
+    if (pathname === "/api/student/jobs") return handleStudentJobsGet(request, env, ctx);
+
+    const reportDataMatch = pathname.match(/^\/api\/interviews\/([^/]+)\/report-data$/);
+    if (reportDataMatch) {
+      return handleInterviewReportDataGet(decodeURIComponent(reportDataMatch[1]), request, env, ctx);
     }
 
-    // Fast-reject unauthenticated workspace requests without waking Next.js
+    // Jobs APIs
+    if (pathname === "/api/jobs") return handleJobsListApiGet(url, env);
+    const jobSlugApiMatch = pathname.match(/^\/api\/jobs\/([^/]+)$/);
+    if (jobSlugApiMatch) {
+      return handleJobDetailApiGet(jobSlugApiMatch[1], request, env, ctx);
+    }
+
+    // Unauthenticated fast-reject guards
     if ((pathname === "/dashboard" || pathname.startsWith("/dashboard/")) && !getCookie(request, SESSION_COOKIE)) {
       return new Response(null, { status: 307, headers: { Location: "/login", ...PRIVATE_NO_STORE_HEADERS } });
     }
@@ -1112,15 +662,36 @@ export async function handleEdgeApi(
       return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
     }
   } else if (method === "POST") {
+    if (pathname === "/api/auth/logout") return handleLogoutPost(request, env);
+    if (pathname === "/api/auth/email-otp/request") return handleEmailOtpRequest(request, env);
+    if (pathname === "/api/auth/email-otp/verify") return handleEmailOtpVerify(request, env);
+    if (pathname === "/api/profile") return handleProfilePost(request, env, ctx);
+    if (pathname === "/api/create-order" || pathname === "/api/razorpay/create-order") {
+      return handleCreateOrderEdgePost(request, env);
+    }
+    if (pathname === "/api/verify-payment" || pathname === "/api/razorpay/verify-payment") {
+      return handleVerifyPaymentEdgePost(request, env);
+    }
+
+    const saveMatch = pathname.match(/^\/api\/jobs\/([^/]+)\/save$/);
+    if (saveMatch) return handleJobSavePost(saveMatch[1], request, env, ctx);
+
+    const viewMatch = pathname.match(/^\/api\/jobs\/([^/]+)\/(view|click)$/);
+    if (viewMatch) {
+      return handleJobViewOrClickPost(viewMatch[1], viewMatch[2] as "view" | "click", request, env, ctx);
+    }
+
     if (
       (pathname === "/api/cartesia/tts" ||
         pathname === "/api/cartesia/stt-token" ||
-        pathname === "/api/create-order" ||
+        pathname === "/api/payments/create-order" ||
         pathname.startsWith("/api/admin/")) &&
       !getCookie(request, SESSION_COOKIE)
     ) {
       return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
     }
+  } else if (method === "DELETE") {
+    if (pathname === "/api/auth/sessions") return handleSessionsDelete(request, env, ctx);
   }
 
   return null;

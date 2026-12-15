@@ -69,12 +69,41 @@ const STATIC_ROUTE_BODY_MAP = {
   "sitemap-resources.xml.body": "sitemap-resources.xml",
 };
 
+// Prerendered client-shell HTML for authenticated workspaces (never placed at public routes;
+// served ONLY by the Edge router after strict JWT + SessionRecord validation + private, no-store).
+const AUTH_SHELL_ALLOWLIST = new Set([
+  "dashboard.html",
+  "profile.html",
+  "progress.html",
+  "projects.html",
+  "resumes.html",
+  "sessions.html",
+  "onboarding.html",
+  "settings.html",
+  "interviews.html",
+  "interviews/new.html",
+  "admin.html",
+  "admin/campaigns.html",
+  "admin/jobs.html",
+  "admin/referrals.html",
+]);
+
+const EDGE_SHELL_MAP = {
+  "edge-shell/jobs-list.html": "/_edge_shells/jobs-list.html",
+  "edge-shell/jobs-detail.html": "/_edge_shells/jobs-detail.html",
+  "edge-shell/interview-report.html": "/_edge_shells/interview-report.html",
+  "edge-shell/dashboard.html": "/_auth_shells/dashboard.html",
+};
+
 function copyPublicStaticHtml() {
   if (!fs.existsSync(NEXT_APP_DIR) || !fs.existsSync(ASSETS_DIR)) {
     throw new Error("Missing .next/server/app or .open-next/assets. Run OpenNext build first.");
   }
 
   let copiedCount = 0;
+  let authShellCount = 0;
+  let edgeShellCount = 0;
+  const embeddedShells = {};
 
   function walk(dir) {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -99,12 +128,23 @@ function copyPublicStaticHtml() {
         fs.mkdirSync(path.dirname(dest), { recursive: true });
         fs.copyFileSync(full, dest);
         copiedCount++;
+      } else if (AUTH_SHELL_ALLOWLIST.has(rel)) {
+        embeddedShells[`/_auth_shells/${rel}`] = fs.readFileSync(full, "utf8");
+        authShellCount++;
+      } else if (EDGE_SHELL_MAP[rel]) {
+        embeddedShells[EDGE_SHELL_MAP[rel]] = fs.readFileSync(full, "utf8");
+        edgeShellCount++;
       }
     }
   }
 
   walk(NEXT_APP_DIR);
-  console.log(`[optimize-opennext] Offloaded ${copiedCount} verified public static files to .open-next/assets/`);
+  const shellsFile = path.join(OPEN_NEXT_DIR, "edge-shells.mjs");
+  fs.writeFileSync(shellsFile, `export const EDGE_SHELLS = ${JSON.stringify(embeddedShells)};\n`, "utf8");
+  const shellsKiB = (fs.statSync(shellsFile).size / 1024).toFixed(2);
+  console.log(
+    `[optimize-opennext] Offloaded ${copiedCount} public static files to .open-next/assets/ and bundled ${authShellCount} auth + ${edgeShellCount} edge shells into edge-shells.mjs (${shellsKiB} KiB)`
+  );
 }
 
 async function buildEdgeApiModule() {
@@ -133,7 +173,7 @@ function patchOpenNextWorker() {
     return;
   }
 
-  const importLine = `import { handleEdgeApi } from "./edge-api.mjs";\n`;
+  const importLine = `import { EDGE_SHELLS } from "./edge-shells.mjs";\nimport { handleEdgeApi } from "./edge-api.mjs";\nglobalThis.__VEYRAI_EDGE_SHELLS__ = EDGE_SHELLS;\n`;
   const fetchAnchor = "async fetch(request, env, ctx) {";
   if (!src.includes(fetchAnchor)) {
     throw new Error("Unexpected .open-next/worker.js format; missing fetch anchor.");
@@ -147,7 +187,7 @@ function patchOpenNextWorker() {
     );
 
   fs.writeFileSync(WORKER_JS, patched, "utf8");
-  console.log("[optimize-opennext] Hooked lightweight Edge API fast-path into .open-next/worker.js");
+  console.log("[optimize-opennext] Hooked lightweight Edge API fast-path & embedded shells into .open-next/worker.js");
 }
 
 copyPublicStaticHtml();

@@ -7,7 +7,11 @@ import { Sparkles } from "lucide-react";
 export default function InterviewReplayPage() {
   const params = useParams();
   const router = useRouter();
-  const id = params?.id as string;
+  const id =
+    (params?.id as string) ||
+    (typeof window !== "undefined"
+      ? window.location.pathname.match(/^\/interviews\/([^/]+)\/replay/)?.[1] || ""
+      : "");
 
   useEffect(() => {
     if (id) {

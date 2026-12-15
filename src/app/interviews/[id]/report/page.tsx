@@ -33,7 +33,11 @@ import { AIModelToolbar } from "@/components/ai/AIModelToolbar";
 
 export default function InterviewReportPage() {
   const params = useParams();
-  const id = params?.id as string;
+  const id =
+    (params?.id as string) ||
+    (typeof window !== "undefined"
+      ? window.location.pathname.match(/^\/interviews\/([^/]+)\/report/)?.[1] || ""
+      : "");
 
   const [report, setReport] = useState<any>(null);
   const [interview, setInterview] = useState<any>(null);

@@ -8,6 +8,7 @@ import {
   isSecureOrigin,
 } from "../src/lib/config/origin.ts";
 import { handleEdgeApi } from "../src/cloudflare/edgeApiRouter.ts";
+import { handleEmailOtpRequest, handleEmailOtpVerify } from "../src/cloudflare/edgeAuth.ts";
 import { BLOG_SITEMAP_POSTS, STATIC_CORE_PAGES, STATIC_TOOL_PAGES } from "../src/lib/seo/sitemapCore.ts";
 import { BLOG_POSTS } from "../src/lib/data/blogPosts.ts";
 
@@ -212,7 +213,7 @@ test("Edge API Router: Zero-DB endpoints, canonical redirects, OAuth staging ini
   // 4. Unauth fast-reject guards preserve strict private no-store headers
   const dashUnauth = await handleEdgeApi(new Request("https://veyra-staging.soultech351.workers.dev/dashboard"), fakeEnv, noopCtx);
   assert.equal(dashUnauth?.status, 307);
-  assert.equal(dashUnauth?.headers.get("location"), "/login");
+  assert.equal(dashUnauth?.headers.get("location"), "/login?returnUrl=%2Fdashboard");
   assert.match(dashUnauth?.headers.get("cache-control") || "", /no-store/);
 
   const adminUnauth = await handleEdgeApi(new Request("https://veyra-staging.soultech351.workers.dev/api/admin/jobs"), fakeEnv, noopCtx);
@@ -244,10 +245,63 @@ test("Edge API Router: Zero-DB endpoints, canonical redirects, OAuth staging ini
   );
   assert.equal(interviewsUnauth?.status, 401);
   assert.match(interviewsUnauth?.headers.get("cache-control") || "", /no-store/);
+
+  // 5. Internal shell prefixes must NEVER be directly accessible (404)
+  for (const internalPath of ["/_auth_shells/dashboard.html", "/_edge_shells/jobs-list.html", "/edge-shell/jobs-list", "/edge-shell/dashboard"]) {
+    const blocked = await handleEdgeApi(
+      new Request(`https://veyra-staging.soultech351.workers.dev${internalPath}`),
+      fakeEnv,
+      noopCtx
+    );
+    assert.equal(blocked?.status, 404, `Must block direct access to ${internalPath}`);
+  }
+
+  // 6. Logout clears session cookie with Max-Age=0 & Email OTP rejects malformed payloads
+  const logoutRes = await handleEdgeApi(
+    new Request("https://veyra-staging.soultech351.workers.dev/api/auth/logout", { method: "POST" }),
+    fakeEnv,
+    noopCtx
+  );
+  assert.equal(logoutRes?.status, 200);
+  assert.match(logoutRes?.headers.get("set-cookie") || "", /Max-Age=0/);
+  assert.match(logoutRes?.headers.get("cache-control") || "", /no-store/);
+
+  const otpBadEmail = await handleEdgeApi(
+    new Request("https://veyra-staging.soultech351.workers.dev/api/auth/email-otp/request", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "not-an-email" }),
+    }),
+    { ...fakeEnv, DATABASE_URL: "postgresql://user:pass@localhost.test/veyra" },
+    noopCtx
+  );
+  assert.equal(otpBadEmail?.status, 400);
+
+  const otpBadCode = await handleEdgeApi(
+    new Request("https://veyra-staging.soultech351.workers.dev/api/auth/email-otp/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "user@example.com", code: "abc" }),
+    }),
+    { ...fakeEnv, DATABASE_URL: "postgresql://user:pass@localhost.test/veyra" },
+    noopCtx
+  );
+  assert.equal(otpBadCode?.status, 400);
+
+  const sessionsUnauth = await handleEdgeApi(
+    new Request("https://veyra-staging.soultech351.workers.dev/api/auth/sessions", { method: "DELETE" }),
+    fakeEnv,
+    noopCtx
+  );
+  assert.equal(sessionsUnauth?.status, 401);
 });
 
 test("Static Asset Allowlist Safety & Blog Sitemap Metadata Parity", () => {
   const optSrc = fs.readFileSync(path.join(ROOT, "scripts", "optimize-opennext-worker.mjs"), "utf8");
+  const publicAllowlistBlock = optSrc.slice(
+    optSrc.indexOf("PUBLIC_STATIC_HTML_ALLOWLIST"),
+    optSrc.indexOf("AUTH_SHELL_ALLOWLIST")
+  );
   const sensitiveExclusions = [
     '"dashboard.html"',
     '"admin.html"',
@@ -261,12 +315,172 @@ test("Static Asset Allowlist Safety & Blog Sitemap Metadata Parity", () => {
     '"sitemap-index.xml.body"',
   ];
   for (const item of sensitiveExclusions) {
-    assert.equal(optSrc.includes(item), false, `Allowlist must NOT expose ${item} as static asset`);
+    assert.equal(publicAllowlistBlock.includes(item), false, `Public allowlist must NOT expose ${item}`);
   }
+  assert.equal(fs.existsSync(path.join(ROOT, "wrangler.jsonc")), true);
+  assert.equal(optSrc.includes("edge-shells.mjs"), true, "Auth/Edge shells must be bundled privately in edge-shells.mjs, never public assets");
   assert.ok(STATIC_CORE_PAGES.length >= 25);
   assert.ok(STATIC_TOOL_PAGES.length >= 5);
   assert.deepEqual(
     BLOG_SITEMAP_POSTS,
     BLOG_POSTS.map((p) => ({ slug: p.slug, publishedDate: p.publishedDate }))
   );
+});
+
+test("Email OTP Lifecycle, Bcrypt Preservation, Replay Lockout, Suspension & Logout Revocation", async (t) => {
+  if (!process.env.DATABASE_URL || !process.env.AUTH_SECRET) {
+    t.skip("Skipping live DB Email OTP lifecycle test without DATABASE_URL/AUTH_SECRET");
+    return;
+  }
+
+  const { db } = await import("../src/lib/db.ts");
+  const { createPrismaSqlAdapter } = await import("../src/lib/dbPrismaEdgeAdapter.ts");
+  const sqlAdapter = createPrismaSqlAdapter();
+  const email = `test_otp_edge_${Date.now()}@example.com`;
+  const sentinelPasswordHash = "$2b$12$preservedLegacyHashDoNotErase0000000000000000000000";
+  const edgeEnv = {
+    DATABASE_URL: process.env.DATABASE_URL,
+    AUTH_SECRET: process.env.AUTH_SECRET,
+    RESEND_API_KEY: process.env.RESEND_API_KEY || "re_test_mock_key",
+  };
+
+  await db.user.deleteMany({ where: { email } }).catch(() => {});
+  const createdUser = await db.user.create({
+    data: {
+      email,
+      passwordHash: sentinelPasswordHash,
+      name: "Email OTP Edge Tester",
+      role: "CANDIDATE",
+      trustState: "IDENTITY_UNVERIFIED",
+    },
+  });
+
+  const origFetch = globalThis.fetch;
+  let capturedOtp = "";
+  globalThis.fetch = async (url, init) => {
+    if (String(url).startsWith("https://api.resend.com/emails")) {
+      const payload = JSON.parse(String(init?.body || "{}"));
+      const match = String(payload.html || "").match(/\b(\d{6})\b/);
+      if (match) capturedOtp = match[1];
+      return new Response(JSON.stringify({ id: "email_test_mock_1" }), { status: 200 });
+    }
+    return origFetch(url, init);
+  };
+
+  try {
+    // 1. Enumeration protection on unknown email (returns 200 generic message, creates no user)
+    const unknownRes = await handleEmailOtpRequest(
+      new Request("https://veyra-staging.soultech351.workers.dev/api/auth/email-otp/request", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.10" },
+        body: JSON.stringify({ email: `unknown_${Date.now()}@example.com` }),
+      }),
+      edgeEnv,
+      sqlAdapter
+    );
+    assert.equal(unknownRes?.status, 200);
+
+    // 2. Request OTP for real isolated user
+    const reqRes = await handleEmailOtpRequest(
+      new Request("https://veyra-staging.soultech351.workers.dev/api/auth/email-otp/request", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.11" },
+        body: JSON.stringify({ email }),
+      }),
+      edgeEnv,
+      sqlAdapter
+    );
+    assert.equal(reqRes?.status, 200);
+    assert.match(capturedOtp, /^\d{6}$/, "Resend payload must contain generated 6-digit OTP");
+
+    // 3. Reject wrong OTP cleanly
+    const wrongOtp = capturedOtp === "000000" ? "111111" : "000000";
+    const badVerify = await handleEmailOtpVerify(
+      new Request("https://veyra-staging.soultech351.workers.dev/api/auth/email-otp/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.11" },
+        body: JSON.stringify({ email, code: wrongOtp }),
+      }),
+      edgeEnv,
+      sqlAdapter
+    );
+    assert.equal(badVerify?.status, 401);
+
+    // 4. Valid OTP issues session cookie & preserves existing bcrypt hash intact
+    const goodVerify = await handleEmailOtpVerify(
+      new Request("https://veyra-staging.soultech351.workers.dev/api/auth/email-otp/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.11" },
+        body: JSON.stringify({ email, code: capturedOtp }),
+      }),
+      edgeEnv,
+      sqlAdapter
+    );
+    assert.equal(goodVerify?.status, 200);
+    const setCookie = goodVerify?.headers.get("set-cookie") || "";
+    const tokenMatch = setCookie.match(/veyra_session=([^;]+)/);
+    assert.ok(tokenMatch?.[1], "Valid Email OTP verify must set HttpOnly veyra_session cookie");
+    const sessionCookieHeader = `veyra_session=${tokenMatch[1]}`;
+
+    const refreshedUser = await db.user.findUnique({ where: { id: createdUser.id } });
+    assert.equal(refreshedUser?.passwordHash, sentinelPasswordHash, "Existing bcrypt hash MUST remain untouched");
+    assert.equal(refreshedUser?.trustState, "EMAIL_VERIFIED");
+
+    // 5. Replay protection: reusing the same OTP immediately fails with 401
+    const replayRes = await handleEmailOtpVerify(
+      new Request("https://veyra-staging.soultech351.workers.dev/api/auth/email-otp/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.11" },
+        body: JSON.stringify({ email, code: capturedOtp }),
+      }),
+      edgeEnv,
+      sqlAdapter
+    );
+    assert.equal(replayRes?.status, 401, "Replaying single-use OTP must fail");
+
+    // 6. Verify DB session validation & immediate revocation via SessionRecord
+    const { verifySessionToken } = await import("../src/lib/auth.ts");
+    const { SessionSecurityService } = await import("../src/lib/services/sessionSecurityService.ts");
+    const activeClaims = await verifySessionToken(tokenMatch[1]);
+    assert.equal(activeClaims?.email, email);
+
+    await SessionSecurityService.revokeAllUserSessions(createdUser.id);
+    const revokedClaims = await verifySessionToken(tokenMatch[1]);
+    assert.equal(revokedClaims, null, "Session validation MUST reject revoked SessionRecord immediately");
+
+    // 7. Per-email RateLimitBucket enforcement: 3/15m allowed, 4th request rejected with 429
+    for (let i = 0; i < 2; i++) {
+      const rOk = await handleEmailOtpRequest(
+        new Request("https://veyra-staging.soultech351.workers.dev/api/auth/email-otp/request", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.12" },
+          body: JSON.stringify({ email }),
+        }),
+        edgeEnv,
+        sqlAdapter
+      );
+      assert.equal(rOk?.status, 200);
+    }
+    const rBlocked = await handleEmailOtpRequest(
+      new Request("https://veyra-staging.soultech351.workers.dev/api/auth/email-otp/request", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.12" },
+        body: JSON.stringify({ email }),
+      }),
+      edgeEnv,
+      sqlAdapter
+    );
+    assert.equal(rBlocked?.status, 429, "4th Email OTP request within 15 minutes must be rate-limited (429)");
+  } finally {
+    globalThis.fetch = origFetch;
+    await db.rateLimitBucket.deleteMany({
+      where: {
+        OR: [
+          { key: { contains: "198.51.100." } },
+          { key: { contains: email } },
+        ],
+      },
+    }).catch(() => {});
+    await db.user.delete({ where: { id: createdUser.id } }).catch(() => {});
+  }
 });
