@@ -1,5 +1,5 @@
 import { SignJWT, jwtVerify } from "jose";
-import { resolveOAuthOrigin, isSecureOrigin } from "../lib/config/origin.ts";
+import { resolveOAuthOrigin, validateAllowedOAuthOrigin, isSecureOrigin } from "../lib/config/origin.ts";
 import {
   type EdgeEnv,
   type EdgeExecutionContext,
@@ -319,6 +319,50 @@ export async function handleSessionsDelete(
   );
 }
 
+function sanitizeEdgeReturnUrl(candidate?: string | null): string {
+  if (
+    candidate &&
+    typeof candidate === "string" &&
+    candidate.startsWith("/") &&
+    !candidate.startsWith("//") &&
+    !candidate.includes("\\")
+  ) {
+    return candidate;
+  }
+  return "/dashboard";
+}
+
+function parseOAuthStateAndValidate(incomingState: string | null, savedCookieState: string | null) {
+  const cleanIncoming = (incomingState || "").trim();
+  const cleanSaved = (savedCookieState || "").trim();
+  if (!cleanIncoming || !cleanSaved) {
+    return { isValid: false, ref: null as string | null, returnUrl: "/dashboard" };
+  }
+  const parts = cleanIncoming.split("__");
+  const incomingNonce = parts[0];
+  let ref: string | null = null;
+  let returnUrl: string | null = null;
+  for (const part of parts.slice(1)) {
+    if (part.startsWith("ref_")) {
+      try { ref = decodeURIComponent(part.slice(4)); } catch { ref = part.slice(4); }
+    } else if (part.startsWith("ret_")) {
+      try { returnUrl = decodeURIComponent(part.slice(4)); } catch { returnUrl = part.slice(4); }
+    }
+  }
+  const savedNonce = cleanSaved.split("__")[0];
+  const valid =
+    cleanIncoming === cleanSaved ||
+    incomingNonce === cleanSaved ||
+    incomingNonce === savedNonce ||
+    cleanIncoming === savedNonce;
+
+  return {
+    isValid: valid,
+    ref,
+    returnUrl: sanitizeEdgeReturnUrl(returnUrl),
+  };
+}
+
 export function handleOAuthInit(
   req: Request,
   env: EdgeEnv,
@@ -327,7 +371,14 @@ export function handleOAuthInit(
   const reqUrl = new URL(req.url);
   const origin = resolveOAuthOrigin({ headers: req.headers, nextUrl: reqUrl });
   const secureCookie = isSecureOrigin(origin);
-  const state = crypto.randomUUID();
+  const nonce = crypto.randomUUID();
+  let state = nonce;
+  const refParam = (reqUrl.searchParams.get("ref") || "").trim();
+  const returnParam = (reqUrl.searchParams.get("returnUrl") || reqUrl.searchParams.get("callbackUrl") || "").trim();
+  if (refParam) state += `__ref_${encodeURIComponent(refParam)}`;
+  if (returnParam && returnParam.startsWith("/") && !returnParam.startsWith("//")) {
+    state += `__ret_${encodeURIComponent(returnParam)}`;
+  }
   const redirectUri = `${origin}/api/auth/callback/${provider}`;
 
   let authUrl: string;
@@ -374,6 +425,195 @@ export function handleOAuthInit(
   headers.append("Set-Cookie", formatCookie(`veyra_oauth_${provider}_state`, state, { maxAge: 600, secure: secureCookie }));
   headers.append("Set-Cookie", formatCookie(`veyra_oauth_${provider}_origin`, origin, { maxAge: 600, secure: secureCookie }));
   return new Response(null, { status: 307, headers });
+}
+
+export async function handleOAuthCallback(
+  req: Request,
+  env: EdgeEnv,
+  _ctx: EdgeExecutionContext,
+  provider: "google" | "microsoft",
+  sqlOverride?: any
+): Promise<Response> {
+  const reqUrl = new URL(req.url);
+  const cookieOrigin = validateAllowedOAuthOrigin(getCookie(req, `veyra_oauth_${provider}_origin`));
+  const origin = cookieOrigin || resolveOAuthOrigin({ headers: req.headers, nextUrl: reqUrl });
+  const secureCookie = isSecureOrigin(origin);
+
+  const errorParam = reqUrl.searchParams.get("error");
+  if (errorParam) {
+    return Response.redirect(`${origin}/login?error=${encodeURIComponent(errorParam)}`, 302);
+  }
+
+  const code = reqUrl.searchParams.get("code") || "";
+  const incomingState = reqUrl.searchParams.get("state");
+  const savedState = getCookie(req, `veyra_oauth_${provider}_state`);
+  const validation = parseOAuthStateAndValidate(incomingState, savedState);
+
+  if (!validation.isValid || !code) {
+    return Response.redirect(`${origin}/login?error=invalid_oauth_state`, 302);
+  }
+
+  const clientId = (getEnvVar(env, provider === "google" ? "GOOGLE_CLIENT_ID" : "MICROSOFT_CLIENT_ID") || "").trim();
+  const clientSecret = (getEnvVar(env, provider === "google" ? "GOOGLE_CLIENT_SECRET" : "MICROSOFT_CLIENT_SECRET") || "").trim();
+  const authSecret = getAuthSecret(env);
+  const sql = sqlOverride || getSql(env);
+
+  if (!clientId || !clientSecret) {
+    return Response.redirect(`${origin}/login?error=oauth_credentials_missing`, 302);
+  }
+  if (!authSecret || !sql) {
+    return Response.redirect(`${origin}/login?error=oauth_internal_error`, 302);
+  }
+
+  const redirectUri = `${origin}/api/auth/callback/${provider}`;
+
+  try {
+    const tokenEndpoint =
+      provider === "google"
+        ? "https://oauth2.googleapis.com/token"
+        : "https://login.microsoftonline.com/common/oauth2/v2.0/token";
+
+    const tokenRes = await fetch(tokenEndpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        code,
+        client_id: clientId,
+        client_secret: clientSecret,
+        redirect_uri: redirectUri,
+        grant_type: "authorization_code",
+      }),
+    });
+    const tokenData: any = await tokenRes.json().catch(() => ({}));
+    if (!tokenRes.ok || !tokenData.access_token) {
+      return Response.redirect(`${origin}/login?error=token_exchange_failed`, 302);
+    }
+
+    const userInfoUrl =
+      provider === "google"
+        ? "https://www.googleapis.com/oauth2/v3/userinfo"
+        : "https://graph.microsoft.com/v1.0/me";
+    const profileRes = await fetch(userInfoUrl, {
+      headers: { Authorization: `Bearer ${tokenData.access_token}` },
+    });
+    const profile: any = await profileRes.json().catch(() => ({}));
+    const rawEmail = provider === "google" ? profile.email : (profile.mail || profile.userPrincipalName);
+    if (!profileRes.ok || !rawEmail) {
+      return Response.redirect(`${origin}/login?error=profile_fetch_failed`, 302);
+    }
+    if (provider === "google" && profile.email_verified === false) {
+      return Response.redirect(`${origin}/login?error=email_not_verified`, 302);
+    }
+
+    const cleanEmail = String(rawEmail).trim().toLowerCase();
+    const providerAccountId = String(provider === "google" ? profile.sub : profile.id);
+    const displayName = String((provider === "google" ? profile.name : profile.displayName) || `${provider} User`).slice(0, 120);
+
+    const existingRows = (await sql(
+      `SELECT "id", "email", "name", "role", "orgId", "emailVerified", "trustState"
+       FROM "User" WHERE "email" = $1 LIMIT 1`,
+      [cleanEmail]
+    )) as any[];
+
+    let user = existingRows[0] as Record<string, any> | undefined;
+    let isNewUser = false;
+
+    if (user) {
+      if (String(user.trustState || "").toUpperCase() === "SUSPENDED") {
+        return Response.redirect(`${origin}/login?error=account_suspended`, 302);
+      }
+      // Link OAuthAccount safely without modifying existing passwordHash
+      await sql(
+        `INSERT INTO "OAuthAccount" ("id", "userId", "provider", "providerAccountId", "email", "createdAt")
+         VALUES ($1, $2, $3, $4, $5, NOW())
+         ON CONFLICT ("provider", "providerAccountId") DO NOTHING`,
+        [generateId("oa"), user.id, provider, providerAccountId, cleanEmail]
+      ).catch(() => {});
+    } else {
+      isNewUser = true;
+      const newUserId = generateId("usr");
+      await sql.transaction([
+        sql(
+          `INSERT INTO "User" ("id", "name", "email", "passwordHash", "role", "emailVerified", "trustState", "createdAt", "updatedAt")
+           VALUES ($1, $2, $3, $4, 'CANDIDATE', NOW(), 'EMAIL_VERIFIED', NOW(), NOW())`,
+          [newUserId, displayName, cleanEmail, `oauth_${provider}_managed`]
+        ),
+        sql(
+          `INSERT INTO "OAuthAccount" ("id", "userId", "provider", "providerAccountId", "email", "createdAt")
+           VALUES ($1, $2, $3, $4, $5, NOW())`,
+          [generateId("oa"), newUserId, provider, providerAccountId, cleanEmail]
+        ),
+        sql(
+          `INSERT INTO "CandidateProfile" ("id", "userId", "targetRole", "experienceLevel", "createdAt", "updatedAt")
+           VALUES ($1, $2, 'Software Engineer', 'Mid-Level', NOW(), NOW())
+           ON CONFLICT ("userId") DO NOTHING`,
+          [generateId("prof"), newUserId]
+        ),
+        sql(
+          `INSERT INTO "IdentityRiskProfile" ("id", "userId", "riskScore", "riskLevel", "trustState", "lastEvaluatedAt", "createdAt", "updatedAt")
+           VALUES ($1, $2, 0, 'LOW', 'EMAIL_VERIFIED', NOW(), NOW(), NOW())
+           ON CONFLICT ("userId") DO NOTHING`,
+          [generateId("risk"), newUserId]
+        ),
+      ]);
+      user = { id: newUserId, email: cleanEmail, name: displayName, role: "CANDIDATE", orgId: null, emailVerified: new Date().toISOString() };
+    }
+
+    const clientIp = getClientIp(req);
+    const userAgent = (req.headers.get("user-agent") || "").slice(0, 250);
+
+    // Seed initial 1 free entitlement for brand-new OAuth accounts if absent
+    if (isNewUser && user) {
+      await sql(
+        `INSERT INTO "InterviewEntitlement" ("id", "userId", "source", "status", "createdAt")
+         SELECT $1, $2, 'FREE', 'AVAILABLE', NOW()
+         WHERE NOT EXISTS (SELECT 1 FROM "InterviewEntitlement" WHERE "userId" = $2)`,
+        [generateId("ent"), user.id]
+      ).catch(() => {});
+    }
+
+    const normalized = normalizeUserRole(String(user.email), String(user.role), user.emailVerified);
+    const sessionJwt = await new SignJWT({
+      userId: user.id,
+      email: user.email,
+      name: user.name,
+      role: normalized.role,
+      orgId: user.orgId || null,
+    })
+      .setProtectedHeader({ alg: "HS256" })
+      .setJti(crypto.randomUUID())
+      .setIssuedAt()
+      .setExpirationTime("7d")
+      .sign(new TextEncoder().encode(authSecret));
+
+    const tokenHash = await sha256Hex(sessionJwt);
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+
+    await sql.transaction([
+      sql(
+        `INSERT INTO "SessionRecord" ("id", "userId", "sessionTokenHash", "ipAddress", "userAgent", "deviceFingerprint", "isRevoked", "lastActiveAt", "expiresAt")
+         VALUES ($1, $2, $3, $4, $5, '', false, NOW(), $6::timestamptz)`,
+        [generateId("sess"), user.id, tokenHash, clientIp, userAgent, expiresAt]
+      ),
+      sql(
+        `INSERT INTO "AuditEvent" ("id", "userId", "action", "ipAddress", "userAgent", "details")
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [generateId("aud"), user.id, `LOGIN_OAUTH_${provider.toUpperCase()}_SUCCESS`, clientIp, userAgent, JSON.stringify({ email: user.email })]
+      ),
+    ]);
+
+    const headers = new Headers({
+      Location: `${origin}${validation.returnUrl}`,
+      ...PRIVATE_NO_STORE_HEADERS,
+    });
+    headers.append("Set-Cookie", formatCookie(SESSION_COOKIE, sessionJwt, { maxAge: 60 * 60 * 24 * 7, secure: secureCookie }));
+    headers.append("Set-Cookie", formatCookie(`veyra_oauth_${provider}_state`, "", { maxAge: 0, secure: secureCookie }));
+    headers.append("Set-Cookie", formatCookie(`veyra_oauth_${provider}_origin`, "", { maxAge: 0, secure: secureCookie }));
+    return new Response(null, { status: 302, headers });
+  } catch (err: any) {
+    console.error(`[Edge OAuth Callback ${provider}]:`, err?.message || err);
+    return Response.redirect(`${origin}/login?error=oauth_internal_error`, 302);
+  }
 }
 
 async function consumeRateLimit(

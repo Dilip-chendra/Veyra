@@ -1950,6 +1950,58 @@ async function runEdgeEvaluationJob(
   sql: any,
   forceRegenerate: boolean
 ): Promise<Record<string, any>> {
+  const lockKey = `eval_lock:${interviewId}`;
+  let acquiredDistributedLock = false;
+
+  if (!forceRegenerate) {
+    try {
+      const lockRows = (await sql(
+        `INSERT INTO "RateLimitBucket" ("id", "key", "tokens", "maxTokens", "refillRatePerSec", "lastRefillAt", "expiresAt")
+         VALUES ($1, $2, 1, 1, 0, NOW(), NOW() + INTERVAL '45 seconds')
+         ON CONFLICT ("key") DO UPDATE SET "expiresAt" = NOW() + INTERVAL '45 seconds'
+         WHERE "RateLimitBucket"."expiresAt" <= NOW()
+         RETURNING "id"`,
+        [generateId("elock"), lockKey]
+      )) as any[];
+      acquiredDistributedLock = lockRows.length > 0;
+
+      if (!acquiredDistributedLock) {
+        // Another Worker isolate is currently evaluating this interview; wait briefly for its report
+        for (let attempt = 0; attempt < 12; attempt++) {
+          await new Promise((resolve) => setTimeout(resolve, 400));
+          const repRows = (await sql(
+            `SELECT "id" FROM "InterviewReport" WHERE "interviewId" = $1 LIMIT 1`,
+            [interviewId]
+          ).catch(() => [])) as any[];
+          if (repRows[0]?.id) {
+            return {
+              success: true,
+              evaluationStatus: "READY",
+              reportId: repRows[0].id,
+              cached: true,
+            };
+          }
+        }
+      }
+    } catch {}
+  }
+
+  try {
+    return await executeEdgeEvaluationJob(interviewId, session, env, sql, forceRegenerate);
+  } finally {
+    if (acquiredDistributedLock) {
+      await sql(`DELETE FROM "RateLimitBucket" WHERE "key" = $1`, [lockKey]).catch(() => {});
+    }
+  }
+}
+
+async function executeEdgeEvaluationJob(
+  interviewId: string,
+  session: { userId: string; role: string; orgId?: string | null },
+  env: EdgeEnv,
+  sql: any,
+  forceRegenerate: boolean
+): Promise<Record<string, any>> {
 
   const [ivRows, existingReportRows, qRows, ansRows, turnRows, codeEventRows, flagRows, planRows] =
     await sql.transaction([

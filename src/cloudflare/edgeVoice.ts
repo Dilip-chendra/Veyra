@@ -256,7 +256,14 @@ export async function handleCartesiaSttToken(
   }
 
   const url = new URL(req.url);
-  const interviewId = url.searchParams.get("interviewId");
+  let bodyInterviewId: string | null = null;
+  if (req.method === "POST") {
+    const reqBody: any = await req.clone().json().catch(() => ({}));
+    if (typeof reqBody?.interviewId === "string" && reqBody.interviewId.trim()) {
+      bodyInterviewId = reqBody.interviewId.trim();
+    }
+  }
+  const interviewId = url.searchParams.get("interviewId")?.trim() || bodyInterviewId;
   if (interviewId) {
     const sql = getSql(env);
     if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
@@ -943,7 +950,10 @@ export async function handleCodeExecutePost(
           queries.push(
             sql(
               `INSERT INTO "InterviewEvent" ("id", "interviewId", "eventType", "payload")
-               VALUES ($1, $2, 'CODE_EXECUTED', $3)`,
+               SELECT $1, i."id", 'CODE_EXECUTED', $3
+               FROM "Interview" i
+               WHERE i."id" = $2
+                 AND (i."userId" = $4 OR $5 IN ('ADMIN', 'COFOUNDER') OR ($5 = 'EMPLOYER' AND $6::text IS NOT NULL AND i."orgId" = $6))`,
               [
                 generateId("evt"),
                 body.interviewId,
@@ -954,6 +964,9 @@ export async function handleCodeExecutePost(
                   executionTimeMs: executionResult.executionTimeMs,
                   testResults: executionResult.testResults || [],
                 }),
+                session.userId,
+                session.role,
+                session.orgId || null,
               ]
             )
           );

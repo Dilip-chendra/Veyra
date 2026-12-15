@@ -124,7 +124,7 @@ export async function handleInterviewReportDataGet(
   const sql = getSql(env);
   if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
 
-  const [ivRows, reportRows, planRows] = await sql.transaction([
+  const [ivRows, reportRows, planRows, exRows] = await sql.transaction([
     sql(
       `SELECT i.*, row_to_json(p.*) AS "project"
        FROM "Interview" i
@@ -135,6 +135,13 @@ export async function handleInterviewReportDataGet(
     ),
     sql(`SELECT * FROM "InterviewReport" WHERE "interviewId" = $1 LIMIT 1`, [interviewId]),
     sql(`SELECT * FROM "TrainingPlan" WHERE "interviewId" = $1 ORDER BY "createdAt" ASC LIMIT 1`, [interviewId]),
+    sql(
+      `SELECT e.* FROM "TrainingExercise" e
+       INNER JOIN "TrainingPlan" tp ON tp."id" = e."trainingPlanId"
+       WHERE tp."interviewId" = $1
+       ORDER BY e."id" ASC`,
+      [interviewId]
+    ),
   ]);
 
   const interview = ivRows[0] as Record<string, any> | undefined;
@@ -159,10 +166,6 @@ export async function handleInterviewReportDataGet(
   const reportRow = (reportRows[0] as Record<string, any>) || null;
   let trainingPlan = (planRows[0] as Record<string, any>) || null;
   if (trainingPlan?.id) {
-    const exRows = await sql(
-      `SELECT * FROM "TrainingExercise" WHERE "trainingPlanId" = $1 ORDER BY "id" ASC`,
-      [trainingPlan.id]
-    );
     trainingPlan = { ...trainingPlan, exercises: exRows };
   }
 
@@ -537,9 +540,38 @@ export async function handleReferralsStudentGet(
   );
 }
 
-export async function handleCreateOrderEdgePost(req: Request, env: EdgeEnv): Promise<Response> {
+export async function handleCreateOrderEdgePost(
+  req: Request,
+  env: EdgeEnv,
+  ctx?: EdgeExecutionContext,
+  opts: { requireAuth?: boolean } = {}
+): Promise<Response> {
+  const session = ctx ? await verifyEdgeSession(req, env, ctx) : null;
+  if (opts.requireAuth && !session) {
+    return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+  }
+
   const body = (await req.json().catch(() => ({}))) as Record<string, any>;
-  const { amount, currency = "INR", receipt, notes = {} } = body;
+  const productIdRaw = body.productId || body.planId || body.notes?.productId;
+  let amount = body.amount;
+  const currency = body.currency || "INR";
+  const receipt = body.receipt;
+  const notes: Record<string, any> = body.notes || {};
+
+  let resolvedProductId = "single";
+  let credits = 1;
+  if (productIdRaw === "pack") {
+    resolvedProductId = "pack";
+    credits = 4;
+    if (amount === undefined || amount === null) amount = 30000;
+  } else if (productIdRaw === "single") {
+    resolvedProductId = "single";
+    credits = 1;
+    if (amount === undefined || amount === null) amount = 10000;
+  } else if (amount === 30000) {
+    resolvedProductId = "pack";
+    credits = 4;
+  }
 
   if (amount === undefined || amount === null || typeof amount !== "number" || isNaN(amount)) {
     return jsonResponse({ error: "Amount is required and must be a valid number in paise." }, 400, PRIVATE_NO_STORE_HEADERS);
@@ -564,7 +596,12 @@ export async function handleCreateOrderEdgePost(req: Request, env: EdgeEnv): Pro
       amount: Math.round(amount),
       currency: String(currency).toUpperCase(),
       receipt: sanitizedReceipt,
-      notes,
+      notes: {
+        ...notes,
+        productId: resolvedProductId,
+        credits: String(credits),
+        ...(session?.userId ? { userId: session.userId } : {}),
+      },
     }),
   });
 
@@ -577,12 +614,30 @@ export async function handleCreateOrderEdgePost(req: Request, env: EdgeEnv): Pro
     );
   }
 
+  let paymentOrderId: string | undefined;
+  const sql = getSql(env);
+  if (sql && session?.userId) {
+    paymentOrderId = generateId("ord");
+    await sql(
+      `INSERT INTO "PaymentOrder" ("id", "userId", "razorpayOrderId", "amount", "currency", "status", "purpose", "productId", "credits", "createdAt", "updatedAt")
+       VALUES ($1, $2, $3, $4, $5, 'CREATED', 'INTERVIEW_CREDIT', $6, $7, NOW(), NOW())
+       ON CONFLICT ("razorpayOrderId") DO NOTHING`,
+      [paymentOrderId, session.userId, order.id, Number(order.amount), String(order.currency || "INR"), resolvedProductId, credits]
+    ).catch(() => {});
+  }
+
   return jsonResponse(
     {
+      success: true,
       order_id: order.id,
+      orderId: order.id,
       amount: Number(order.amount),
       currency: order.currency,
       key_id: keyId,
+      keyId,
+      paymentOrderId,
+      productId: resolvedProductId,
+      credits,
       receipt: order.receipt || undefined,
     },
     200,
@@ -590,10 +645,20 @@ export async function handleCreateOrderEdgePost(req: Request, env: EdgeEnv): Pro
   );
 }
 
-export async function handleVerifyPaymentEdgePost(req: Request, env: EdgeEnv): Promise<Response> {
+export async function handleVerifyPaymentEdgePost(
+  req: Request,
+  env: EdgeEnv,
+  ctx?: EdgeExecutionContext,
+  opts: { requireAuth?: boolean } = {}
+): Promise<Response> {
+  const session = ctx ? await verifyEdgeSession(req, env, ctx) : null;
+  if (opts.requireAuth && !session) {
+    return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+  }
+
   const body = (await req.json().catch(() => ({}))) as Record<string, any>;
-  const order_id = String(body.razorpay_order_id || body.order_id || "");
-  const payment_id = String(body.razorpay_payment_id || body.payment_id || "");
+  const order_id = String(body.razorpay_order_id || body.orderId || body.order_id || "");
+  const payment_id = String(body.razorpay_payment_id || body.paymentId || body.payment_id || "");
   const signature = String(body.razorpay_signature || body.signature || "");
 
   if (!order_id || !payment_id || !signature) {
@@ -614,8 +679,141 @@ export async function handleVerifyPaymentEdgePost(req: Request, env: EdgeEnv): P
     return jsonResponse({ error: "Invalid payment signature. Verification failed.", success: false }, 400, PRIVATE_NO_STORE_HEADERS);
   }
 
+  const sql = getSql(env);
+  if (!sql || !session?.userId) {
+    return jsonResponse(
+      { success: true, message: "Payment signature verified successfully.", order_id, payment_id },
+      200,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  // Cross-isolate atomic payment verification & idempotent credit minting
+  const existingOrders = (await sql(
+    `SELECT * FROM "PaymentOrder" WHERE "razorpayOrderId" = $1 LIMIT 1`,
+    [order_id]
+  )) as any[];
+  let order = existingOrders[0] as Record<string, any> | undefined;
+
+  if (!order) {
+    const newId = generateId("ord");
+    const inserted = (await sql(
+      `INSERT INTO "PaymentOrder" ("id", "userId", "razorpayOrderId", "amount", "currency", "status", "purpose", "productId", "credits", "razorpayPaymentId", "paidAt", "createdAt", "updatedAt")
+       VALUES ($1, $2, $3, 10000, 'INR', 'PAID', 'INTERVIEW_CREDIT', 'single', 1, $4, NOW(), NOW(), NOW())
+       ON CONFLICT ("razorpayOrderId") DO NOTHING
+       RETURNING *`,
+      [newId, session.userId, order_id, payment_id]
+    )) as any[];
+    const createdOrder = inserted[0] as Record<string, any> | undefined;
+    if (createdOrder) {
+      await sql.transaction([
+        sql(
+          `INSERT INTO "InterviewEntitlement" ("id", "userId", "source", "status", "paymentOrderId", "razorpayPaymentId", "createdAt")
+           VALUES ($1, $2, 'PURCHASE', 'AVAILABLE', $3, $4, NOW())`,
+          [generateId("ent"), session.userId, createdOrder.id, payment_id]
+        ),
+        sql(
+          `INSERT INTO "InterviewEntitlementEvent" ("id", "userId", "eventType", "source", "quantity", "idempotencyKey", "details")
+           VALUES ($1, $2, 'GRANTED', 'PURCHASE', 1, $3, $4)
+           ON CONFLICT ("idempotencyKey") DO NOTHING`,
+          [generateId("evt"), session.userId, `purchase_${createdOrder.id}`, JSON.stringify({ razorpayPaymentId: payment_id, credits: 1 })]
+        ),
+      ]);
+      return jsonResponse(
+        {
+          success: true,
+          message: "Payment verified successfully. 1 interview credit has been added to your account.",
+          granted: true,
+          creditsGranted: 1,
+          order: createdOrder,
+        },
+        200,
+        PRIVATE_NO_STORE_HEADERS
+      );
+    }
+    const retryRows = (await sql(`SELECT * FROM "PaymentOrder" WHERE "razorpayOrderId" = $1 LIMIT 1`, [order_id])) as any[];
+    order = retryRows[0];
+  }
+
+  if (!order) {
+    return jsonResponse({ error: "Payment order record unavailable.", success: false }, 500, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  if (order.userId !== session.userId) {
+    return jsonResponse({ error: "Order does not belong to the authenticated user.", success: false }, 403, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  // Atomic claim: only ONE concurrent isolate can transition status -> PAID
+  const claimedRows = (await sql(
+    `UPDATE "PaymentOrder"
+     SET "status" = 'PAID', "razorpayPaymentId" = $2, "paidAt" = NOW(), "updatedAt" = NOW()
+     WHERE "id" = $1 AND "status" <> 'PAID'
+     RETURNING *`,
+    [order.id, payment_id]
+  )) as any[];
+
+  if (claimedRows.length === 0) {
+    const existingEnts = (await sql(
+      `SELECT "id" FROM "InterviewEntitlement" WHERE "paymentOrderId" = $1`,
+      [order.id]
+    )) as any[];
+    const count = existingEnts.length || Number(order.credits || 1);
+    return jsonResponse(
+      {
+        success: true,
+        message: `Payment verified successfully. ${count} interview credit${count > 1 ? "s have" : " has"} been added to your account.`,
+        granted: false,
+        creditsGranted: count,
+        order,
+      },
+      200,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  const paidOrder = claimedRows[0];
+  const creditsToGrant = Number(paidOrder.credits) || (Number(paidOrder.amount) === 30000 ? 4 : 1);
+  const mintTx: any[] = [];
+  for (let i = 0; i < creditsToGrant; i++) {
+    mintTx.push(
+      sql(
+        `INSERT INTO "InterviewEntitlement" ("id", "userId", "source", "status", "paymentOrderId", "razorpayPaymentId", "createdAt")
+         VALUES ($1, $2, 'PURCHASE', 'AVAILABLE', $3, $4, NOW())`,
+        [generateId("ent"), session.userId, paidOrder.id, payment_id]
+      )
+    );
+  }
+  mintTx.push(
+    sql(
+      `INSERT INTO "InterviewEntitlementEvent" ("id", "userId", "eventType", "source", "quantity", "idempotencyKey", "details")
+       VALUES ($1, $2, 'GRANTED', 'PURCHASE', $3, $4, $5)
+       ON CONFLICT ("idempotencyKey") DO NOTHING`,
+      [
+        generateId("evt"),
+        session.userId,
+        creditsToGrant,
+        `purchase_${paidOrder.id}`,
+        JSON.stringify({ razorpayPaymentId: payment_id, productId: paidOrder.productId, credits: creditsToGrant }),
+      ]
+    )
+  );
+  await sql.transaction(mintTx);
+
   return jsonResponse(
-    { success: true, message: "Payment signature verified successfully.", order_id, payment_id },
+    {
+      success: true,
+      message: `Payment verified successfully. ${creditsToGrant} interview credit${creditsToGrant > 1 ? "s have" : " has"} been added to your account.`,
+      granted: true,
+      creditsGranted: creditsToGrant,
+      order: {
+        id: paidOrder.id,
+        amount: paidOrder.amount,
+        currency: paidOrder.currency,
+        status: paidOrder.status,
+        productId: paidOrder.productId,
+        credits: paidOrder.credits,
+      },
+    },
     200,
     PRIVATE_NO_STORE_HEADERS
   );
@@ -1174,30 +1372,186 @@ export async function handleBillingEntitlementsGet(
 }
 
 /**
- * Fast-reject missing/invalid Razorpay webhook signatures at the Edge (<1ms CPU)
- * so unauthenticated bogus webhook requests never boot Next.js + Prisma WASM.
- * Verified webhooks fall through untouched (returns null) to OpenNext.
+ * Process BOTH invalid and verified Razorpay webhooks completely at the Edge (<3ms CPU),
+ * with cross-isolate atomic deduplication on PaymentWebhookEvent("eventId").
  */
-export async function handleRazorpayWebhookGuardPost(req: Request, env: EdgeEnv): Promise<Response | null> {
+export async function handleRazorpayWebhookEdgePost(
+  req: Request,
+  env: EdgeEnv,
+  sqlOverride?: any
+): Promise<Response> {
   const signature = req.headers.get("x-razorpay-signature")?.trim();
   if (!signature) {
     return jsonResponse({ error: "Missing x-razorpay-signature header" }, 400, PRIVATE_NO_STORE_HEADERS);
   }
 
-  const secret = (getEnvVar(env, "RAZORPAY_WEBHOOK_SECRET") || "").trim();
-  if (!secret) {
-    return null;
-  }
-
-  const rawBody = await req.clone().text().catch(() => "");
+  const rawBody = await req.text().catch(() => "");
   if (!rawBody) {
     return jsonResponse({ error: "Missing webhook payload" }, 400, PRIVATE_NO_STORE_HEADERS);
   }
 
-  const expected = await hmacSha256Hex(secret, rawBody);
-  if (!constantTimeEqualHex(expected, signature)) {
-    return jsonResponse({ error: "Invalid webhook signature" }, 400, PRIVATE_NO_STORE_HEADERS);
+  const secret = (getEnvVar(env, "RAZORPAY_WEBHOOK_SECRET") || "").trim();
+  if (!secret) {
+    return jsonResponse({ error: "Webhook secret not configured" }, 500, PRIVATE_NO_STORE_HEADERS);
   }
 
-  return null;
+  const expected = await hmacSha256Hex(secret, rawBody);
+  if (!constantTimeEqualHex(expected, signature)) {
+    return jsonResponse({ error: "Invalid webhook signature." }, 400, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  let payload: any;
+  try {
+    payload = JSON.parse(rawBody);
+  } catch {
+    return jsonResponse({ error: "Invalid webhook JSON payload." }, 400, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  const eventType = String(payload?.event || "unknown");
+  const eventId = String(payload?.event_id || payload?.id || `evt_${await hmacSha256Hex(secret, rawBody)}`.slice(0, 48));
+
+  const sql = sqlOverride || getSql(env);
+  if (!sql) {
+    return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  // Atomic cross-isolate claim on PaymentWebhookEvent
+  const claimedEvent = (await sql(
+    `INSERT INTO "PaymentWebhookEvent" ("id", "eventId", "eventType", "processedAt", "createdAt")
+     VALUES ($1, $2, $3, NOW(), NOW())
+     ON CONFLICT ("eventId") DO NOTHING
+     RETURNING "id"`,
+    [generateId("whevt"), eventId, eventType]
+  )) as any[];
+
+  if (claimedEvent.length === 0) {
+    return jsonResponse(
+      { success: true, message: "Webhook processed successfully", duplicate: true, eventId, eventType },
+      200,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  const paymentEntity = payload?.payload?.payment?.entity;
+  const orderEntity = payload?.payload?.order?.entity;
+  const subEntity = payload?.payload?.subscription?.entity;
+
+  if (eventType === "payment.captured" || eventType === "order.paid") {
+    const orderId = paymentEntity?.order_id || orderEntity?.id;
+    const paymentId = paymentEntity?.id;
+    if (orderId && paymentId) {
+      const paidRows = (await sql(
+        `UPDATE "PaymentOrder"
+         SET "status" = 'PAID', "razorpayPaymentId" = $2, "paidAt" = NOW(), "updatedAt" = NOW()
+         WHERE "razorpayOrderId" = $1 AND "status" <> 'PAID'
+         RETURNING *`,
+        [orderId, paymentId]
+      )) as any[];
+      const order = paidRows[0];
+      if (order) {
+        const existingEnts = (await sql(
+          `SELECT COUNT(*)::int AS cnt FROM "InterviewEntitlement" WHERE "paymentOrderId" = $1`,
+          [order.id]
+        )) as any[];
+        const remaining = Math.max(
+          0,
+          (Number(order.credits) || (Number(order.amount) === 30000 ? 4 : 1)) - Number(existingEnts[0]?.cnt || 0)
+        );
+        if (remaining > 0) {
+          const tx: any[] = [];
+          for (let i = 0; i < remaining; i++) {
+            tx.push(
+              sql(
+                `INSERT INTO "InterviewEntitlement" ("id", "userId", "source", "status", "paymentOrderId", "razorpayPaymentId", "createdAt")
+                 VALUES ($1, $2, 'PURCHASE', 'AVAILABLE', $3, $4, NOW())`,
+                [generateId("ent"), order.userId, order.id, paymentId]
+              )
+            );
+          }
+          tx.push(
+            sql(
+              `INSERT INTO "InterviewEntitlementEvent" ("id", "userId", "eventType", "source", "quantity", "idempotencyKey", "details")
+               VALUES ($1, $2, 'GRANTED', 'PURCHASE', $3, $4, $5)
+               ON CONFLICT ("idempotencyKey") DO NOTHING`,
+              [generateId("evt"), order.userId, remaining, `webhook_${order.id}`, JSON.stringify({ eventType, paymentId })]
+            )
+          );
+          await sql.transaction(tx);
+        }
+      }
+    }
+  } else if (eventType === "payment.failed") {
+    const orderId = paymentEntity?.order_id;
+    if (orderId) {
+      await sql(
+        `UPDATE "PaymentOrder" SET "status" = 'FAILED', "updatedAt" = NOW()
+         WHERE "razorpayOrderId" = $1 AND "status" IN ('CREATED', 'PENDING')`,
+        [orderId]
+      ).catch(() => {});
+    }
+  } else if (eventType === "refund.processed" || eventType === "payment.refunded") {
+    const paymentId = paymentEntity?.id || payload?.payload?.refund?.entity?.payment_id;
+    if (paymentId) {
+      await sql.transaction([
+        sql(
+          `UPDATE "PaymentOrder" SET "status" = 'REFUNDED', "updatedAt" = NOW() WHERE "razorpayPaymentId" = $1`,
+          [paymentId]
+        ),
+        sql(
+          `UPDATE "InterviewEntitlement" SET "status" = 'REVOKED'
+           WHERE "razorpayPaymentId" = $1 AND "status" = 'AVAILABLE'`,
+          [paymentId]
+        ),
+      ]).catch(() => {});
+    }
+  } else if (eventType === "subscription.activated" || eventType === "subscription.charged") {
+    const notes = subEntity?.notes || paymentEntity?.notes || {};
+    const userId = notes.userId;
+    const planId = String(notes.planId || "starter").toLowerCase();
+    const interval = notes.interval === "yearly" ? "yearly" : "monthly";
+    if (userId) {
+      const planTable: Record<string, { name: string; monthly: number; annual: number }> = {
+        starter: { name: "STARTER", monthly: 8, annual: 96 },
+        pro: { name: "PRO", monthly: 25, annual: 300 },
+        premium: { name: "PREMIUM", monthly: 60, annual: 720 },
+      };
+      const cfg = planTable[planId] || planTable.starter;
+      const included = interval === "yearly" ? cfg.annual : cfg.monthly;
+      const periodEnd = new Date(Date.now() + (interval === "yearly" ? 365 : 30) * 86400_000).toISOString();
+      const existingSubs = (await sql(
+        `SELECT "id" FROM "Subscription" WHERE "userId" = $1 ORDER BY "createdAt" DESC LIMIT 1`,
+        [userId]
+      )) as any[];
+      if (existingSubs[0]) {
+        await sql(
+          `UPDATE "Subscription"
+           SET "plan" = $2, "interval" = $3, "status" = 'ACTIVE', "interviewsIncluded" = $4, "interviewsUsed" = 0,
+               "currentPeriodStart" = NOW(), "currentPeriodEnd" = $5::timestamptz, "cancelAtPeriodEnd" = false,
+               "razorpaySubscriptionId" = $6, "razorpayPaymentId" = $7, "updatedAt" = NOW()
+           WHERE "id" = $1`,
+          [existingSubs[0].id, cfg.name, interval, included, periodEnd, subEntity?.id || null, paymentEntity?.id || null]
+        );
+      } else {
+        await sql(
+          `INSERT INTO "Subscription" ("id", "userId", "plan", "interval", "status", "interviewsIncluded", "interviewsUsed", "currentPeriodStart", "currentPeriodEnd", "cancelAtPeriodEnd", "razorpaySubscriptionId", "razorpayPaymentId", "createdAt", "updatedAt")
+           VALUES ($1, $2, $3, $4, 'ACTIVE', $5, 0, NOW(), $6::timestamptz, false, $7, $8, NOW(), NOW())`,
+          [generateId("sub"), userId, cfg.name, interval, included, periodEnd, subEntity?.id || null, paymentEntity?.id || null]
+        );
+      }
+    }
+  } else if (eventType === "subscription.cancelled" || eventType === "subscription.halted") {
+    if (subEntity?.id) {
+      await sql(
+        `UPDATE "Subscription" SET "status" = 'CANCELLED', "cancelAtPeriodEnd" = true, "updatedAt" = NOW()
+         WHERE "razorpaySubscriptionId" = $1`,
+        [subEntity.id]
+      ).catch(() => {});
+    }
+  }
+
+  return jsonResponse(
+    { success: true, message: "Webhook processed successfully", duplicate: false, eventId, eventType },
+    200,
+    PRIVATE_NO_STORE_HEADERS
+  );
 }

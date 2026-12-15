@@ -26,6 +26,7 @@ import {
   handleSessionsGet,
   handleSessionsDelete,
   handleOAuthInit,
+  handleOAuthCallback,
   handleEmailOtpRequest,
   handleEmailOtpVerify,
 } from "./edgeAuth.ts";
@@ -50,7 +51,7 @@ import {
   handleCreateOrderEdgePost,
   handleVerifyPaymentEdgePost,
   handleBillingEntitlementsGet,
-  handleRazorpayWebhookGuardPost,
+  handleRazorpayWebhookEdgePost,
 } from "./edgeWorkspace.ts";
 import {
   handleInterviewLiveShellGet,
@@ -664,10 +665,14 @@ export async function handleEdgeApi(
     if (pathname === "/api/auth/sessions") return handleSessionsGet(request, env, ctx);
     if (pathname === "/api/auth/oauth/google") return handleOAuthInit(request, env, "google");
     if (pathname === "/api/auth/oauth/microsoft") return handleOAuthInit(request, env, "microsoft");
+    if (pathname === "/api/auth/callback/google") return handleOAuthCallback(request, env, ctx, "google");
+    if (pathname === "/api/auth/callback/microsoft") return handleOAuthCallback(request, env, ctx, "microsoft");
 
     // Workspace & Dashboard APIs
     if (pathname === "/api/profile") return handleProfileGet(request, env, ctx);
-    if (pathname === "/api/billing/entitlements") return handleBillingEntitlementsGet(request, env, ctx);
+    if (pathname === "/api/billing/entitlements" || pathname === "/api/entitlements") {
+      return handleBillingEntitlementsGet(request, env, ctx);
+    }
     if (pathname === "/api/payments/history") return handlePaymentsHistoryGet(request, env, ctx);
     if (pathname === "/api/referrals/student") return handleReferralsStudentGet(request, env, ctx);
     if (pathname === "/api/interviews/list") return handleInterviewsListGet(request, env, ctx);
@@ -723,15 +728,19 @@ export async function handleEdgeApi(
     if (pathname === "/api/auth/email-otp/verify") return handleEmailOtpVerify(request, env);
     if (pathname === "/api/profile") return handleProfilePost(request, env, ctx);
     if (pathname === "/api/create-order" || pathname === "/api/razorpay/create-order") {
-      return handleCreateOrderEdgePost(request, env);
+      return handleCreateOrderEdgePost(request, env, ctx, { requireAuth: false });
+    }
+    if (pathname === "/api/payments/create-order") {
+      return handleCreateOrderEdgePost(request, env, ctx, { requireAuth: true });
     }
     if (pathname === "/api/verify-payment" || pathname === "/api/razorpay/verify-payment") {
-      return handleVerifyPaymentEdgePost(request, env);
+      return handleVerifyPaymentEdgePost(request, env, ctx, { requireAuth: false });
+    }
+    if (pathname === "/api/payments/verify") {
+      return handleVerifyPaymentEdgePost(request, env, ctx, { requireAuth: true });
     }
     if (pathname === "/api/webhooks/razorpay") {
-      const rejected = await handleRazorpayWebhookGuardPost(request, env);
-      if (rejected) return rejected;
-      return null;
+      return handleRazorpayWebhookEdgePost(request, env);
     }
 
     const saveMatch = pathname.match(/^\/api\/jobs\/([^/]+)\/save$/);

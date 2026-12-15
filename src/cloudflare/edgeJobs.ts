@@ -62,6 +62,43 @@ export async function loadShellHtml(
   }
 }
 
+const shellHeadTemplateMap = new Map<
+  string,
+  { beforeHead: string; betweenHeadAndSlot: string; afterSlot: string } | { raw: string }
+>();
+
+function getPreSplitShellTemplate(shellHtml: string) {
+  const existing = shellHeadTemplateMap.get(shellHtml);
+  if (existing !== undefined) return existing;
+
+  // Strip default head tags & split at </head> + <!--VEYRAI_SSR_SLOT--> once per cached template
+  let stripped = shellHtml;
+  stripped = stripped.replace(/<title>[\s\S]*?<\/title>/i, "");
+  stripped = stripped.replace(/<meta\s+name="description"[^>]*>/gi, "");
+  stripped = stripped.replace(/<meta\s+name="robots"[^>]*>/gi, "");
+  stripped = stripped.replace(/<link\s+rel="canonical"[^>]*>/gi, "");
+  stripped = stripped.replace(/<meta\s+property="og:(?:title|description|url|type|site_name)"[^>]*>/gi, "");
+  stripped = stripped.replace(/<meta\s+name="twitter:(?:title|description|card)"[^>]*>/gi, "");
+
+  const headIdx = stripped.indexOf("</head>");
+  const slotMarker = "<!--VEYRAI_SSR_SLOT-->";
+  const slotIdx = headIdx >= 0 ? stripped.indexOf(slotMarker, headIdx) : -1;
+
+  const entry =
+    headIdx >= 0 && slotIdx > headIdx
+      ? {
+          beforeHead: stripped.slice(0, headIdx),
+          betweenHeadAndSlot: stripped.slice(headIdx, slotIdx),
+          afterSlot: stripped.slice(slotIdx + slotMarker.length),
+        }
+      : { raw: stripped };
+
+  if (shellHeadTemplateMap.size < 16) {
+    shellHeadTemplateMap.set(shellHtml, entry);
+  }
+  return entry;
+}
+
 function injectEdgeDocument(
   shellHtml: string,
   opts: {
@@ -77,15 +114,7 @@ function injectEdgeDocument(
     ssrHtml: string;
   }
 ): string {
-  let html = shellHtml;
-
-  // Strip default head tags we are replacing authoritatively for this route
-  html = html.replace(/<title>[\s\S]*?<\/title>/i, "");
-  html = html.replace(/<meta\s+name="description"[^>]*>/gi, "");
-  html = html.replace(/<meta\s+name="robots"[^>]*>/gi, "");
-  html = html.replace(/<link\s+rel="canonical"[^>]*>/gi, "");
-  html = html.replace(/<meta\s+property="og:(?:title|description|url|type|site_name)"[^>]*>/gi, "");
-  html = html.replace(/<meta\s+name="twitter:(?:title|description|card)"[^>]*>/gi, "");
+  const tpl = getPreSplitShellTemplate(shellHtml);
 
   const jsonLdScripts = opts.jsonLdBlocks
     .filter((b): b is Record<string, any> => Boolean(b))
@@ -109,9 +138,12 @@ function injectEdgeDocument(
     `<script id="__VEYRAI_EDGE_DATA__" type="application/json">${safeJsonForScriptTag(opts.edgeData)}</script>`,
   ].join("\n");
 
-  html = html.replace("</head>", `${injectedHead}\n</head>`);
-  html = html.replace("<!--VEYRAI_SSR_SLOT-->", opts.ssrHtml);
-  return html;
+  if ("beforeHead" in tpl) {
+    return `${tpl.beforeHead}${injectedHead}\n${tpl.betweenHeadAndSlot}${opts.ssrHtml}${tpl.afterSlot}`;
+  }
+  return tpl.raw
+    .replace("</head>", `${injectedHead}\n</head>`)
+    .replace("<!--VEYRAI_SSR_SLOT-->", opts.ssrHtml);
 }
 
 function buildNotFoundHtml(title: string, heading: string, message: string): string {
