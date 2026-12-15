@@ -1,14 +1,37 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { PhotorealisticAvatar } from "@/components/avatar/PhotorealisticAvatar";
-import { CodeEditorPane } from "@/components/coding/CodeEditorPane";
-import { SystemDesignCanvas } from "@/components/whiteboard/SystemDesignCanvas";
 import { VoiceController, playWebAudioChime, SpeechEvent } from "@/components/voice/VoiceController";
 import { TimerDisplay } from "./TimerDisplay";
 import { LiveTranscript, TranscriptItem } from "./LiveTranscript";
 import { HumanTakeoverBar } from "./HumanTakeoverBar";
+
+const CodeEditorPane = dynamic(
+  () => import("@/components/coding/CodeEditorPane").then((m) => m.CodeEditorPane),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex-1 flex items-center justify-center bg-slate-900 text-xs text-slate-400 p-6">
+        Loading Live Coding Environment...
+      </div>
+    ),
+  }
+);
+
+const SystemDesignCanvas = dynamic(
+  () => import("@/components/whiteboard/SystemDesignCanvas").then((m) => m.SystemDesignCanvas),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex-1 flex items-center justify-center bg-slate-900 text-xs text-slate-400 p-6">
+        Loading System Design Whiteboard...
+      </div>
+    ),
+  }
+);
 import {
   Mic,
   MicOff,
@@ -305,6 +328,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   // End Interview Confirmation Modal
   const [showEndModal, setShowEndModal] = useState<boolean>(false);
   const [isEnding, setIsEnding] = useState<boolean>(false);
+  const [isQuestionCardCollapsed, setIsQuestionCardCollapsed] = useState<boolean>(false);
 
   // Settings & Controls Drawer
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
@@ -1200,15 +1224,35 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   };
 
   const handleConfirmEnd = async () => {
+    if (isEnding) return;
+    isIntentionalExitRef.current = true;
     setIsEnding(true);
     setIsSessionTerminated(true);
     stopAllMediaTracks();
-    try {
-      await fetch(`/api/interviews/${interviewId}/complete`, { method: "POST" });
-    } catch (e) {
-      console.error("Failed to complete interview:", e);
+
+    if (typeof document !== "undefined" && document.fullscreenElement) {
+      await document.exitFullscreen().catch(() => {});
     }
-    // Hard navigate to ensure browser cleanly tears down any remaining media device locks
+
+    const payload = JSON.stringify({
+      clientTranscript: transcript,
+      durationSeconds: Math.max(0, Math.floor((Date.now() - sessionStartTimeRef.current) / 1000)),
+    });
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await fetch(`/api/interviews/${interviewId}/complete`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: payload,
+        });
+        if (res.ok) break;
+      } catch (e) {
+        console.warn(`[LiveRoom] Interview completion attempt ${attempt + 1} warning:`, e);
+      }
+    }
+
+    // Hard navigate cleanly to scorecard page which automatically handles Stage 2 evaluation
     window.location.href = `/interviews/${interviewId}/report`;
   };
 
@@ -1283,130 +1327,49 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
         </div>
       )}
 
-      {/* Universal Responsive Header (Guaranteed End Button Visibility on Mobile & Desktop) */}
-      <header className="bg-slate-900 border-b border-slate-800 z-20 shrink-0">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between px-2.5 sm:px-6 py-2 gap-2">
-          {/* Top Row on Mobile / Left on Desktop: Status, Title, and Mobile-Only Timer & End Button */}
-          <div className="flex items-center justify-between w-full sm:w-auto min-w-0 gap-2">
-            <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 shrink">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-              <span className="font-bold text-xs sm:text-sm text-slate-100 tracking-tight shrink-0 hidden xs:inline">
-                Veyrai Live
-              </span>
-              <span className="text-slate-700 hidden sm:inline">•</span>
-              <span className="text-[11px] sm:text-xs text-slate-300 font-medium truncate max-w-[120px] xs:max-w-[160px] sm:max-w-[220px]">
-                {roleTitle}
-              </span>
-              <AIInfrastructureBadge className="hidden md:block ml-1" />
-            </div>
-
-            {/* Mobile-Only Row 1 Right: Timer and RED End Button (Guaranteed Visible on All Screens) */}
-            <div className="flex items-center gap-1.5 sm:hidden shrink-0">
-              <TimerDisplay
-                initialMinutes={durationMinutes}
-                isActive={hasStartedSession && assessmentState === "ACTIVE_INTERVIEW" && !isSessionTerminated}
-                startedAt={sessionStartTimeRef.current}
-                onTimeExpired={handleTimeExpired}
-                isPaused={isInterviewPaused}
-                pausedDurationMs={pausedDurationMs}
-              />
-              <button
-                type="button"
-                onClick={() => setShowEndModal(true)}
-                className="flex items-center gap-1 px-2.5 py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-xs font-bold shadow-md shadow-rose-900/30 transition-all cursor-pointer shrink-0"
-                aria-label="End Interview"
-              >
-                <PhoneOff className="w-3.5 h-3.5" />
-                <span>End</span>
-              </button>
-            </div>
+      {/* Universal Enterprise Responsive Header */}
+      <header className="bg-slate-900/95 border-b border-slate-800 z-20 shrink-0 backdrop-blur-md">
+        {/* Tier 1: Primary Session Identity, Timer, and Controls */}
+        <div className="flex items-center justify-between gap-2 px-3 sm:px-5 py-2 max-w-[1600px] mx-auto w-full">
+          {/* Left: Connection Status, Brand, Readable Role Title & Compact AI Stack Badge */}
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+            <span className="font-bold text-xs sm:text-sm text-slate-100 tracking-tight shrink-0">
+              Veyrai Live
+            </span>
+            <span className="text-slate-700 shrink-0 hidden sm:inline">•</span>
+            <span
+              className="text-[11px] sm:text-xs text-slate-300 font-medium truncate max-w-[110px] sm:max-w-[260px] lg:max-w-[360px]"
+              title={roleTitle}
+            >
+              {roleTitle}
+            </span>
+            <AIInfrastructureBadge className="hidden md:block ml-1 shrink-0" />
           </div>
 
-          {/* Center: Workspace Mode Switcher (Row 2 on mobile, Center on desktop) */}
-          <div className="flex items-center justify-between sm:justify-center w-full sm:w-auto gap-2">
-            <div className="flex items-center gap-0.5 sm:gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800 shrink-0">
-              {[
-                { id: "avatar", label: "Face-to-Face", shortLabel: "Face", icon: User },
-                { id: "coding", label: "Live Coding", shortLabel: "Code", icon: Code },
-                { id: "whiteboard", label: "System Design", shortLabel: "Design", icon: Layers },
-              ].map((tab) => {
-                const Icon = tab.icon;
-                return (
-                  <button
-                    key={tab.id}
-                    onClick={() => setActiveMode(tab.id as any)}
-                    className={`flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer ${
-                      activeMode === tab.id
-                        ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/30"
-                        : "text-slate-400 hover:text-slate-200"
-                    }`}
-                  >
-                    <Icon className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">{tab.label}</span>
-                    <span className="sm:hidden">{tab.shortLabel}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Mobile-Only Row 2 Right: Proctoring Monitor, Pause, Settings, Transcript */}
-            <div className="flex items-center gap-1 sm:hidden shrink-0">
-              {proctoringConsent && (
-                <CameraGazeMonitor
-                  interviewId={interviewId}
-                  isActive={proctoringConsent && hasStartedSession && assessmentState === "ACTIVE_INTERVIEW" && !isSessionTerminated}
-                  detectPhones={policyRules.detectPhones}
-                  onDeviceDetected={() => {
-                    setPhoneDetectedModalOpen(true);
-                  }}
-                />
-              )}
-              <button
-                type="button"
-                onClick={togglePauseInterview}
-                className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
-                  isInterviewPaused
-                    ? "bg-amber-500/20 border-amber-500 text-amber-300"
-                    : "bg-slate-800 border-slate-700 text-slate-300 hover:text-white"
-                }`}
-                title={isInterviewPaused ? "Resume Interview" : "Pause Interview"}
-              >
-                {isInterviewPaused ? <Play className="w-3.5 h-3.5 fill-current text-amber-400" /> : <Pause className="w-3.5 h-3.5" />}
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsTranscriptOpen(!isTranscriptOpen)}
-                className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
-                  isTranscriptOpen ? "bg-indigo-950 border-indigo-600 text-indigo-300" : "bg-slate-800 border-slate-700 text-slate-400 hover:text-slate-200"
-                }`}
-                title="Toggle Live Transcript Drawer"
-              >
-                <MessageSquare className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsSettingsOpen(true)}
-                className="p-1.5 rounded-lg border bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white transition-colors cursor-pointer"
-                title="Interview Settings & Persona"
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5" />
-              </button>
-            </div>
+          {/* Mobile-Only Row 1 Right: Timer and RED End Button */}
+          <div className="flex items-center gap-1.5 sm:hidden shrink-0">
+            <TimerDisplay
+              initialMinutes={durationMinutes}
+              isActive={hasStartedSession && assessmentState === "ACTIVE_INTERVIEW" && !isSessionTerminated}
+              startedAt={sessionStartTimeRef.current}
+              onTimeExpired={handleTimeExpired}
+              isPaused={isInterviewPaused}
+              pausedDurationMs={pausedDurationMs}
+            />
+            <button
+              type="button"
+              onClick={() => setShowEndModal(true)}
+              className="flex items-center gap-1 min-h-[44px] px-3 py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-xs font-bold shadow-md shadow-rose-900/30 transition-all cursor-pointer shrink-0"
+              aria-label="End Interview"
+            >
+              <PhoneOff className="w-3.5 h-3.5" />
+              <span>End</span>
+            </button>
           </div>
 
-          {/* Desktop Right Tools: Monitor, Timer, Pause, Settings, Transcript & End Session (Hidden on mobile) */}
-          <div className="hidden sm:flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {proctoringConsent && (
-              <CameraGazeMonitor
-                interviewId={interviewId}
-                isActive={proctoringConsent && hasStartedSession && assessmentState === "ACTIVE_INTERVIEW" && !isSessionTerminated}
-                detectPhones={policyRules.detectPhones}
-                onDeviceDetected={() => {
-                  setPhoneDetectedModalOpen(true);
-                }}
-              />
-            )}
-
+          {/* Desktop/Tablet Right Action Cluster */}
+          <div className="hidden sm:flex items-center gap-2 shrink-0">
             <TimerDisplay
               initialMinutes={durationMinutes}
               isActive={hasStartedSession && assessmentState === "ACTIVE_INTERVIEW" && !isSessionTerminated}
@@ -1419,7 +1382,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
             <button
               type="button"
               onClick={togglePauseInterview}
-              className={`p-1.5 sm:p-2 rounded-xl border transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-semibold ${
+              className={`px-2.5 py-1.5 rounded-xl border transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-semibold ${
                 isInterviewPaused
                   ? "bg-amber-500/20 border-amber-500 text-amber-300"
                   : "bg-slate-800 border-slate-700 text-slate-300 hover:text-white"
@@ -1442,8 +1405,9 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
             <button
               type="button"
               onClick={() => setIsSettingsOpen(true)}
-              className="p-1.5 sm:p-2 rounded-xl border bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white transition-colors cursor-pointer"
+              className="p-2 rounded-xl border bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white transition-colors cursor-pointer"
               title="Interview Settings & Persona"
+              aria-label="Interview Settings"
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
             </button>
@@ -1451,10 +1415,13 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
             <button
               type="button"
               onClick={() => setIsTranscriptOpen(!isTranscriptOpen)}
-              className={`p-1.5 sm:p-2 rounded-xl border transition-colors cursor-pointer ${
-                isTranscriptOpen ? "bg-indigo-950 border-indigo-600 text-indigo-300" : "bg-slate-800 border-slate-700 text-slate-400 hover:text-slate-200"
+              className={`p-2 rounded-xl border transition-colors cursor-pointer ${
+                isTranscriptOpen
+                  ? "bg-indigo-950 border-indigo-600 text-indigo-300"
+                  : "bg-slate-800 border-slate-700 text-slate-400 hover:text-slate-200"
               }`}
               title="Toggle Live Transcript Drawer"
+              aria-label="Toggle Transcript"
             >
               <MessageSquare className="w-3.5 h-3.5" />
             </button>
@@ -1462,10 +1429,13 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
             <button
               type="button"
               onClick={() => setIsDiagnosticsOpen(!isDiagnosticsOpen)}
-              className={`p-1.5 sm:p-2 rounded-xl border transition-colors cursor-pointer ${
-                isDiagnosticsOpen ? "bg-indigo-950 border-indigo-600 text-indigo-300" : "bg-slate-800 border-slate-700 text-slate-400 hover:text-slate-200"
+              className={`hidden lg:inline-flex p-2 rounded-xl border transition-colors cursor-pointer ${
+                isDiagnosticsOpen
+                  ? "bg-indigo-950 border-indigo-600 text-indigo-300"
+                  : "bg-slate-800 border-slate-700 text-slate-400 hover:text-slate-200"
               }`}
               title="Toggle Developer Diagnostics (Ctrl+Shift+D)"
+              aria-label="Developer Diagnostics"
             >
               <Activity className="w-3.5 h-3.5" />
             </button>
@@ -1478,6 +1448,108 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
               <PhoneOff className="w-3.5 h-3.5" />
               <span>End</span>
             </button>
+          </div>
+        </div>
+
+        {/* Dedicated Non-Overlapping Interview Status & Audio Telemetry Bar (Tier 2: Mode Tabs + Proctoring + Audio Status) */}
+        <div className="bg-slate-950/75 border-t border-slate-800/70 px-2.5 sm:px-5 py-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 max-w-[1600px] mx-auto w-full">
+            {/* Dedicated Mode Navigation Tabs */}
+            <nav
+              aria-label="Interview workspace modes"
+              className="flex items-center gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800 shrink-0"
+            >
+              {[
+                { id: "avatar", label: "Face-to-Face", shortLabel: "Face", icon: User },
+                { id: "coding", label: "Live Coding", shortLabel: "Code", icon: Code },
+                { id: "whiteboard", label: "System Design", shortLabel: "Design", icon: Layers },
+              ].map((tab) => {
+                const Icon = tab.icon;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveMode(tab.id as any)}
+                    className={`flex items-center gap-1.5 min-h-[36px] sm:min-h-[30px] px-2.5 sm:px-3 py-1 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                      activeMode === tab.id
+                        ? "bg-indigo-600 text-white shadow-sm shadow-indigo-600/30"
+                        : "text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span className="hidden sm:inline">{tab.label}</span>
+                    <span className="sm:hidden">{tab.shortLabel}</span>
+                  </button>
+                );
+              })}
+            </nav>
+
+            {/* Mobile Quick Utility Buttons + Single Non-Overlapping Proctoring & Mic Telemetry */}
+            <div className="flex items-center gap-1.5 sm:gap-2.5 ml-auto flex-wrap justify-end">
+              {proctoringConsent && (
+                <CameraGazeMonitor
+                  interviewId={interviewId}
+                  isActive={proctoringConsent && hasStartedSession && assessmentState === "ACTIVE_INTERVIEW" && !isSessionTerminated}
+                  detectPhones={policyRules.detectPhones}
+                  onDeviceDetected={() => {
+                    setPhoneDetectedModalOpen(true);
+                  }}
+                />
+              )}
+
+              {/* Explicit Audio & Microphone Status Pill */}
+              <div
+                className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-medium whitespace-nowrap ${
+                  micPermissionState === "DENIED"
+                    ? "bg-rose-950/80 border-rose-500/50 text-rose-300"
+                    : !isMicActive
+                    ? "bg-amber-950/70 border-amber-500/40 text-amber-300"
+                    : "bg-slate-900 border-slate-700/80 text-emerald-300"
+                }`}
+              >
+                {micPermissionState === "DENIED" ? (
+                  <>
+                    <MicOff className="w-3 h-3 text-rose-400" />
+                    <span>Microphone Blocked By Browser</span>
+                  </>
+                ) : !isMicActive ? (
+                  <>
+                    <MicOff className="w-3 h-3 text-amber-400" />
+                    <span>Microphone Muted</span>
+                  </>
+                ) : (
+                  <>
+                    <Mic className="w-3 h-3 text-emerald-400" />
+                    <span className="hidden md:inline">Microphone Active • Ready</span>
+                    <span className="md:hidden">Mic Ready</span>
+                  </>
+                )}
+              </div>
+
+              {/* Mobile-Only Quick Drawer & Settings */}
+              <div className="flex items-center gap-1 sm:hidden">
+                <button
+                  type="button"
+                  onClick={() => setIsTranscriptOpen(!isTranscriptOpen)}
+                  className={`min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg border transition-colors cursor-pointer ${
+                    isTranscriptOpen
+                      ? "bg-indigo-950 border-indigo-600 text-indigo-300"
+                      : "bg-slate-800 border-slate-700 text-slate-300"
+                  }`}
+                  aria-label="Toggle Transcript"
+                >
+                  <MessageSquare className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsSettingsOpen(true)}
+                  className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg border bg-slate-800 border-slate-700 text-slate-300 cursor-pointer"
+                  aria-label="Interview Settings"
+                >
+                  <SlidersHorizontal className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       </header>
@@ -1548,9 +1620,9 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
 
       {/* Main Studio Viewport */}
       <main className="flex-1 relative flex overflow-hidden min-h-0">
-        {/* Workspace Canvas (Full width or split) */}
-        <div className="flex-1 relative bg-slate-950 flex min-h-0 overflow-hidden">
-          {/* Mode 1: Face-to-Face Photorealistic Human Interviewer */}
+        {/* Workspace Canvas (CSS Grid / Flex Zero-Overlap Conference Layout) */}
+        <div className="flex-1 relative bg-slate-950 flex flex-col min-h-0 overflow-hidden">
+          {/* Mode 1: Face-to-Face Enterprise Conference Grid */}
           {activeMode === "avatar" && (() => {
             const lastTurn = transcript.length > 0 ? transcript[transcript.length - 1] : null;
             const subtitleRole: "interviewer" | "candidate" = speechTextToPlay
@@ -1561,117 +1633,367 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
             const subtitleText = hasStartedSession ? (speechTextToPlay || lastTurn?.text || null) : null;
 
             return (
-              <div className="flex-1 min-h-0 relative w-full h-full p-2 sm:p-4 flex flex-col justify-center items-center overflow-hidden">
-                <PhotorealisticAvatar
-                  gender={gender}
-                  interviewerName={currentInterviewerName}
-                  interviewerTitle={currentInterviewerTitle}
-                  state={behaviorState}
-                  emotion={emotion}
-                  gaze={gaze}
-                  gesture={gesture}
-                  audioAnalyser={audioAnalyser}
-                  isAiSpeaking={isAiSpeaking}
-                  currentQuestionText={subtitleText}
-                  subtitleRole={subtitleRole}
-                  onPersonaToggle={handlePersonaToggle}
-                  onReplayAudio={() => triggerReplayRef.current?.()}
-                  className="w-full h-full max-w-5xl"
-                />
+              <div className="flex-1 min-h-0 w-full max-w-[1600px] mx-auto p-2.5 sm:p-4 grid grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-4 overflow-hidden">
+                {/* Primary Video Stage + Dedicated Question Card (Zero Obstruction Over Faces) */}
+                <div className="lg:col-span-8 flex flex-col gap-2 sm:gap-3 min-h-0 overflow-hidden">
+                  <div className="flex-1 min-h-[120px] sm:min-h-[260px] rounded-2xl sm:rounded-3xl overflow-hidden bg-slate-950">
+                    <PhotorealisticAvatar
+                      gender={gender}
+                      interviewerName={currentInterviewerName}
+                      interviewerTitle={currentInterviewerTitle}
+                      state={behaviorState}
+                      emotion={emotion}
+                      gaze={gaze}
+                      gesture={gesture}
+                      audioAnalyser={audioAnalyser}
+                      isAiSpeaking={isAiSpeaking}
+                      currentQuestionText={subtitleText}
+                      subtitleRole={subtitleRole}
+                      hideOverlaySubtitle={true}
+                      onPersonaToggle={handlePersonaToggle}
+                      onReplayAudio={() => triggerReplayRef.current?.()}
+                      className="w-full h-full"
+                    />
+                  </div>
+
+                  {/* Dedicated Non-Obstructive Interviewer Question / Candidate Response Panel */}
+                  {subtitleText && (
+                    <div
+                      className={`shrink-0 rounded-2xl border bg-slate-900/90 backdrop-blur-md px-3.5 sm:px-5 py-2.5 sm:py-3 shadow-lg transition-all ${
+                        subtitleRole === "candidate" ? "border-emerald-500/40" : "border-indigo-500/35"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div
+                          className={`flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider font-bold ${
+                            subtitleRole === "candidate" ? "text-emerald-400" : "text-indigo-400"
+                          }`}
+                        >
+                          {subtitleRole === "candidate" ? (
+                            <>
+                              <Mic className="w-3 h-3 shrink-0" />
+                              <span>Candidate Response</span>
+                            </>
+                          ) : (
+                            <>
+                              <Volume2 className="w-3 h-3 shrink-0" />
+                              <span>Interviewer Question</span>
+                            </>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => triggerReplayRef.current?.()}
+                            className="text-[11px] font-medium text-indigo-300 hover:text-white flex items-center gap-1 px-2 py-0.5 rounded-md hover:bg-slate-800 transition-colors cursor-pointer"
+                            title="Replay audio"
+                          >
+                            <Volume2 className="w-3 h-3" />
+                            <span className="hidden sm:inline">Replay</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setIsQuestionCardCollapsed((prev) => !prev)}
+                            className="text-[11px] text-slate-400 hover:text-white px-2 py-0.5 rounded-md hover:bg-slate-800 transition-colors cursor-pointer"
+                          >
+                            {isQuestionCardCollapsed ? "Expand" : "Hide"}
+                          </button>
+                        </div>
+                      </div>
+                      {!isQuestionCardCollapsed && (
+                        <p className="mt-1.5 text-xs sm:text-sm text-slate-100 leading-relaxed max-h-20 sm:max-h-28 overflow-y-auto pr-1">
+                          &ldquo;{subtitleText}&rdquo;
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Secondary Context Column: Candidate Camera + Docked Transcript (Desktop) */}
+                <div className="lg:col-span-4 flex flex-col gap-2.5 sm:gap-3 min-h-0 shrink-0 lg:shrink">
+                  {/* Dedicated Candidate Camera Region (Zero Float Collision) */}
+                  {isCameraActive && (
+                    <div className="flex items-center justify-between lg:block shrink-0 bg-slate-900/90 border border-slate-800 rounded-xl sm:rounded-2xl p-1.5 sm:p-2 shadow-xl">
+                      <div className="w-24 sm:w-52 lg:w-full aspect-video bg-slate-950 rounded-lg sm:rounded-xl overflow-hidden relative">
+                        <video
+                          ref={(el) => {
+                            (candidateVideoRef as React.MutableRefObject<HTMLVideoElement | null>).current = el;
+                            if (el) {
+                              attachCameraPreview(el);
+                            }
+                          }}
+                          autoPlay
+                          playsInline
+                          muted
+                          className="w-full h-full object-cover"
+                        />
+                        <div className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-slate-950/85 border border-white/10 text-[9px] sm:text-[10px] text-slate-200 font-medium flex items-center gap-1">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                          <span>You</span>
+                        </div>
+                      </div>
+                      <div className="lg:hidden px-2.5 text-right text-[10px] sm:text-[11px] text-slate-400">
+                        <div className="font-semibold text-slate-200">Proctored Camera</div>
+                        <div className="text-[10px]">Active preview</div>
+                      </div>
+                    </div>
+                  )}
+
+                  {!isCameraActive && (
+                    <div className="hidden lg:flex items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-slate-900/60 border border-slate-800/90 shrink-0">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <VideoOff className="w-4 h-4 text-slate-500 shrink-0" />
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-slate-300 truncate">Camera Preview Off</div>
+                          <div className="text-[10px] text-slate-500 truncate">Enable anytime via bottom dock</div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={toggleCameraPreview}
+                        className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 cursor-pointer shrink-0"
+                      >
+                        Enable
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Docked Desktop Transcript Panel */}
+                  <div className="hidden lg:flex flex-1 min-h-0 flex-col rounded-2xl bg-slate-900/75 border border-slate-800 overflow-hidden shadow-xl">
+                    <div className="flex items-center justify-between px-4 py-2.5 border-b border-slate-800 bg-slate-950/60 shrink-0">
+                      <div className="flex items-center gap-2">
+                        <MessageSquare className="w-3.5 h-3.5 text-indigo-400" />
+                        <span className="text-xs font-semibold text-slate-200">Session Transcript</span>
+                      </div>
+                      <span className="text-[10px] font-mono text-slate-400">{transcript.length} turns</span>
+                    </div>
+                    <div className="flex-1 overflow-y-auto p-3 space-y-2.5 min-h-0">
+                      {transcript.length === 0 ? (
+                        <div className="text-center text-xs text-slate-500 py-8">
+                          Dialogue transcript will appear here once the session begins.
+                        </div>
+                      ) : (
+                        transcript.map((item) => {
+                          const isInterviewerTurn = item.role === "interviewer";
+                          const mins = Math.floor(item.timestampSeconds / 60);
+                          const secs = String(item.timestampSeconds % 60).padStart(2, "0");
+                          return (
+                            <div
+                              key={item.id}
+                              className={`p-2.5 rounded-xl text-xs space-y-1 border ${
+                                isInterviewerTurn
+                                  ? "bg-slate-800/70 border-slate-700/60 text-slate-200"
+                                  : "bg-indigo-950/50 border-indigo-800/40 text-indigo-100"
+                              }`}
+                            >
+                              <div className="flex items-center justify-between text-[10px] text-slate-400">
+                                <span className={`font-semibold ${isInterviewerTurn ? "text-slate-300" : "text-indigo-400"}`}>
+                                  {item.speaker}
+                                </span>
+                                <span className="font-mono">{mins}:{secs}</span>
+                              </div>
+                              <p className="leading-relaxed text-[11px]">{item.text}</p>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                </div>
               </div>
             );
           })()}
 
-          {/* Mode 2: Live Coding Split-Screen */}
+          {/* Mode 2: Live Coding Split-Screen (Lazy Loaded + Mobile Sub-Tab Switcher) */}
           {activeMode === "coding" && (
-            <div className="flex-1 flex flex-col lg:grid lg:grid-cols-12 h-full min-h-0 overflow-hidden p-1.5 sm:p-3 gap-2 sm:gap-3">
-              {/* Left 4 Cols on lg+: Avatar Preview for Continuous Eye Contact */}
-              <div className="hidden lg:flex lg:col-span-4 h-full min-h-0 flex-col gap-3">
-                <div className="flex-1 min-h-0 rounded-2xl overflow-hidden border border-slate-800 shadow-xl bg-slate-950">
-                  <PhotorealisticAvatar
-                    gender={gender}
-                    interviewerName={currentInterviewerName}
-                    interviewerTitle={currentInterviewerTitle}
-                    state={behaviorState}
-                    emotion={emotion}
-                    gaze="SCREEN"
-                    gesture={gesture}
-                    audioAnalyser={audioAnalyser}
-                    isAiSpeaking={isAiSpeaking}
-                    onReplayAudio={() => triggerReplayRef.current?.()}
-                    className="w-full h-full"
-                  />
-                </div>
+            <div className="flex-1 flex flex-col min-h-0 overflow-hidden p-2 sm:p-3 gap-2">
+              <div className="flex lg:hidden items-center gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800 shrink-0 self-start">
+                <button
+                  type="button"
+                  onClick={() => setMobileWorkspaceTab("workspace")}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                    mobileWorkspaceTab === "workspace" ? "bg-indigo-600 text-white" : "text-slate-400"
+                  }`}
+                >
+                  Code Editor
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMobileWorkspaceTab("avatar")}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                    mobileWorkspaceTab === "avatar" ? "bg-indigo-600 text-white" : "text-slate-400"
+                  }`}
+                >
+                  Interviewer Video
+                </button>
               </div>
 
-              {/* Right 8 Cols on lg+, Full width on < lg: Monaco Code Editor */}
-              <div className="flex-1 lg:col-span-8 h-full min-h-0 rounded-2xl overflow-hidden border border-slate-800 bg-slate-900 shadow-2xl flex flex-col">
-                <CodeEditorPane
-                  pastePolicy={policyRules.pastePolicy}
-                  assessmentId={interviewId}
-                  candidateId={candidateEmail || candidateName}
-                  onIntegrityEvent={(evt) => {
-                    logIntegrityEvent(
-                      evt.eventType || "CODE_INTEGRITY_EVENT",
-                      evt.context || "Code editor event",
-                      evt.durationMs || 0,
-                      evt.severity || "LOW",
-                      evt.details
-                    );
-                  }}
-                  onCodeExecuted={(_code: string, _lang: string, res: CodeRunResult) => {
-                    handleCandidateAnswer(`I executed my code. Output: ${res.stdout || res.stderr}`, {
-                      codeState: {
-                        code: _code,
-                        language: _lang,
-                        testResults: res.stdout || res.stderr,
-                        hasErrors: res.exitCode !== 0,
-                      },
-                    });
-                  }}
-                />
+              <div className="flex-1 flex flex-col lg:grid lg:grid-cols-12 min-h-0 overflow-hidden gap-2.5 sm:gap-3">
+                <div
+                  className={`${
+                    mobileWorkspaceTab === "avatar" ? "flex flex-1" : "hidden"
+                  } lg:flex lg:col-span-4 h-full min-h-0 flex-col gap-2.5`}
+                >
+                  <div className="flex-1 min-h-0 rounded-2xl overflow-hidden border border-slate-800 shadow-xl bg-slate-950">
+                    <PhotorealisticAvatar
+                      gender={gender}
+                      interviewerName={currentInterviewerName}
+                      interviewerTitle={currentInterviewerTitle}
+                      state={behaviorState}
+                      emotion={emotion}
+                      gaze="SCREEN"
+                      gesture={gesture}
+                      audioAnalyser={audioAnalyser}
+                      isAiSpeaking={isAiSpeaking}
+                      hideOverlaySubtitle={true}
+                      onPersonaToggle={handlePersonaToggle}
+                      onReplayAudio={() => triggerReplayRef.current?.()}
+                      className="w-full h-full"
+                    />
+                  </div>
+                  {isCameraActive && (
+                    <div className="shrink-0 bg-slate-900/90 border border-slate-800 rounded-2xl p-1.5 shadow-lg">
+                      <div className="w-full max-h-36 aspect-video bg-slate-950 rounded-xl overflow-hidden relative">
+                        <video
+                          ref={(el) => {
+                            (candidateVideoRef as React.MutableRefObject<HTMLVideoElement | null>).current = el;
+                            if (el) attachCameraPreview(el);
+                          }}
+                          autoPlay
+                          playsInline
+                          muted
+                          className="w-full h-full object-cover"
+                        />
+                        <div className="absolute bottom-1.5 left-1.5 px-2 py-0.5 rounded bg-slate-950/85 text-[10px] text-slate-200 font-medium">
+                          You
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div
+                  className={`${
+                    mobileWorkspaceTab === "workspace" ? "flex flex-1" : "hidden"
+                  } lg:flex lg:col-span-8 h-full min-h-0 rounded-2xl overflow-hidden border border-slate-800 bg-slate-900 shadow-2xl flex-col`}
+                >
+                  <CodeEditorPane
+                    pastePolicy={policyRules.pastePolicy}
+                    assessmentId={interviewId}
+                    candidateId={candidateEmail || candidateName}
+                    onIntegrityEvent={(evt) => {
+                      logIntegrityEvent(
+                        evt.eventType || "CODE_INTEGRITY_EVENT",
+                        evt.context || "Code editor event",
+                        evt.durationMs || 0,
+                        evt.severity || "LOW",
+                        evt.details
+                      );
+                    }}
+                    onCodeExecuted={(_code: string, _lang: string, res: CodeRunResult) => {
+                      handleCandidateAnswer(`I executed my code. Output: ${res.stdout || res.stderr}`, {
+                        codeState: {
+                          code: _code,
+                          language: _lang,
+                          testResults: res.stdout || res.stderr,
+                          hasErrors: res.exitCode !== 0,
+                        },
+                      });
+                    }}
+                  />
+                </div>
               </div>
             </div>
           )}
 
-          {/* Mode 3: System Design Whiteboard */}
+          {/* Mode 3: System Design Whiteboard (Lazy Loaded + Mobile Sub-Tab Switcher) */}
           {activeMode === "whiteboard" && (
-            <div className="flex-1 flex flex-col lg:grid lg:grid-cols-12 h-full min-h-0 overflow-hidden p-1.5 sm:p-3 gap-2 sm:gap-3">
-              {/* Left 4 Cols on lg+: Avatar Preview */}
-              <div className="hidden lg:flex lg:col-span-4 h-full min-h-0 flex-col gap-3">
-                <div className="flex-1 min-h-0 rounded-2xl overflow-hidden border border-slate-800 shadow-xl bg-slate-950">
-                  <PhotorealisticAvatar
-                    gender={gender}
-                    interviewerName={currentInterviewerName}
-                    interviewerTitle={currentInterviewerTitle}
-                    state={behaviorState}
-                    emotion={emotion}
-                    gaze="SCREEN"
-                    gesture={gesture}
-                    audioAnalyser={audioAnalyser}
-                    isAiSpeaking={isAiSpeaking}
-                    onReplayAudio={() => triggerReplayRef.current?.()}
-                    className="w-full h-full"
-                  />
-                </div>
+            <div className="flex-1 flex flex-col min-h-0 overflow-hidden p-2 sm:p-3 gap-2">
+              <div className="flex lg:hidden items-center gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800 shrink-0 self-start">
+                <button
+                  type="button"
+                  onClick={() => setMobileWorkspaceTab("workspace")}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                    mobileWorkspaceTab === "workspace" ? "bg-indigo-600 text-white" : "text-slate-400"
+                  }`}
+                >
+                  System Design
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMobileWorkspaceTab("avatar")}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                    mobileWorkspaceTab === "avatar" ? "bg-indigo-600 text-white" : "text-slate-400"
+                  }`}
+                >
+                  Interviewer Video
+                </button>
               </div>
 
-              {/* Right 8 Cols on lg+, Full width on < lg: Whiteboard Canvas */}
-              <div className="flex-1 lg:col-span-8 h-full min-h-0 rounded-2xl overflow-hidden border border-slate-800 bg-slate-900 shadow-2xl flex flex-col">
-                <SystemDesignCanvas
-                  onArchitectureSubmitted={(_graph: WhiteboardGraph) => {
-                    handleCandidateAnswer("I have updated and submitted my system architecture diagram.", {
-                      whiteboardState: _graph,
-                    });
-                  }}
-                />
+              <div className="flex-1 flex flex-col lg:grid lg:grid-cols-12 min-h-0 overflow-hidden gap-2.5 sm:gap-3">
+                <div
+                  className={`${
+                    mobileWorkspaceTab === "avatar" ? "flex flex-1" : "hidden"
+                  } lg:flex lg:col-span-4 h-full min-h-0 flex-col gap-2.5`}
+                >
+                  <div className="flex-1 min-h-0 rounded-2xl overflow-hidden border border-slate-800 shadow-xl bg-slate-950">
+                    <PhotorealisticAvatar
+                      gender={gender}
+                      interviewerName={currentInterviewerName}
+                      interviewerTitle={currentInterviewerTitle}
+                      state={behaviorState}
+                      emotion={emotion}
+                      gaze="SCREEN"
+                      gesture={gesture}
+                      audioAnalyser={audioAnalyser}
+                      isAiSpeaking={isAiSpeaking}
+                      hideOverlaySubtitle={true}
+                      onPersonaToggle={handlePersonaToggle}
+                      onReplayAudio={() => triggerReplayRef.current?.()}
+                      className="w-full h-full"
+                    />
+                  </div>
+                  {isCameraActive && (
+                    <div className="shrink-0 bg-slate-900/90 border border-slate-800 rounded-2xl p-1.5 shadow-lg">
+                      <div className="w-full max-h-36 aspect-video bg-slate-950 rounded-xl overflow-hidden relative">
+                        <video
+                          ref={(el) => {
+                            (candidateVideoRef as React.MutableRefObject<HTMLVideoElement | null>).current = el;
+                            if (el) attachCameraPreview(el);
+                          }}
+                          autoPlay
+                          playsInline
+                          muted
+                          className="w-full h-full object-cover"
+                        />
+                        <div className="absolute bottom-1.5 left-1.5 px-2 py-0.5 rounded bg-slate-950/85 text-[10px] text-slate-200 font-medium">
+                          You
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div
+                  className={`${
+                    mobileWorkspaceTab === "workspace" ? "flex flex-1" : "hidden"
+                  } lg:flex lg:col-span-8 h-full min-h-0 rounded-2xl overflow-hidden border border-slate-800 bg-slate-900 shadow-2xl flex-col`}
+                >
+                  <SystemDesignCanvas
+                    onArchitectureSubmitted={(_graph: WhiteboardGraph) => {
+                      handleCandidateAnswer("I have updated and submitted my system architecture diagram.", {
+                        whiteboardState: _graph,
+                      });
+                    }}
+                  />
+                </div>
               </div>
             </div>
           )}
 
           {/* Mode 4: Screen Share Viewport */}
           {activeMode === "screen" && (
-            <div className="flex-1 relative flex items-center justify-center p-4">
+            <div className="flex-1 relative flex items-center justify-center p-4 min-h-0">
               <video
                 ref={screenVideoRef}
                 autoPlay
@@ -1681,15 +2003,15 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
             </div>
           )}
 
-          {/* Candidate Video PIP: Repositionable to any of 4 corners. Never blocks question text. */}
-          {isCameraActive && (
+          {/* Repositionable PIP Camera ONLY for Screen Share mode so Code Editor & Whiteboard toolbars stay 100% unobstructed */}
+          {activeMode === "screen" && isCameraActive && (
             <div
-              className={`absolute z-50 pointer-events-auto transition-all duration-300 ${
+              className={`absolute z-30 pointer-events-auto transition-all duration-300 ${
                 {
                   "top-right": "top-3 right-3 sm:top-4 sm:right-4",
                   "top-left": "top-3 left-3 sm:top-4 sm:left-4",
-                  "bottom-right": "bottom-20 right-3 sm:bottom-24 sm:right-4",
-                  "bottom-left": "bottom-20 left-3 sm:bottom-24 sm:left-4",
+                  "bottom-right": "bottom-4 right-3 sm:bottom-5 sm:right-4",
+                  "bottom-left": "bottom-4 left-3 sm:bottom-5 sm:left-4",
                 }[pipPosition]
               }`}
             >
@@ -1715,7 +2037,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                   </button>
                 </div>
               ) : (
-                <div className="w-24 xs:w-28 sm:w-36 aspect-video bg-slate-950 rounded-xl sm:rounded-2xl border border-slate-700/80 overflow-hidden shadow-2xl relative group">
+                <div className="w-28 sm:w-36 aspect-video bg-slate-950 rounded-xl border border-slate-700/80 overflow-hidden shadow-2xl relative group">
                   <video
                     ref={(el) => {
                       (candidateVideoRef as React.MutableRefObject<HTMLVideoElement | null>).current = el;
@@ -1790,7 +2112,20 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
 
       {/* Bottom Communication & Media Control Bar */}
       <footer className="px-2.5 sm:px-6 py-2 sm:py-2.5 bg-slate-900/95 backdrop-blur-md border-t border-slate-800 z-20 shrink-0 pb-safe">
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 max-w-7xl mx-auto w-full">
+        {micPermissionState === "DENIED" && (
+          <div className="max-w-[1600px] mx-auto mb-2 px-3 py-1.5 rounded-xl bg-rose-950/80 border border-rose-500/40 flex items-center justify-between gap-2 text-xs text-rose-200">
+            <span className="truncate">Microphone access is denied. Allow microphone access or type your answers.</span>
+            <button
+              type="button"
+              onClick={requestMicPermission}
+              disabled={micChecking}
+              className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-semibold shrink-0 cursor-pointer"
+            >
+              {micChecking ? "Checking..." : "Retry Permission"}
+            </button>
+          </div>
+        )}
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 max-w-[1600px] mx-auto w-full">
           {/* Row 1 / Center on desktop: Answer Input / Voice-First Mode Dock */}
           <div className="flex-1 w-full sm:order-2 sm:max-w-2xl min-w-0">
             {answerMode === "voice_first" ? (
@@ -1820,7 +2155,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                         : conversationState === "PROCESSING_TRANSCRIPT" || recordingState === "FINALIZING_TRANSCRIPT"
                         ? "Finalizing your answer..."
                         : pipelineState === "UNDERSTANDING" || conversationState === "GENERATING_FOLLOW_UP"
-                        ? "Response received. Elena is preparing her next question..."
+                        ? `Response received. ${gender === "male" ? "Marcus" : "Elena"} is preparing the next question...`
                         : conversationState === "RECORDING_RESPONSE" || pipelineState === "CANDIDATE_SPEAKING" || recordingState === "RECORDING" || recordingState === "TRANSCRIBING"
                         ? "Recording your spoken answer..."
                         : "Voice-First Mode • Speak naturally into your microphone to answer"}
@@ -1828,12 +2163,11 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                   </div>
 
                   <div className="flex items-center gap-1.5 shrink-0">
-                    {/* Prominent Manual Finish Answer Button: Available whenever recording */}
                     {(conversationState === "RECORDING_RESPONSE" || pipelineState === "CANDIDATE_SPEAKING" || recordingState === "RECORDING" || recordingState === "TRANSCRIBING") && (
                       <button
                         type="button"
                         onClick={() => finishAnswerRef.current?.()}
-                        className="flex items-center gap-1 px-2.5 sm:px-3 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-[11px] font-bold shadow-md shadow-emerald-900/30 transition-all cursor-pointer whitespace-nowrap animate-in fade-in"
+                        className="flex items-center gap-1 min-h-[38px] sm:min-h-0 px-2.5 sm:px-3 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-[11px] font-bold shadow-md shadow-emerald-900/30 transition-all cursor-pointer whitespace-nowrap animate-in fade-in"
                         title="Finish and submit your answer immediately"
                       >
                         <Check className="w-3.5 h-3.5" />
@@ -1844,14 +2178,13 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                     <button
                       type="button"
                       onClick={() => setAnswerMode("allow_text")}
-                      className="text-[11px] font-semibold text-indigo-400 hover:text-indigo-300 whitespace-nowrap shrink-0 px-2.5 py-1 rounded-lg bg-indigo-950/50 border border-indigo-800/50 cursor-pointer transition-colors"
+                      className="min-h-[38px] sm:min-h-0 text-[11px] font-semibold text-indigo-400 hover:text-indigo-300 whitespace-nowrap shrink-0 px-2.5 py-1 rounded-lg bg-indigo-950/50 border border-indigo-800/50 cursor-pointer transition-colors"
                     >
                       Type Answer
                     </button>
                   </div>
                 </div>
 
-                {/* Live Interim Transcript Feedback */}
                 {livePartialTranscript && (conversationState === "RECORDING_RESPONSE" || pipelineState === "CANDIDATE_SPEAKING" || recordingState === "RECORDING" || recordingState === "TRANSCRIBING") && (
                   <div className="flex items-center gap-1.5 text-[11px] text-indigo-300 font-mono italic truncate bg-indigo-950/30 px-2 py-0.5 rounded border border-indigo-900/40 animate-in fade-in">
                     <span className="text-[10px] text-indigo-400 font-semibold not-italic uppercase tracking-wider shrink-0">Live:</span>
@@ -1920,24 +2253,25 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                         ? "Interview is paused..."
                         : isProcessingTurn
                         ? "Evaluating your response..."
-                        : "Type your answer (Press Enter to submit, Shift+Enter for new line)..."
+                        : "Type your answer (Enter to send, Shift+Enter for new line)..."
                     }
                     disabled={isProcessingTurn || isInterviewPaused}
-                    className="flex-1 min-w-0 bg-slate-950 border border-slate-700 rounded-xl px-3 sm:px-4 py-2 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500 placeholder-slate-500 disabled:opacity-50 resize-none max-h-24"
+                    className="flex-1 min-w-0 min-h-[44px] sm:min-h-[38px] bg-slate-950 border border-slate-700 rounded-xl px-3 sm:px-4 py-2 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500 placeholder-slate-500 disabled:opacity-50 resize-none max-h-24"
                   />
                   <button
                     type="submit"
                     disabled={!textInput.trim() || isProcessingTurn || isInterviewPaused}
-                    className="px-3 sm:px-4 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-indigo-600/20 flex items-center gap-1.5 shrink-0 cursor-pointer"
+                    aria-label="Send answer"
+                    className="min-h-[44px] sm:min-h-[38px] px-3 sm:px-4 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-indigo-600/20 flex items-center gap-1.5 shrink-0 cursor-pointer"
                   >
                     {isProcessingTurn ? (
                       <>
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        <span className="hidden xs:inline">Thinking...</span>
+                        <span className="hidden sm:inline">Thinking...</span>
                       </>
                     ) : (
                       <>
-                        <span className="hidden xs:inline">Send</span>
+                        <span className="hidden sm:inline">Send</span>
                         <Send className="w-3.5 h-3.5" />
                       </>
                     )}
@@ -1945,7 +2279,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                   <button
                     type="button"
                     onClick={() => setAnswerMode("voice_first")}
-                    className="px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-[11px] font-semibold shrink-0 cursor-pointer transition-colors"
+                    className="min-h-[44px] sm:min-h-[38px] px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-[11px] font-semibold shrink-0 cursor-pointer transition-colors"
                     title="Switch to Voice-Only Answering (Draft is preserved)"
                   >
                     Voice Mode
@@ -1955,22 +2289,25 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
             )}
           </div>
 
-          {/* Row 2 / Left on desktop: Media Device Controls */}
+          {/* Row 2 / Left on desktop: Essential Media Device Controls (44px+ Mobile Touch Targets) */}
           <div className="flex items-center justify-between sm:justify-start gap-1.5 sm:gap-2 sm:order-1 shrink-0">
             <button
+              type="button"
               onClick={() => setIsMicActive(!isMicActive)}
-              className={`p-2 rounded-xl border transition-colors cursor-pointer ${
-                isMicActive ? "bg-slate-800 border-slate-700 text-slate-200" : "bg-rose-950 border-rose-800 text-rose-300"
+              className={`min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 flex items-center justify-center p-2.5 sm:p-2 rounded-xl border transition-colors cursor-pointer ${
+                isMicActive ? "bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700" : "bg-rose-950 border-rose-800 text-rose-300"
               }`}
               title={isMicActive ? "Mute Microphone" : "Unmute Microphone"}
+              aria-label={isMicActive ? "Mute Microphone" : "Unmute Microphone"}
             >
               {isMicActive ? <Mic className="w-4 h-4" /> : <MicOff className="w-4 h-4" />}
             </button>
 
             <button
+              type="button"
               onClick={toggleCameraPreview}
-              className={`p-2 rounded-xl border transition-colors cursor-pointer ${
-                isCameraActive ? "bg-slate-800 border-slate-700 text-slate-200" : "bg-rose-950 border-rose-800 text-rose-300"
+              className={`min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 flex items-center justify-center p-2.5 sm:p-2 rounded-xl border transition-colors cursor-pointer ${
+                isCameraActive ? "bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700" : "bg-rose-950 border-rose-800 text-rose-300"
               }`}
               title={cameraState.error || (isCameraActive ? "Disable Camera Preview" : "Enable Camera Preview")}
               aria-label={isCameraActive ? "Disable Camera Preview" : "Enable Camera Preview"}
@@ -1985,11 +2322,13 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
             </button>
 
             <button
+              type="button"
               onClick={toggleScreenShare}
-              className={`p-2 rounded-xl border transition-colors cursor-pointer ${
-                isScreenSharing ? "bg-indigo-600 border-indigo-500 text-white" : "bg-slate-800 border-slate-700 text-slate-300"
+              className={`min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 flex items-center justify-center p-2.5 sm:p-2 rounded-xl border transition-colors cursor-pointer ${
+                isScreenSharing ? "bg-indigo-600 border-indigo-500 text-white" : "bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700"
               }`}
               title="Share Screen"
+              aria-label="Share Screen"
             >
               <Share2 className="w-4 h-4" />
             </button>
@@ -1997,23 +2336,25 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
             <button
               onClick={() => triggerReplayRef.current?.()}
               type="button"
-              className="flex items-center gap-1 px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-semibold text-slate-200 transition-colors shadow-sm cursor-pointer shrink-0"
+              className="min-h-[44px] sm:min-h-0 flex items-center gap-1 px-3 sm:px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-semibold text-slate-200 transition-colors shadow-sm cursor-pointer shrink-0"
+              aria-label="Replay interviewer audio"
               title="Replay the interviewer's voice out loud"
             >
               <Volume2 className="w-3.5 h-3.5 text-indigo-400" />
-              <span className="hidden xs:inline">Replay</span>
+              <span className="hidden sm:inline">Replay</span>
             </button>
 
             {/* Mobile Pause Button */}
             <button
               type="button"
               onClick={togglePauseInterview}
-              className={`sm:hidden p-2 rounded-xl border transition-colors cursor-pointer ${
+              className={`sm:hidden min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-xl border transition-colors cursor-pointer ${
                 isInterviewPaused
                   ? "bg-amber-500/20 border-amber-500 text-amber-300"
                   : "bg-slate-800 border-slate-700 text-slate-300"
               }`}
               title={isInterviewPaused ? "Resume Interview" : "Pause Interview"}
+              aria-label={isInterviewPaused ? "Resume Interview" : "Pause Interview"}
             >
               {isInterviewPaused ? <Play className="w-4 h-4 fill-current text-amber-400" /> : <Pause className="w-4 h-4" />}
             </button>
@@ -2022,7 +2363,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
             <button
               type="button"
               onClick={() => setShowEndModal(true)}
-              className="sm:hidden flex items-center gap-1 px-2.5 py-2 rounded-xl bg-rose-600/20 border border-rose-500/40 text-rose-300 font-bold text-xs cursor-pointer ml-auto"
+              className="sm:hidden min-h-[44px] flex items-center gap-1 px-3 py-2 rounded-xl bg-rose-600/20 border border-rose-500/40 text-rose-300 font-bold text-xs cursor-pointer ml-auto"
               title="End Interview"
             >
               <PhoneOff className="w-3.5 h-3.5" />

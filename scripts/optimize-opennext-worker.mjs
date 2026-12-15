@@ -92,6 +92,7 @@ const EDGE_SHELL_MAP = {
   "edge-shell/jobs-list.html": "/_edge_shells/jobs-list.html",
   "edge-shell/jobs-detail.html": "/_edge_shells/jobs-detail.html",
   "edge-shell/interview-report.html": "/_edge_shells/interview-report.html",
+  "edge-shell/interview-live.html": "/_edge_shells/interview-live.html",
   "edge-shell/dashboard.html": "/_auth_shells/dashboard.html",
 };
 

@@ -50,6 +50,17 @@ import {
   handleCreateOrderEdgePost,
   handleVerifyPaymentEdgePost,
 } from "./edgeWorkspace.ts";
+import {
+  handleInterviewLiveShellGet,
+  handleInterviewLiveDataGet,
+  handleInterviewCreatePost,
+  handleInterviewStartPost,
+  handleInterviewTurnPost,
+  handleInterviewCompletePost,
+  handleInterviewEvaluatePost,
+  handleInterviewIntegrityEventPost,
+  handleInterviewSwitchInterviewerPost,
+} from "./edgeInterviews.ts";
 
 export type { EdgeEnv, EdgeExecutionContext };
 
@@ -618,9 +629,13 @@ export async function handleEdgeApi(
       return handleJobDetailHtmlGet(jobDetailPageMatch[1], request, env, ctx);
     }
 
-    // Authenticated workspace shells & interview report shell (session-gated)
+    // Authenticated workspace shells & interview live/report shells (session-gated)
     const authShellRes = await handleAuthenticatedShellGet(pathname, url, request, env, ctx);
     if (authShellRes) return authShellRes;
+    if (/^\/interviews\/[^/]+\/live$/.test(pathname)) {
+      const liveShellRes = await handleInterviewLiveShellGet(request, url, env, ctx);
+      if (liveShellRes) return liveShellRes;
+    }
 
     // Public/System APIs
     if (pathname === "/api/system/capabilities") return handleCapabilities(env);
@@ -642,6 +657,11 @@ export async function handleEdgeApi(
     if (pathname === "/api/interviews/list") return handleInterviewsListGet(request, env, ctx);
     if (pathname === "/api/student/jobs") return handleStudentJobsGet(request, env, ctx);
 
+    const liveDataMatch = pathname.match(/^\/api\/interviews\/([^/]+)\/live-data$/);
+    if (liveDataMatch) {
+      return handleInterviewLiveDataGet(decodeURIComponent(liveDataMatch[1]), request, env, ctx);
+    }
+
     const reportDataMatch = pathname.match(/^\/api\/interviews\/([^/]+)\/report-data$/);
     if (reportDataMatch) {
       return handleInterviewReportDataGet(decodeURIComponent(reportDataMatch[1]), request, env, ctx);
@@ -662,6 +682,26 @@ export async function handleEdgeApi(
       return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
     }
   } else if (method === "POST") {
+    if (pathname === "/api/interviews/create") return handleInterviewCreatePost(request, env, ctx);
+
+    const ivStartMatch = pathname.match(/^\/api\/interviews\/([^/]+)\/start$/);
+    if (ivStartMatch) return handleInterviewStartPost(decodeURIComponent(ivStartMatch[1]), request, env, ctx);
+
+    const ivTurnMatch = pathname.match(/^\/api\/interviews\/([^/]+)\/turn$/);
+    if (ivTurnMatch) return handleInterviewTurnPost(decodeURIComponent(ivTurnMatch[1]), request, env, ctx);
+
+    const ivCompleteMatch = pathname.match(/^\/api\/interviews\/([^/]+)\/complete$/);
+    if (ivCompleteMatch) return handleInterviewCompletePost(decodeURIComponent(ivCompleteMatch[1]), request, env, ctx);
+
+    const ivEvaluateMatch = pathname.match(/^\/api\/interviews\/([^/]+)\/evaluate$/);
+    if (ivEvaluateMatch) return handleInterviewEvaluatePost(decodeURIComponent(ivEvaluateMatch[1]), request, env, ctx);
+
+    const ivIntegrityMatch = pathname.match(/^\/api\/interviews\/([^/]+)\/integrity-event$/);
+    if (ivIntegrityMatch) return handleInterviewIntegrityEventPost(decodeURIComponent(ivIntegrityMatch[1]), request, env, ctx);
+
+    const ivSwitchMatch = pathname.match(/^\/api\/interviews\/([^/]+)\/switch-interviewer$/);
+    if (ivSwitchMatch) return handleInterviewSwitchInterviewerPost(decodeURIComponent(ivSwitchMatch[1]), request, env, ctx);
+
     if (pathname === "/api/auth/logout") return handleLogoutPost(request, env);
     if (pathname === "/api/auth/email-otp/request") return handleEmailOtpRequest(request, env);
     if (pathname === "/api/auth/email-otp/verify") return handleEmailOtpVerify(request, env);

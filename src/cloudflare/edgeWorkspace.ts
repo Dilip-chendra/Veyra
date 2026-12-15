@@ -159,7 +159,7 @@ export async function handleInterviewReportDataGet(
   let trainingPlan = (planRows[0] as Record<string, any>) || null;
   if (trainingPlan?.id) {
     const exRows = await sql(
-      `SELECT * FROM "TrainingExercise" WHERE "trainingPlanId" = $1 ORDER BY "createdAt" ASC`,
+      `SELECT * FROM "TrainingExercise" WHERE "trainingPlanId" = $1 ORDER BY "id" ASC`,
       [trainingPlan.id]
     );
     trainingPlan = { ...trainingPlan, exercises: exRows };

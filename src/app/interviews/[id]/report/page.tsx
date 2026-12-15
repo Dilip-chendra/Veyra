@@ -44,6 +44,8 @@ export default function InterviewReportPage() {
   const [trainingPlan, setTrainingPlan] = useState<any>(null);
   const [selectedExercise, setSelectedExercise] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [evaluating, setEvaluating] = useState(false);
+  const [evalError, setEvalError] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Enterprise Adjudication & Viewer Role States
@@ -58,31 +60,72 @@ export default function InterviewReportPage() {
     message: string;
   } | null>(null);
 
+  const loadReportData = React.useCallback(async () => {
+    const r = await fetch(`/api/interviews/${id}/report-data`, { cache: "no-store" });
+    if (!r.ok) {
+      const errData = await r.json().catch(() => ({}));
+      throw new Error(errData.error || "Failed to load scorecard");
+    }
+    return r.json();
+  }, [id]);
+
+  const triggerEvaluation = React.useCallback(async (force = false) => {
+    if (!id) return;
+    setEvaluating(true);
+    setEvalError(null);
+    try {
+      const evalRes = await fetch(
+        `/api/interviews/${id}/evaluate${force ? "?force=true" : ""}`,
+        { method: "POST", headers: { "Content-Type": "application/json" } }
+      );
+      if (!evalRes.ok) {
+        const errData = await evalRes.json().catch(() => ({}));
+        throw new Error(errData.error || "Evaluation service returned an error");
+      }
+      const fresh = await loadReportData();
+      if (fresh) {
+        setReport(fresh.report);
+        setInterview(fresh.interview);
+        setTrainingPlan(fresh.trainingPlan);
+        setViewerRole(fresh.viewerRole || null);
+      }
+    } catch (err: any) {
+      setEvalError(err?.message || "Failed to generate scorecard. Please retry.");
+    } finally {
+      setEvaluating(false);
+    }
+  }, [id, loadReportData]);
+
   useEffect(() => {
     if (!id) return;
+    let cancelled = false;
 
-    fetch(`/api/interviews/${id}/report-data`)
-      .then(async (r) => {
-        if (!r.ok) {
-          const errData = await r.json().catch(() => ({}));
-          throw new Error(errData.error || "Failed to load scorecard");
-        }
-        return r.json();
-      })
-      .then((data) => {
-        if (data) {
-          setReport(data.report);
-          setInterview(data.interview);
-          setTrainingPlan(data.trainingPlan);
-          setViewerRole(data.viewerRole || null);
+    loadReportData()
+      .then(async (data) => {
+        if (cancelled || !data) return;
+        setReport(data.report);
+        setInterview(data.interview);
+        setTrainingPlan(data.trainingPlan);
+        setViewerRole(data.viewerRole || null);
+
+        if (!data.report && data.interview?.status === "COMPLETED") {
+          setLoading(false);
+          await triggerEvaluation(false);
         }
       })
       .catch((err) => {
+        if (cancelled) return;
         console.error(err);
         setErrorMsg(err.message);
       })
-      .finally(() => setLoading(false));
-  }, [id]);
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [id, loadReportData, triggerEvaluation]);
 
   const handleAdjudicate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -192,33 +235,63 @@ export default function InterviewReportPage() {
     a.click();
   };
 
-  if (loading) {
+  if (loading || evaluating) {
     return (
-      <div className="flex-1 flex items-center justify-center p-12">
-        <div className="flex items-center gap-3 text-sm text-indigo-400 font-semibold">
-          <Sparkles className="w-5 h-5 animate-spin" />
-          <span>Synthesizing multi-dimensional transcript evidence...</span>
+      <div className="flex-1 flex items-center justify-center p-8 sm:p-12">
+        <div className="max-w-md w-full bg-slate-900/90 border border-indigo-500/30 rounded-2xl p-6 text-center space-y-3 shadow-xl">
+          <Sparkles className="w-7 h-7 text-indigo-400 animate-spin mx-auto" />
+          <h2 className="text-base font-bold text-white">
+            {evaluating ? "Generating Evidence-Based Scorecard..." : "Loading Interview Assessment..."}
+          </h2>
+          <p className="text-xs text-slate-400 leading-relaxed">
+            {evaluating
+              ? "Evaluating recorded candidate responses, technical artifacts, and rubric criteria."
+              : "Retrieving interview session transcript and verification evidence."}
+          </p>
         </div>
       </div>
     );
   }
 
   if (!report) {
+    const isForbidden = errorMsg?.includes("Forbidden");
+    const isCompletedPendingEval = interview?.status === "COMPLETED";
+
     return (
-      <div className="flex-1 max-w-4xl mx-auto p-12 text-center space-y-4">
+      <div className="flex-1 max-w-4xl mx-auto p-8 sm:p-12 text-center space-y-4">
         <AlertTriangle className="w-8 h-8 text-amber-400 mx-auto" />
         <h2 className="text-lg font-bold text-white">
-          {errorMsg?.includes("Forbidden") ? "Scorecard Access Restricted" : "Scorecard Not Available"}
+          {isForbidden
+            ? "Scorecard Access Restricted"
+            : isCompletedPendingEval
+            ? "Scorecard Generation Delayed"
+            : "Scorecard Not Available"}
         </h2>
-        <p className="text-xs text-slate-400">
-          {errorMsg || "This session has not been concluded yet. Return to the live room to complete your interview."}
+        <p className="text-xs text-slate-400 max-w-md mx-auto leading-relaxed">
+          {evalError ||
+            errorMsg ||
+            (isCompletedPendingEval
+              ? "Your interview is safely saved as completed, and we can generate your evaluation scorecard now."
+              : "This session has not been concluded yet. Return to the live room to complete your interview.")}
         </p>
-        <Link
-          href={errorMsg?.includes("Forbidden") ? "/dashboard" : `/interviews/${id}/live`}
-          className="inline-block px-4 py-2 bg-indigo-600 hover:bg-indigo-500 rounded-xl text-xs font-semibold text-white transition-colors"
-        >
-          {errorMsg?.includes("Forbidden") ? "Return to Dashboard" : "Return to Room"}
-        </Link>
+        <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+          {!isForbidden && isCompletedPendingEval && (
+            <button
+              type="button"
+              onClick={() => triggerEvaluation(false)}
+              className="inline-flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 rounded-xl text-xs font-semibold text-white transition-colors cursor-pointer"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Retry Scorecard Generation</span>
+            </button>
+          )}
+          <Link
+            href={isForbidden || isCompletedPendingEval ? "/dashboard" : `/interviews/${id}/live`}
+            className="inline-block px-4 py-2.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl text-xs font-semibold text-slate-200 transition-colors"
+          >
+            {isForbidden || isCompletedPendingEval ? "Return to Dashboard" : "Return to Room"}
+          </Link>
+        </div>
       </div>
     );
   }

@@ -77,7 +77,8 @@ function normalizeUserRole(email: string, dbRole: string, emailVerified: unknown
 export async function verifyEdgeSession(
   req: Request,
   env: EdgeEnv,
-  ctx?: EdgeExecutionContext
+  ctx?: EdgeExecutionContext,
+  sqlOverride?: any
 ): Promise<VerifiedEdgeSession | null> {
   const token = getCookie(req, SESSION_COOKIE);
   if (!token) return null;
@@ -95,7 +96,7 @@ export async function verifyEdgeSession(
   const userIdFromJwt = String(payload.userId || "").trim();
   if (!userIdFromJwt) return null;
 
-  const sql = getSql(env);
+  const sql = sqlOverride || getSql(env);
   if (!sql) return null;
 
   const tokenHash = await sha256Hex(token);
