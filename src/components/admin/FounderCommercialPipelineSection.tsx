@@ -44,8 +44,16 @@ export function FounderCommercialPipelineSection() {
   // New Personalised Demo Form
   const [demoOrgName, setDemoOrgName] = useState("");
   const [demoOrgType, setDemoOrgType] = useState("TRAINING_INSTITUTE");
+  const [demoLogoUrl, setDemoLogoUrl] = useState("");
+  const [demoInterviewerName, setDemoInterviewerName] = useState("Elena Rostova");
+  const [demoFeatures, setDemoFeatures] = useState<string[]>([
+    "VOICE_INTERVIEWS",
+    "LIVE_CODING",
+    "SYSTEM_DESIGN",
+    "SCORE_REPORTS",
+  ]);
   const [demoPrimary, setDemoPrimary] = useState("#059669");
-  const [demoSecondary, setDemoSecondary] = useState("#FFFFFF");
+  const [demoSecondary, setDemoSecondary] = useState("#FFE57F");
   const [demoWelcome, setDemoWelcome] = useState("");
   const [demoDays, setDemoDays] = useState("14");
   const [lastShareUrl, setLastShareUrl] = useState<string | null>(null);
@@ -130,6 +138,9 @@ export function FounderCommercialPipelineSection() {
       body: JSON.stringify({
         organizationName: demoOrgName,
         organizationType: demoOrgType,
+        logoUrl: demoLogoUrl.trim() || null,
+        aiInterviewerName: demoInterviewerName.trim() || "Elena Rostova",
+        enabledFeatures: demoFeatures.length > 0 ? demoFeatures : ["VOICE_INTERVIEWS", "LIVE_CODING", "SCORE_REPORTS"],
         primaryColor: demoPrimary,
         secondaryColor: demoSecondary,
         welcomeMessage: demoWelcome || null,
@@ -143,9 +154,16 @@ export function FounderCommercialPipelineSection() {
     }
     setLastShareUrl(data.shareUrl);
     setDemoOrgName("");
+    setDemoLogoUrl("");
     setDemoWelcome("");
     setStatusMsg(`Created expiring personalised demo for ${data.demo.organizationName}.`);
     await loadAll();
+  };
+
+  const toggleDemoFeature = (key: string) => {
+    setDemoFeatures((prev) =>
+      prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key]
+    );
   };
 
   const handleRevokeDemo = async (id: string) => {
@@ -324,6 +342,47 @@ export function FounderCommercialPipelineSection() {
                 placeholder="Expiry days"
                 className="min-h-[40px] px-3 rounded-xl bg-[#06070d] border border-white/15 text-xs text-white"
               />
+              <input
+                type="url"
+                placeholder="Approved Logo URL (HTTPS, optional)"
+                value={demoLogoUrl}
+                onChange={(e) => setDemoLogoUrl(e.target.value)}
+                className="min-h-[40px] px-3 rounded-xl bg-[#06070d] border border-white/15 text-xs text-white"
+              />
+              <input
+                placeholder="AI Interviewer Display Name"
+                value={demoInterviewerName}
+                onChange={(e) => setDemoInterviewerName(e.target.value)}
+                maxLength={60}
+                className="min-h-[40px] px-3 rounded-xl bg-[#06070d] border border-white/15 text-xs text-white"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-mono text-slate-400">Selected Capabilities:</div>
+              <div className="flex flex-wrap gap-2">
+                {[
+                  ["VOICE_INTERVIEWS", "Voice AI"],
+                  ["LIVE_CODING", "Live Coding"],
+                  ["SYSTEM_DESIGN", "System Design"],
+                  ["SCORE_REPORTS", "Scorecards"],
+                ].map(([key, label]) => {
+                  const active = demoFeatures.includes(key);
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => toggleDemoFeature(key)}
+                      className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-mono transition-colors cursor-pointer ${
+                        active
+                          ? "border-[#FFE57F]/60 bg-[#FFE57F]/15 text-[#FFE57F]"
+                          : "border-white/15 bg-[#06070d] text-slate-400"
+                      }`}
+                    >
+                      {active ? "✓ " : ""}{label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
             <input
               placeholder="Custom Welcome Message for this prospect (Optional)"
@@ -379,7 +438,7 @@ export function FounderCommercialPipelineSection() {
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-slate-400 truncate">
+                    <p className="text-xs text-slate-400 break-words">
                       {l.contactName || "Contact TBD"} {l.contactEmail ? `(${l.contactEmail})` : ""}
                       {l.privateNotes ? ` · ${l.privateNotes}` : ""}
                     </p>
