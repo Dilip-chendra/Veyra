@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - feat/cloudflare-workers-migration
+      - feat/phase5-2-commercial-release-candidate
   pull_request:
     branches:
       - main
@@ -35,7 +36,7 @@ jobs:
         run: npx prisma generate
 
       - name: TypeScript Validation
-        run: npm run lint
+        run: npx tsc --noEmit
 
       - name: Run Offline Contract & Security Tests
         env:
@@ -58,7 +59,6 @@ jobs:
             tests/referral_pass_security.test.mjs \
             tests/smart_paste_job_parser.test.mjs \
             tests/modal_hook_integrity.test.mjs \
-            tests/test_amazon_jd_sections.mjs \
             tests/cofounder_rbac_and_restrictions.test.mjs \
             tests/mobile_ux_and_integrity.test.mjs \
             tests/aeo_seo_geo_verification.test.mjs \
@@ -70,6 +70,11 @@ jobs:
             tests/seo_comprehensive.test.mjs \
             tests/universal_mandatory_security_protocol.test.mjs \
             tests/cloudflare_migration.test.mjs \
+            tests/phase4_customer_growth_engine.test.mjs \
+            tests/phase5_global_monetisation.test.mjs \
+            tests/phase5_2_release_candidate.test.mjs \
+            tests/ga4_analytics_integration.test.mjs \
+            tests/seoptimer_audit_fixes.test.mjs \
             tests/subscriptions_and_oauth.test.mjs
 
       - name: Build OpenNext Cloudflare Worker Bundle

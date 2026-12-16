@@ -33,6 +33,7 @@ export async function GET(
         report: true,
         project: true,
         trainingPlans: { include: { exercises: true } },
+        user: { select: { name: true, email: true } },
       },
     });
 
@@ -125,8 +126,16 @@ export async function GET(
         }
       : null;
 
+    const rawCandEmail = String((interview as any).user?.email || "");
+    const eParts = rawCandEmail.split("@");
+    const maskedEmail = eParts.length === 2 && eParts[0] && eParts[1] ? `${eParts[0].charAt(0)}••••@${eParts[1]}` : null;
+
     return NextResponse.json({
       interview,
+      candidateSummary: {
+        name: (interview as any).user?.name || "Candidate",
+        maskedEmail,
+      },
       report: interview.report
         ? {
             ...interview.report,

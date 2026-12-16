@@ -487,6 +487,7 @@ export interface CodeRunResult {
     input: string;
     expected: string;
     actual: string;
+    isHidden?: boolean;
   }[];
 }
 

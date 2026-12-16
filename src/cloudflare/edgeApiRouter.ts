@@ -35,6 +35,8 @@ import {
   handleOAuthCallback,
   handleEmailOtpRequest,
   handleEmailOtpVerify,
+  handleEdgeForgotPasswordPost,
+  handleEdgePasswordRouteGuard,
 } from "./edgeAuth.ts";
 import {
   clearJobsEdgeCaches,
@@ -77,8 +79,11 @@ import {
   handleOrgInvitationsDelete,
   handleOrgInvitationsPatch,
   handleOrgInvitationsPost,
+  handleOrgMembersEdgeGet,
+  handleOrgMembersEdgePatch,
   handleOrgOnboardingPatch,
   handleOrgRequestsPost,
+  handleOrgSwitchEdgePost,
   handleOrgWorkspaceGet,
   handlePublicDemoHtmlGet,
   handlePublicDemoTokenGet,
@@ -95,6 +100,7 @@ import {
   handleInterviewEvaluatePost,
   handleInterviewIntegrityEventPost,
   handleInterviewSwitchInterviewerPost,
+  handleAssessmentAdjudicateEdgePost,
 } from "./edgeInterviews.ts";
 import {
   handleCartesiaTtsPost,
@@ -107,10 +113,13 @@ import {
 } from "./edgeVoice.ts";
 import {
   handleAdminIntelligenceEdgeGet,
+  handleBillingInvoicesEdgeGet,
   handleBillingOverviewEdgeGet,
   handleBillingProvidersGet,
   handleDodoCheckoutEdgePost,
   handleDodoReconcileEdgePost,
+  handleDodoRefundEdgePost,
+  handleDodoSubscriptionEdgePost,
   handleDodoWebhookEdgePost,
   handleOrgBillingEdgeGet,
 } from "./edgeDodo.ts";
@@ -120,8 +129,9 @@ export type { EdgeEnv, EdgeExecutionContext };
 const PUBLIC_METRICS_TTL_MS = 60_000;
 let cachedPublicMetrics: { expiresAt: number; payload: any } | null = null;
 
-const FOUNDING_OFFER_TTL_MS = 30_000;
-let cachedFoundingOffer: { expiresAt: number; payload: any } | null = null;
+const FOUNDING_OFFER_TTL_MS = 60_000;
+let cachedFoundingOffer: { expiresAt: number; payload: any; anonJson: string } | null = null;
+const userFoundingStatusCache = new Map<string, { expiresAt: number; payloadJson: string }>();
 
 const SITEMAP_CACHE_TTL_MS = 300_000;
 const XML_CACHE_HEADERS: Record<string, string> = {
@@ -283,32 +293,29 @@ async function handleFoundingAccessGet(
   env: EdgeEnv,
   ctx: EdgeExecutionContext
 ): Promise<Response | null> {
-  const session = getCookie(req, SESSION_COOKIE) ? await verifyEdgeSession(req, env, ctx) : null;
-
+  const hasCookie = Boolean(getCookie(req, SESSION_COOKIE));
   const nowMs = Date.now();
-  let offerPayload =
-    cachedFoundingOffer && cachedFoundingOffer.expiresAt > nowMs ? cachedFoundingOffer.payload : null;
-  const sql = getSql(env);
+  let offerEntry =
+    cachedFoundingOffer && cachedFoundingOffer.expiresAt > nowMs ? cachedFoundingOffer : null;
+  const sql = !offerEntry || hasCookie ? getSql(env) : null;
 
-  if (!offerPayload) {
+  if (!offerEntry) {
     let cfg: Record<string, any> = {};
     let activatedGenuineAccounts = 0;
 
     if (sql) {
       try {
-        const cfgRows = (await sql(
-          `SELECT "offerName", "status", "freeMonthsDuration", "maxFoundingAccounts",
-                  "candidateFairUseMonthlyCap", "employerPilotCap", "offerStartsAt", "offerClosesAt"
-           FROM "FoundingAccessConfig" WHERE "id" = 'FOUNDING_ACCESS_8M' LIMIT 1`
-        )) as Array<Record<string, any>>;
-        if (cfgRows[0]) cfg = cfgRows[0];
-      } catch {}
-
-      try {
-        const countRows = (await sql(
-          `SELECT COUNT(*)::int AS cnt FROM "FoundingAccessGrant"`
-        )) as Array<Record<string, any>>;
-        activatedGenuineAccounts = Number(countRows[0]?.cnt || 0);
+        const [cfgRows, countRows] = await sql.transaction([
+          sql(
+            `SELECT "offerName", "status", "freeMonthsDuration", "maxFoundingAccounts",
+                    "candidateFairUseMonthlyCap", "employerPilotCap", "offerStartsAt", "offerClosesAt"
+             FROM "FoundingAccessConfig" WHERE "id" = 'FOUNDING_ACCESS_8M' LIMIT 1`,
+            []
+          ),
+          sql(`SELECT COUNT(*)::int AS cnt FROM "FoundingAccessGrant"`, []),
+        ]);
+        if (cfgRows[0]) cfg = cfgRows[0] as Record<string, any>;
+        activatedGenuineAccounts = Number((countRows[0] as any)?.cnt || 0);
       } catch {}
     }
 
@@ -319,7 +326,7 @@ async function handleFoundingAccessGet(
     const startsOk = !cfg.offerStartsAt || now >= new Date(cfg.offerStartsAt);
     const closesOk = !cfg.offerClosesAt || now <= new Date(cfg.offerClosesAt);
 
-    offerPayload = {
+    const payload = {
       offerName: cfg.offerName || "VEYRAI FOUNDING ACCESS — 8 MONTHS FREE",
       status,
       freeMonthsDuration: Number(cfg.freeMonthsDuration) || 8,
@@ -332,22 +339,51 @@ async function handleFoundingAccessGet(
       paymentCardRequired: false,
       autoRenew: false,
     };
-    cachedFoundingOffer = { expiresAt: nowMs + FOUNDING_OFFER_TTL_MS, payload: offerPayload };
+    offerEntry = {
+      expiresAt: nowMs + FOUNDING_OFFER_TTL_MS,
+      payload,
+      anonJson: JSON.stringify({ success: true, authenticated: false, offer: payload }),
+    };
+    cachedFoundingOffer = offerEntry;
   }
 
+  if (!hasCookie) {
+    return new Response(offerEntry.anonJson, {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "public, s-maxage=30, stale-while-revalidate=60",
+        "X-Veyra-Edge": "1",
+      },
+    });
+  }
+
+  const session = await verifyEdgeSession(req, env, ctx);
+  const offerPayload = offerEntry.payload;
   if (!session) {
-    return jsonResponse(
-      { success: true, authenticated: false, offer: offerPayload },
-      200,
-      { "Cache-Control": "public, s-maxage=15, stale-while-revalidate=30", "X-Veyra-Edge": "1" }
-    );
+    return new Response(offerEntry.anonJson, {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "public, s-maxage=15, stale-while-revalidate=30",
+        "X-Veyra-Edge": "1",
+      },
+    });
+  }
+
+  const cachedUser = userFoundingStatusCache.get(session.userId);
+  if (cachedUser && cachedUser.expiresAt > nowMs) {
+    return new Response(cachedUser.payloadJson, {
+      status: 200,
+      headers: { "Content-Type": "application/json; charset=utf-8", ...PRIVATE_NO_STORE_HEADERS, "X-Veyra-Edge": "1" },
+    });
   }
 
   let grantRow: Record<string, any> | null = null;
   let usedCycle = 0;
   if (sql) {
     try {
-      const [gRows, uRows] = await Promise.all([
+      const [gRows, uRows] = await sql.transaction([
         sql(`SELECT * FROM "FoundingAccessGrant" WHERE "userId" = $1 LIMIT 1`, [session.userId]),
         sql(
           `SELECT COUNT(*)::int AS cnt FROM "Interview"
@@ -365,28 +401,31 @@ async function handleFoundingAccessGet(
   const isActive = Boolean(grantRow && grantRow.status === "ACTIVE" && expMs > nowMs);
   const daysRemaining = isActive ? Math.max(0, Math.ceil((expMs - nowMs) / 86400_000)) : 0;
 
-  return jsonResponse(
-    {
-      success: true,
-      authenticated: true,
-      offer: offerPayload,
-      userStatus: {
-        hasGrant: Boolean(grantRow),
-        isActive,
-        isExpired: Boolean(grantRow && (!isActive || grantRow.status === "EXPIRED")),
-        fairUseCapReached: usedCycle >= cap,
-        grant: grantRow,
-        config: offerPayload,
-        usedThis30DayCycle: usedCycle,
-        remainingThis30DayCycle: Math.max(0, cap - usedCycle),
-        daysRemaining,
-        needsExpiryNotification: isActive && daysRemaining <= 14,
-        estimatedAiCostUsd: 0,
-      },
+  const userPayloadJson = JSON.stringify({
+    success: true,
+    authenticated: true,
+    offer: offerPayload,
+    userStatus: {
+      hasGrant: Boolean(grantRow),
+      isActive,
+      isExpired: Boolean(grantRow && (!isActive || grantRow.status === "EXPIRED")),
+      fairUseCapReached: usedCycle >= cap,
+      grant: grantRow,
+      config: offerPayload,
+      usedThis30DayCycle: usedCycle,
+      remainingThis30DayCycle: Math.max(0, cap - usedCycle),
+      daysRemaining,
+      needsExpiryNotification: isActive && daysRemaining <= 14,
+      estimatedAiCostUsd: 0,
     },
-    200,
-    { ...PRIVATE_NO_STORE_HEADERS, "X-Veyra-Edge": "1" }
-  );
+  });
+  if (userFoundingStatusCache.size > 200) userFoundingStatusCache.clear();
+  userFoundingStatusCache.set(session.userId, { expiresAt: nowMs + 15_000, payloadJson: userPayloadJson });
+
+  return new Response(userPayloadJson, {
+    status: 200,
+    headers: { "Content-Type": "application/json; charset=utf-8", ...PRIVATE_NO_STORE_HEADERS, "X-Veyra-Edge": "1" },
+  });
 }
 
 function matchesCategorySlug(job: Record<string, any>, jobCategorySlug: string, targetSlug: string): boolean {
@@ -692,9 +731,11 @@ export async function handleEdgeApi(
     if (
       pathname.startsWith("/api/admin/") ||
       pathname === "/api/auth/delete-data" ||
-      pathname === "/api/auth/reset-password"
+      pathname === "/api/auth/reset-password" ||
+      pathname === "/api/interviews/create"
     ) {
       clearAllEdgeSessionCache();
+      userFoundingStatusCache.clear();
     }
   }
 
@@ -793,6 +834,12 @@ export async function handleEdgeApi(
     if (pathname === "/api/billing/overview") {
       return handleBillingOverviewEdgeGet(request, env, ctx);
     }
+    if (pathname === "/api/billing/invoices") {
+      return handleBillingInvoicesEdgeGet(request, env, ctx);
+    }
+    if (pathname === "/api/org/members") {
+      return handleOrgMembersEdgeGet(request, env, ctx);
+    }
     if (pathname === "/api/org/billing") {
       return handleOrgBillingEdgeGet(request, env, ctx);
     }
@@ -861,7 +908,15 @@ export async function handleEdgeApi(
     const ivSwitchMatch = pathname.match(/^\/api\/interviews\/([^/]+)\/switch-interviewer$/);
     if (ivSwitchMatch) return handleInterviewSwitchInterviewerPost(decodeURIComponent(ivSwitchMatch[1]), request, env, ctx);
 
+    const adjudicateMatch = pathname.match(/^\/api\/company\/assessments\/([^/]+)\/adjudicate$/);
+    if (adjudicateMatch) return handleAssessmentAdjudicateEdgePost(decodeURIComponent(adjudicateMatch[1]), request, env, ctx);
+
     if (pathname === "/api/auth/logout") return handleLogoutPost(request, env);
+    if (pathname === "/api/auth/signup") return handleEdgePasswordRouteGuard("signup", request, env);
+    if (pathname === "/api/auth/login") return handleEdgePasswordRouteGuard("login", request, env);
+    if (pathname === "/api/auth/forgot-password") return handleEdgeForgotPasswordPost(request, env);
+    if (pathname === "/api/auth/reset-password") return handleEdgePasswordRouteGuard("reset-password", request, env);
+    if (pathname === "/api/org/switch") return handleOrgSwitchEdgePost(request, env, ctx);
     if (pathname === "/api/org/invitations") return handleOrgInvitationsPost(request, env, ctx);
     if (pathname === "/api/org/invitations/bulk") return handleOrgInvitationsBulkPost(request, env, ctx);
     if (pathname === "/api/org/invitations/accept") return handleOrgInvitationAcceptPost(request, env, ctx);
@@ -902,6 +957,12 @@ export async function handleEdgeApi(
     if (pathname === "/api/billing/dodo/reconcile") {
       return handleDodoReconcileEdgePost(request, env, ctx);
     }
+    if (pathname === "/api/billing/dodo/refund") {
+      return handleDodoRefundEdgePost(request, env, ctx);
+    }
+    if (pathname === "/api/billing/dodo/subscription") {
+      return handleDodoSubscriptionEdgePost(request, env, ctx);
+    }
     if (pathname === "/api/webhooks/dodo") {
       return handleDodoWebhookEdgePost(request, env, ctx);
     }
@@ -934,6 +995,7 @@ export async function handleEdgeApi(
   } else if (method === "PATCH") {
     if (pathname === "/api/org/branding") return handleOrgBrandingPatch(request, env, ctx);
     if (pathname === "/api/org/features") return handleOrgFeaturesPatch(request, env, ctx);
+    if (pathname === "/api/org/members") return handleOrgMembersEdgePatch(request, env, ctx);
     if (pathname === "/api/org/onboarding") return handleOrgOnboardingPatch(request, env, ctx);
     if (pathname === "/api/org/invitations") return handleOrgInvitationsPatch(request, env, ctx);
     if (pathname === "/api/admin/organisations") return handleAdminOrganisationPatch(request, env, ctx);

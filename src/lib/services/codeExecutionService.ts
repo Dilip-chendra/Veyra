@@ -4,6 +4,8 @@ interface TestCase {
   name: string;
   input: string;
   expected: string;
+  hidden?: boolean;
+  isHidden?: boolean;
 }
 
 export class CodeExecutionService {
@@ -214,12 +216,14 @@ export class CodeExecutionService {
         passed = cleanRawStdout.trim().includes(tc.expected.trim());
       }
 
+      const hiddenCase = Boolean(tc.hidden || tc.isHidden);
       return {
-        testName: tc.name,
+        testName: hiddenCase ? tc.name || `Hidden Test Case #${idx + 1}` : tc.name,
         passed,
-        input: tc.input,
-        expected: tc.expected,
-        actual,
+        input: hiddenCase ? "[Hidden Test Input]" : tc.input,
+        expected: hiddenCase ? "[Hidden Expected Output]" : tc.expected,
+        actual: hiddenCase ? (passed ? "[Matched Hidden Case]" : "[Hidden Output Mismatch]") : actual,
+        isHidden: hiddenCase,
       };
     });
 

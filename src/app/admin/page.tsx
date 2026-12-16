@@ -261,6 +261,12 @@ export default function AdminDashboardPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 self-start">
+          <a
+            href={`/api/admin/intelligence?timeframe=${timeframe}&export=csv`}
+            className="px-3 py-1.5 rounded-xl text-xs font-semibold border border-slate-700 bg-slate-900 text-slate-200 hover:border-indigo-500 hover:text-white transition"
+          >
+            Export Aggregated CSV
+          </a>
           <button
             type="button"
             onClick={() => setAutoRefresh((v) => !v)}

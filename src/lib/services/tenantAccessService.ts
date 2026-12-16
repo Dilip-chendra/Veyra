@@ -456,6 +456,21 @@ export function sanitizeOrganizationBrandInput(
         if (parsed.protocol !== "https:") {
           return { ok: false, error: "External logo URLs must use HTTPS." };
         }
+        const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+        if (
+          host === "localhost" ||
+          host === "::1" ||
+          host.endsWith(".local") ||
+          host.endsWith(".internal") ||
+          /^127\./.test(host) ||
+          /^10\./.test(host) ||
+          /^192\.168\./.test(host) ||
+          /^169\.254\./.test(host) ||
+          /^172\.(1[6-9]|2\d|3[0-1])\./.test(host) ||
+          /^0\./.test(host)
+        ) {
+          return { ok: false, error: "Private, loopback, or internal network logo URLs are not permitted." };
+        }
         cleanLogoUrl = parsed.toString().slice(0, 500);
       } catch {
         return { ok: false, error: "Logo URL must be a valid HTTPS URL, app path, or PNG/JPG/WebP." };

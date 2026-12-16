@@ -1,5 +1,6 @@
 import { SignJWT, jwtVerify } from "jose";
 import { resolveOAuthOrigin, validateAllowedOAuthOrigin, isSecureOrigin } from "../lib/config/origin.ts";
+import { EmailIntelligenceService } from "../lib/services/emailIntelligenceService.ts";
 import {
   type EdgeEnv,
   type EdgeExecutionContext,
@@ -59,6 +60,56 @@ export function invalidateEdgeSessionCache(token?: string, userId?: string): voi
 
 export function clearAllEdgeSessionCache(): void {
   sessionCache.clear();
+}
+
+export async function issueEdgeSessionForUser(params: {
+  req: Request;
+  sql: any;
+  authSecret: string;
+  user: { id: string; email: string; name?: string | null; role: string; orgId?: string | null; emailVerified?: unknown };
+  clientIp?: string;
+  userAgent?: string;
+  extraSql?: any[];
+}): Promise<{ token: string; cookieHeader: string; normalizedRole: string; emailVerified: unknown }> {
+  const { req, sql, authSecret, user } = params;
+  const normalized = normalizeUserRole(String(user.email), String(user.role), user.emailVerified);
+  const token = await new SignJWT({
+    userId: user.id,
+    email: user.email,
+    name: user.name || "",
+    role: normalized.role,
+    orgId: user.orgId || null,
+  })
+    .setProtectedHeader({ alg: "HS256" })
+    .setJti(crypto.randomUUID())
+    .setIssuedAt()
+    .setExpirationTime("7d")
+    .sign(new TextEncoder().encode(authSecret));
+
+  const tokenHash = await sha256Hex(token);
+  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+  const tx: any[] = [
+    ...(params.extraSql || []),
+    sql(
+      `INSERT INTO "SessionRecord"
+       ("id", "userId", "sessionTokenHash", "ipAddress", "userAgent", "deviceFingerprint", "isRevoked", "lastActiveAt", "expiresAt")
+       VALUES ($1, $2, $3, $4, $5, '', false, NOW(), $6::timestamptz)`,
+      [
+        generateId("sess"),
+        user.id,
+        tokenHash,
+        (params.clientIp || "").slice(0, 80),
+        (params.userAgent || "").slice(0, 250),
+        expiresAt,
+      ]
+    ),
+  ];
+  await sql.transaction(tx);
+
+  const origin = resolveOAuthOrigin({ headers: req.headers, nextUrl: new URL(req.url) });
+  const secureCookie = isSecureOrigin(origin);
+  const cookieHeader = formatCookie(SESSION_COOKIE, token, { maxAge: 60 * 60 * 24 * 7, secure: secureCookie });
+  return { token, cookieHeader, normalizedRole: normalized.role, emailVerified: normalized.emailVerified };
 }
 
 function normalizeUserRole(email: string, dbRole: string, emailVerified: unknown) {
@@ -706,8 +757,8 @@ function generateSixDigitOtp(): string {
 
 /**
  * POST /api/auth/email-otp/request
- * Short-lived (10 min), single-use, rate-limited Email OTP sign-in via Resend HTTPS API.
- * Strictly preserves existing bcrypt passwords and protects against account enumeration.
+ * Short-lived (10 min), single-use, rate-limited Email OTP sign-in or signup via Resend HTTPS API.
+ * Strictly preserves existing bcrypt passwords and protects against account enumeration & premature User creation.
  */
 export async function handleEmailOtpRequest(
   req: Request,
@@ -717,8 +768,27 @@ export async function handleEmailOtpRequest(
   try {
     const body = (await req.json().catch(() => ({}))) as Record<string, any>;
     const cleanEmail = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+    const requestedMode = body.mode === "signup" ? "signup" : "login";
+    const signupName = typeof body.name === "string" ? body.name.trim().slice(0, 120) : "";
+    const signupPhone = typeof body.phone === "string" ? body.phone.trim().slice(0, 32) : "";
+    const signupRole = body.role === "EMPLOYER" ? "EMPLOYER" : "USER";
+
     if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       return jsonResponse({ error: "Please enter a valid email address." }, 400, PRIVATE_NO_STORE_HEADERS);
+    }
+
+    if (requestedMode === "signup") {
+      if (signupName.length < 2) {
+        return jsonResponse({ error: "Please enter your full name (at least 2 characters)." }, 400, PRIVATE_NO_STORE_HEADERS);
+      }
+      const emailIntel = EmailIntelligenceService.analyze(cleanEmail);
+      if (emailIntel.isDisposable) {
+        return jsonResponse(
+          { error: "Disposable and temporary email addresses are not permitted. Please use a valid personal, work, or university email." },
+          400,
+          PRIVATE_NO_STORE_HEADERS
+        );
+      }
     }
 
     const sql = sqlOverride || getSql(env);
@@ -728,7 +798,7 @@ export async function handleEmailOtpRequest(
     }
 
     const clientIp = getClientIp(req);
-    const userAgent = (req.headers.get("user-agent") || "").slice(0, 250);
+    const userAgent = (req.headers.get("user-agent") || "").slice(0, 120);
 
     const ipOk = await consumeRateLimit(sql, `email_otp_req:ip:${clientIp}`, 10, 900);
     const emailOk = await consumeRateLimit(sql, `email_otp_req:email:${cleanEmail}`, 3, 900);
@@ -755,14 +825,23 @@ export async function handleEmailOtpRequest(
     )) as any[];
     const user = userRows[0];
 
-    // Constant anti-enumeration response regardless of account existence or suspension
     const genericOk = {
       success: true,
-      message: "If an eligible Veyrai account exists for this email, a 6-digit sign-in code has been sent.",
+      mode: requestedMode,
+      message:
+        requestedMode === "signup"
+          ? "Check your email for a 6-digit verification code to finish creating your account."
+          : "If an eligible Veyrai account exists for this email, a 6-digit sign-in code has been sent.",
     };
 
-    if (!user || String(user.trustState || "").toUpperCase() === "SUSPENDED") {
-      // Equalize minor work before returning generic response
+    // Suspended users cannot receive codes
+    if (user && String(user.trustState || "").toUpperCase() === "SUSPENDED") {
+      await hmacSha256Hex(authSecret, `email_otp:${cleanEmail}:000000`);
+      return jsonResponse(genericOk, 200, PRIVATE_NO_STORE_HEADERS);
+    }
+
+    // Login mode without existing user: equalize CPU without emailing unverified addresses
+    if (!user && requestedMode !== "signup") {
       await hmacSha256Hex(authSecret, `email_otp:${cleanEmail}:000000`);
       return jsonResponse(genericOk, 200, PRIVATE_NO_STORE_HEADERS);
     }
@@ -771,19 +850,24 @@ export async function handleEmailOtpRequest(
     const codeHash = await hmacSha256Hex(authSecret, `email_otp:${cleanEmail}:${otp}`);
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
     const attemptId = generateId("otp");
+    const attemptType = !user && requestedMode === "signup" ? "EMAIL_SIGNUP_OTP" : "EMAIL_LOGIN_OTP";
+    const storedContext =
+      attemptType === "EMAIL_SIGNUP_OTP"
+        ? JSON.stringify({ n: signupName, p: signupPhone, r: signupRole, ua: userAgent }).slice(0, 250)
+        : userAgent;
 
     await sql.transaction([
       sql(
         `UPDATE "VerificationAttempt"
          SET "expiresAt" = NOW()
-         WHERE "target" = $1 AND "type" = 'EMAIL_LOGIN_OTP' AND "verifiedAt" IS NULL AND "expiresAt" > NOW()`,
+         WHERE "target" = $1 AND "type" IN ('EMAIL_LOGIN_OTP', 'EMAIL_SIGNUP_OTP') AND "verifiedAt" IS NULL AND "expiresAt" > NOW()`,
         [cleanEmail]
       ),
       sql(
         `INSERT INTO "VerificationAttempt"
          ("id", "userId", "target", "type", "codeHash", "expiresAt", "attemptsCount", "maxAttempts", "ipAddress", "userAgent")
-         VALUES ($1, $2, $3, 'EMAIL_LOGIN_OTP', $4, $5::timestamptz, 0, 5, $6, $7)`,
-        [attemptId, user.id, cleanEmail, codeHash, expiresAt, clientIp, userAgent]
+         VALUES ($1, $2, $3, $4, $5, $6::timestamptz, 0, 5, $7, $8)`,
+        [attemptId, user?.id || null, cleanEmail, attemptType, codeHash, expiresAt, clientIp, storedContext]
       ),
     ]);
 
@@ -796,13 +880,19 @@ export async function handleEmailOtpRequest(
         ? "Veyrai Security <security@veyrai.world>"
         : fromAddress;
 
+    const isSignupCode = attemptType === "EMAIL_SIGNUP_OTP";
+    const emailTitle = isSignupCode ? "Verify Your Veyrai Account" : "Your Veyrai Sign-In Code";
+    const emailLead = isSignupCode
+      ? "Enter this single-use 6-digit code to confirm your email address and activate your free Veyrai workspace. It expires in <strong>10 minutes</strong>."
+      : "Enter this single-use verification code to sign in securely to your Veyrai account. It expires in <strong>10 minutes</strong>.";
+
     const emailHtml = `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#06070d;color:#f1f5f9;padding:32px;border-radius:16px;max-width:520px;margin:0 auto;border:1px solid #1e293b;">
-  <h2 style="margin:0 0 12px;color:#ffffff;font-size:20px;">Your Veyrai Sign-In Code</h2>
-  <p style="color:#94a3b8;font-size:14px;line-height:1.5;">Enter this single-use verification code to sign in securely to your Veyrai account. It expires in <strong>10 minutes</strong>.</p>
+  <h2 style="margin:0 0 12px;color:#ffffff;font-size:20px;">${emailTitle}</h2>
+  <p style="color:#94a3b8;font-size:14px;line-height:1.5;">${emailLead}</p>
   <div style="background:#090d16;border:1px solid #312e81;border-radius:12px;padding:20px;text-align:center;margin:24px 0;">
     <div style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:34px;font-weight:800;letter-spacing:10px;color:#818cf8;">${otp}</div>
   </div>
-  <p style="color:#64748b;font-size:12px;">If you did not request this sign-in code, you can safely ignore this email. Your existing login credentials remain unchanged.</p>
+  <p style="color:#64748b;font-size:12px;">If you did not request this verification code, you can safely ignore this email.</p>
 </div>`;
 
     const resendRes = await fetch("https://api.resend.com/emails", {
@@ -814,7 +904,7 @@ export async function handleEmailOtpRequest(
       body: JSON.stringify({
         from: safeFrom,
         to: [cleanEmail],
-        subject: `${otp} is your Veyrai sign-in code`,
+        subject: isSignupCode ? `${otp} is your Veyrai verification code` : `${otp} is your Veyrai sign-in code`,
         html: emailHtml,
       }),
     });
@@ -823,7 +913,7 @@ export async function handleEmailOtpRequest(
       const errText = await resendRes.text().catch(() => "");
       console.error("[Email OTP] Resend delivery failed:", resendRes.status, errText);
       return jsonResponse(
-        { error: "Unable to dispatch verification email right now. Please try another sign-in option." },
+        { error: "Unable to dispatch verification email right now. Please try Google or Microsoft sign-in." },
         502,
         PRIVATE_NO_STORE_HEADERS
       );
@@ -838,8 +928,8 @@ export async function handleEmailOtpRequest(
 
 /**
  * POST /api/auth/email-otp/verify
- * Verifies short-lived single-use Email OTP atomically, prevents replay,
- * preserves bcrypt hashes, issues HS256 JWT + DB SessionRecord, and sets HttpOnly cookie.
+ * Verifies short-lived single-use Email OTP atomically (for both Login and verified-first Signup),
+ * prevents replay, preserves bcrypt hashes, issues HS256 JWT + DB SessionRecord, and sets HttpOnly cookie.
  */
 export async function handleEmailOtpVerify(
   req: Request,
@@ -879,9 +969,9 @@ export async function handleEmailOtpVerify(
     }
 
     const attemptRows = (await sql(
-      `SELECT "id", "userId", "codeHash", "expiresAt", "attemptsCount", "maxAttempts"
+      `SELECT "id", "userId", "type", "codeHash", "expiresAt", "attemptsCount", "maxAttempts", "userAgent"
        FROM "VerificationAttempt"
-       WHERE "target" = $1 AND "type" = 'EMAIL_LOGIN_OTP'
+       WHERE "target" = $1 AND "type" IN ('EMAIL_LOGIN_OTP', 'EMAIL_SIGNUP_OTP')
          AND "verifiedAt" IS NULL AND "expiresAt" > NOW()
        ORDER BY "createdAt" DESC
        LIMIT 1`,
@@ -920,7 +1010,47 @@ export async function handleEmailOtpVerify(
        FROM "User" WHERE "email" = $1 LIMIT 1`,
       [cleanEmail]
     )) as any[];
-    const user = userRows[0];
+    let user = userRows[0];
+    let createdNewAccount = false;
+
+    if (!user && attempt.type === "EMAIL_SIGNUP_OTP") {
+      let parsedMeta: Record<string, any> = {};
+      try {
+        parsedMeta = JSON.parse(String(attempt.userAgent || "{}"));
+      } catch {}
+      const finalName = String(parsedMeta.n || cleanEmail.split("@")[0]).trim() || "Veyrai User";
+      const finalPhone = parsedMeta.p ? String(parsedMeta.p).trim() : null;
+      const requestedRole = parsedMeta.r === "EMPLOYER" ? "EMPLOYER" : "USER";
+      const normalizedNew = normalizeUserRole(cleanEmail, requestedRole, new Date().toISOString());
+      const newUserId = generateId("usr");
+      const referralCode = `VEY${generateId("r").slice(2, 8).toUpperCase()}`;
+
+      await sql.transaction([
+        sql(
+          `INSERT INTO "User"
+           ("id", "email", "name", "passwordHash", "role", "phone", "emailVerified", "trustState", "referralCode", "createdAt", "updatedAt")
+           VALUES ($1, $2, $3, 'otp_verified_passwordless_v1', $4, $5, NOW(), 'EMAIL_VERIFIED', $6, NOW(), NOW())
+           ON CONFLICT ("email") DO NOTHING`,
+          [newUserId, cleanEmail, finalName, normalizedNew.role, finalPhone, referralCode]
+        ),
+        sql(
+          `INSERT INTO "InterviewEntitlement" ("id", "userId", "status", "source", "createdAt")
+           SELECT $1, u."id", 'AVAILABLE', 'FREE', NOW()
+           FROM "User" u
+           WHERE u."email" = $2
+             AND NOT EXISTS (SELECT 1 FROM "InterviewEntitlement" e WHERE e."userId" = u."id")`,
+          [generateId("ent"), cleanEmail]
+        ),
+      ]);
+
+      const reloaded = (await sql(
+        `SELECT "id", "email", "name", "role", "orgId", "phone", "phoneVerified", "emailVerified", "trustState"
+         FROM "User" WHERE "email" = $1 LIMIT 1`,
+        [cleanEmail]
+      )) as any[];
+      user = reloaded[0];
+      createdNewAccount = true;
+    }
 
     if (!user || String(user.trustState || "").toUpperCase() === "SUSPENDED") {
       return jsonResponse(
@@ -930,71 +1060,57 @@ export async function handleEmailOtpVerify(
       );
     }
 
-    const normalized = normalizeUserRole(String(user.email), String(user.role), user.emailVerified);
-    const token = await new SignJWT({
-      userId: user.id,
-      email: user.email,
-      name: user.name,
-      role: normalized.role,
-      orgId: user.orgId || null,
-    })
-      .setProtectedHeader({ alg: "HS256" })
-      .setJti(crypto.randomUUID())
-      .setIssuedAt()
-      .setExpirationTime("7d")
-      .sign(new TextEncoder().encode(authSecret));
-
-    const tokenHash = await sha256Hex(token);
-    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
-
-    await sql.transaction([
-      sql(
-        `UPDATE "User"
-         SET "emailVerified" = COALESCE("emailVerified", NOW()),
-             "trustState" = CASE WHEN "trustState" = 'IDENTITY_UNVERIFIED' THEN 'EMAIL_VERIFIED' ELSE "trustState" END,
-             "updatedAt" = NOW()
-         WHERE "id" = $1`,
-        [user.id]
-      ),
-      sql(
-        `INSERT INTO "SessionRecord"
-         ("id", "userId", "sessionTokenHash", "ipAddress", "userAgent", "deviceFingerprint", "isRevoked", "lastActiveAt", "expiresAt")
-         VALUES ($1, $2, $3, $4, $5, '', false, NOW(), $6::timestamptz)`,
-        [generateId("sess"), user.id, tokenHash, clientIp, userAgent, expiresAt]
-      ),
-      sql(
-        `INSERT INTO "AuditEvent" ("id", "userId", "action", "ipAddress", "userAgent", "details")
-         VALUES ($1, $2, 'LOGIN_EMAIL_OTP_SUCCESS', $3, $4, $5)`,
-        [generateId("aud"), user.id, clientIp, userAgent, JSON.stringify({ email: user.email })]
-      ),
-    ]);
-
-    const reqUrl = new URL(req.url);
-    const origin = resolveOAuthOrigin({ headers: req.headers, nextUrl: reqUrl });
-    const secureCookie = isSecureOrigin(origin);
+    const issued = await issueEdgeSessionForUser({
+      req,
+      sql,
+      authSecret,
+      user,
+      clientIp,
+      userAgent,
+      extraSql: [
+        sql(
+          `UPDATE "User"
+           SET "emailVerified" = COALESCE("emailVerified", NOW()),
+               "trustState" = CASE WHEN "trustState" = 'IDENTITY_UNVERIFIED' THEN 'EMAIL_VERIFIED' ELSE "trustState" END,
+               "updatedAt" = NOW()
+           WHERE "id" = $1`,
+          [user.id]
+        ),
+        sql(
+          `INSERT INTO "AuditEvent" ("id", "userId", "action", "ipAddress", "userAgent", "details")
+           VALUES ($1, $2, $3, $4, $5, $6)`,
+          [
+            generateId("aud"),
+            user.id,
+            createdNewAccount ? "ACCOUNT_CREATED_EMAIL_OTP" : "LOGIN_EMAIL_OTP_SUCCESS",
+            clientIp,
+            userAgent,
+            JSON.stringify({ email: user.email }),
+          ]
+        ),
+      ],
+    });
 
     const headers = new Headers({
       "Content-Type": "application/json; charset=utf-8",
       ...PRIVATE_NO_STORE_HEADERS,
     });
-    headers.append(
-      "Set-Cookie",
-      formatCookie(SESSION_COOKIE, token, { maxAge: 60 * 60 * 24 * 7, secure: secureCookie })
-    );
+    headers.append("Set-Cookie", issued.cookieHeader);
 
     return new Response(
       JSON.stringify({
         success: true,
         authMethod: "EMAIL_OTP",
+        createdNewAccount,
         user: {
           id: user.id,
           name: user.name,
           email: user.email,
-          role: normalized.role,
+          role: issued.normalizedRole,
           orgId: user.orgId,
           phone: user.phone,
           phoneVerified: user.phoneVerified,
-          emailVerified: normalized.emailVerified || new Date().toISOString(),
+          emailVerified: issued.emailVerified || new Date().toISOString(),
         },
       }),
       { status: 200, headers }
@@ -1003,4 +1119,154 @@ export async function handleEmailOtpVerify(
     console.error("[Email OTP Verify Error]:", err?.message || err);
     return jsonResponse({ error: "Failed to verify sign-in code." }, 500, PRIVATE_NO_STORE_HEADERS);
   }
+}
+
+/**
+ * POST /api/auth/forgot-password
+ * Executes natively on Cloudflare Edge (< 4 ms CPU, zero bcrypt) with anti-enumeration & SHA-256 reset token storage.
+ */
+export async function handleEdgeForgotPasswordPost(
+  req: Request,
+  env: EdgeEnv,
+  sqlOverride?: any
+): Promise<Response> {
+  try {
+    const sql = sqlOverride || getSql(env);
+    if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+
+    const clientIp = getClientIp(req);
+    const ipOk = await consumeRateLimit(sql, `forgot_pwd_ip:${clientIp}`, 10, 900);
+    if (!ipOk) {
+      return jsonResponse(
+        { error: "Too many password reset requests from this network. Please try again in 15 minutes." },
+        429,
+        PRIVATE_NO_STORE_HEADERS
+      );
+    }
+
+    const body = (await req.json().catch(() => ({}))) as Record<string, any>;
+    const rawEmail = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+    if (!rawEmail || !rawEmail.includes("@")) {
+      return jsonResponse({ error: "Please provide a valid email address." }, 400, PRIVATE_NO_STORE_HEADERS);
+    }
+
+    const emailOk = await consumeRateLimit(sql, `forgot_pwd_email_${rawEmail}`, 5, 900);
+    if (!emailOk) {
+      return jsonResponse(
+        { error: "Too many reset attempts for this email. Please wait 15 minutes before trying again." },
+        429,
+        PRIVATE_NO_STORE_HEADERS
+      );
+    }
+
+    const [localPart, domainPart] = rawEmail.split("@");
+    const maskedEmail = localPart && domainPart ? `${localPart.charAt(0)}••••@${domainPart}` : "••••@••••";
+    const genericSuccess = {
+      success: true,
+      message: "If an account exists with this email, a 6-digit verification code has been sent.",
+      maskedEmail,
+      emailOtpAvailable: true,
+    };
+
+    const userRows = (await sql(
+      `SELECT "id", "email", "trustState" FROM "User" WHERE "email" = $1 LIMIT 1`,
+      [rawEmail]
+    )) as any[];
+    const user = userRows[0];
+    if (!user || String(user.trustState || "").toUpperCase() === "SUSPENDED") {
+      await sha256Hex(`pad:${rawEmail}`);
+      return jsonResponse(genericSuccess, 200, PRIVATE_NO_STORE_HEADERS);
+    }
+
+    const resetCode = generateSixDigitOtp();
+    const hashedToken = await sha256Hex(resetCode);
+    const expiryIso = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+    await sql(
+      `UPDATE "User" SET "resetToken" = $1, "resetTokenExpiry" = $2::timestamptz, "updatedAt" = NOW() WHERE "id" = $3`,
+      [hashedToken, expiryIso, user.id]
+    );
+
+    const resendKey = (getEnvVar(env, "RESEND_API_KEY") || "").trim().replace(/^["']|["']$/g, "");
+    if (resendKey) {
+      const fromAddress =
+        (getEnvVar(env, "EMAIL_FROM") || "Veyrai Security <security@veyrai.world>")
+          .trim()
+          .replace(/^["']|["']$/g, "");
+      const safeFrom =
+        fromAddress.toLowerCase().includes("onboarding@resend.dev") && rawEmail !== "dilip.madagari@gmail.com"
+          ? "Veyrai Security <security@veyrai.world>"
+          : fromAddress;
+      await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${resendKey}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          from: safeFrom,
+          to: [rawEmail],
+          subject: `${resetCode} is your Veyrai verification code`,
+          html: `<div style="font-family:sans-serif;background:#06070d;color:#f1f5f9;padding:28px;border-radius:16px;max-width:520px;margin:0 auto;border:1px solid #1e293b;">
+  <h2 style="margin:0 0 12px;color:#fff;">Your Veyrai Recovery Code</h2>
+  <p style="color:#94a3b8;font-size:14px;">Enter this 6-digit code within <strong>10 minutes</strong>. You can also sign in instantly via Email Code on the login page.</p>
+  <div style="background:#090d16;border:1px solid #312e81;border-radius:12px;padding:18px;text-align:center;margin:20px 0;">
+    <span style="font-family:monospace;font-size:32px;font-weight:800;letter-spacing:10px;color:#818cf8;">${resetCode}</span>
+  </div>
+</div>`,
+        }),
+      }).catch(() => {});
+    }
+
+    return jsonResponse(genericSuccess, 200, PRIVATE_NO_STORE_HEADERS);
+  } catch (err: any) {
+    console.error("[Edge Forgot Password Error]:", err?.message || err);
+    return jsonResponse({ error: "Failed to process recovery request." }, 500, PRIVATE_NO_STORE_HEADERS);
+  }
+}
+
+/**
+ * Structured Edge guards for bcrypt(12)-dependent password routes:
+ * Preserves full bcrypt strength (never weakens cost rounds) and returns an explicit,
+ * uniform anti-enumeration HTTP 422 response instead of crashing with Cloudflare Error 1102 HTML 503.
+ */
+export async function handleEdgePasswordRouteGuard(
+  kind: "login" | "signup" | "reset-password",
+  req: Request,
+  env: EdgeEnv,
+  sqlOverride?: any
+): Promise<Response> {
+  const sql = sqlOverride || getSql(env);
+  const clientIp = getClientIp(req);
+  if (sql) {
+    const allowed = await consumeRateLimit(sql, `pw_${kind}:ip:${clientIp}`, 15, 900);
+    if (!allowed) {
+      return jsonResponse({ error: "Too many attempts. Please wait 15 minutes and try again." }, 429, PRIVATE_NO_STORE_HEADERS);
+    }
+  }
+  const body = (await req.json().catch(() => ({}))) as Record<string, any>;
+  const cleanEmail = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    return jsonResponse({ error: "Please provide a valid email address." }, 400, PRIVATE_NO_STORE_HEADERS);
+  }
+  if (kind === "signup") {
+    const intel = EmailIntelligenceService.analyze(cleanEmail);
+    if (intel.isDisposable) {
+      return jsonResponse(
+        { error: "Disposable and temporary email addresses are not permitted." },
+        400,
+        PRIVATE_NO_STORE_HEADERS
+      );
+    }
+  }
+  return jsonResponse(
+    {
+      error:
+        kind === "signup"
+          ? "Use our instant 6-digit Email Code verification (or Google / Microsoft) to create your account securely on Cloudflare Edge."
+          : "Password hashing exceeds Cloudflare Workers Free 10 ms CPU limits. Use instant 6-digit Email Code, Google, or Microsoft — all account data and history are preserved.",
+      code: "PASSWORD_EDGE_UNSUPPORTED",
+      recommendedMethod: "EMAIL_OTP",
+      emailOtpSupported: true,
+      supportedMethods: ["EMAIL_OTP", "GOOGLE", "MICROSOFT"],
+    },
+    422,
+    PRIVATE_NO_STORE_HEADERS
+  );
 }

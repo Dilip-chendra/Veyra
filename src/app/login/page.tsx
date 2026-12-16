@@ -13,7 +13,7 @@ import { trackAnalyticsEvent } from "@/lib/analytics";
 
 export default function LoginPage() {
   const router = useRouter();
-  const [authMode, setAuthMode] = useState<"otp" | "password">("password");
+  const [authMode, setAuthMode] = useState<"otp" | "password">("otp");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [otpCode, setOtpCode] = useState("");
@@ -137,6 +137,15 @@ export default function LoginPage() {
 
       const data = await res.json();
       if (!res.ok) {
+        if (data.code === "PASSWORD_EDGE_UNSUPPORTED") {
+          setAuthMode("otp");
+          setOtpSent(false);
+          setOtpNotice(
+            data.error ||
+              "Switched to instant 6-digit Email Code sign-in — click below to receive your code now."
+          );
+          return;
+        }
         throw new Error(data.error || "Login failed");
       }
 

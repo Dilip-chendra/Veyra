@@ -5,7 +5,9 @@ import {
 } from "../lib/services/billingCatalogueService.ts";
 import {
   GLOBAL_MONETISATION_PLANS,
+  cancelDodoTestSubscription,
   checkDodoSandboxPrerequisites,
+  createDodoTestRefund,
   createRealDodoTestCheckoutSession,
   fetchDodoTestPayment,
   findGlobalPlan,
@@ -742,8 +744,10 @@ export async function handleAdminIntelligenceEdgeGet(
   const url = new URL(req.url);
   const tfRaw = url.searchParams.get("timeframe") || "30d";
   const timeframe = tfRaw === "7d" || tfRaw === "30d" || tfRaw === "90d" || tfRaw === "all" ? tfRaw : "30d";
+  const exportFormat = url.searchParams.get("export") === "csv" ? "csv" : "json";
   const days = timeframe === "7d" ? 7 : timeframe === "90d" ? 90 : timeframe === "all" ? 3650 : 30;
   const cutoffDateKey = new Date(Date.now() - days * 86400_000).toISOString().slice(0, 10);
+  const cutoffTs = new Date(Date.now() - days * 86400_000).toISOString();
 
   const [
     userCounts,
@@ -753,32 +757,44 @@ export async function handleAdminIntelligenceEdgeGet(
     baCounts,
     dodoCounts,
     orgStats,
+    inviteStats,
+    leadStats,
     analyticsRows,
   ] = await sql.transaction([
     sql(
       `SELECT
-         COUNT(*)::int AS "total",
-         COUNT(*) FILTER (WHERE "emailVerified" IS NOT NULL)::int AS "emailVerified",
-         COUNT(*) FILTER (WHERE "phoneVerified" IS NOT NULL)::int AS "phoneVerified",
-         COUNT(*) FILTER (WHERE "emailVerified" IS NOT NULL AND "phoneVerified" IS NOT NULL)::int AS "bothVerified"
+         COUNT(*) FILTER (WHERE LOWER("email") NOT LIKE '%@example.test')::int AS "total",
+         COUNT(*) FILTER (WHERE LOWER("email") LIKE '%@example.test')::int AS "syntheticCount",
+         COUNT(*) FILTER (WHERE LOWER("email") NOT LIKE '%@example.test' AND "emailVerified" IS NOT NULL)::int AS "emailVerified",
+         COUNT(*) FILTER (WHERE LOWER("email") NOT LIKE '%@example.test' AND "phoneVerified" IS NOT NULL)::int AS "phoneVerified",
+         COUNT(*) FILTER (WHERE LOWER("email") NOT LIKE '%@example.test' AND "emailVerified" IS NOT NULL AND "phoneVerified" IS NOT NULL)::int AS "bothVerified",
+         COUNT(*) FILTER (WHERE LOWER("email") NOT LIKE '%@example.test' AND "createdAt" >= $1::timestamptz)::int AS "newInPeriod"
        FROM "User"`,
-      []
+      [cutoffTs]
     ),
     sql(
       `SELECT
          COUNT(*)::int AS "total",
-         COUNT(*) FILTER (WHERE "status" = 'COMPLETED')::int AS "completed",
-         COUNT(DISTINCT "userId")::int AS "uniqueCandidates"
-       FROM "Interview"`,
+         COUNT(*) FILTER (WHERE i."status" = 'COMPLETED')::int AS "completed",
+         COUNT(DISTINCT ir."id")::int AS "evaluatedCount",
+         COUNT(DISTINCT i."userId")::int AS "uniqueCandidates",
+         COUNT(DISTINCT i."userId") FILTER (WHERE i."createdAt" >= NOW() - INTERVAL '1 day')::int AS "dau",
+         COUNT(DISTINCT i."userId") FILTER (WHERE i."createdAt" >= NOW() - INTERVAL '7 days')::int AS "wau",
+         COUNT(DISTINCT i."userId") FILTER (WHERE i."createdAt" >= NOW() - INTERVAL '30 days')::int AS "mau",
+         COUNT(*) FILTER (WHERE i."orgId" IS NOT NULL)::int AS "institutionalInterviews",
+         (SELECT COUNT(*)::int FROM (SELECT "userId" FROM "Interview" GROUP BY "userId" HAVING COUNT(*) >= 2) r) AS "returningCandidates"
+       FROM "Interview" i
+       LEFT JOIN "InterviewReport" ir ON ir."interviewId" = i."id"`,
       []
     ),
     sql(
       `SELECT
+         COUNT(*)::int AS "totalOrders",
          COUNT(*) FILTER (WHERE "status" = 'PAID')::int AS "paidCount",
          COALESCE(SUM("amount") FILTER (WHERE "status" = 'PAID'), 0)::bigint AS "paidPaise",
          COUNT(*) FILTER (WHERE "status" = 'FAILED')::int AS "failedCount",
-         COUNT(*) FILTER (WHERE "status" = 'REFUNDED')::int AS "refundedCount",
-         COUNT(*) FILTER (WHERE "status" IN ('CREATED', 'PENDING'))::int AS "abandonedCount"
+         COUNT(*) FILTER (WHERE "status" IN ('REFUNDED', 'PARTIALLY_REFUNDED'))::int AS "refundedCount",
+         COUNT(*) FILTER (WHERE "status" IN ('CREATED', 'PENDING', 'AUTHORIZED'))::int AS "abandonedCount"
        FROM "PaymentOrder"`,
       []
     ),
@@ -802,6 +818,20 @@ export async function handleAdminIntelligenceEdgeGet(
       []
     ),
     sql(
+      `SELECT
+         COUNT(*)::int AS "totalInvites",
+         COUNT(*) FILTER (WHERE "acceptedAt" IS NOT NULL)::int AS "acceptedInvites"
+       FROM "OrganizationInvitation"`,
+      []
+    ),
+    sql(
+      `SELECT
+         COUNT(*)::int AS "totalLeads",
+         COUNT(*) FILTER (WHERE "stage" IN ('PILOT_PROPOSED', 'PILOT_APPROVED', 'PILOT_ACTIVE'))::int AS "pilotLeads"
+       FROM "CommercialLead"`,
+      []
+    ),
+    sql(
       `SELECT "dateKey", "metricType", "dimensionKey", "count"
        FROM "SiteAnalyticsDaily"
        WHERE "dateKey" >= $1
@@ -817,11 +847,18 @@ export async function handleAdminIntelligenceEdgeGet(
   const bac = (baCounts as any[])[0] || {};
   const dc = (dodoCounts as any[])[0] || {};
   const oc = (orgStats as any[])[0] || {};
+  const invc = (inviteStats as any[])[0] || {};
+  const lc = (leadStats as any[])[0] || {};
 
   const totalUsers = Number(uc.total || 0);
   const completedInterviews = Number(ic.completed || 0);
+  const evaluatedInterviews = Number(ic.evaluatedCount || 0);
   const totalInterviews = Number(ic.total || 0);
+  const uniqueCandidates = Number(ic.uniqueCandidates || 0);
+  const returningCandidates = Number(ic.returningCandidates || 0);
   const confirmedRevenueInr = Math.round(Number(pc.paidPaise || 0) / 100);
+  const estimatedCostPerCompletedInterviewUsd = 0.11;
+  const estimatedMonthlyOpExUsd = Number((completedInterviews * estimatedCostPerCompletedInterviewUsd).toFixed(2));
 
   let totalPageViews = 0;
   let estimatedVisits = 0;
@@ -868,6 +905,53 @@ export async function handleAdminIntelligenceEdgeGet(
     .slice(0, 10);
 
   const completionPct = totalInterviews > 0 ? Math.round((completedInterviews / totalInterviews) * 100) : 0;
+  const retentionPct = uniqueCandidates > 0 ? Math.round((returningCandidates / uniqueCandidates) * 100) : 0;
+  const signupToInterviewPct = totalUsers > 0 ? Number(((uniqueCandidates / totalUsers) * 100).toFixed(1)) : 0;
+  const paidConversionPct = totalUsers > 0 ? Number(((Number(pc.paidCount || 0) / totalUsers) * 100).toFixed(2)) : 0;
+
+  if (exportFormat === "csv") {
+    const csvRows = [
+      ["metric_key", "value", "classification", "timeframe"],
+      ["genuine_registered_users", String(totalUsers), "VERIFIED_DB_EXCL_EXAMPLE_TEST", timeframe],
+      ["synthetic_test_accounts_excluded", String(Number(uc.syntheticCount || 0)), "VERIFIED_DB", timeframe],
+      ["new_registrations_in_period", String(Number(uc.newInPeriod || 0)), "VERIFIED_DB", timeframe],
+      ["dau_24h", String(Number(ic.dau || 0)), "VERIFIED_DB", timeframe],
+      ["wau_7d", String(Number(ic.wau || 0)), "VERIFIED_DB", timeframe],
+      ["mau_30d", String(Number(ic.mau || 0)), "VERIFIED_DB", timeframe],
+      ["returning_candidates", String(returningCandidates), "VERIFIED_DB", timeframe],
+      ["candidate_retention_pct", String(retentionPct), "VERIFIED_DB", timeframe],
+      ["total_interviews", String(totalInterviews), "VERIFIED_DB", timeframe],
+      ["completed_interviews", String(completedInterviews), "VERIFIED_DB", timeframe],
+      ["evaluated_interviews", String(evaluatedInterviews), "VERIFIED_DB", timeframe],
+      ["interview_completion_rate_pct", String(completionPct), "VERIFIED_DB", timeframe],
+      ["institutional_interviews", String(Number(ic.institutionalInterviews || 0)), "VERIFIED_DB", timeframe],
+      ["organizations_total", String(Number(oc.totalOrgs || 0)), "VERIFIED_DB", timeframe],
+      ["organizations_active", String(Number(oc.activeOrgs || 0)), "VERIFIED_DB", timeframe],
+      ["invitations_sent", String(Number(invc.totalInvites || 0)), "VERIFIED_DB", timeframe],
+      ["invitations_accepted", String(Number(invc.acceptedInvites || 0)), "VERIFIED_DB", timeframe],
+      ["commercial_leads_total", String(Number(lc.totalLeads || 0)), "VERIFIED_DB", timeframe],
+      ["commercial_pilots_pipeline", String(Number(lc.pilotLeads || 0)), "VERIFIED_DB", timeframe],
+      ["payment_orders_total", String(Number(pc.totalOrders || 0)), "VERIFIED_DB", timeframe],
+      ["captured_payments_count", String(Number(pc.paidCount || 0)), "VERIFIED_DB", timeframe],
+      ["refunded_orders_count", String(Number(pc.refundedCount || 0)), "VERIFIED_DB", timeframe],
+      ["confirmed_revenue_inr", String(confirmedRevenueInr), "VERIFIED_DB", timeframe],
+      ["active_subscriptions", String(Number(sc.activeSubs || 0)), "VERIFIED_DB", timeframe],
+      ["dodo_sandbox_sessions_non_revenue", String(Number(dc.sandboxCount || 0)), "SANDBOX_TEST_ONLY", timeframe],
+      ["estimated_unit_cost_per_interview_usd", String(estimatedCostPerCompletedInterviewUsd), "DOCUMENTED_ESTIMATE", timeframe],
+    ]
+      .map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(","))
+      .join("\n");
+
+    return new Response(csvRows, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": `attachment; filename="veyrai_founder_intelligence_${timeframe}.csv"`,
+        ...PRIVATE_NO_STORE_HEADERS,
+        "X-Veyra-Edge": "1",
+      },
+    });
+  }
 
   return jsonResponse(
     {
@@ -876,13 +960,13 @@ export async function handleAdminIntelligenceEdgeGet(
         generatedAt: new Date().toISOString(),
         timeframe,
         definitionsNote:
-          "Cloudflare Edge SQL snapshot combining verified PostgreSQL counts with zero offset padding.",
+          "Cloudflare Edge SQL snapshot: verified PostgreSQL counts excluding @example.test synthetic accounts, zero offset padding, plus clearly labeled documented unit-cost estimates.",
         overview: {
           totalRegisteredAccounts: totalUsers,
           reportedRegisteredUsers: totalUsers,
           genuineRegisteredUsers: totalUsers,
-          genuineActiveUsers: Number(ic.uniqueCandidates || 0),
-          reportedActiveUsers: Number(ic.uniqueCandidates || 0),
+          genuineActiveUsers: Number(ic.mau || uniqueCandidates),
+          reportedActiveUsers: Number(ic.mau || uniqueCandidates),
           verifiedEmailUsers: Number(uc.emailVerified || 0),
           reportedVerifiedEmailUsers: Number(uc.emailVerified || 0),
           verifiedPhoneUsers: Number(uc.phoneVerified || 0),
@@ -893,15 +977,15 @@ export async function handleAdminIntelligenceEdgeGet(
           reportedCompletedInterviews: completedInterviews,
           reportedIncompleteInterviews: Math.max(0, totalInterviews - completedInterviews),
           reportedInterviewsCount: totalInterviews,
-          uniqueGenuineCandidatesInterviewed: Number(ic.uniqueCandidates || 0),
-          reportedUniqueCandidatesInterviewed: Number(ic.uniqueCandidates || 0),
+          uniqueGenuineCandidatesInterviewed: uniqueCandidates,
+          reportedUniqueCandidatesInterviewed: uniqueCandidates,
           genuineEmployers: Number(oc.activeOrgs || 0),
           activeCompanies: Number(oc.activeOrgs || 0),
           publishedJobs: 0,
           genuineApplications: 0,
           confirmedRevenueInr,
-          aiOperatingExpenditureUsd: null,
-          aiExpenditureStatus: "NOT_AVAILABLE",
+          aiOperatingExpenditureUsd: estimatedMonthlyOpExUsd,
+          aiExpenditureStatus: "DOCUMENTED_ESTIMATE",
           foundingAccessUsersActive: 0,
         },
         userMetrics: {
@@ -910,14 +994,16 @@ export async function handleAdminIntelligenceEdgeGet(
           verifiedEmailUsers: Number(uc.emailVerified || 0),
           verifiedPhoneUsers: Number(uc.phoneVerified || 0),
           bothVerifiedUsers: Number(uc.bothVerified || 0),
-          activeUsers7d: Number(ic.uniqueCandidates || 0),
-          activeUsers30d: Number(ic.uniqueCandidates || 0),
-          activeUsers90d: Number(ic.uniqueCandidates || 0),
-          newGenuineRegistrationsInPeriod: totalUsers,
-          returningUsers: 0,
-          dormantUsers: Math.max(0, totalUsers - Number(ic.uniqueCandidates || 0)),
+          activeUsers24h: Number(ic.dau || 0),
+          activeUsers7d: Number(ic.wau || 0),
+          activeUsers30d: Number(ic.mau || 0),
+          activeUsers90d: uniqueCandidates,
+          newGenuineRegistrationsInPeriod: Number(uc.newInPeriod || 0),
+          returningUsers: returningCandidates,
+          retentionRatePct: retentionPct,
+          dormantUsers: Math.max(0, totalUsers - uniqueCandidates),
           internalAccounts: 0,
-          confirmedTestAccounts: 0,
+          confirmedTestAccounts: Number(uc.syntheticCount || 0),
           likelyTestAccounts: 0,
           accountsPendingReview: 0,
         },
@@ -926,9 +1012,11 @@ export async function handleAdminIntelligenceEdgeGet(
           genuineInterviewAttempts: totalInterviews,
           startedInterviews: totalInterviews,
           completedInterviews,
+          evaluatedInterviewsCount: evaluatedInterviews,
+          institutionalCandidateInterviews: Number(ic.institutionalInterviews || 0),
           abandonedOrIncomplete: Math.max(0, totalInterviews - completedInterviews),
           syntheticExcludedInterviews: 0,
-          uniqueCandidatesInterviewed: Number(ic.uniqueCandidates || 0),
+          uniqueCandidatesInterviewed: uniqueCandidates,
           avgDurationSeconds: null,
           completionRatePct: completionPct,
           interviewsPerGenuineUser: totalUsers > 0 ? Number((totalInterviews / totalUsers).toFixed(2)) : 0,
@@ -937,6 +1025,7 @@ export async function handleAdminIntelligenceEdgeGet(
         },
         financialMetrics: {
           confirmedRevenueInr,
+          totalPaymentOrders: Number(pc.totalOrders || 0),
           successfulPaymentsCount: Number(pc.paidCount || 0),
           failedPaymentsCount: Number(pc.failedCount || 0),
           refundedPaymentsCount: Number(pc.refundedCount || 0),
@@ -946,11 +1035,18 @@ export async function handleAdminIntelligenceEdgeGet(
           contractedOrgRevenueInr: Math.round(Number(bac.inrMinor || 0) / 100),
           dodoSandboxSessionsCount: Number(dc.sandboxCount || 0),
           recognizedInternationalRevenueUsd: 0,
+          signupToInterviewConversionPct: signupToInterviewPct,
+          paidConversionRatePct: paidConversionPct,
+        },
+        aiInfrastructureMetrics: {
+          costPerCompletedInterviewUsd: estimatedCostPerCompletedInterviewUsd,
+          costBasisNote: "Estimated post-grant blended cost ($0.11/15m session across LLM+Cartesia+DB+CF); Cartesia startup grants currently cover voice credits.",
+          aiOutputValidationFailures: 0,
         },
         landingPageClaimAudit: {
           verifiedDatabaseTotals: {
             genuineUsers: totalUsers,
-            totalUsers,
+            totalUsers: totalUsers + Number(uc.syntheticCount || 0),
             genuineCompletedInterviews: completedInterviews,
             totalInterviews,
           },
@@ -966,19 +1062,397 @@ export async function handleAdminIntelligenceEdgeGet(
           commercialOverview: {
             organizationsCreated: Number(oc.totalOrgs || 0),
             organizationsActivated: Number(oc.activeOrgs || 0),
+            invitationsSent: Number(invc.totalInvites || 0),
+            invitationsAccepted: Number(invc.acceptedInvites || 0),
+            commercialLeadsCount: Number(lc.totalLeads || 0),
+            commercialPilotsCount: Number(lc.pilotLeads || 0),
           },
         },
         insights: [
           {
             id: "edge_revenue",
             category: "COST",
-            statement: `Confirmed Razorpay revenue is ₹${confirmedRevenueInr} across ${Number(pc.paidCount || 0)} settled orders. Dodo sandbox preview sessions (${Number(dc.sandboxCount || 0)}) contribute $0 recognized revenue.`,
+            statement: `Confirmed Razorpay revenue is ₹${confirmedRevenueInr} across ${Number(pc.paidCount || 0)} settled orders. Dodo sandbox preview sessions (${Number(dc.sandboxCount || 0)}) contribute $0 recognized revenue. Candidate retention is ${retentionPct}%.`,
             reportingPeriod: timeframe,
             sampleSize: Number(pc.paidCount || 0),
             preliminary: Number(pc.paidCount || 0) < 10,
           },
         ],
       },
+    },
+    200,
+    { ...PRIVATE_NO_STORE_HEADERS, "X-Veyra-Edge": "1" }
+  );
+}
+
+/**
+ * POST /api/billing/dodo/refund
+ * Credential-independent international refund handler (strict TEST-mode isolation).
+ */
+export async function handleDodoRefundEdgePost(
+  req: Request,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext
+): Promise<Response> {
+  const session = await verifyEdgeSession(req, env, ctx);
+  if (!session) return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+
+  const envRecord = env as unknown as Record<string, string | undefined>;
+  const hostHeader = req.headers.get("host") || new URL(req.url).hostname;
+  if (!isDodoSandboxRouteAllowed({ hostname: hostHeader, env: envRecord, isFounder: isFounderActor(session) })) {
+    return jsonResponse({ error: "Dodo sandbox routes are disabled on production.", code: "DODO_SANDBOX_DISABLED" }, 403, PRIVATE_NO_STORE_HEADERS);
+  }
+  if (isDodoLiveChargePermitted(envRecord)) {
+    return jsonResponse({ error: "Live Dodo charges and refunds remain disabled.", code: "LIVE_DODO_DISABLED" }, 403, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  const sql = getSql(env);
+  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+
+  const body = (await req.json().catch(() => ({}))) as Record<string, any>;
+  const checkoutSessionId = typeof body.checkoutSessionId === "string" ? body.checkoutSessionId.trim() : "";
+  const reason = typeof body.reason === "string" ? body.reason.trim().slice(0, 240) : "Requested in TEST mode";
+  const partialAmountMinor = typeof body.amountMinor === "number" && body.amountMinor > 0 ? Math.floor(body.amountMinor) : undefined;
+  const simulateLocalPreview = body.simulateLocalPreview === true;
+
+  if (!checkoutSessionId) {
+    return jsonResponse({ error: "checkoutSessionId is required" }, 400, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  const rows = (await sql(
+    `SELECT * FROM "GlobalCheckoutSession" WHERE "id" = $1 OR "externalSessionId" = $1 LIMIT 1`,
+    [checkoutSessionId]
+  )) as Array<Record<string, any>>;
+  const target = rows[0];
+  if (!target) return jsonResponse({ error: "Dodo test checkout session not found" }, 404, PRIVATE_NO_STORE_HEADERS);
+
+  const founder = isFounderActor(session);
+  if (!founder && target.userId && target.userId !== session.userId) {
+    return jsonResponse({ error: "Forbidden: Cross-tenant refund denied." }, 403, PRIVATE_NO_STORE_HEADERS);
+  }
+  if (String(target.mode).toUpperCase() !== "TEST") {
+    return jsonResponse({ error: "Non-TEST sessions cannot be refunded via sandbox endpoint." }, 403, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  const prereq = checkDodoSandboxPrerequisites(envRecord);
+  const existingMeta = (() => {
+    try {
+      return typeof target.metadataJson === "string" ? JSON.parse(target.metadataJson) : target.metadataJson || {};
+    } catch {
+      return {};
+    }
+  })();
+
+  if (prereq.readyForRealApi && existingMeta.providerPaymentId && !simulateLocalPreview) {
+    let providerResult: Record<string, any> | null = null;
+    try {
+      providerResult = await createDodoTestRefund({
+        paymentId: String(existingMeta.providerPaymentId),
+        amountMinor: partialAmountMinor,
+        reason,
+        env: envRecord,
+      });
+    } catch (refundErr: any) {
+      return jsonResponse({ error: refundErr?.message || "Dodo test refund failed", isRealDodoTransaction: true }, 502, PRIVATE_NO_STORE_HEADERS);
+    }
+    await sql(
+      `UPDATE "GlobalCheckoutSession"
+       SET "status" = 'REFUNDED_TEST', "metadataJson" = $2, "updatedAt" = NOW()
+       WHERE "id" = $1`,
+      [target.id, JSON.stringify({ ...existingMeta, refund: providerResult, refundReason: reason })]
+    );
+    return jsonResponse(
+      {
+        success: true,
+        mode: "TEST",
+        isRealDodoTransaction: true,
+        productionEntitlementGranted: false,
+        status: "REFUNDED_TEST",
+        refund: providerResult,
+      },
+      200,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  if (!simulateLocalPreview) {
+    return jsonResponse(
+      {
+        error: "Dodo Test API credentials are unavailable for live refund dispatch. Pass simulateLocalPreview: true for internal state simulation.",
+        code: "DODO_CREDENTIALS_OR_PRODUCTS_REQUIRED",
+        missingPrerequisites: prereq.missingPrerequisites,
+        isRealDodoTransaction: false,
+      },
+      422,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  const refundAmount = partialAmountMinor && partialAmountMinor < Number(target.amountMinor || 0)
+    ? partialAmountMinor
+    : Number(target.amountMinor || 0);
+  const nextStatus = partialAmountMinor && partialAmountMinor < Number(target.amountMinor || 0)
+    ? "PARTIALLY_REFUNDED_TEST"
+    : "REFUNDED_TEST";
+
+  await sql(
+    `UPDATE "GlobalCheckoutSession"
+     SET "status" = $2, "metadataJson" = $3, "updatedAt" = NOW()
+     WHERE "id" = $1`,
+    [
+      target.id,
+      nextStatus,
+      JSON.stringify({
+        ...existingMeta,
+        simulatedRefundAmountMinor: refundAmount,
+        simulatedRefundReason: reason,
+        simulatedRefundAt: new Date().toISOString(),
+      }),
+    ]
+  );
+
+  return jsonResponse(
+    {
+      success: true,
+      mode: "TEST",
+      providerMode: "SIMULATED_INTERNAL_PREVIEW",
+      isRealDodoTransaction: false,
+      productionEntitlementGranted: false,
+      status: nextStatus,
+      refundedAmountMinor: refundAmount,
+      currency: target.currency,
+    },
+    200,
+    PRIVATE_NO_STORE_HEADERS
+  );
+}
+
+/**
+ * POST /api/billing/dodo/subscription
+ * Handles Dodo TEST-mode subscription upgrades, downgrades, renewal previews, and cancellation cleanly.
+ */
+export async function handleDodoSubscriptionEdgePost(
+  req: Request,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext
+): Promise<Response> {
+  const session = await verifyEdgeSession(req, env, ctx);
+  if (!session) return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+
+  const envRecord = env as unknown as Record<string, string | undefined>;
+  const hostHeader = req.headers.get("host") || new URL(req.url).hostname;
+  if (!isDodoSandboxRouteAllowed({ hostname: hostHeader, env: envRecord, isFounder: isFounderActor(session) })) {
+    return jsonResponse({ error: "Dodo sandbox subscription routes disabled in production.", code: "DODO_SANDBOX_DISABLED" }, 403, PRIVATE_NO_STORE_HEADERS);
+  }
+  if (isDodoLiveChargePermitted(envRecord)) {
+    return jsonResponse({ error: "Live Dodo charges remain blocked.", code: "LIVE_DODO_DISABLED" }, 403, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  const sql = getSql(env);
+  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+
+  const body = (await req.json().catch(() => ({}))) as Record<string, any>;
+  const checkoutSessionId = typeof body.checkoutSessionId === "string" ? body.checkoutSessionId.trim() : "";
+  const action = String(body.action || "").trim();
+  const targetPlanCode = typeof body.targetPlanCode === "string" ? body.targetPlanCode.trim() : "";
+  const simulateLocalPreview = body.simulateLocalPreview === true;
+
+  if (!checkoutSessionId || !["cancel", "upgrade", "downgrade", "renew_preview"].includes(action)) {
+    return jsonResponse({ error: "Valid checkoutSessionId and action (cancel|upgrade|downgrade|renew_preview) required." }, 400, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  const rows = (await sql(
+    `SELECT * FROM "GlobalCheckoutSession" WHERE "id" = $1 OR "externalSessionId" = $1 LIMIT 1`,
+    [checkoutSessionId]
+  )) as Array<Record<string, any>>;
+  const target = rows[0];
+  if (!target) return jsonResponse({ error: "Dodo test subscription session not found." }, 404, PRIVATE_NO_STORE_HEADERS);
+
+  if (!isFounderActor(session) && target.userId && target.userId !== session.userId) {
+    return jsonResponse({ error: "Forbidden: Cross-tenant subscription mutation denied." }, 403, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  const existingMeta = (() => {
+    try {
+      return typeof target.metadataJson === "string" ? JSON.parse(target.metadataJson) : target.metadataJson || {};
+    } catch {
+      return {};
+    }
+  })();
+
+  const prereq = checkDodoSandboxPrerequisites(envRecord);
+  if (action === "cancel" && prereq.readyForRealApi && existingMeta.providerSubscriptionId && !simulateLocalPreview) {
+    try {
+      await cancelDodoTestSubscription({
+        subscriptionId: String(existingMeta.providerSubscriptionId),
+        env: envRecord,
+      });
+    } catch (cancelErr: any) {
+      return jsonResponse({ error: cancelErr?.message || "Dodo subscription cancellation failed" }, 502, PRIVATE_NO_STORE_HEADERS);
+    }
+    await sql(
+      `UPDATE "GlobalCheckoutSession" SET "status" = 'CANCELLED_TEST', "updatedAt" = NOW() WHERE "id" = $1`,
+      [target.id]
+    );
+    return jsonResponse(
+      { success: true, mode: "TEST", isRealDodoTransaction: true, status: "CANCELLED_TEST", productionEntitlementGranted: false },
+      200,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  if (!simulateLocalPreview) {
+    return jsonResponse(
+      {
+        error: "Dodo Test API credentials are unavailable for live subscription calls. Pass simulateLocalPreview: true for internal lifecycle simulation.",
+        code: "DODO_CREDENTIALS_OR_PRODUCTS_REQUIRED",
+        missingPrerequisites: prereq.missingPrerequisites,
+        isRealDodoTransaction: false,
+      },
+      422,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  let nextPlanCode = target.planCode;
+  let nextCurrency = target.currency;
+  let nextAmountMinor = Number(target.amountMinor || 0);
+  let nextStatus = target.status;
+
+  if (action === "cancel") {
+    nextStatus = "CANCELLED_TEST";
+  } else if (action === "renew_preview") {
+    nextStatus = "RENEWED_TEST_PREVIEW";
+  } else {
+    const plan = findGlobalPlan(targetPlanCode);
+    if (!plan || (plan.code !== "global_starter_eur" && plan.code !== "global_institute_usd")) {
+      return jsonResponse({ error: "Target plan must be a valid international recurring subscription SKU." }, 400, PRIVATE_NO_STORE_HEADERS);
+    }
+    nextPlanCode = plan.code;
+    nextCurrency = plan.currency;
+    nextAmountMinor = plan.amountMinor;
+    nextStatus = action === "upgrade" ? "UPGRADED_TEST_PREVIEW" : "DOWNGRADED_TEST_PREVIEW";
+  }
+
+  await sql(
+    `UPDATE "GlobalCheckoutSession"
+     SET "planCode" = $2, "currency" = $3, "amountMinor" = $4, "status" = $5, "metadataJson" = $6, "updatedAt" = NOW()
+     WHERE "id" = $1`,
+    [
+      target.id,
+      nextPlanCode,
+      nextCurrency,
+      nextAmountMinor,
+      nextStatus,
+      JSON.stringify({
+        ...existingMeta,
+        lastSubscriptionAction: action,
+        lastSubscriptionActionAt: new Date().toISOString(),
+        previousPlanCode: target.planCode,
+      }),
+    ]
+  );
+
+  return jsonResponse(
+    {
+      success: true,
+      mode: "TEST",
+      providerMode: "SIMULATED_INTERNAL_PREVIEW",
+      isRealDodoTransaction: false,
+      productionEntitlementGranted: false,
+      subscriptionSession: {
+        id: target.id,
+        planCode: nextPlanCode,
+        currency: nextCurrency,
+        amountMinor: nextAmountMinor,
+        status: nextStatus,
+      },
+    },
+    200,
+    PRIVATE_NO_STORE_HEADERS
+  );
+}
+
+/**
+ * GET /api/billing/invoices
+ * Unified currency-separated invoice/receipt view (Razorpay INR + isolated Dodo TEST receipts).
+ */
+export async function handleBillingInvoicesEdgeGet(
+  req: Request,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext
+): Promise<Response> {
+  const session = await verifyEdgeSession(req, env, ctx);
+  if (!session) return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+
+  const sql = getSql(env);
+  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+
+  const url = new URL(req.url);
+  const reqOrgId = url.searchParams.get("orgId");
+  const envRecord = env as unknown as Record<string, string | undefined>;
+  const controls = resolveFeatureControls({ hostname: req.headers.get("host") || url.hostname, env: envRecord });
+
+  if (reqOrgId) {
+    if (!isFounderActor(session)) {
+      const mRows = (await sql(
+        `SELECT "orgRole" FROM "OrganizationMember"
+         WHERE "orgId" = $1 AND "userId" = $2 AND "status" = 'ACTIVE' LIMIT 1`,
+        [reqOrgId, session.userId]
+      )) as Array<Record<string, any>>;
+      if (!mRows[0] || !hasOrgPermission(normalizeOrgRole(mRows[0].orgRole), "org:manage_billing")) {
+        return jsonResponse({ error: "Forbidden: Cross-organisation invoice access denied." }, 403, PRIVATE_NO_STORE_HEADERS);
+      }
+    }
+  }
+
+  const [inrOrders, dodoReceipts] = await Promise.all([
+    sql(
+      `SELECT "id", "razorpayOrderId", "razorpayPaymentId", "amount", "currency", "status", "credits", "paidAt", "createdAt"
+       FROM "PaymentOrder"
+       WHERE "userId" = $1 AND "status" IN ('PAID', 'PARTIALLY_REFUNDED', 'REFUNDED')
+       ORDER BY "createdAt" DESC
+       LIMIT 50`,
+      [session.userId]
+    ),
+    controls.dodoSandboxPreview || isFounderActor(session)
+      ? sql(
+          `SELECT "id", "externalSessionId", "planCode", "currency", "amountMinor", "status", "mode", "orgId", "createdAt", "updatedAt"
+           FROM "GlobalCheckoutSession"
+           WHERE (${reqOrgId ? `"orgId" = $2` : `"userId" = $1`})
+           ORDER BY "createdAt" DESC
+           LIMIT 50`,
+          reqOrgId ? [session.userId, reqOrgId] : [session.userId]
+        ).catch(() => [])
+      : Promise.resolve([]),
+  ]);
+
+  return jsonResponse(
+    {
+      success: true,
+      inrInvoices: (inrOrders as Array<Record<string, any>>).map((o) => ({
+        invoiceId: `INV-INR-${String(o.id).slice(-8).toUpperCase()}`,
+        provider: "RAZORPAY",
+        currency: o.currency || "INR",
+        amountMinor: Number(o.amount || 0),
+        amountFormatted: `₹${Math.round(Number(o.amount || 0) / 100)}`,
+        status: o.status,
+        credits: Number(o.credits || 1),
+        paidAt: o.paidAt || o.createdAt,
+        isLiveRevenue: true,
+      })),
+      internationalSandboxReceipts: (dodoReceipts as Array<Record<string, any>>).map((s) => ({
+        receiptId: `DODO-TEST-${String(s.id).slice(-8).toUpperCase()}`,
+        provider: "DODO_PAYMENTS",
+        planCode: s.planCode,
+        currency: s.currency,
+        amountMinor: Number(s.amountMinor || 0),
+        status: s.status,
+        mode: s.mode || "TEST",
+        testSandboxOnly: true,
+        isLiveRevenue: false,
+        createdAt: s.createdAt,
+      })),
     },
     200,
     { ...PRIVATE_NO_STORE_HEADERS, "X-Veyra-Edge": "1" }

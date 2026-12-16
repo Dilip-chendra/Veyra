@@ -147,6 +147,12 @@ function ForgotPasswordContent() {
 
       const data = await res.json();
       if (!res.ok) {
+        if (data.code === "PASSWORD_EDGE_UNSUPPORTED") {
+          setError(
+            "Password resets using legacy bcrypt are paused on Cloudflare Edge. Please sign in immediately using our 6-digit Email Code on the Sign In page — all your account history is preserved."
+          );
+          return;
+        }
         throw new Error(data.error || "Failed to reset password.");
       }
 

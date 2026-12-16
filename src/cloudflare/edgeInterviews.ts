@@ -1,6 +1,6 @@
 import { verifyEdgeSession } from "./edgeAuth.ts";
 import { loadShellHtml } from "./edgeJobs.ts";
-import { enforceEdgeOrgExecutionPolicy } from "./edgeTenant.ts";
+import { canAccessEdgeInterviewStrict, enforceEdgeOrgExecutionPolicy } from "./edgeTenant.ts";
 import { getCurrentMonthKey } from "../lib/services/tenantAccessService.ts";
 import {
   type EdgeEnv,
@@ -42,15 +42,7 @@ function checkIsolateRateLimit(key: string, maxRequests: number, windowSec: numb
   return true;
 }
 
-function canAccessInterviewRow(
-  session: { userId: string; role: string; orgId?: string | null },
-  interview: { userId: string; orgId?: string | null }
-): boolean {
-  if (session.role === "ADMIN" || session.role === "COFOUNDER") return true;
-  if (interview.userId === session.userId) return true;
-  if (session.role === "EMPLOYER" && session.orgId && session.orgId === interview.orgId) return true;
-  return false;
-}
+function _unusedCanAccessRemovedNote() { return false; }
 
 function sanitizeInput(text: string, maxLen = 6000): string {
   return String(text || "")
@@ -234,7 +226,7 @@ export async function handleInterviewLiveDataGet(
   if (!interview) {
     return jsonResponse({ error: "Interview not found" }, 404, PRIVATE_NO_STORE_HEADERS);
   }
-  if (!canAccessInterviewRow(session, interview as any)) {
+  if (!(await canAccessEdgeInterviewStrict(sql, session, interview as any))) {
     return jsonResponse({ error: "Forbidden" }, 403, PRIVATE_NO_STORE_HEADERS);
   }
   if (interview.status === "COMPLETED") {
@@ -806,7 +798,7 @@ export async function handleInterviewStartPost(
 
   const interview = ivRows[0] as Record<string, any> | undefined;
   if (!interview) return jsonResponse({ error: "Interview not found" }, 404, PRIVATE_NO_STORE_HEADERS);
-  if (!canAccessInterviewRow(session, interview as any)) {
+  if (!(await canAccessEdgeInterviewStrict(sql, session, interview as any))) {
     return jsonResponse({ error: "Forbidden" }, 403, PRIVATE_NO_STORE_HEADERS);
   }
 
@@ -1014,7 +1006,7 @@ export async function handleInterviewIntegrityEventPost(
   );
   const interview = ivRows[0] as Record<string, any> | undefined;
   if (!interview) return jsonResponse({ error: "Interview not found" }, 404, PRIVATE_NO_STORE_HEADERS);
-  if (!canAccessInterviewRow(session, interview as any)) {
+  if (!(await canAccessEdgeInterviewStrict(sql, session, interview as any))) {
     return jsonResponse({ error: "Forbidden" }, 403, PRIVATE_NO_STORE_HEADERS);
   }
 
@@ -1059,7 +1051,7 @@ export async function handleInterviewSwitchInterviewerPost(
   );
   const interview = ivRows[0] as Record<string, any> | undefined;
   if (!interview) return jsonResponse({ error: "Interview not found" }, 404, PRIVATE_NO_STORE_HEADERS);
-  if (!canAccessInterviewRow(session, interview as any)) {
+  if (!(await canAccessEdgeInterviewStrict(sql, session, interview as any))) {
     return jsonResponse({ error: "Forbidden" }, 403, PRIVATE_NO_STORE_HEADERS);
   }
   if (interview.status === "COMPLETED") {
@@ -1158,7 +1150,7 @@ export async function handleInterviewTurnPost(
 
   const interview = ivRows[0] as Record<string, any> | undefined;
   if (!interview) return jsonResponse({ error: "Interview not found" }, 404, PRIVATE_NO_STORE_HEADERS);
-  if (!canAccessInterviewRow(session, interview as any)) {
+  if (!(await canAccessEdgeInterviewStrict(sql, session, interview as any))) {
     return jsonResponse({ error: "Forbidden" }, 403, PRIVATE_NO_STORE_HEADERS);
   }
   if (interview.status === "COMPLETED") {
@@ -1443,7 +1435,7 @@ export async function handleInterviewCompletePost(
   if (!interview) {
     return jsonResponse({ error: "Interview not found" }, 404, PRIVATE_NO_STORE_HEADERS);
   }
-  if (!canAccessInterviewRow(session, interview as any)) {
+  if (!(await canAccessEdgeInterviewStrict(sql, session, interview as any))) {
     return jsonResponse(
       { error: "Forbidden: You cannot complete another candidate's interview session" },
       403,
@@ -1990,12 +1982,12 @@ export async function handleInterviewEvaluatePost(
 
   // Pre-auth & ownership + cached report check before coalescing
   const [preIvRows, preReportRows] = await sql.transaction([
-    sql(`SELECT "id", "userId", "orgId" FROM "Interview" WHERE "id" = $1 LIMIT 1`, [interviewId]),
+    sql(`SELECT "id", "userId", "orgId", "blueprint" FROM "Interview" WHERE "id" = $1 LIMIT 1`, [interviewId]),
     sql(`SELECT "id" FROM "InterviewReport" WHERE "interviewId" = $1 LIMIT 1`, [interviewId]),
   ]);
   const preIv = preIvRows[0] as Record<string, any> | undefined;
   if (!preIv) return jsonResponse({ error: "Interview not found" }, 404, PRIVATE_NO_STORE_HEADERS);
-  if (!canAccessInterviewRow(session, preIv as any)) {
+  if (!(await canAccessEdgeInterviewStrict(sql, session, preIv as any))) {
     return jsonResponse({ error: "Forbidden" }, 403, PRIVATE_NO_STORE_HEADERS);
   }
   const existingRepId = (preReportRows[0] as any)?.id as string | undefined;
@@ -2459,4 +2451,120 @@ ${hasWhiteboardTask ? `\nSystem Design Whiteboard Components (${bp.whiteboardSta
     trainingPlanId,
     report: reportData,
   };
+}
+
+export async function handleAssessmentAdjudicateEdgePost(
+  interviewId: string,
+  req: Request,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext
+): Promise<Response> {
+  const session = await verifyEdgeSession(req, env, ctx);
+  if (!session) return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+
+  const sql = getSql(env);
+  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+
+  const ivRows = (await sql(
+    `SELECT "id", "userId", "orgId", "blueprint" FROM "Interview" WHERE "id" = $1 LIMIT 1`,
+    [interviewId]
+  )) as Array<Record<string, any>>;
+  const interview = ivRows[0];
+  if (!interview) return jsonResponse({ error: "Assessment session not found" }, 404, PRIVATE_NO_STORE_HEADERS);
+
+  const isGlobalStaff = session.role === "ADMIN" || session.role === "COFOUNDER";
+  let isAuthorizedReviewer = isGlobalStaff;
+  if (!isAuthorizedReviewer && interview.orgId) {
+    const memberRows = (await sql(
+      `SELECT "orgRole", "status" FROM "OrganizationMember"
+       WHERE "orgId" = $1 AND "userId" = $2 AND "status" = 'ACTIVE' LIMIT 1`,
+      [interview.orgId, session.userId]
+    )) as Array<Record<string, any>>;
+    const mRole = String(memberRows[0]?.orgRole || "").toUpperCase();
+    if (["OWNER", "ADMIN", "RECRUITER", "TRAINER"].includes(mRole)) {
+      isAuthorizedReviewer = true;
+    } else if (session.role === "EMPLOYER" && session.orgId === interview.orgId && memberRows.length === 0) {
+      const orgMemberCount = (await sql(
+        `SELECT COUNT(*)::int AS "cnt" FROM "OrganizationMember" WHERE "orgId" = $1`,
+        [interview.orgId]
+      )) as Array<Record<string, any>>;
+      if (Number(orgMemberCount[0]?.cnt || 0) === 0) isAuthorizedReviewer = true;
+    }
+  }
+
+  if (!isAuthorizedReviewer) {
+    return jsonResponse(
+      { error: "Forbidden: Only employers or authorized organisation reviewers may adjudicate assessments" },
+      403,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  const body = (await req.json().catch(() => ({}))) as Record<string, any>;
+  const action = String(body.action || "");
+  const notes = String(body.notes || "").trim().slice(0, 2000);
+  if (!["MARK_REVIEWED", "DISMISS_FALSE_POSITIVE", "REQUEST_FOLLOW_UP", "CONFIRM_BREACH"].includes(action)) {
+    return jsonResponse({ error: "Invalid reviewer action specified" }, 400, PRIVATE_NO_STORE_HEADERS);
+  }
+  if ((action === "DISMISS_FALSE_POSITIVE" || action === "CONFIRM_BREACH") && !notes) {
+    return jsonResponse(
+      { error: "Reviewer rationale notes are required when dismissing false positives or confirming violations." },
+      400,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  const reviewerAction = {
+    reviewerId: session.userId,
+    reviewerEmail: session.email || "reviewer@organization",
+    action,
+    notes: notes || `Action marked as ${action.replace(/_/g, " ")} by reviewer`,
+    timestamp: Date.now(),
+  };
+
+  let blueprintObj: Record<string, any> = {};
+  try {
+    if (interview.blueprint) blueprintObj = JSON.parse(String(interview.blueprint));
+  } catch {}
+  const integritySummary = blueprintObj.integritySummary || {
+    fullscreenExits: 0,
+    tabSwitches: 0,
+    blurEvents: 0,
+    pastesRecorded: 0,
+    cameraAnomalies: 0,
+    adherenceScore: 100,
+    events: [],
+    overallFlag: "NORMAL",
+  };
+  integritySummary.reviewerActions = Array.isArray(integritySummary.reviewerActions)
+    ? [...integritySummary.reviewerActions, reviewerAction]
+    : [reviewerAction];
+
+  if (action === "DISMISS_FALSE_POSITIVE" || action === "MARK_REVIEWED") {
+    integritySummary.overallFlag = "NORMAL";
+    integritySummary.riskTier = "LOW";
+  } else if (action === "CONFIRM_BREACH") {
+    integritySummary.overallFlag = "MANUAL_REVIEW_RECOMMENDED";
+    integritySummary.riskTier = "CRITICAL";
+  }
+  blueprintObj.integritySummary = integritySummary;
+
+  await sql.transaction([
+    sql(`UPDATE "Interview" SET "blueprint" = $2, "updatedAt" = NOW() WHERE "id" = $1`, [
+      interviewId,
+      JSON.stringify(blueprintObj),
+    ]),
+    sql(
+      `INSERT INTO "AuditEvent" ("id", "userId", "action", "details")
+       VALUES ($1, $2, $3, $4)`,
+      [
+        generateId("aud"),
+        session.userId,
+        `ASSESSMENT_ADJUDICATED_${action}`,
+        JSON.stringify({ interviewId, reviewerAction }),
+      ]
+    ),
+  ]);
+
+  return jsonResponse({ success: true, reviewerAction, integritySummary }, 200, PRIVATE_NO_STORE_HEADERS);
 }

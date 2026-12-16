@@ -37,7 +37,7 @@ const BRAND_COLOUR_PRESETS = [
   { name: "Teal Cyan", primary: "#0891B2", secondary: "#22D3EE" },
 ];
 
-type PreviewTab = "login" | "dashboard" | "interview" | "coding" | "results";
+type PreviewTab = "login" | "dashboard" | "interview" | "coding" | "system_design" | "results" | "pdf_report";
 
 const MAX_LOGO_BYTES = 2 * 1024 * 1024;
 const ALLOWED_MIME_TYPES = new Set(["image/png", "image/jpeg", "image/jpg", "image/webp"]);
@@ -257,7 +257,9 @@ export const InteractiveBrandingStudio: React.FC<InteractiveBrandingStudioProps>
               { id: "dashboard", label: "Dashboard" },
               { id: "interview", label: "AI Interview" },
               { id: "coding", label: "Coding Test" },
-              { id: "results", label: "Interview Results" },
+              { id: "system_design", label: "System Design" },
+              { id: "results", label: "Evaluation Report" },
+              { id: "pdf_report", label: "PDF & Progress" },
             ] as const
           ).map((tab) => {
             const selected = activeTab === tab.id;
@@ -688,6 +690,54 @@ def first_unique_score(scores):
                       <span className="text-xs text-slate-400">{item.note}</span>
                     </div>
                   ))}
+                </div>
+              </div>
+            )}
+
+            {activeTab === "system_design" && (
+              <div className="space-y-5 my-auto">
+                <div className="flex items-center justify-between text-xs font-mono text-slate-400">
+                  <span className="text-white font-semibold">System Design Canvas — {safeOrgName}</span>
+                  <span>Interactive Architecture</span>
+                </div>
+                <div className="p-4 sm:p-5 rounded-xl bg-black/50 border border-white/10 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                  <div className="p-3 rounded-lg bg-white/5 border border-white/10 space-y-1">
+                    <div className="font-mono text-[10px] uppercase text-slate-400">API Gateway</div>
+                    <div className="font-semibold text-white">Rate Limit &amp; Auth</div>
+                  </div>
+                  <div className="p-3 rounded-lg bg-white/5 border border-white/10 space-y-1">
+                    <div className="font-mono text-[10px] uppercase text-slate-400">Worker Queue</div>
+                    <div className="font-semibold text-white">Async Jobs &amp; Cache</div>
+                  </div>
+                  <div className="p-3 rounded-lg bg-white/5 border border-white/10 space-y-1">
+                    <div className="font-mono text-[10px] uppercase text-slate-400">Database Tier</div>
+                    <div className="font-semibold text-white">Read Replicas &amp; Shards</div>
+                  </div>
+                </div>
+                <div className="text-xs text-slate-400">
+                  Candidates sketch scaling trade-offs and defend bottlenecks with Elena Rostova or Marcus Vance.
+                </div>
+              </div>
+            )}
+
+            {activeTab === "pdf_report" && (
+              <div className="space-y-4 my-auto">
+                <div className="flex items-center justify-between text-xs font-mono text-slate-400 border-b border-white/10 pb-3">
+                  <span className="text-white font-semibold">Branded PDF Export &amp; Cohort Progress</span>
+                  <span style={{ color: secondaryColor }}>{safeOrgName}_Scorecard.pdf</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div className="p-3.5 rounded-xl bg-black/45 border border-white/10 space-y-1">
+                    <div className="text-[10px] font-mono uppercase text-slate-400">Transcript Proof</div>
+                    <div className="text-white font-medium">Exact candidate quotes &amp; rubric ratings</div>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-black/45 border border-white/10 space-y-1">
+                    <div className="text-[10px] font-mono uppercase text-slate-400">Student Growth</div>
+                    <div className="text-white font-medium">Before/after mock progression &amp; action steps</div>
+                  </div>
+                </div>
+                <div className="text-xs text-slate-400">
+                  Mentors and hiring leads download branded multi-page PDF reports with human review confirmation.
                 </div>
               </div>
             )}

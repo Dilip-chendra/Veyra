@@ -1,4 +1,8 @@
-import { verifyEdgeSession } from "./edgeAuth.ts";
+import {
+  verifyEdgeSession,
+  invalidateEdgeSessionCache,
+  issueEdgeSessionForUser,
+} from "./edgeAuth.ts";
 import { MAX_BULK_INVITE_BATCH } from "../lib/services/bulkInvitationService.ts";
 import { getUtcDateKey } from "../lib/services/siteAnalyticsHelpers.ts";
 import {
@@ -7,6 +11,8 @@ import {
   PRIVATE_NO_STORE_HEADERS,
   escapeHtml,
   generateId,
+  getAuthSecret,
+  getClientIp,
   getSql,
   jsonResponse,
   recordEdgeServerMilestone,
@@ -1952,7 +1958,21 @@ export async function handlePublicDemoTokenGet(rawToken: string, env: EdgeEnv): 
   }
 }
 
-const EDGE_PIPELINE_STAGES = ["NEW_ENQUIRY", "CONTACTED", "DEMO_PREPARED", "DEMO_COMPLETED", "PILOT_PROPOSED", "PILOT_ACTIVE", "CUSTOMER_CONVERTED", "CLOSED"];
+const EDGE_PIPELINE_STAGES = [
+  "NEW_ENQUIRY",
+  "CONTACTED",
+  "DEMO_SCHEDULED",
+  "DEMO_PREPARED",
+  "DEMO_COMPLETED",
+  "PILOT_PROPOSED",
+  "PILOT_APPROVED",
+  "PILOT_ACTIVE",
+  "AGREEMENT_IN_DISCUSSION",
+  "PAYING_CUSTOMER",
+  "CUSTOMER_CONVERTED",
+  "RENEWAL",
+  "CLOSED",
+];
 
 export async function handleAdminPipelineGet(req: Request, env: EdgeEnv, ctx: EdgeExecutionContext): Promise<Response> {
   const session = await verifyEdgeSession(req, env, ctx);
@@ -2247,4 +2267,225 @@ export async function handlePublicDemoHtmlGet(
   } catch {
     return null;
   }
+}
+
+export async function handleOrgSwitchEdgePost(
+  req: Request,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext
+): Promise<Response> {
+  const session = await verifyEdgeSession(req, env, ctx);
+  if (!session) return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+
+  const sql = getSql(env);
+  const authSecret = getAuthSecret(env);
+  if (!sql || !authSecret) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+
+  const body = (await req.json().catch(() => ({}))) as Record<string, any>;
+  const targetOrgId = typeof body.orgId === "string" ? body.orgId.trim() : "";
+  if (!targetOrgId) {
+    return jsonResponse({ error: "orgId is required" }, 400, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  const orgRows = (await sql(
+    `SELECT "id", "name", "slug", "status" FROM "Organization" WHERE "id" = $1 LIMIT 1`,
+    [targetOrgId]
+  )) as Array<Record<string, any>>;
+  const org = orgRows[0];
+  if (!org) {
+    return jsonResponse({ error: "Organisation not found." }, 404, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  let authorized = isFounderActor(session);
+  if (!authorized) {
+    const memberRows = (await sql(
+      `SELECT "id", "status", "orgRole" FROM "OrganizationMember" WHERE "orgId" = $1 AND "userId" = $2 LIMIT 1`,
+      [targetOrgId, session.userId]
+    )) as Array<Record<string, any>>;
+    const member = memberRows[0];
+    if (member && String(member.status || "").toUpperCase() === "ACTIVE") {
+      authorized = true;
+    } else if (!member) {
+      const legacyUser = (await sql(
+        `SELECT "orgId" FROM "User" WHERE "id" = $1 LIMIT 1`,
+        [session.userId]
+      )) as Array<Record<string, any>>;
+      if (legacyUser[0]?.orgId === targetOrgId) authorized = true;
+    }
+  }
+
+  if (!authorized) {
+    return jsonResponse({ error: "Forbidden: Active membership required to switch into this organisation." }, 403, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  invalidateEdgeSessionCache(undefined, session.userId);
+  const issued = await issueEdgeSessionForUser({
+    req,
+    sql,
+    authSecret,
+    user: {
+      id: session.userId,
+      email: session.email,
+      name: session.name,
+      role: session.role,
+      orgId: targetOrgId,
+      emailVerified: session.emailVerified,
+    },
+    clientIp: getClientIp(req),
+    userAgent: (req.headers.get("user-agent") || "").slice(0, 250),
+    extraSql: [
+      sql(`UPDATE "User" SET "orgId" = $2, "updatedAt" = NOW() WHERE "id" = $1`, [session.userId, targetOrgId]),
+    ],
+  });
+
+  const headers = new Headers({
+    "Content-Type": "application/json; charset=utf-8",
+    ...PRIVATE_NO_STORE_HEADERS,
+    "X-Veyra-Edge": "1",
+  });
+  headers.append("Set-Cookie", issued.cookieHeader);
+
+  return new Response(
+    JSON.stringify({
+      success: true,
+      activeOrgId: targetOrgId,
+      organization: { id: org.id, name: org.name, slug: org.slug, status: org.status },
+    }),
+    { status: 200, headers }
+  );
+}
+
+export async function handleOrgMembersEdgeGet(
+  req: Request,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext
+): Promise<Response> {
+  const session = await verifyEdgeSession(req, env, ctx);
+  if (!session) return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+
+  const sql = getSql(env);
+  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+
+  const reqOrgId = new URL(req.url).searchParams.get("orgId");
+  const resolved = await resolveEdgeTenant(sql, session.userId, session.email, session.role, reqOrgId);
+  if (resolved.errorResponse) return resolved.errorResponse;
+  if (!resolved.org || !resolved.membership) {
+    return jsonResponse({ error: "Organisation membership not found" }, 404, PRIVATE_NO_STORE_HEADERS);
+  }
+  if (!hasOrgPermission(normalizeOrgRole(resolved.membership.orgRole), "org:view_members")) {
+    return jsonResponse({ error: "Forbidden: Insufficient organisation role" }, 403, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  const members = (await sql(
+    `SELECT m."id", m."orgId", m."userId", m."orgRole", m."status", m."createdAt", m."updatedAt",
+            u."email", u."name"
+     FROM "OrganizationMember" m
+     LEFT JOIN "User" u ON u."id" = m."userId"
+     WHERE m."orgId" = $1
+     ORDER BY m."createdAt" ASC`,
+    [resolved.org.id]
+  )) as Array<Record<string, any>>;
+
+  return jsonResponse({ orgId: resolved.org.id, members }, 200, PRIVATE_NO_STORE_HEADERS);
+}
+
+export async function handleOrgMembersEdgePatch(
+  req: Request,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext
+): Promise<Response> {
+  const session = await verifyEdgeSession(req, env, ctx);
+  if (!session) return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+
+  const sql = getSql(env);
+  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+
+  const body = (await req.json().catch(() => ({}))) as Record<string, any>;
+  const orgId = typeof body.orgId === "string" ? body.orgId.trim() : "";
+  const targetUserId = typeof body.targetUserId === "string" ? body.targetUserId.trim() : "";
+  const orgRole = String(body.orgRole || "").trim();
+  const status = body.status === "ACTIVE" || body.status === "SUSPENDED" ? body.status : undefined;
+  const validRoles = ["ORG_OWNER", "ORG_ADMIN", "TRAINER_RECRUITER", "STUDENT_CANDIDATE"];
+
+  if (!orgId || !targetUserId || !validRoles.includes(orgRole)) {
+    return jsonResponse({ error: "Invalid member update payload" }, 400, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  const resolved = await resolveEdgeTenant(sql, session.userId, session.email, session.role, orgId);
+  if (resolved.errorResponse) return resolved.errorResponse;
+  if (!resolved.org || !resolved.membership) {
+    return jsonResponse({ error: "Organisation membership not found" }, 404, PRIVATE_NO_STORE_HEADERS);
+  }
+  const actorOrgRole = normalizeOrgRole(resolved.membership.orgRole);
+  if (!hasOrgPermission(actorOrgRole, "org:manage_members")) {
+    return jsonResponse({ error: "Forbidden: Member management permission required." }, 403, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  const targetRows = (await sql(
+    `SELECT "id", "userId", "orgRole", "status" FROM "OrganizationMember" WHERE "orgId" = $1 AND "userId" = $2 LIMIT 1`,
+    [orgId, targetUserId]
+  )) as Array<Record<string, any>>;
+  const targetExisting = targetRows[0];
+  if (!targetExisting) {
+    return jsonResponse({ error: "Target user is not a member of this organisation." }, 404, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  const founder = isFounderActor(session);
+  if (targetExisting.orgRole === "ORG_OWNER" && actorOrgRole !== "ORG_OWNER" && !founder) {
+    return jsonResponse({ error: "Forbidden: Admins cannot modify an Organisation Owner." }, 403, PRIVATE_NO_STORE_HEADERS);
+  }
+  if (orgRole === "ORG_OWNER" && actorOrgRole !== "ORG_OWNER" && !founder) {
+    return jsonResponse({ error: "Forbidden: Only an Organisation Owner can grant Owner role." }, 403, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  const nextStatus = status ?? String(targetExisting.status || "ACTIVE");
+  if (targetExisting.orgRole === "ORG_OWNER" && (orgRole !== "ORG_OWNER" || nextStatus === "SUSPENDED")) {
+    const otherOwners = (await sql(
+      `SELECT COUNT(*)::int AS "cnt" FROM "OrganizationMember"
+       WHERE "orgId" = $1 AND "orgRole" = 'ORG_OWNER' AND "status" = 'ACTIVE' AND "userId" <> $2`,
+      [orgId, targetUserId]
+    )) as Array<Record<string, any>>;
+    if (Number(otherOwners[0]?.cnt || 0) === 0) {
+      return jsonResponse({ error: "Organisation must keep at least one active Owner." }, 409, PRIVATE_NO_STORE_HEADERS);
+    }
+  }
+
+  const tx: any[] = [
+    sql(
+      `UPDATE "OrganizationMember" SET "orgRole" = $3, "status" = $4, "updatedAt" = NOW()
+       WHERE "orgId" = $1 AND "userId" = $2`,
+      [orgId, targetUserId, orgRole, nextStatus]
+    ),
+    sql(
+      `INSERT INTO "AuditEvent" ("id", "userId", "action", "details")
+       VALUES ($1, $2, 'ORG_MEMBER_UPDATED', $3)`,
+      [generateId("aud"), session.userId, JSON.stringify({ orgId, targetUserId, orgRole, status: nextStatus })]
+    ),
+  ];
+
+  if (nextStatus === "SUSPENDED") {
+    tx.push(
+      sql(
+        `UPDATE "User" SET "orgId" = NULL, "updatedAt" = NOW() WHERE "id" = $1 AND "orgId" = $2`,
+        [targetUserId, orgId]
+      )
+    );
+    invalidateEdgeSessionCache(undefined, targetUserId);
+  }
+  await sql.transaction(tx);
+
+  return jsonResponse(
+    {
+      success: true,
+      member: {
+        id: targetExisting.id,
+        orgId,
+        userId: targetUserId,
+        orgRole,
+        status: nextStatus,
+      },
+    },
+    200,
+    PRIVATE_NO_STORE_HEADERS
+  );
 }

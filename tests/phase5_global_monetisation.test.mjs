@@ -224,5 +224,9 @@ test("Phase 5 Preserves Razorpay & Keeps Sandbox Isolated From Production Entitl
   assert.ok(pricingPage.includes("featureControls.unapprovedInternationalPricing"), "Pricing page must gate unapproved international prices");
 
   const rbPhase4 = fs.readFileSync(path.join(ROOT, "prisma/migrations/20261216_phase4_customer_growth_engine/rollback.sql"), "utf8");
-  assert.ok(rbPhase4.includes("INCLUDING INDEXES") && rbPhase4.includes('ON CONFLICT ("id") DO NOTHING'), "Archival rollback must prevent duplicate rows");
+  assert.ok(
+    rbPhase4.includes("INCLUDING INDEXES") &&
+      (rbPhase4.includes('ON CONFLICT ("id") DO UPDATE') || rbPhase4.includes('ON CONFLICT ("id") DO NOTHING')),
+    "Archival rollback must prevent duplicate rows and support reconciliation"
+  );
 });
