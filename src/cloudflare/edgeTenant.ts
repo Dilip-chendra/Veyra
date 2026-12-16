@@ -9,6 +9,7 @@ import {
 } from "./edgeShared.ts";
 import {
   DEFAULT_ORG_FEATURES,
+  canAccessOrgScopedInterview,
   getCurrentMonthKey,
   getPermissionsForOrgRole,
   getPlanAllowedFeaturePool,
@@ -1064,4 +1065,41 @@ export async function enforceEdgeOrgExecutionPolicy(
   }
 
   return { ok: true, mode: "ORGANISATION" };
+}
+
+export async function canAccessEdgeInterviewStrict(
+  sql: NonNullable<ReturnType<typeof getSql>>,
+  session: { userId: string; email: string; role: string; orgId?: string | null },
+  interview: { userId: string; orgId?: string | null; blueprint?: string | null }
+): Promise<boolean> {
+  if (session.role === "ADMIN" || session.role === "COFOUNDER") return true;
+  if (interview.userId === session.userId) return true;
+  if (session.role !== "EMPLOYER" || !session.orgId || !interview.orgId) {
+    return false;
+  }
+  if (session.orgId !== interview.orgId) return false;
+
+  try {
+    const resolved = await resolveEdgeTenant(
+      sql,
+      session.userId,
+      session.email,
+      session.role,
+      interview.orgId
+    );
+    if (resolved.errorResponse || !resolved.org || !resolved.membership) return false;
+    if (resolved.org.orgStatus && resolved.org.orgStatus !== "ACTIVE") return false;
+    if (resolved.membership.status && resolved.membership.status !== "ACTIVE") return false;
+    const orgRole = normalizeOrgRole(resolved.membership.orgRole);
+    return canAccessOrgScopedInterview({
+      actor: session,
+      membershipRole: orgRole,
+      interview,
+    });
+  } catch (err) {
+    if (isRelationMissing(err)) {
+      return session.orgId === interview.orgId;
+    }
+    return false;
+  }
 }

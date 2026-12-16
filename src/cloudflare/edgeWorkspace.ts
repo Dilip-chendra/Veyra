@@ -1,6 +1,7 @@
 import { isFounderEmail } from "../lib/auth/rbac.ts";
 import { resolveOAuthOrigin } from "../lib/config/origin.ts";
 import { verifyEdgeSession } from "./edgeAuth.ts";
+import { canAccessEdgeInterviewStrict } from "./edgeTenant.ts";
 import { loadShellHtml } from "./edgeJobs.ts";
 import {
   type EdgeEnv,
@@ -159,11 +160,11 @@ export async function handleInterviewReportDataGet(
     return jsonResponse({ error: "Interview not found" }, 404, PRIVATE_NO_STORE_HEADERS);
   }
 
-  const canAccess =
-    session.role === "ADMIN" ||
-    session.role === "COFOUNDER" ||
-    interview.userId === session.userId ||
-    (session.role === "EMPLOYER" && Boolean(session.orgId) && session.orgId === interview.orgId);
+  const canAccess = await canAccessEdgeInterviewStrict(sql, session, {
+    userId: String(interview.userId || ""),
+    orgId: interview.orgId ? String(interview.orgId) : null,
+    blueprint: interview.blueprint ? String(interview.blueprint) : null,
+  });
 
   if (!canAccess) {
     return jsonResponse(

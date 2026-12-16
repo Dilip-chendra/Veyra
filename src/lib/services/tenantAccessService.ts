@@ -267,6 +267,30 @@ export function getPermissionsForOrgRole(orgRole: OrgRole): OrgPermission[] {
   return Array.from(ROLE_PERMISSION_MAP[orgRole] ?? []);
 }
 
+export function canAccessOrgScopedInterview(params: {
+  actor: { userId: string; role?: string | null; email?: string | null };
+  membershipRole: OrgRole;
+  interview: { userId: string; orgId?: string | null; blueprint?: string | null };
+}): boolean {
+  if (params.interview.userId === params.actor.userId) return true;
+  if (hasOrgPermission(params.membershipRole, "org:view_all_interviews")) return true;
+  if (!hasOrgPermission(params.membershipRole, "org:view_assigned_interviews")) return false;
+  const rawBp = String(params.interview.blueprint || "");
+  if (!rawBp) return false;
+  try {
+    const bp = JSON.parse(rawBp) as Record<string, unknown>;
+    return (
+      bp.assignedTrainerId === params.actor.userId ||
+      bp.invitedBy === params.actor.userId
+    );
+  } catch {
+    return (
+      rawBp.includes(`"assignedTrainerId":"${params.actor.userId}"`) ||
+      rawBp.includes(`"invitedBy":"${params.actor.userId}"`)
+    );
+  }
+}
+
 export function parseEnabledFeatures(rawJson: string | string[] | null | undefined): OrgFeatureKey[] {
   let list: unknown[] = [];
   if (Array.isArray(rawJson)) {

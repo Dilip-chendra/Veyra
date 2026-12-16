@@ -287,6 +287,43 @@ export async function POST(req: NextRequest) {
     (blueprint as any).policyTier = "PROCTORED";
     (blueprint as any).proctoringConsent = true;
 
+    const requiredOrgFeature =
+      interviewType === "CODING"
+        ? "LIVE_CODING"
+        : interviewType === "SYSTEM_DESIGN"
+          ? "SYSTEM_DESIGN"
+          : "VOICE_INTERVIEWS";
+
+    if (session.orgId) {
+      try {
+        const policyCheck = await enforceOrganizationExecutionAllowance({
+          actor: session,
+          orgId: session.orgId,
+          requiredFeature: requiredOrgFeature,
+          consumeSlot: false,
+        });
+        if (!policyCheck.allowed) {
+          return NextResponse.json(
+            {
+              error: policyCheck.reason || "Monthly organisation interview quota has been reached.",
+              code: "ORG_QUOTA_EXCEEDED",
+            },
+            { status: 403 }
+          );
+        }
+      } catch (orgPolicyErr: any) {
+        if (orgPolicyErr?.name === "AuthorizationError" || orgPolicyErr?.statusCode === 403) {
+          return NextResponse.json(
+            { error: orgPolicyErr.message || "Forbidden: Organisation policy restriction." },
+            { status: 403 }
+          );
+        }
+        if (!isSchemaNotMigratedError(orgPolicyErr)) {
+          throw orgPolicyErr;
+        }
+      }
+    }
+
     // Re-use existing unstarted scheduled session if user created one within the last 24 hours
     // (Prevents burning free trials or locking users out when backing out at the camera/preflight check)
     const existingScheduled = await db.interview.findFirst({
@@ -435,13 +472,6 @@ export async function POST(req: NextRequest) {
     }
 
     // 3. Create Interview record with dual-serialization resilience
-    const requiredOrgFeature =
-      interviewType === "CODING"
-        ? "LIVE_CODING"
-        : interviewType === "SYSTEM_DESIGN"
-          ? "SYSTEM_DESIGN"
-          : "VOICE_INTERVIEWS";
-
     if (session.orgId) {
       try {
         const orgAllowance = await enforceOrganizationExecutionAllowance({
@@ -451,6 +481,9 @@ export async function POST(req: NextRequest) {
           consumeSlot: true,
         });
         if (!orgAllowance.allowed) {
+          if (reservedCredit?.id && !reservedCredit.id.startsWith("founder_")) {
+            await EntitlementService.releaseCredit(reservedCredit.id).catch(() => {});
+          }
           return NextResponse.json(
             {
               error: orgAllowance.reason || "Monthly organisation interview quota has been reached.",
@@ -460,6 +493,15 @@ export async function POST(req: NextRequest) {
           );
         }
       } catch (orgPolicyErr: any) {
+        if (orgPolicyErr?.name === "AuthorizationError" || orgPolicyErr?.statusCode === 403) {
+          if (reservedCredit?.id && !reservedCredit.id.startsWith("founder_")) {
+            await EntitlementService.releaseCredit(reservedCredit.id).catch(() => {});
+          }
+          return NextResponse.json(
+            { error: orgPolicyErr.message || "Forbidden: Organisation policy restriction." },
+            { status: 403 }
+          );
+        }
         if (!isSchemaNotMigratedError(orgPolicyErr)) {
           throw orgPolicyErr;
         }

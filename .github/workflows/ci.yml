@@ -79,6 +79,7 @@ jobs:
           NEXT_TELEMETRY_DISABLED: "1"
           NEXT_PUBLIC_APP_URL: ${{ github.ref == 'refs/heads/main' && 'https://veyrai.world' || 'https://veyra-staging.soultech351.workers.dev' }}
           APP_URL: ${{ github.ref == 'refs/heads/main' && 'https://veyrai.world' || 'https://veyra-staging.soultech351.workers.dev' }}
+          NEXT_PUBLIC_GA_MEASUREMENT_ID: ${{ github.ref == 'refs/heads/main' && 'G-Y385FZNN4X' || '' }}
         run: |
           npm run build:cloudflare
           if [ "${{ github.ref }}" = "refs/heads/main" ]; then

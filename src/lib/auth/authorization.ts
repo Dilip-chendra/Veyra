@@ -39,6 +39,49 @@ export class AuthorizationService {
     return false;
   }
 
+  /**
+   * Database-verified interview access check: verifies live OrganizationMember status,
+   * active Organization status, and least-privilege TRAINER_RECRUITER assignment scope
+   * so revoked members with stale JWT orgId cannot access org interviews.
+   */
+  public static async canAccessInterviewStrict(
+    session: UserSession,
+    interview: { userId: string; orgId?: string | null; blueprint?: string | null }
+  ): Promise<boolean> {
+    if (session.role === "ADMIN") return true;
+    if (session.userId === interview.userId) return true;
+    if (session.role !== "EMPLOYER" || !session.orgId || !interview.orgId) {
+      return false;
+    }
+    if (session.orgId !== interview.orgId) {
+      return false;
+    }
+
+    const { buildPrismaTenantStore, resolveTenantContext } = await import(
+      "../services/organizationProvisioningService.ts"
+    );
+    const { canAccessOrgScopedInterview } = await import("../services/tenantAccessService.ts");
+    const store = buildPrismaTenantStore();
+    try {
+      const resolved = await resolveTenantContext(session, interview.orgId, store);
+      if (!resolved.organization || !resolved.membership) return false;
+      if (resolved.organization.status !== "ACTIVE" || resolved.membership.status !== "ACTIVE") {
+        return false;
+      }
+      return canAccessOrgScopedInterview({
+        actor: session,
+        membershipRole: resolved.membership.orgRole,
+        interview: {
+          userId: interview.userId,
+          orgId: interview.orgId,
+          blueprint: interview.blueprint,
+        },
+      });
+    } catch {
+      return false;
+    }
+  }
+
   public static assertInterviewAccess(
     session: UserSession,
     interview: { id: string; userId: string; orgId?: string | null }
@@ -120,7 +163,11 @@ export class AuthorizationService {
         where: { id: attachments.jobDescriptionId },
         select: { userId: true, orgId: true },
       });
-      if (jd && jd.userId && jd.userId !== session.userId && session.orgId !== jd.orgId) {
+      if (
+        !jd ||
+        (jd.orgId && session.orgId !== jd.orgId) ||
+        (!jd.orgId && jd.userId && jd.userId !== session.userId)
+      ) {
         throw new AuthorizationError(
           "Forbidden: Attached job description does not belong to your account or organization.",
           403

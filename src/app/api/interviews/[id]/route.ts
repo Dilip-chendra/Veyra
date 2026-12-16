@@ -27,7 +27,7 @@ export async function GET(
       return NextResponse.json({ error: "Interview not found" }, { status: 404 });
     }
 
-    if (!AuthorizationService.canAccessInterview(session, interview)) {
+    if (!(await AuthorizationService.canAccessInterviewStrict(session, interview as any))) {
       return NextResponse.json({ error: "Forbidden: You do not have permission to access this interview session" }, { status: 403 });
     }
 
@@ -57,8 +57,8 @@ export async function DELETE(
       return NextResponse.json({ error: "Interview not found" }, { status: 404 });
     }
 
-    // Allow deletion if the user owns this interview, or is an authorized employer/admin
-    if (!AuthorizationService.canAccessInterview(session, interview)) {
+    // Allow deletion if the user owns this interview, or is an authorized active employer/admin
+    if (!(await AuthorizationService.canAccessInterviewStrict(session, interview as any))) {
       return NextResponse.json({ error: "Forbidden: You do not have permission to delete this interview session" }, { status: 403 });
     }
 

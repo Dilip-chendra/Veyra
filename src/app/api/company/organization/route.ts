@@ -7,6 +7,14 @@ export async function POST(req: Request) {
     return Response.json({ error: "Unauthorized: Please sign in." }, { status: 401 });
   }
 
+  const role = (session.role || "").toUpperCase();
+  if (role !== "ADMIN" && role !== "COFOUNDER" && role !== "EMPLOYER") {
+    return Response.json(
+      { error: "Forbidden: Organisation workspace setup requires approval. Please submit an organisation request first." },
+      { status: 403 }
+    );
+  }
+
   try {
     const body = await req.json().catch(() => ({}));
     const name = typeof body.name === "string" ? body.name.trim() : "";

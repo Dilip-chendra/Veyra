@@ -40,8 +40,8 @@ export async function GET(
       return NextResponse.json({ error: "Interview not found" }, { status: 404 });
     }
 
-    // Strict Tenant Isolation: Candidate owns interview, or employer belongs to same organization, or ADMIN
-    if (!AuthorizationService.canAccessInterview(session, interview)) {
+    // Strict Tenant Isolation: Candidate owns interview, or active authorized org member, or ADMIN
+    if (!(await AuthorizationService.canAccessInterviewStrict(session, interview as any))) {
       return NextResponse.json({ error: "Forbidden: You cannot access another candidate's report" }, { status: 403 });
     }
 

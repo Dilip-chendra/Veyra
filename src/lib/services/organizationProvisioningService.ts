@@ -944,7 +944,7 @@ export function buildPrismaTenantStore(): TenantStore {
           },
           idempotentReplay: false,
         };
-      }, { isolationLevel: "Serializable" });
+      }, { maxWait: 10000, timeout: 25000 });
     },
 
     async rejectOrganizationRequest(input) {
