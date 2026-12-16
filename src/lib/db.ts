@@ -70,6 +70,10 @@ function createWorkerPrismaClient(): PrismaClient {
 const getRequestScopedWorkerPrismaClient = cache(() => createWorkerPrismaClient());
 
 function createNodePrismaClient(): PrismaClient {
+  if (process.env.VEYRA_TEST_NEON_FETCH === "1") {
+    neonConfig.poolQueryViaFetch = true;
+    return createWorkerPrismaClient();
+  }
   const url = getDatabaseUrl();
   return new PrismaClient({
     datasources: url ? { db: { url } } : undefined,

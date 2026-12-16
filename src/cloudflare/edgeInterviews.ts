@@ -61,15 +61,37 @@ async function callEdgeLlmJson(
   env: EdgeEnv,
   systemPrompt: string,
   userPrompt: string,
-  opts: { temperature?: number; maxTokens?: number; timeoutMs?: number } = {}
+  opts: {
+    temperature?: number;
+    maxTokens?: number;
+    timeoutMs?: number;
+    maxTotalBudgetMs?: number;
+    fastTurn?: boolean;
+  } = {}
 ): Promise<EdgeLlmResult | null> {
   const temperature = opts.temperature ?? 0.2;
   const maxTokens = opts.maxTokens ?? 1400;
   const timeoutMs = opts.timeoutMs ?? 8000;
+  const fastTurn = opts.fastTurn === true;
+  const deadline =
+    typeof opts.maxTotalBudgetMs === "number" && opts.maxTotalBudgetMs > 0
+      ? Date.now() + opts.maxTotalBudgetMs
+      : null;
+
+  const remainingTimeout = () => {
+    if (!deadline) return timeoutMs;
+    const rem = deadline - Date.now();
+    return rem >= 600 ? Math.min(timeoutMs, rem) : 0;
+  };
 
   const groqKey = getEnvVar(env, "GROQ_API_KEY");
   if (groqKey) {
-    for (const groqModel of ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]) {
+    const groqModels = fastTurn
+      ? ["openai/gpt-oss-120b"]
+      : ["openai/gpt-oss-120b", "openai/gpt-oss-20b"];
+    for (const groqModel of groqModels) {
+      const attemptTimeout = remainingTimeout();
+      if (!attemptTimeout) break;
       try {
         const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
           method: "POST",
@@ -87,7 +109,7 @@ async function callEdgeLlmJson(
             max_tokens: maxTokens,
             response_format: { type: "json_object" },
           }),
-          signal: AbortSignal.timeout(timeoutMs),
+          signal: AbortSignal.timeout(attemptTimeout),
         });
         if (res.ok) {
           const data: any = await res.json();
@@ -100,9 +122,44 @@ async function callEdgeLlmJson(
     }
   }
 
+  const geminiKey = getEnvVar(env, "GEMINI_API_KEY");
+  if (geminiKey) {
+    const attemptTimeout = remainingTimeout();
+    if (attemptTimeout) {
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(geminiKey)}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: systemPrompt }] },
+              contents: [{ role: "user", parts: [{ text: userPrompt }] }],
+              generationConfig: {
+                temperature,
+                maxOutputTokens: maxTokens,
+                responseMimeType: "application/json",
+              },
+            }),
+            signal: AbortSignal.timeout(attemptTimeout),
+          }
+        );
+        if (res.ok) {
+          const data: any = await res.json();
+          const content = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (typeof content === "string" && content.trim()) {
+            return { content, provider: "Google Gemini", model: "gemini-3.5-flash-lite" };
+          }
+        }
+      } catch {}
+    }
+  }
+
   const openRouterKey = getEnvVar(env, "OPENROUTER_API_KEY");
-  if (openRouterKey) {
+  if (openRouterKey && !fastTurn) {
     for (const includeResponseFormat of [true, false]) {
+      const attemptTimeout = remainingTimeout();
+      if (!attemptTimeout) break;
       try {
         const payload: Record<string, unknown> = {
           model: "openrouter/free",
@@ -123,7 +180,7 @@ async function callEdgeLlmJson(
             Authorization: `Bearer ${openRouterKey}`,
           },
           body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(timeoutMs),
+          signal: AbortSignal.timeout(attemptTimeout),
         });
         if (res.ok) {
           const data: any = await res.json();
@@ -138,36 +195,6 @@ async function callEdgeLlmJson(
         }
       } catch {}
     }
-  }
-
-  const geminiKey = getEnvVar(env, "GEMINI_API_KEY");
-  if (geminiKey) {
-    try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(geminiKey)}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: systemPrompt }] },
-            contents: [{ role: "user", parts: [{ text: userPrompt }] }],
-            generationConfig: {
-              temperature,
-              maxOutputTokens: maxTokens,
-              responseMimeType: "application/json",
-            },
-          }),
-          signal: AbortSignal.timeout(timeoutMs),
-        }
-      );
-      if (res.ok) {
-        const data: any = await res.json();
-        const content = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (typeof content === "string" && content.trim()) {
-          return { content, provider: "Google Gemini", model: "gemini-3.5-flash-lite" };
-        }
-      }
-    } catch {}
   }
 
   return null;
@@ -1201,7 +1228,9 @@ Respond naturally as ${interviewerName}. If the candidate gave specifics, probe 
   const llmRes = await callEdgeLlmJson(env, systemPrompt, userPrompt, {
     temperature: 0.35,
     maxTokens: 450,
-    timeoutMs: 6500,
+    timeoutMs: 2600,
+    maxTotalBudgetMs: 4800,
+    fastTurn: true,
   });
 
   let parsedAi: any = null;

@@ -13,26 +13,27 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
+import {
+  ALL_COMMERCIAL_PIPELINE_STAGES,
+  COMMERCIAL_STAGE_LABELS,
+  CORE_COMMERCIAL_STAGES,
+} from "../../lib/services/crmPipelineMeta.ts";
 
-const PIPELINE_STAGES = [
-  "NEW_ENQUIRY",
-  "CONTACTED",
-  "DEMO_SCHEDULED",
-  "DEMO_PREPARED",
-  "DEMO_COMPLETED",
-  "PILOT_PROPOSED",
-  "PILOT_APPROVED",
-  "PILOT_ACTIVE",
-  "AGREEMENT_IN_DISCUSSION",
-  "PAYING_CUSTOMER",
-  "CUSTOMER_CONVERTED",
-  "RENEWAL",
-  "CLOSED",
-] as const;
+const PIPELINE_STAGES = CORE_COMMERCIAL_STAGES;
 
 export function FounderCommercialPipelineSection() {
   const [leads, setLeads] = useState<any[]>([]);
   const [stageCounts, setStageCounts] = useState<Record<string, number>>({});
+  const [summaryViews, setSummaryViews] = useState({
+    totalLeads: 0,
+    overdueFollowUps: 0,
+    activePilots: 0,
+    scheduledDemos: 0,
+    needsAttention: 0,
+  });
+  const [viewFilter, setViewFilter] = useState<string>("all");
+  const [stageFilter, setStageFilter] = useState<string>("");
+  const [ownerFilter, setOwnerFilter] = useState<string>("");
   const [demos, setDemos] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -43,6 +44,9 @@ export function FounderCommercialPipelineSection() {
   const [leadOrgType, setLeadOrgType] = useState("TRAINING_INSTITUTE");
   const [leadContactName, setLeadContactName] = useState("");
   const [leadContactEmail, setLeadContactEmail] = useState("");
+  const [leadIndustry, setLeadIndustry] = useState("");
+  const [leadOwner, setLeadOwner] = useState("Founder");
+  const [leadRequirements, setLeadRequirements] = useState("");
   const [leadNotes, setLeadNotes] = useState("");
   const [leadFollowUp, setLeadFollowUp] = useState("");
 
@@ -74,6 +78,7 @@ export function FounderCommercialPipelineSection() {
         const pData = await pRes.json();
         setLeads(pData.leads || []);
         setStageCounts(pData.stageCounts || {});
+        if (pData.summaryViews) setSummaryViews(pData.summaryViews);
       }
       if (dRes.ok) {
         const dData = await dRes.json();
@@ -103,6 +108,9 @@ export function FounderCommercialPipelineSection() {
         contactName: leadContactName || null,
         contactEmail: leadContactEmail || null,
         privateNotes: leadNotes || null,
+        industry: leadIndustry || null,
+        assignedOwner: leadOwner || null,
+        businessRequirements: leadRequirements || null,
         followUpDate: leadFollowUp || null,
       }),
     });
@@ -114,6 +122,8 @@ export function FounderCommercialPipelineSection() {
     setLeadOrgName("");
     setLeadContactName("");
     setLeadContactEmail("");
+    setLeadIndustry("");
+    setLeadRequirements("");
     setLeadNotes("");
     setLeadFollowUp("");
     setStatusMsg(`Added ${data.lead.organizationName} to commercial pipeline.`);
@@ -225,13 +235,49 @@ export function FounderCommercialPipelineSection() {
           </div>
         )}
 
-        {/* Stage Counts Strip */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
+        {/* Operational Focus Strip */}
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+          {[
+            { key: "all", label: "All Leads", count: summaryViews.totalLeads || leads.length },
+            { key: "overdue", label: "Overdue Follow-Ups", count: summaryViews.overdueFollowUps },
+            { key: "active_pilots", label: "Active Pilots", count: summaryViews.activePilots },
+            { key: "scheduled_demos", label: "Scheduled Demos", count: summaryViews.scheduledDemos },
+            { key: "attention", label: "Needs Attention", count: summaryViews.needsAttention },
+          ].map((v) => (
+            <button
+              key={v.key}
+              type="button"
+              onClick={() => setViewFilter(v.key)}
+              className={`text-left rounded-xl border p-3 transition-colors cursor-pointer ${
+                viewFilter === v.key
+                  ? "border-[#FFE57F]/60 bg-[#FFE57F]/10"
+                  : "border-white/10 bg-[#0b0d17] hover:border-white/25"
+              }`}
+            >
+              <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400">{v.label}</div>
+              <div className="text-lg font-bold text-[#FFE57F] mt-0.5">{v.count}</div>
+            </button>
+          ))}
+        </div>
+
+        {/* Stage Counts Strip (14 Core Stages) */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
           {PIPELINE_STAGES.map((st) => (
-            <div key={st} className="rounded-xl border border-white/10 bg-[#0b0d17] p-3">
-              <div className="text-[10px] font-mono text-slate-400 truncate">{st.replace("_", " ")}</div>
-              <div className="text-lg font-bold text-[#FFE57F] mt-0.5">{stageCounts[st] ?? 0}</div>
-            </div>
+            <button
+              key={st}
+              type="button"
+              onClick={() => setStageFilter((prev) => (prev === st ? "" : st))}
+              className={`text-left rounded-xl border p-2.5 transition-colors cursor-pointer ${
+                stageFilter === st
+                  ? "border-[#FFE57F]/60 bg-[#FFE57F]/10"
+                  : "border-white/10 bg-[#0b0d17] hover:border-white/20"
+              }`}
+            >
+              <div className="text-[10px] font-mono text-slate-400 truncate">
+                {COMMERCIAL_STAGE_LABELS[st] || st.replace(/_/g, " ")}
+              </div>
+              <div className="text-base font-bold text-[#FFE57F] mt-0.5">{stageCounts[st] ?? 0}</div>
+            </button>
           ))}
         </div>
 
@@ -277,6 +323,18 @@ export function FounderCommercialPipelineSection() {
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <input
+                placeholder="Industry (e.g. EdTech / IT Services)"
+                value={leadIndustry}
+                onChange={(e) => setLeadIndustry(e.target.value)}
+                className="min-h-[40px] px-3 rounded-xl bg-[#06070d] border border-white/15 text-xs text-white"
+              />
+              <input
+                placeholder="Assigned Owner (e.g. Founder)"
+                value={leadOwner}
+                onChange={(e) => setLeadOwner(e.target.value)}
+                className="min-h-[40px] px-3 rounded-xl bg-[#06070d] border border-white/15 text-xs text-white"
+              />
+              <input
                 type="date"
                 aria-label="Follow-up date"
                 value={leadFollowUp}
@@ -284,12 +342,18 @@ export function FounderCommercialPipelineSection() {
                 className="min-h-[40px] px-3 rounded-xl bg-[#06070d] border border-white/15 text-xs text-white"
               />
               <input
-                placeholder="Private Founder notes"
-                value={leadNotes}
-                onChange={(e) => setLeadNotes(e.target.value)}
+                placeholder="Business requirements summary"
+                value={leadRequirements}
+                onChange={(e) => setLeadRequirements(e.target.value)}
                 className="min-h-[40px] px-3 rounded-xl bg-[#06070d] border border-white/15 text-xs text-white"
               />
             </div>
+            <input
+              placeholder="Private Founder notes"
+              value={leadNotes}
+              onChange={(e) => setLeadNotes(e.target.value)}
+              className="w-full min-h-[40px] px-3 rounded-xl bg-[#06070d] border border-white/15 text-xs text-white"
+            />
             <button
               type="submit"
               className="min-h-[40px] px-4 rounded-xl bg-white text-[#06070d] text-xs font-bold hover:bg-[#FFE57F] cursor-pointer"
@@ -423,19 +487,66 @@ export function FounderCommercialPipelineSection() {
 
         {/* Active Pipeline List */}
         <div className="rounded-2xl border border-white/10 bg-[#0b0d17] p-6 space-y-4">
-          <h3 className="text-base font-semibold text-white">Commercial Pipeline Prospects ({leads.length})</h3>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h3 className="text-base font-semibold text-white">Commercial Pipeline Prospects ({leads.length})</h3>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                placeholder="Filter by owner..."
+                value={ownerFilter}
+                onChange={(e) => setOwnerFilter(e.target.value)}
+                className="min-h-[34px] px-2.5 rounded-lg bg-[#06070d] border border-white/15 text-xs text-white"
+              />
+              {(stageFilter || viewFilter !== "all" || ownerFilter) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStageFilter("");
+                    setViewFilter("all");
+                    setOwnerFilter("");
+                  }}
+                  className="text-xs text-[#FFE57F] underline cursor-pointer"
+                >
+                  Clear Filters
+                </button>
+              )}
+            </div>
+          </div>
           {leads.length === 0 ? (
             <p className="text-xs text-slate-400">No prospects logged yet. Add prospects above as enquiries arrive.</p>
           ) : (
             <div className="divide-y divide-white/10">
-              {leads.map((l) => (
+              {leads
+                .filter((l) => {
+                  if (stageFilter && l.stage !== stageFilter) return false;
+                  if (ownerFilter && !String(l.assignedOwner || "").toLowerCase().includes(ownerFilter.trim().toLowerCase())) {
+                    return false;
+                  }
+                  if (viewFilter === "overdue" && !l.isOverdue) return false;
+                  if (viewFilter === "active_pilots" && l.stage !== "PILOT_APPROVED" && l.stage !== "PILOT_ACTIVE") return false;
+                  if (viewFilter === "scheduled_demos" && l.stage !== "DEMO_SCHEDULED" && l.stage !== "DEMO_PREPARED") {
+                    return false;
+                  }
+                  if (viewFilter === "attention" && !l.needsAttention) return false;
+                  return true;
+                })
+                .map((l) => (
                 <div key={l.id} className="py-3.5 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
                   <div className="space-y-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-semibold text-white">{l.organizationName}</span>
                       <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-white/5 text-slate-300">
-                        {l.organizationType}
+                        {l.industry || l.organizationType}
                       </span>
+                      {l.assignedOwner && (
+                        <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300">
+                          Owner: {l.assignedOwner}
+                        </span>
+                      )}
+                      {l.isOverdue && (
+                        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-rose-500/20 text-rose-300">
+                          OVERDUE
+                        </span>
+                      )}
                       {l.followUpDate && (
                         <span className="inline-flex items-center gap-1 text-[11px] text-amber-300">
                           <Calendar className="w-3 h-3" />
@@ -445,7 +556,10 @@ export function FounderCommercialPipelineSection() {
                     </div>
                     <p className="text-xs text-slate-400 break-words">
                       {l.contactName || "Contact TBD"} {l.contactEmail ? `(${l.contactEmail})` : ""}
-                      {l.privateNotes ? ` · ${l.privateNotes}` : ""}
+                      {l.businessRequirements ? ` · Req: ${l.businessRequirements}` : ""}
+                      {(l.displayNotes || l.privateNotes) && !String(l.displayNotes ?? l.privateNotes).startsWith("<!--VEYRA_CRM:")
+                        ? ` · ${l.displayNotes || l.privateNotes}`
+                        : ""}
                     </p>
                   </div>
                   <select
@@ -454,9 +568,14 @@ export function FounderCommercialPipelineSection() {
                     aria-label={`Pipeline stage for ${l.organizationName}`}
                     className="min-h-[38px] px-3 rounded-xl bg-[#06070d] border border-white/15 text-xs text-white shrink-0"
                   >
-                    {PIPELINE_STAGES.map((st) => (
+                    {(ALL_COMMERCIAL_PIPELINE_STAGES.includes(l.stage)
+                      ? CORE_COMMERCIAL_STAGES.includes(l.stage)
+                        ? CORE_COMMERCIAL_STAGES
+                        : [...CORE_COMMERCIAL_STAGES, l.stage]
+                      : [l.stage, ...CORE_COMMERCIAL_STAGES]
+                    ).map((st) => (
                       <option key={st} value={st}>
-                        {st}
+                        {COMMERCIAL_STAGE_LABELS[st] || st}
                       </option>
                     ))}
                   </select>

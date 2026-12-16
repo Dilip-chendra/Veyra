@@ -4,6 +4,12 @@ import {
   issueEdgeSessionForUser,
 } from "./edgeAuth.ts";
 import { MAX_BULK_INVITE_BATCH } from "../lib/services/bulkInvitationService.ts";
+import {
+  ALL_COMMERCIAL_PIPELINE_STAGES,
+  computePipelineSummary,
+  parseLeadPrivateMetadata,
+  serializeLeadPrivateMetadata,
+} from "../lib/services/crmPipelineMeta.ts";
 import { getUtcDateKey } from "../lib/services/siteAnalyticsHelpers.ts";
 import {
   type EdgeEnv,
@@ -1958,21 +1964,7 @@ export async function handlePublicDemoTokenGet(rawToken: string, env: EdgeEnv): 
   }
 }
 
-const EDGE_PIPELINE_STAGES = [
-  "NEW_ENQUIRY",
-  "CONTACTED",
-  "DEMO_SCHEDULED",
-  "DEMO_PREPARED",
-  "DEMO_COMPLETED",
-  "PILOT_PROPOSED",
-  "PILOT_APPROVED",
-  "PILOT_ACTIVE",
-  "AGREEMENT_IN_DISCUSSION",
-  "PAYING_CUSTOMER",
-  "CUSTOMER_CONVERTED",
-  "RENEWAL",
-  "CLOSED",
-];
+const EDGE_PIPELINE_STAGES: readonly string[] = ALL_COMMERCIAL_PIPELINE_STAGES;
 
 export async function handleAdminPipelineGet(req: Request, env: EdgeEnv, ctx: EdgeExecutionContext): Promise<Response> {
   const session = await verifyEdgeSession(req, env, ctx);
@@ -1981,14 +1973,38 @@ export async function handleAdminPipelineGet(req: Request, env: EdgeEnv, ctx: Ed
   const sql = getSql(env);
   if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
   try {
-    const leads = (await sql(
+    const rawLeads = (await sql(
       `SELECT * FROM "CommercialLead" ORDER BY "followUpDate" ASC NULLS LAST, "createdAt" DESC LIMIT 200`,
       []
     )) as Array<Record<string, any>>;
-    const stageCounts: Record<string, number> = {};
-    for (const s of EDGE_PIPELINE_STAGES) stageCounts[s] = 0;
-    for (const l of leads) stageCounts[String(l.stage)] = (stageCounts[String(l.stage)] || 0) + 1;
-    return jsonResponse({ leads, stageCounts, stages: EDGE_PIPELINE_STAGES }, 200, PRIVATE_NO_STORE_HEADERS);
+    const summary = computePipelineSummary(rawLeads);
+    const url = new URL(req.url);
+    const stageFilter = (url.searchParams.get("stage") || "").trim();
+    const industryFilter = (url.searchParams.get("industry") || "").trim().toLowerCase();
+    const ownerFilter = (url.searchParams.get("owner") || "").trim().toLowerCase();
+    const viewFilter = (url.searchParams.get("view") || "").trim().toLowerCase();
+
+    const filteredLeads = summary.leads.filter((l: any) => {
+      if (stageFilter && l.stage !== stageFilter) return false;
+      if (industryFilter && !String(l.industry || l.organizationType || "").toLowerCase().includes(industryFilter)) return false;
+      if (ownerFilter && !String(l.assignedOwner || "").toLowerCase().includes(ownerFilter)) return false;
+      if (viewFilter === "overdue" && !l.isOverdue) return false;
+      if (viewFilter === "active_pilots" && l.stage !== "PILOT_APPROVED" && l.stage !== "PILOT_ACTIVE") return false;
+      if (viewFilter === "scheduled_demos" && l.stage !== "DEMO_SCHEDULED" && l.stage !== "DEMO_PREPARED") return false;
+      if (viewFilter === "attention" && !l.needsAttention) return false;
+      return true;
+    });
+
+    return jsonResponse(
+      {
+        leads: filteredLeads,
+        stageCounts: summary.stageCounts,
+        stages: summary.stages,
+        summaryViews: summary.summaryViews,
+      },
+      200,
+      PRIVATE_NO_STORE_HEADERS
+    );
   } catch (err) {
     return handleSqlError(err, "admin-pipeline-get");
   }
@@ -2005,6 +2021,15 @@ export async function handleAdminPipelinePost(req: Request, env: EdgeEnv, ctx: E
     const orgName = String(body.organizationName || "").trim();
     if (orgName.length < 2) return jsonResponse({ error: "organizationName required" }, 400, PRIVATE_NO_STORE_HEADERS);
     const stage = EDGE_PIPELINE_STAGES.includes(String(body.stage)) ? String(body.stage) : "NEW_ENQUIRY";
+    const serializedNotes = serializeLeadPrivateMetadata({
+      notes: body.privateNotes ? String(body.privateNotes) : null,
+      industry: body.industry ? String(body.industry) : null,
+      businessRequirements: body.businessRequirements ? String(body.businessRequirements) : null,
+      assignedOwner: body.assignedOwner ? String(body.assignedOwner) : null,
+      pilotStatus: body.pilotStatus ? String(body.pilotStatus) : null,
+      lastInteractionAt: body.lastInteractionAt ? String(body.lastInteractionAt) : new Date().toISOString(),
+      outcomeReason: body.outcomeReason ? String(body.outcomeReason) : null,
+    });
     const rows = (await sql(
       `INSERT INTO "CommercialLead"
        ("id", "organizationName", "organizationType", "contactName", "contactEmail", "stage", "privateNotes", "followUpDate", "demoPreviewId", "linkedOrgId", "createdByUserId", "updatedAt")
@@ -2017,14 +2042,15 @@ export async function handleAdminPipelinePost(req: Request, env: EdgeEnv, ctx: E
         body.contactName ? String(body.contactName).trim().slice(0, 100) : null,
         body.contactEmail ? String(body.contactEmail).trim().toLowerCase().slice(0, 160) : null,
         stage,
-        body.privateNotes ? String(body.privateNotes).trim().slice(0, 2000) : null,
+        serializedNotes,
         body.followUpDate ? new Date(String(body.followUpDate)).toISOString() : null,
         body.demoPreviewId || null,
         body.linkedOrgId || null,
         session.userId,
       ]
     )) as Array<Record<string, any>>;
-    return jsonResponse({ success: true, lead: rows[0] }, 201, PRIVATE_NO_STORE_HEADERS);
+    const enriched = computePipelineSummary(rows).leads[0];
+    return jsonResponse({ success: true, lead: enriched }, 201, PRIVATE_NO_STORE_HEADERS);
   } catch (err) {
     return handleSqlError(err, "admin-pipeline-post");
   }
@@ -2041,22 +2067,73 @@ export async function handleAdminPipelinePatch(req: Request, env: EdgeEnv, ctx: 
     const id = String(body.id || "").trim();
     if (!id) return jsonResponse({ error: "id required" }, 400, PRIVATE_NO_STORE_HEADERS);
     const nextStage = body.stage && EDGE_PIPELINE_STAGES.includes(String(body.stage)) ? String(body.stage) : null;
+
+    let mergedNotesParam: string | null = null;
+    const hasMetaChange =
+      body.privateNotes !== undefined ||
+      body.industry !== undefined ||
+      body.businessRequirements !== undefined ||
+      body.assignedOwner !== undefined ||
+      body.pilotStatus !== undefined ||
+      body.lastInteractionAt !== undefined ||
+      body.outcomeReason !== undefined ||
+      nextStage !== null;
+
+    if (hasMetaChange) {
+      const existingRows = (await sql(`SELECT "privateNotes" FROM "CommercialLead" WHERE "id" = $1 LIMIT 1`, [
+        id,
+      ])) as Array<Record<string, any>>;
+      if (!existingRows[0]) return jsonResponse({ error: "Lead not found" }, 404, PRIVATE_NO_STORE_HEADERS);
+      const currentMeta = parseLeadPrivateMetadata(existingRows[0].privateNotes);
+      mergedNotesParam = serializeLeadPrivateMetadata({
+        notes: body.privateNotes !== undefined ? String(body.privateNotes ?? "") : currentMeta.notes,
+        industry: body.industry !== undefined ? (body.industry ? String(body.industry) : null) : currentMeta.industry,
+        businessRequirements:
+          body.businessRequirements !== undefined
+            ? body.businessRequirements
+              ? String(body.businessRequirements)
+              : null
+            : currentMeta.businessRequirements,
+        assignedOwner:
+          body.assignedOwner !== undefined
+            ? body.assignedOwner
+              ? String(body.assignedOwner)
+              : null
+            : currentMeta.assignedOwner,
+        pilotStatus:
+          body.pilotStatus !== undefined ? (body.pilotStatus ? String(body.pilotStatus) : null) : currentMeta.pilotStatus,
+        lastInteractionAt:
+          body.lastInteractionAt !== undefined
+            ? body.lastInteractionAt
+              ? String(body.lastInteractionAt)
+              : null
+            : new Date().toISOString(),
+        outcomeReason:
+          body.outcomeReason !== undefined
+            ? body.outcomeReason
+              ? String(body.outcomeReason)
+              : null
+            : currentMeta.outcomeReason,
+      }) ?? "";
+    }
+
     const rows = (await sql(
       `UPDATE "CommercialLead"
        SET "stage" = COALESCE($2, "stage"),
-           "privateNotes" = CASE WHEN $3::text IS NOT NULL THEN $3::text ELSE "privateNotes" END,
+           "privateNotes" = CASE WHEN $3::text IS NOT NULL THEN NULLIF($3::text,'') ELSE "privateNotes" END,
            "followUpDate" = CASE WHEN $4::text IS NOT NULL THEN NULLIF($4::text,'')::timestamptz ELSE "followUpDate" END,
            "updatedAt" = NOW()
        WHERE "id" = $1 RETURNING *`,
       [
         id,
         nextStage,
-        body.privateNotes !== undefined ? String(body.privateNotes ?? "") : null,
+        mergedNotesParam,
         body.followUpDate !== undefined ? String(body.followUpDate ?? "") : null,
       ]
     )) as Array<Record<string, any>>;
     if (!rows[0]) return jsonResponse({ error: "Lead not found" }, 404, PRIVATE_NO_STORE_HEADERS);
-    return jsonResponse({ success: true, lead: rows[0] }, 200, PRIVATE_NO_STORE_HEADERS);
+    const enriched = computePipelineSummary(rows).leads[0];
+    return jsonResponse({ success: true, lead: enriched }, 200, PRIVATE_NO_STORE_HEADERS);
   } catch (err) {
     return handleSqlError(err, "admin-pipeline-patch");
   }

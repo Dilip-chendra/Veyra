@@ -952,8 +952,8 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
       }
     ) => {
       const trimmed = answerText.trim();
-      // 1. Never submit empty or silence
-      if (!trimmed || isProcessingTurn) {
+      // 1. Never submit empty, terminated, or concurrently processing turns
+      if (!trimmed || isProcessingTurn || isSessionTerminated || isEnding) {
         handleCandidateSpeechReset();
         return;
       }
@@ -1158,7 +1158,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
         }
       }
     },
-    [interviewId, isProcessingTurn, isAiSpeaking, gender, currentInterviewerName]
+    [interviewId, isProcessingTurn, isSessionTerminated, isEnding, isInterviewPaused, isAiSpeaking, gender, currentInterviewerName]
   );
 
   // Stop all local media tracks (camera, screen, mic, Cartesia TTS/STT)
@@ -1203,6 +1203,11 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
         if (typeof w.__veyraDisconnectSTT === "function") {
           try { w.__veyraDisconnectSTT(); } catch {}
         }
+
+        // Cancel browser speechSynthesis fallback if active
+        if ("speechSynthesis" in window && typeof window.speechSynthesis.cancel === "function") {
+          try { window.speechSynthesis.cancel(); } catch {}
+        }
       }
     } catch (e) {
       console.error("Error shutting down media tracks:", e);
@@ -1237,8 +1242,21 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   const handleConfirmEnd = async () => {
     if (isEnding) return;
     isIntentionalExitRef.current = true;
+    activeTurnIdRef.current = null;
+    if (currentAbortControllerRef.current) {
+      currentAbortControllerRef.current.abort();
+      currentAbortControllerRef.current = null;
+    }
+    if (turnRecoveryTimerRef.current) {
+      clearTimeout(turnRecoveryTimerRef.current);
+      turnRecoveryTimerRef.current = null;
+    }
     setIsEnding(true);
     setIsSessionTerminated(true);
+    setIsAiSpeaking(false);
+    setIsWelcomePlaying(false);
+    setSpeechTextToPlay(null);
+    setSpeechEvent(null);
     stopAllMediaTracks();
 
     if (typeof document !== "undefined" && document.fullscreenElement) {
