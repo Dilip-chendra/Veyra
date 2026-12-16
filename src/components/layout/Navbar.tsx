@@ -396,6 +396,20 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
                           </Link>
 
                           <Link
+                            href="/admin/organisations"
+                            onClick={() => setAdminMenuOpen(false)}
+                            className="flex items-center gap-2.5 p-2 rounded-xl text-xs text-amber-300 hover:bg-amber-950/40 transition"
+                          >
+                            <div className="p-1.5 rounded-lg bg-amber-950/80 border border-amber-800 text-amber-400 shrink-0">
+                              <Building2 className="w-3.5 h-3.5" />
+                            </div>
+                            <div>
+                              <div className="font-bold text-white">Organisation Approvals</div>
+                              <div className="text-[10px] text-slate-400">Founder tenant onboarding queue</div>
+                            </div>
+                          </Link>
+
+                          <Link
                             href="/admin"
                             onClick={() => setAdminMenuOpen(false)}
                             className="flex items-center gap-2.5 p-2 rounded-xl text-xs text-slate-300 hover:bg-slate-800 transition border-t border-slate-800/80 pt-2"
@@ -754,6 +768,14 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
                       >
                         <Mail className="w-4 h-4 text-purple-400" />
                         <span>Member Announcements</span>
+                      </Link>
+                      <Link
+                        href="/admin/organisations"
+                        onClick={() => setMobileMenuOpen(false)}
+                        className="flex items-center gap-2 px-3 py-2 text-sm text-amber-300 hover:bg-amber-950/40 rounded-lg font-medium"
+                      >
+                        <Building2 className="w-4 h-4 text-amber-400" />
+                        <span>Organisation Approvals</span>
                       </Link>
                       <Link
                         href="/admin"

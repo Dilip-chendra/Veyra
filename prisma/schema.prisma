@@ -65,25 +65,44 @@ model User {
   referralEvents        ReferralEvent[]
   savedJobs             SavedJob[]
   jobApplications       JobApplication[]
-  referralRewardsGiven  ReferralRewardTransaction[] @relation("ReferrerRewards")
+  referralRewardsGiven    ReferralRewardTransaction[] @relation("ReferrerRewards")
   referralRewardsReceived ReferralRewardTransaction? @relation("ReferredRewards")
-  referralPassRequests  ReferralPassRequest[]
+  referralPassRequests    ReferralPassRequest[]
+  orgMemberships          OrganizationMember[]
+  orgRequests             OrganizationRequest[]
+  orgInvitationsSent      OrganizationInvitation[] @relation("OrgInviter")
 }
 
 model Organization {
-  id        String   @id @default(cuid())
-  name      String
-  slug      String   @unique
-  plan      String   @default("FREE") // FREE, PRO, PREMIUM, ENTERPRISE
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id                    String    @id @default(cuid())
+  name                  String
+  slug                  String    @unique
+  plan                  String    @default("FREE") // FREE, PRO, PREMIUM, ENTERPRISE
+  organizationType      String    @default("BUSINESS_COMPANY") // UNIVERSITY_COLLEGE, TRAINING_INSTITUTE, RECRUITMENT_AGENCY, BUSINESS_COMPANY, RESELLER_PARTNER
+  status                String    @default("ACTIVE") // PENDING_APPROVAL, ACTIVE, SUSPENDED, REJECTED
+  displayName           String?
+  logoUrl               String?
+  primaryColor          String?
+  secondaryColor        String?
+  aiInterviewerName     String?
+  enabledFeaturesJson   String    @default("[\"VOICE_INTERVIEWS\",\"LIVE_CODING\",\"SYSTEM_DESIGN\",\"SCORE_REPORTS\"]")
+  monthlyInterviewLimit Int       @default(50)
+  approvedByUserId      String?
+  approvedAt            DateTime?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
 
-  users           User[]
-  jobDescriptions JobDescription[]
-  interviews      Interview[]
-  providerConfigs ProviderConfig[]
-  usageRecords    UsageRecord[]
-  auditEvents     AuditEvent[]
+  users             User[]
+  jobDescriptions   JobDescription[]
+  interviews        Interview[]
+  providerConfigs   ProviderConfig[]
+  usageRecords      UsageRecord[]
+  auditEvents       AuditEvent[]
+  members           OrganizationMember[]
+  invitations       OrganizationInvitation[]
+  monthlyUsage      OrganizationUsageMonthly[]
+  billingAgreements BillingAgreement[]
+  sourceRequest     OrganizationRequest?
 }
 
 model CandidateProfile {
@@ -1453,6 +1472,110 @@ model LaunchOfferConfig {
   claimsCount       Int       @default(0)
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
+}
+
+model OrganizationMember {
+  id              String   @id @default(cuid())
+  orgId           String
+  userId          String
+  orgRole         String   @default("STUDENT_CANDIDATE") // ORG_OWNER, ORG_ADMIN, TRAINER_RECRUITER, STUDENT_CANDIDATE
+  status          String   @default("ACTIVE") // ACTIVE, SUSPENDED
+  invitedByUserId String?
+  joinedAt        DateTime @default(now())
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, userId])
+  @@index([userId, status])
+  @@index([orgId, orgRole])
+}
+
+model OrganizationInvitation {
+  id               String    @id @default(cuid())
+  orgId            String
+  email            String
+  orgRole          String    @default("STUDENT_CANDIDATE")
+  tokenHash        String    @unique
+  invitedByUserId  String
+  expiresAt        DateTime
+  acceptedAt       DateTime?
+  revokedAt        DateTime?
+  acceptedByUserId String?
+  createdAt        DateTime  @default(now())
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  invitedBy    User         @relation("OrgInviter", fields: [invitedByUserId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, email])
+  @@index([orgId, expiresAt])
+}
+
+model OrganizationRequest {
+  id                    String    @id @default(cuid())
+  idempotencyKey        String    @unique
+  applicantUserId       String?
+  requesterName         String
+  requesterEmail        String
+  organizationName      String
+  organizationType      String    @default("BUSINESS_COMPANY")
+  teamSize              String?
+  message               String?
+  requestedSlug         String?
+  requestedBrandJson    String    @default("{}")
+  requestedFeaturesJson String    @default("[\"VOICE_INTERVIEWS\",\"LIVE_CODING\",\"SYSTEM_DESIGN\",\"SCORE_REPORTS\"]")
+  status                String    @default("PENDING") // PENDING, APPROVED, REJECTED
+  reviewedByUserId      String?
+  reviewedAt            DateTime?
+  reviewNote            String?
+  provisionedOrgId      String?   @unique
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  applicantUser  User?         @relation(fields: [applicantUserId], references: [id], onDelete: SetNull)
+  provisionedOrg Organization? @relation(fields: [provisionedOrgId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([requesterEmail])
+}
+
+model OrganizationUsageMonthly {
+  id                  String   @id @default(cuid())
+  orgId               String
+  monthKey            String // YYYY-MM
+  interviewsCreated   Int      @default(0)
+  interviewsCompleted Int      @default(0)
+  activeMembersCount  Int      @default(0)
+  voiceSeconds        Int      @default(0)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, monthKey])
+  @@index([monthKey])
+}
+
+model BillingAgreement {
+  id                 String    @id @default(cuid())
+  orgId              String
+  provider           String    @default("MANUAL_AGREEMENT") // MANUAL_AGREEMENT, RAZORPAY, DODO_PAYMENTS
+  billingMode        String    @default("MANUAL_INVOICE") // MANUAL_INVOICE, INR_PREPAID, GLOBAL_CARD_PLACEHOLDER
+  currency           String    @default("INR")
+  contractAmountMinor Int      @default(0)
+  status             String    @default("DRAFT") // DRAFT, ACTIVE, PAUSED, EXPIRED
+  externalCustomerId String?
+  notes              String?
+  startsAt           DateTime?
+  endsAt             DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, status])
 }
 
 

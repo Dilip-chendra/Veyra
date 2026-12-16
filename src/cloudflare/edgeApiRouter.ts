@@ -54,6 +54,15 @@ import {
   handleRazorpayWebhookEdgePost,
 } from "./edgeWorkspace.ts";
 import {
+  handleAdminOrgRequestDecisionPost,
+  handleAdminOrgRequestsGet,
+  handleOrgBrandingPatch,
+  handleOrgFeaturesPatch,
+  handleOrgInvitationsDelete,
+  handleOrgInvitationsPost,
+  handleOrgWorkspaceGet,
+} from "./edgeTenant.ts";
+import {
   handleInterviewLiveShellGet,
   handleInterviewLiveDataGet,
   handleInterviewCreatePost,
@@ -677,6 +686,8 @@ export async function handleEdgeApi(
     if (pathname === "/api/referrals/student") return handleReferralsStudentGet(request, env, ctx);
     if (pathname === "/api/interviews/list") return handleInterviewsListGet(request, env, ctx);
     if (pathname === "/api/student/jobs") return handleStudentJobsGet(request, env, ctx);
+    if (pathname === "/api/org/workspace") return handleOrgWorkspaceGet(request, env, ctx);
+    if (pathname === "/api/admin/org-requests") return handleAdminOrgRequestsGet(request, env, ctx);
 
     const liveDataMatch = pathname.match(/^\/api\/interviews\/([^/]+)\/live-data$/);
     if (liveDataMatch) {
@@ -724,6 +735,16 @@ export async function handleEdgeApi(
     if (ivSwitchMatch) return handleInterviewSwitchInterviewerPost(decodeURIComponent(ivSwitchMatch[1]), request, env, ctx);
 
     if (pathname === "/api/auth/logout") return handleLogoutPost(request, env);
+    if (pathname === "/api/org/invitations") return handleOrgInvitationsPost(request, env, ctx);
+    const orgReqDecisionMatch = pathname.match(/^\/api\/admin\/org-requests\/([^/]+)\/decision$/);
+    if (orgReqDecisionMatch) {
+      return handleAdminOrgRequestDecisionPost(
+        decodeURIComponent(orgReqDecisionMatch[1]),
+        request,
+        env,
+        ctx
+      );
+    }
     if (pathname === "/api/auth/email-otp/request") return handleEmailOtpRequest(request, env);
     if (pathname === "/api/auth/email-otp/verify") return handleEmailOtpVerify(request, env);
     if (pathname === "/api/profile") return handleProfilePost(request, env, ctx);
@@ -768,8 +789,12 @@ export async function handleEdgeApi(
     ) {
       return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
     }
+  } else if (method === "PATCH") {
+    if (pathname === "/api/org/branding") return handleOrgBrandingPatch(request, env, ctx);
+    if (pathname === "/api/org/features") return handleOrgFeaturesPatch(request, env, ctx);
   } else if (method === "DELETE") {
     if (pathname === "/api/auth/sessions") return handleSessionsDelete(request, env, ctx);
+    if (pathname === "/api/org/invitations") return handleOrgInvitationsDelete(request, env, ctx);
   }
 
   return null;

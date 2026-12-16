@@ -3,7 +3,12 @@ import fs from "fs";
 import path from "path";
 import crypto from "crypto";
 import { db } from "../../../lib/db.ts";
+import { getSessionFromRequest } from "../../../lib/auth.ts";
 import { CONTACT_CONFIG } from "../../../lib/config/contactConfig.ts";
+import {
+  isSchemaNotMigratedError,
+  submitOrganizationRequest,
+} from "../../../lib/services/organizationProvisioningService.ts";
 
 export const runtime = "nodejs";
 
@@ -152,6 +157,43 @@ export async function POST(req: Request) {
       console.warn("[ContactAPI] Non-fatal DB audit log warning:", dbErr.message);
     }
 
+    // 4b. Enqueue OrganizationRequest when submitting commercial / studio onboarding enquiries
+    let onboardingRequestId: string | null = null;
+    if (
+      category === "BUSINESS_DEMO" ||
+      category === "WHITE_LABEL_ENQUIRY" ||
+      category === "PARTNER_PROGRAM" ||
+      category === "ENTERPRISE"
+    ) {
+      try {
+        const session = await getSessionFromRequest(req as any).catch(() => null);
+        const orgName = metadata?.organizationName?.trim() || `${name} Organisation`;
+        const enqueued = await submitOrganizationRequest({
+          applicantUserId: session?.userId ?? null,
+          requesterName: name,
+          requesterEmail: email,
+          organizationName: orgName,
+          organizationType: metadata?.organizationType ?? null,
+          teamSize: metadata?.estimatedUsers ?? null,
+          message,
+          requestedFeatures: metadata?.whiteLabelInterest
+            ? [
+                "VOICE_INTERVIEWS",
+                "LIVE_CODING",
+                "SYSTEM_DESIGN",
+                "SCORE_REPORTS",
+                "CUSTOM_BRANDING",
+              ]
+            : undefined,
+        });
+        onboardingRequestId = enqueued.request.id;
+      } catch (reqErr: any) {
+        if (!isSchemaNotMigratedError(reqErr)) {
+          console.warn("[ContactAPI] Non-fatal OrganizationRequest intake warning:", reqErr.message);
+        }
+      }
+    }
+
     // 5. Transactional Email Notification via Resend (dispatches to both approved addresses)
     if (process.env.RESEND_API_KEY) {
       try {
@@ -220,6 +262,7 @@ export async function POST(req: Request) {
     return Response.json({
       success: true,
       ticketId,
+      onboardingRequestId,
       message: `Your message has been received and logged under ticket reference ${ticketId}. Our engineering & support team will review it promptly.`,
     });
   } catch (err: any) {

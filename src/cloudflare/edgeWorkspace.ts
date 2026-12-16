@@ -1,3 +1,4 @@
+import { isFounderEmail } from "../lib/auth/rbac.ts";
 import { resolveOAuthOrigin } from "../lib/config/origin.ts";
 import { verifyEdgeSession } from "./edgeAuth.ts";
 import { loadShellHtml } from "./edgeJobs.ts";
@@ -29,6 +30,8 @@ const AUTH_SHELL_ROUTES: Readonly<Record<string, string>> = {
   "/admin/campaigns": "/_auth_shells/admin/campaigns.html",
   "/admin/jobs": "/_auth_shells/admin/jobs.html",
   "/admin/referrals": "/_auth_shells/admin/referrals.html",
+  "/admin/organisations": "/_auth_shells/admin/organisations.html",
+  "/org": "/_auth_shells/org.html",
 };
 
 export async function handleAuthenticatedShellGet(
@@ -50,6 +53,13 @@ export async function handleAuthenticatedShellGet(
     return new Response(null, {
       status: 307,
       headers: { Location: `/login?returnUrl=${returnUrl}`, ...PRIVATE_NO_STORE_HEADERS },
+    });
+  }
+
+  if (pathname === "/admin/organisations" && (!isFounderEmail(session.email) || session.role !== "ADMIN")) {
+    return new Response(null, {
+      status: 307,
+      headers: { Location: "/dashboard", ...PRIVATE_NO_STORE_HEADERS },
     });
   }
 
