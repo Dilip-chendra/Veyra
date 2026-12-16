@@ -24,6 +24,8 @@ export interface EdgeEnv {
   DODO_PAYMENTS_WEBHOOK_SECRET?: string;
   DODO_PAYMENTS_TEST_MODE?: string;
   ALLOW_LIVE_DODO_PAYMENTS?: string;
+  ENABLE_DODO_SANDBOX_PREVIEW?: string;
+  NEXT_PUBLIC_ENABLE_DODO_SANDBOX_PREVIEW?: string;
   PISTON_API_URL?: string;
   GROQ_API_KEY?: string;
   OPENROUTER_API_KEY?: string;

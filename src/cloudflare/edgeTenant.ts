@@ -2042,6 +2042,25 @@ export async function handleAdminPipelinePatch(req: Request, env: EdgeEnv, ctx: 
   }
 }
 
+const SPLIT_SHELL_CACHE = new WeakMap<object, { before: string; after: string }>() as unknown;
+const splitShellByContent = new Map<string, { before: string; after: string }>();
+
+function getPreSplitShell(shellHtml: string): { before: string; after: string } | null {
+  const cached = splitShellByContent.get(shellHtml);
+  if (cached) return cached;
+  const cleaned = shellHtml
+    .replace(/<title>[\s\S]*?<\/title>/i, "")
+    .replace(/<meta\s+name="description"[^>]*>/gi, "")
+    .replace(/<meta\s+name="robots"[^>]*>/gi, "");
+  const headIdx = cleaned.indexOf("</head>");
+  if (headIdx < 0) return null;
+  const parts = { before: cleaned.slice(0, headIdx), after: cleaned.slice(headIdx) };
+  if (splitShellByContent.size < 16) {
+    splitShellByContent.set(shellHtml, parts);
+  }
+  return parts;
+}
+
 function injectShellDocument(
   shellHtml: string,
   opts: {
@@ -2053,20 +2072,15 @@ function injectShellDocument(
     extraPayload?: unknown;
   }
 ): string {
-  let html = shellHtml
-    .replace(/<title>[\s\S]*?<\/title>/i, "")
-    .replace(/<meta\s+name="description"[^>]*>/gi, "")
-    .replace(/<meta\s+name="robots"[^>]*>/gi, "");
-
   const extraScript = opts.extraVarName
     ? `window.${opts.extraVarName}=${safeJsonForScriptTag(opts.extraPayload)};`
     : "";
   const headInjection = `<title>${escapeHtml(opts.title)}</title><meta name="description" content="${escapeHtml(opts.description)}" /><meta name="robots" content="noindex, nofollow" /><meta name="referrer" content="no-referrer" /><script>window.${opts.initVarName}=${safeJsonForScriptTag(opts.initPayload)};${extraScript}</script>`;
-  const headIdx = html.indexOf("</head>");
-  if (headIdx >= 0) {
-    html = html.slice(0, headIdx) + headInjection + html.slice(headIdx);
+  const split = getPreSplitShell(shellHtml);
+  if (split) {
+    return `${split.before}${headInjection}${split.after}`;
   }
-  return html;
+  return `${headInjection}${shellHtml}`;
 }
 
 export async function handlePublicOrgPortalHtmlGet(
@@ -2200,7 +2214,7 @@ export async function handlePublicDemoHtmlGet(
         [demo.id]
       ).catch(() => null)
     );
-    await recordEdgeServerMilestone(sql, "demo_viewed", ctx);
+    recordEdgeServerMilestone(sql, "demo_viewed", ctx);
 
     const payload = {
       organizationName: demo.organizationName,

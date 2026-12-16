@@ -1,23 +1,26 @@
-# Production Migration & Data-Preserving Recovery Runbook
+# Production Migration & Data-Preserving Recovery Runbook (Phase 5.1 Audited)
 
-## 1. Audited Production Schema Status (Read-Only Check)
-- **Production Endpoint**: `ep-green-tree-b50u9l0u`
-- **`_prisma_migrations` rows**: `0` (production schema was synced via idempotent DDL rather than `prisma migrate`).
-- **Currently Present on Production**: Base Phase 1 tables (`85` tables total) plus partial Phase 2 tables (`Organization`, `OrganizationMember`, `OrganizationInvitation`, `OrganizationRequest`).
-- **Pending Additions on Production** (DO NOT RUN WITHOUT EXPLICIT FOUNDER APPROVAL):
-  1. Phase 2 remaining idempotent tables: `OrganizationUsageMonthly`, `BillingAgreement`
-  2. Phase 3 additive columns: `Organization.welcomeMessage`, `Organization.customDomain` (+ unique index)
-  3. Phase 4 additive schema: `Organization.updatedAt DEFAULT CURRENT_TIMESTAMP`, `Organization.setupSkippedStepsJson`, `OrganizationInvitation.cohortGroup/resentCount/lastSentAt`, `SiteAnalyticsDaily`, `CustomerDemoPreview`, `CommercialLead`
-  4. Phase 5 additive schema (test-mode only until live merchant approval): `GlobalCheckoutSession`, `GlobalWebhookReceipt`
+## 1. Read-Only Production Schema & Record Count Verification
+- **Production Endpoint**: `ep-green-tree-b50u9l0u` (inspected read-only via `SELECT`)
+- **Total Public Tables**: `85`
+- **`_prisma_migrations` table**: Absent (`42P01`) — schema was previously pushed via idempotent DDL.
+- **Verified Existing Production Counts**:
+  - `User`: `745`, `Organization`: `3`, `OrganizationMember`: `3`
+  - `PaymentOrder`: `8`, `PaymentWebhookEvent`: `30`, `Subscription`: `0`, `BillingAgreement`: `0`
+  - `Interview`: `147`, `InterviewReport`: `107`, `Job`: `73`, `FoundingAccessGrant`: `33`
+- **Gaps Found on Production**:
+  - `Organization.updatedAt` currently has `column_default = NULL` (missing `DEFAULT CURRENT_TIMESTAMP`)
+  - Missing columns on `Organization`: `welcomeMessage`, `customDomain`, `setupSkippedStepsJson`
+  - Missing columns on `OrganizationInvitation`: `cohortGroup`, `resentCount`, `lastSentAt`
+  - Missing tables (`42P01`): `SiteAnalyticsDaily`, `CustomerDemoPreview`, `CommercialLead`, `GlobalCheckoutSession`, `GlobalWebhookReceipt`
 
-## 2. Exact Idempotent Execution Order (Upon Founder Approval)
-Execute inside a single pre-backed-up Neon branch checkpoint in order:
-1. Create Neon instant branch snapshot `pre-phase4-5-backup` in Neon Console before running DDL.
-2. Execute `prisma/migrations/20261216_phase2_multi_tenant_foundation/migration.sql` (uses `IF NOT EXISTS` — safely adds `OrganizationUsageMonthly` & `BillingAgreement` without failing on existing `Organization` tables!).
-3. Execute `prisma/migrations/20261216_phase3_branded_platforms/migration.sql`.
-4. Execute `prisma/migrations/20261216_phase4_customer_growth_engine/migration.sql`.
-5. Execute `prisma/migrations/20261216_phase5_global_monetisation_test_mode/migration.sql`.
+## 2. Exact Idempotent Execution Order (Upon Founder Approval ONLY)
+Execute ONLY after creating a Neon point-in-time / branch checkpoint (`pre-phase2-5-release`):
+1. `prisma/migrations/20261216_phase2_multi_tenant_foundation/migration.sql` (idempotent `IF NOT EXISTS`)
+2. `prisma/migrations/20261216_phase3_branded_platforms/migration.sql`
+3. `prisma/migrations/20261216_phase4_customer_growth_engine/migration.sql`
+4. `prisma/migrations/20261216_phase5_global_monetisation_test_mode/migration.sql`
 
-## 3. Zero-Data-Loss Recovery Strategy
-- **Routine Recovery = Code Rollback Only**: Additive columns/tables never break older Next.js/Cloudflare builds. Run `wrangler rollback` (instant Worker version restore) or Git revert without touching Postgres.
-- **No Destructive `DROP TABLE` in Production**: Dropping `CommercialLead`, `CustomerDemoPreview`, or `SiteAnalyticsDaily` destroys irreplaceable customer enquiries and metrics. Use `archive_and_preserve.sql` / `rollback.sql` archival copies instead.
+## 3. Zero-Data-Loss & Duplicate-Proof Recovery Strategy
+- **Routine Recovery = Application Rollback Only**: Additive columns and new tables remain backwards-compatible with rolled-back Worker builds. Execute `npx wrangler rollback` or `git revert` without touching PostgreSQL data.
+- **Duplicate-Proof Archival Scripts**: Both Phase 4 and Phase 5 `rollback.sql` create `_archive_*` tables using `CREATE TABLE IF NOT EXISTS ... (LIKE ... INCLUDING INDEXES)` and insert with `ON CONFLICT ("id") DO NOTHING`, guaranteeing zero duplicate snapshot rows even across repeated recovery runs.

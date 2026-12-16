@@ -129,6 +129,10 @@ export interface FounderIntelligenceSnapshot {
     refundedPaymentsCount: number;
     abandonedCreatedCheckoutsCount: number;
     activePaidSubscriptionsCount: number;
+    activeOrgBillingAgreementsCount: number;
+    contractedOrgRevenueInr: number;
+    dodoSandboxSessionsCount: number;
+    recognizedInternationalRevenueUsd: number;
   };
   aiInfrastructureMetrics: {
     cartesiaSnapshot: Awaited<ReturnType<typeof CartesiaUsageMonitor.getSnapshot>>;
@@ -236,6 +240,8 @@ export class AnalyticsService {
       foundingGrants,
       allReportsForAudit,
       evalAuditLogs,
+      allBillingAgreements,
+      allGlobalSandboxSessions,
     ] = await Promise.all([
       DatabaseIntegrityService.runDryRunScan(),
       db.user.findMany({
@@ -297,6 +303,12 @@ export class AnalyticsService {
       db
         .$queryRawUnsafe(`SELECT * FROM "AIEvaluationAuditLog" ORDER BY "createdAt" DESC LIMIT 200`)
         .then((r) => r as Array<Record<string, any>>)
+        .catch(() => []),
+      db.billingAgreement
+        .findMany({ select: { id: true, orgId: true, provider: true, currency: true, contractAmountMinor: true, status: true } })
+        .catch(() => []),
+      db.globalCheckoutSession
+        .findMany({ select: { id: true, mode: true, status: true } })
         .catch(() => []),
     ]);
 
@@ -678,6 +690,14 @@ export class AnalyticsService {
         activePaidSubscriptionsCount: allSubscriptions.filter(
           (s) => s.status === "ACTIVE" && ["STARTER", "PRO", "PREMIUM"].includes(s.plan) && s.currentPeriodEnd > now
         ).length,
+        activeOrgBillingAgreementsCount: allBillingAgreements.filter((b) => b.status === "ACTIVE").length,
+        contractedOrgRevenueInr: Math.round(
+          allBillingAgreements
+            .filter((b) => b.status === "ACTIVE" && b.currency === "INR")
+            .reduce((sum, b) => sum + Number(b.contractAmountMinor || 0), 0) / 100
+        ),
+        dodoSandboxSessionsCount: allGlobalSandboxSessions.length,
+        recognizedInternationalRevenueUsd: 0, // Strictly $0 until live international merchant activation
       },
       aiInfrastructureMetrics: {
         cartesiaSnapshot,

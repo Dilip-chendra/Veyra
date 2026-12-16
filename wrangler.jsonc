@@ -46,7 +46,9 @@
     "CARTESIA_USAGE_MONITORING_ENABLED": "true",
     "NEXT_PUBLIC_GA_MEASUREMENT_ID": "G-Y385FZNN4X",
     "DODO_PAYMENTS_TEST_MODE": "true",
-    "ALLOW_LIVE_DODO_PAYMENTS": "false"
+    "ALLOW_LIVE_DODO_PAYMENTS": "false",
+    "ENABLE_DODO_SANDBOX_PREVIEW": "false",
+    "NEXT_PUBLIC_ENABLE_DODO_SANDBOX_PREVIEW": "false"
   },
   "env": {
     "staging": {
@@ -77,7 +79,9 @@
         "CARTESIA_USAGE_MONITORING_ENABLED": "true",
         "NEXT_PUBLIC_GA_MEASUREMENT_ID": "",
         "DODO_PAYMENTS_TEST_MODE": "true",
-        "ALLOW_LIVE_DODO_PAYMENTS": "false"
+        "ALLOW_LIVE_DODO_PAYMENTS": "false",
+        "ENABLE_DODO_SANDBOX_PREVIEW": "true",
+        "NEXT_PUBLIC_ENABLE_DODO_SANDBOX_PREVIEW": "true"
       }
     }
   }

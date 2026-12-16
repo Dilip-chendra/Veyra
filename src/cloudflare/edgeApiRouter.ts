@@ -106,9 +106,13 @@ import {
   handleCodeExecutePost,
 } from "./edgeVoice.ts";
 import {
+  handleAdminIntelligenceEdgeGet,
+  handleBillingOverviewEdgeGet,
   handleBillingProvidersGet,
   handleDodoCheckoutEdgePost,
+  handleDodoReconcileEdgePost,
   handleDodoWebhookEdgePost,
+  handleOrgBillingEdgeGet,
 } from "./edgeDodo.ts";
 
 export type { EdgeEnv, EdgeExecutionContext };
@@ -784,7 +788,13 @@ export async function handleEdgeApi(
       return handleBillingEntitlementsGet(request, env, ctx);
     }
     if (pathname === "/api/billing/providers") {
-      return handleBillingProvidersGet(env);
+      return handleBillingProvidersGet(env, request.headers.get("host") || url.hostname);
+    }
+    if (pathname === "/api/billing/overview") {
+      return handleBillingOverviewEdgeGet(request, env, ctx);
+    }
+    if (pathname === "/api/org/billing") {
+      return handleOrgBillingEdgeGet(request, env, ctx);
     }
     if (pathname === "/api/payments/history") return handlePaymentsHistoryGet(request, env, ctx);
     if (pathname === "/api/referrals/student") return handleReferralsStudentGet(request, env, ctx);
@@ -795,6 +805,7 @@ export async function handleEdgeApi(
     if (pathname === "/api/admin/organisations") return handleAdminOrganisationsGet(request, env, ctx);
     if (pathname === "/api/admin/demos") return handleAdminDemosGet(request, env, ctx);
     if (pathname === "/api/admin/pipeline") return handleAdminPipelineGet(request, env, ctx);
+    if (pathname === "/api/admin/intelligence") return handleAdminIntelligenceEdgeGet(request, env, ctx);
 
     const publicOrgMatch = pathname.match(/^\/api\/org\/public\/([^/]+)$/);
     if (publicOrgMatch) {
@@ -887,6 +898,9 @@ export async function handleEdgeApi(
     }
     if (pathname === "/api/billing/dodo/checkout") {
       return handleDodoCheckoutEdgePost(request, env, ctx);
+    }
+    if (pathname === "/api/billing/dodo/reconcile") {
+      return handleDodoReconcileEdgePost(request, env, ctx);
     }
     if (pathname === "/api/webhooks/dodo") {
       return handleDodoWebhookEdgePost(request, env, ctx);

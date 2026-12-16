@@ -22,6 +22,7 @@ import {
 import { OrgActivationWizardAndSuccess } from "./OrgActivationWizardAndSuccess";
 import { BulkInviteCsvPanel } from "./BulkInviteCsvPanel";
 import { GlobalMonetisationPreviewSection } from "../checkout/GlobalMonetisationPreviewSection";
+import { resolveFeatureControls } from "@/lib/config/featureControls";
 
 type WorkspaceTab =
   | "overview"
@@ -1209,8 +1210,6 @@ export function OrganisationWorkspaceClient() {
                     ))}
                   </div>
                 )}
-
-                <GlobalMonetisationPreviewSection orgId={workspace.organization?.id ?? null} compact />
               </div>
             )}
 
@@ -1250,7 +1249,11 @@ export function OrganisationWorkspaceClient() {
                   </div>
                 )}
 
-                <GlobalMonetisationPreviewSection orgId={workspace.organization?.id ?? null} compact />
+                {resolveFeatureControls({
+                  hostname: typeof window !== "undefined" ? window.location.hostname : "",
+                }).dodoSandboxPreview && (
+                  <GlobalMonetisationPreviewSection orgId={workspace.organization?.id ?? null} compact />
+                )}
               </div>
             )}
           </>

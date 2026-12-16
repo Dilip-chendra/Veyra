@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Globe, ShieldCheck, CheckCircle2, AlertCircle } from "lucide-react";
+import { Globe, ShieldCheck, CheckCircle2, AlertCircle, ExternalLink } from "lucide-react";
 import { GLOBAL_MONETISATION_PLANS } from "@/lib/services/dodoPaymentsService";
 
 interface Props {
@@ -12,6 +12,7 @@ interface Props {
 export function GlobalMonetisationPreviewSection({ orgId = null, compact = false }: Props) {
   const [creatingCode, setCreatingCode] = useState<string | null>(null);
   const [sandboxNotice, setSandboxNotice] = useState<string | null>(null);
+  const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const visiblePlans = compact
@@ -21,6 +22,7 @@ export function GlobalMonetisationPreviewSection({ orgId = null, compact = false
   const handleTestCheckout = async (planCode: string) => {
     setCreatingCode(planCode);
     setSandboxNotice(null);
+    setCheckoutUrl(null);
     setErrorMsg(null);
     try {
       const res = await fetch("/api/billing/dodo/checkout", {
@@ -30,14 +32,27 @@ export function GlobalMonetisationPreviewSection({ orgId = null, compact = false
       });
       const data = await res.json();
       if (!res.ok) {
-        setErrorMsg(data.error || "Sign in first to preview a Dodo Payments test-mode session.");
+        if (data?.code === "DODO_CREDENTIALS_OR_PRODUCTS_REQUIRED") {
+          setErrorMsg(
+            `Real Dodo Test-Mode API requires merchant configuration: ${(data.missingPrerequisites || []).join("; ")}. Zero simulated sessions auto-created.`
+          );
+        } else {
+          setErrorMsg(data.error || "Sign in first to test Dodo Payments sandbox checkout.");
+        }
         return;
       }
-      setSandboxNotice(
-        `Test-mode session prepared (${data.checkoutSession?.currency} ${((data.checkoutSession?.amountMinor || 0) / 100).toFixed(2)}). Zero real payment charged.`
-      );
+      if (data.providerMode === "REAL_DODO_TEST_API" && data.checkoutSession?.checkoutUrl) {
+        setCheckoutUrl(String(data.checkoutSession.checkoutUrl));
+        setSandboxNotice(
+          `Official Dodo Payments Test-Mode session created (${data.checkoutSession.currency} ${((data.checkoutSession.amountMinor || 0) / 100).toFixed(2)}). Zero live funds charged.`
+        );
+      } else {
+        setSandboxNotice(
+          `Internal preview session prepared (${data.checkoutSession?.currency} ${((data.checkoutSession?.amountMinor || 0) / 100).toFixed(2)}) — NOT an actual Dodo API transaction.`
+        );
+      }
     } catch {
-      setErrorMsg("Unable to initialize test-mode session right now.");
+      setErrorMsg("Unable to initialize Dodo test-mode session right now.");
     } finally {
       setCreatingCode(null);
     }
@@ -52,13 +67,13 @@ export function GlobalMonetisationPreviewSection({ orgId = null, compact = false
         <div className="space-y-1.5 max-w-2xl">
           <div className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-[0.2em] text-[#FFE57F]">
             <Globe className="w-3.5 h-3.5" />
-            <span>International USD / EUR Preview · Dodo Payments Test Mode</span>
+            <span>Internal Preview Only · Unapproved Proposed International SKUs</span>
           </div>
           <h2 id="global-monetisation-heading" className="text-xl sm:text-2xl font-bold text-white">
-            Global Multi-Currency Billing Readiness
+            Global Multi-Currency Billing Readiness (Staging Preview)
           </h2>
           <p className="text-xs sm:text-sm text-slate-400">
-            Razorpay remains active for India INR payments. International USD and EUR checkout is staged in sandbox test mode pending final merchant verification.
+            Razorpay remains active for India INR payments. Below figures are internal sandbox proposals only (not published on production veyrai.world and not final commercial pricing).
           </p>
         </div>
         <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-amber-400/35 bg-amber-500/10 text-[11px] font-mono text-amber-200">
@@ -75,7 +90,7 @@ export function GlobalMonetisationPreviewSection({ orgId = null, compact = false
           >
             <div className="space-y-2">
               <div className="text-[11px] font-mono uppercase tracking-wider text-slate-400">
-                {plan.currency} · {plan.audience}
+                {plan.currency} · {plan.audience} · PROPOSAL
               </div>
               <div className="text-base font-bold text-white">{plan.name}</div>
               <div className="text-2xl font-black text-[#FFE57F]">{plan.displayPrice}</div>
@@ -88,16 +103,29 @@ export function GlobalMonetisationPreviewSection({ orgId = null, compact = false
               onClick={() => handleTestCheckout(plan.code)}
               className="w-full min-h-[40px] px-4 rounded-xl border border-white/20 text-xs font-semibold text-white hover:border-[#FFE57F] hover:text-[#FFE57F] transition-colors disabled:opacity-50 cursor-pointer"
             >
-              {creatingCode === plan.code ? "Preparing Test Session…" : "Preview Sandbox Session"}
+              {creatingCode === plan.code ? "Checking Dodo Test API…" : "Test Sandbox Checkout"}
             </button>
           </div>
         ))}
       </div>
 
       {sandboxNotice && (
-        <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-3.5 text-xs text-emerald-200 flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{sandboxNotice}</span>
+        <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-3.5 text-xs text-emerald-200 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{sandboxNotice}</span>
+          </div>
+          {checkoutUrl && (
+            <a
+              href={checkoutUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 font-semibold text-[#FFE57F] hover:underline"
+            >
+              <span>Open Official Dodo Test Checkout</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+          )}
         </div>
       )}
       {errorMsg && (

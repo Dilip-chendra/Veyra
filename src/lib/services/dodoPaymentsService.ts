@@ -1,10 +1,13 @@
 /**
- * Global Monetisation Engine — Dodo Payments Integration (STRICTLY TEST-MODE ONLY)
+ * Global Monetisation Engine — Official Dodo Payments Integration (STRICTLY TEST-MODE ONLY)
  *
  * - Preserves all existing Razorpay INR flows cleanly without modification.
  * - Live Dodo Payments charges are strictly blocked until merchant eligibility
- *   and explicit Founder production approval are confirmed (`ALLOW_LIVE_DODO_PAYMENTS === "true"`).
- * - Uses standard Web Crypto API so it executes seamlessly on both Node.js and Cloudflare Workers.
+ *   and explicit Founder production approval are confirmed (`ALLOW_LIVE_DODO_PAYMENTS === "true"`
+ *   AND `DODO_PAYMENTS_TEST_MODE === "false"`).
+ * - Clearly distinguishes REAL Dodo Payments Test-Mode API (`https://test.dodopayments.com`)
+ *   sessions from internal DB preview sessions when merchant keys/products are absent.
+ * - Uses standard Web Crypto API & Web Fetch so it executes identically on Node.js & Cloudflare Edge.
  */
 
 export interface GlobalPlanSpec {
@@ -15,6 +18,7 @@ export interface GlobalPlanSpec {
   amountMinor: number;
   displayPrice: string;
   creditsOrSeatsLabel: string;
+  dodoProductIdEnvKey: string;
   description: string;
 }
 
@@ -27,7 +31,8 @@ export const GLOBAL_MONETISATION_PLANS: readonly GlobalPlanSpec[] = [
     amountMinor: 400,
     displayPrice: "$4 USD",
     creditsOrSeatsLabel: "1 adaptive interview credit",
-    description: "One unconstrained technical, live-coding, or system-design session with PDF scorecard.",
+    dodoProductIdEnvKey: "DODO_TEST_PRODUCT_GLOBAL_SINGLE_USD",
+    description: "Staged international single-session preview (not published on veyrai.world).",
   },
   {
     code: "global_pack_usd",
@@ -37,7 +42,8 @@ export const GLOBAL_MONETISATION_PLANS: readonly GlobalPlanSpec[] = [
     amountMinor: 1200,
     displayPrice: "$12 USD",
     creditsOrSeatsLabel: "4 interview credits ($3/session)",
-    description: "Multi-round interview preparation bundle with lifetime non-expiring credits.",
+    dodoProductIdEnvKey: "DODO_TEST_PRODUCT_GLOBAL_PACK_USD",
+    description: "Staged 4-pack preview (not published on veyrai.world).",
   },
   {
     code: "global_starter_eur",
@@ -47,7 +53,8 @@ export const GLOBAL_MONETISATION_PLANS: readonly GlobalPlanSpec[] = [
     amountMinor: 1100,
     displayPrice: "€11 EUR",
     creditsOrSeatsLabel: "4 interview credits",
-    description: "GDPR-aligned international preparation pack billed in EUR.",
+    dodoProductIdEnvKey: "DODO_TEST_PRODUCT_GLOBAL_STARTER_EUR",
+    description: "Staged EU EUR preview (not published on veyrai.world).",
   },
   {
     code: "global_institute_usd",
@@ -57,7 +64,8 @@ export const GLOBAL_MONETISATION_PLANS: readonly GlobalPlanSpec[] = [
     amountMinor: 4900,
     displayPrice: "$49 USD / month",
     creditsOrSeatsLabel: "150 monthly cohort interviews",
-    description: "Dedicated branded portal (/p/your-brand), CSV cohort onboarding, and candidate reports.",
+    dodoProductIdEnvKey: "DODO_TEST_PRODUCT_GLOBAL_INSTITUTE_USD",
+    description: "Staged organisation pilot preview (not published on veyrai.world).",
   },
 ];
 
@@ -65,6 +73,15 @@ export function findGlobalPlan(code: string | null | undefined): GlobalPlanSpec 
   if (!code) return null;
   const clean = String(code).trim().toLowerCase();
   return GLOBAL_MONETISATION_PLANS.find((p) => p.code === clean) || null;
+}
+
+function readEnvVal(key: string, envLike?: Record<string, string | undefined>): string {
+  const raw = envLike && Object.prototype.hasOwnProperty.call(envLike, key)
+    ? envLike[key]
+    : typeof process !== "undefined" && process.env
+      ? process.env[key]
+      : "";
+  return String(raw || "").trim();
 }
 
 export interface DodoRuntimePolicy {
@@ -77,14 +94,20 @@ export interface DodoRuntimePolicy {
 }
 
 export function resolveDodoRuntimePolicy(envLike?: Record<string, string | undefined>): DodoRuntimePolicy {
-  const e = envLike || (typeof process !== "undefined" ? process.env : {});
-  const allowLive = String(e.ALLOW_LIVE_DODO_PAYMENTS || "false").toLowerCase() === "true";
-  const forceTest = String(e.DODO_PAYMENTS_TEST_MODE ?? "true").toLowerCase() !== "false";
-  const apiKey = String(e.DODO_PAYMENTS_API_KEY || "").trim();
-  const webhookSecret = String(e.DODO_PAYMENTS_WEBHOOK_SECRET || "").trim();
+  const allowLive = readEnvVal("ALLOW_LIVE_DODO_PAYMENTS", envLike).toLowerCase() === "true";
+  const forceTest = (readEnvVal("DODO_PAYMENTS_TEST_MODE", envLike) || "true").toLowerCase() !== "false";
+  const apiKey = readEnvVal("DODO_PAYMENTS_API_KEY", envLike);
+  const webhookSecret = readEnvVal("DODO_PAYMENTS_WEBHOOK_SECRET", envLike);
+
+  const looksLiveKey = /^dodo_live_/i.test(apiKey);
+  const isValidTestKey = Boolean(
+    apiKey &&
+    !/placeholder|example|dummy|unset/i.test(apiKey) &&
+    !looksLiveKey
+  );
 
   // Strictly enforce TEST MODE unless BOTH explicit overrides confirm merchant approval
-  if (!forceTest && allowLive && apiKey && !apiKey.includes("test") && !apiKey.includes("sandbox")) {
+  if (!forceTest && allowLive && looksLiveKey) {
     return {
       mode: "LIVE_BLOCKED", // Still guarded until explicit production checkout rollout
       testModeOnly: true,
@@ -99,18 +122,290 @@ export function resolveDodoRuntimePolicy(envLike?: Record<string, string | undef
     mode: "TEST",
     testModeOnly: true,
     liveChargesBlocked: true,
-    hasTestApiKey: Boolean(apiKey && !apiKey.includes("placeholder")),
+    hasTestApiKey: isValidTestKey,
     hasWebhookSecret: Boolean(webhookSecret),
     apiBaseUrl: "https://test.dodopayments.com",
   };
 }
 
 export function isDodoLiveChargePermitted(envLike?: Record<string, string | undefined>): boolean {
-  const e = envLike || (typeof process !== "undefined" ? process.env : {});
   return (
-    String(e.ALLOW_LIVE_DODO_PAYMENTS || "false").toLowerCase() === "true" &&
-    String(e.DODO_PAYMENTS_TEST_MODE || "true").toLowerCase() === "false"
+    readEnvVal("ALLOW_LIVE_DODO_PAYMENTS", envLike).toLowerCase() === "true" &&
+    (readEnvVal("DODO_PAYMENTS_TEST_MODE", envLike) || "true").toLowerCase() === "false"
   );
+}
+
+export function resolveConfiguredDodoProductId(
+  planCode: string,
+  envLike?: Record<string, string | undefined>
+): string | null {
+  const plan = findGlobalPlan(planCode);
+  if (!plan) return null;
+  const val = readEnvVal(plan.dodoProductIdEnvKey, envLike);
+  if (!val || /placeholder|example|unset/i.test(val)) return null;
+  return val;
+}
+
+export interface DodoSandboxPrerequisitesStatus {
+  readyForRealApi: boolean;
+  apiBaseUrl: "https://test.dodopayments.com";
+  hasTestApiKey: boolean;
+  hasWebhookSecret: boolean;
+  configuredProductCodes: string[];
+  missingProductEnvKeys: string[];
+  missingPrerequisites: string[];
+}
+
+export function checkDodoSandboxPrerequisites(
+  envLike?: Record<string, string | undefined>
+): DodoSandboxPrerequisitesStatus {
+  const policy = resolveDodoRuntimePolicy(envLike);
+  const configuredProductCodes: string[] = [];
+  const missingProductEnvKeys: string[] = [];
+
+  for (const plan of GLOBAL_MONETISATION_PLANS) {
+    if (resolveConfiguredDodoProductId(plan.code, envLike)) {
+      configuredProductCodes.push(plan.code);
+    } else {
+      missingProductEnvKeys.push(plan.dodoProductIdEnvKey);
+    }
+  }
+
+  const missingPrerequisites: string[] = [];
+  if (!policy.hasTestApiKey) {
+    missingPrerequisites.push("DODO_PAYMENTS_API_KEY (official Dodo test-mode bearer key starting with dodo_test_)");
+  }
+  if (!policy.hasWebhookSecret) {
+    missingPrerequisites.push("DODO_PAYMENTS_WEBHOOK_SECRET (official Dodo test webhook signing secret whsec_...)");
+  }
+  if (configuredProductCodes.length === 0) {
+    missingPrerequisites.push(
+      `Configured Dodo test product IDs (${GLOBAL_MONETISATION_PLANS.map((p) => p.dodoProductIdEnvKey).join(", ")})`
+    );
+  }
+
+  return {
+    readyForRealApi: policy.hasTestApiKey && policy.hasWebhookSecret && configuredProductCodes.length > 0,
+    apiBaseUrl: "https://test.dodopayments.com",
+    hasTestApiKey: policy.hasTestApiKey,
+    hasWebhookSecret: policy.hasWebhookSecret,
+    configuredProductCodes,
+    missingProductEnvKeys,
+    missingPrerequisites,
+  };
+}
+
+export async function createRealDodoTestCheckoutSession(params: {
+  plan: GlobalPlanSpec;
+  productId: string;
+  userId: string;
+  orgId?: string | null;
+  customerEmail?: string | null;
+  customerName?: string | null;
+  returnUrl: string;
+  veyraSessionRef: string;
+  env?: Record<string, string | undefined>;
+  fetchImpl?: typeof fetch;
+}): Promise<{ sessionId: string; checkoutUrl: string; raw: Record<string, any> }> {
+  const policy = resolveDodoRuntimePolicy(params.env);
+  if (!policy.hasTestApiKey) {
+    throw new Error("DODO_TEST_API_KEY_MISSING");
+  }
+  const apiKey = readEnvVal("DODO_PAYMENTS_API_KEY", params.env);
+  if (/^dodo_live_/i.test(apiKey)) {
+    throw new Error("LIVE_KEY_REJECTED_IN_TEST_MODE");
+  }
+
+  const doFetch = params.fetchImpl || fetch;
+  const endpoint = `${policy.apiBaseUrl}/checkouts`;
+  const payload = {
+    product_cart: [{ product_id: params.productId, quantity: 1 }],
+    customer: params.customerEmail
+      ? {
+          email: params.customerEmail,
+          ...(params.customerName ? { name: params.customerName } : {}),
+        }
+      : undefined,
+    return_url: params.returnUrl,
+    metadata: {
+      veyraSessionRef: params.veyraSessionRef,
+      userId: params.userId,
+      ...(params.orgId ? { orgId: params.orgId } : {}),
+      planCode: params.plan.code,
+      expectedCurrency: params.plan.currency,
+      expectedAmountMinor: String(params.plan.amountMinor),
+      mode: "TEST",
+    },
+  };
+
+  const res = await doFetch(endpoint, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify(payload),
+  });
+
+  const data = (await res.json().catch(() => ({}))) as Record<string, any>;
+  if (!res.ok || !data?.session_id || !data?.checkout_url) {
+    const msg = data?.message || data?.error || `Dodo test checkout API error (HTTP ${res.status})`;
+    const err = new Error(String(msg)) as Error & { status?: number };
+    err.status = res.status;
+    throw err;
+  }
+
+  return {
+    sessionId: String(data.session_id),
+    checkoutUrl: String(data.checkout_url),
+    raw: data,
+  };
+}
+
+export async function fetchDodoTestPayment(params: {
+  paymentId: string;
+  env?: Record<string, string | undefined>;
+  fetchImpl?: typeof fetch;
+}): Promise<Record<string, any>> {
+  const policy = resolveDodoRuntimePolicy(params.env);
+  if (!policy.hasTestApiKey) throw new Error("DODO_TEST_API_KEY_MISSING");
+  const apiKey = readEnvVal("DODO_PAYMENTS_API_KEY", params.env);
+  const doFetch = params.fetchImpl || fetch;
+
+  const res = await doFetch(
+    `${policy.apiBaseUrl}/payments/${encodeURIComponent(params.paymentId)}`,
+    {
+      method: "GET",
+      headers: { Authorization: `Bearer ${apiKey}` },
+    }
+  );
+  const data = (await res.json().catch(() => ({}))) as Record<string, any>;
+  if (!res.ok) {
+    throw new Error(String(data?.message || data?.error || `Dodo payment lookup failed (${res.status})`));
+  }
+  return data;
+}
+
+export async function cancelDodoTestSubscription(params: {
+  subscriptionId: string;
+  cancelAtPeriodEnd?: boolean;
+  env?: Record<string, string | undefined>;
+  fetchImpl?: typeof fetch;
+}): Promise<Record<string, any>> {
+  const policy = resolveDodoRuntimePolicy(params.env);
+  if (!policy.hasTestApiKey) throw new Error("DODO_TEST_API_KEY_MISSING");
+  const apiKey = readEnvVal("DODO_PAYMENTS_API_KEY", params.env);
+  const doFetch = params.fetchImpl || fetch;
+
+  const body = params.cancelAtPeriodEnd
+    ? { cancel_at_next_billing_date: true }
+    : { status: "cancelled" };
+
+  const res = await doFetch(
+    `${policy.apiBaseUrl}/subscriptions/${encodeURIComponent(params.subscriptionId)}`,
+    {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify(body),
+    }
+  );
+  const data = (await res.json().catch(() => ({}))) as Record<string, any>;
+  if (!res.ok) {
+    throw new Error(String(data?.message || data?.error || `Dodo subscription cancel failed (${res.status})`));
+  }
+  return data;
+}
+
+export async function createDodoTestRefund(params: {
+  paymentId: string;
+  amountMinor?: number;
+  reason?: string;
+  env?: Record<string, string | undefined>;
+  fetchImpl?: typeof fetch;
+}): Promise<Record<string, any>> {
+  const policy = resolveDodoRuntimePolicy(params.env);
+  if (!policy.hasTestApiKey) throw new Error("DODO_TEST_API_KEY_MISSING");
+  const apiKey = readEnvVal("DODO_PAYMENTS_API_KEY", params.env);
+  const doFetch = params.fetchImpl || fetch;
+
+  const res = await doFetch(`${policy.apiBaseUrl}/refunds`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      payment_id: params.paymentId,
+      ...(typeof params.amountMinor === "number" ? { amount: params.amountMinor } : {}),
+      ...(params.reason ? { reason: params.reason } : {}),
+    }),
+  });
+  const data = (await res.json().catch(() => ({}))) as Record<string, any>;
+  if (!res.ok) {
+    throw new Error(String(data?.message || data?.error || `Dodo test refund failed (${res.status})`));
+  }
+  return data;
+}
+
+export function reconcileDodoPaymentAgainstSession(params: {
+  session: {
+    planCode: string;
+    currency: string;
+    amountMinor: number;
+    mode: string;
+  };
+  payment: {
+    payment_id?: string | null;
+    currency?: string | null;
+    total_amount?: number | null;
+    amount?: number | null;
+    status?: string | null;
+    livemode?: boolean | null;
+    mode?: string | null;
+    product_id?: string | null;
+    product_cart?: Array<{ product_id?: string }> | null;
+  };
+  expectedProductId?: string | null;
+}): { verified: boolean; discrepancies: string[] } {
+  const discrepancies: string[] = [];
+  const { session, payment, expectedProductId } = params;
+
+  if (payment.livemode === true || String(payment.mode || "").toUpperCase() === "LIVE") {
+    discrepancies.push("Live payment payload rejected in test-mode sandbox");
+  }
+  if (session.mode !== "TEST") {
+    discrepancies.push("Checkout session is not TEST mode");
+  }
+  if (
+    payment.currency &&
+    String(payment.currency).toUpperCase() !== String(session.currency).toUpperCase()
+  ) {
+    discrepancies.push(`Currency mismatch: expected ${session.currency}, got ${payment.currency}`);
+  }
+  const actualAmount =
+    typeof payment.total_amount === "number"
+      ? payment.total_amount
+      : typeof payment.amount === "number"
+        ? payment.amount
+        : null;
+  if (actualAmount !== null && actualAmount !== session.amountMinor) {
+    discrepancies.push(`Amount mismatch: expected ${session.amountMinor}, got ${actualAmount}`);
+  }
+  if (expectedProductId) {
+    const paidProductId =
+      payment.product_id || payment.product_cart?.[0]?.product_id || null;
+    if (paidProductId && paidProductId !== expectedProductId) {
+      discrepancies.push(`Product ID mismatch: expected ${expectedProductId}, got ${paidProductId}`);
+    }
+  }
+
+  return {
+    verified: discrepancies.length === 0,
+    discrepancies,
+  };
 }
 
 /**
