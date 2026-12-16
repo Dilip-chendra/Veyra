@@ -451,6 +451,7 @@ export function OrganisationWorkspaceClient() {
   const canManageBranding = perms.has("org:manage_branding");
   const canViewFeatures = perms.has("org:view_features");
   const canManageFeatures = perms.has("org:manage_features");
+  const canViewUsage = perms.has("org:view_usage") && Boolean(workspace?.usage);
   const canViewBilling = perms.has("org:view_billing");
   const isCandidateOnly = workspace?.orgRole === "STUDENT_CANDIDATE";
 
@@ -489,7 +490,7 @@ export function OrganisationWorkspaceClient() {
           </div>
 
           <div className="flex flex-wrap sm:flex-nowrap items-center gap-3 shrink-0">
-            {workspace && workspace.memberships.length > 1 && (
+            {workspace && workspace.memberships.length > 1 && !isCandidateOnly && (
               <select
                 aria-label="Switch active organisation"
                 value={workspace.activeOrgId || ""}
@@ -499,6 +500,20 @@ export function OrganisationWorkspaceClient() {
                 {workspace.memberships.map((m) => (
                   <option key={m.orgId} value={m.orgId}>
                     {m.organizationName} ({ROLE_LABELS[m.orgRole] || m.orgRole})
+                  </option>
+                ))}
+              </select>
+            )}
+            {workspace && workspace.memberships.length > 1 && isCandidateOnly && (
+              <select
+                aria-label="Switch active organisation"
+                value={workspace.activeOrgId || ""}
+                onChange={(e) => handleSwitchOrg(e.target.value)}
+                className="min-h-[44px] max-w-[260px] px-3.5 rounded-xl bg-[#0b0d17] border border-white/15 text-sm text-white focus:outline-none focus:ring-2 focus:ring-[#FFE57F]"
+              >
+                {workspace.memberships.map((m) => (
+                  <option key={m.orgId} value={m.orgId}>
+                    {m.organizationName}
                   </option>
                 ))}
               </select>
@@ -647,10 +662,10 @@ export function OrganisationWorkspaceClient() {
                 [
                   { id: "overview", label: "Overview", icon: Building2, visible: true },
                   { id: "members", label: "Members & Invites", icon: Users, visible: canViewMembers },
-                  { id: "branding", label: "Branding", icon: Palette, visible: canViewBranding },
-                  { id: "features", label: "Features & Quotas", icon: Sliders, visible: canViewFeatures },
+                  { id: "branding", label: "Your Brand", icon: Palette, visible: canViewBranding },
+                  { id: "features", label: "Features & Usage", icon: Sliders, visible: canViewFeatures },
                   { id: "interviews", label: "Interviews & Reports", icon: FileCheck2, visible: true },
-                  { id: "billing", label: "Billing Agreement", icon: CreditCard, visible: canViewBilling },
+                  { id: "billing", label: "Your Billing", icon: CreditCard, visible: canViewBilling },
                 ] as const
               )
                 .filter((item) => item.visible)
@@ -680,7 +695,7 @@ export function OrganisationWorkspaceClient() {
               <div className="space-y-6">
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                   <div className="rounded-2xl border border-white/10 bg-[#0b0d17] p-5">
-                    <p className="text-xs text-slate-400">Scoped Interviews</p>
+                    <p className="text-xs text-slate-400">Interviews</p>
                     <p className="text-2xl font-bold mt-1">
                       {workspace.metrics?.totalInterviews ?? 0}
                     </p>
@@ -699,12 +714,14 @@ export function OrganisationWorkspaceClient() {
                       </p>
                     </div>
                   )}
-                  <div className="rounded-2xl border border-white/10 bg-[#0b0d17] p-5">
-                    <p className="text-xs text-slate-400">Monthly Quota ({workspace.usage?.monthKey})</p>
-                    <p className="text-2xl font-bold mt-1">
-                      {workspace.usage?.interviewsCreated ?? 0} / {org.monthlyInterviewLimit}
-                    </p>
-                  </div>
+                  {canViewUsage && (
+                    <div className="rounded-2xl border border-white/10 bg-[#0b0d17] p-5">
+                      <p className="text-xs text-slate-400">Monthly Usage ({workspace.usage?.monthKey})</p>
+                      <p className="text-2xl font-bold mt-1">
+                        {workspace.usage?.interviewsCreated ?? 0} / {org.monthlyInterviewLimit}
+                      </p>
+                    </div>
+                  )}
                 </div>
 
                 {workspace.interviews.length === 0 && (
@@ -826,7 +843,7 @@ export function OrganisationWorkspaceClient() {
                     disabled={submittingInvite}
                     className="w-full min-h-[44px] rounded-xl bg-white text-[#06070d] font-semibold text-sm hover:bg-[#FFE57F] transition"
                   >
-                    {submittingInvite ? "Generating Link…" : "Create Single-Use Invite"}
+                    {submittingInvite ? "Sending Link…" : "Invite Member"}
                   </button>
 
                   {lastInviteUrl && (
@@ -854,7 +871,7 @@ export function OrganisationWorkspaceClient() {
                   className="rounded-2xl border border-white/10 bg-[#0b0d17] p-6 space-y-4"
                 >
                   <div className="flex items-center justify-between">
-                    <h2 className="text-lg font-semibold">Organisation Brand Persistence</h2>
+                    <h2 className="text-lg font-semibold">Your Brand</h2>
                     <span className="px-2.5 py-1 rounded-full text-xs bg-white/5 border border-white/10 text-slate-300">
                       {org.enabledFeatures.includes("CUSTOM_BRANDING")
                         ? "Active Feature"
@@ -964,9 +981,9 @@ export function OrganisationWorkspaceClient() {
             {tab === "features" && canViewFeatures && (
               <div className="rounded-2xl border border-white/10 bg-[#0b0d17] p-6 space-y-5">
                 <div>
-                  <h2 className="text-lg font-semibold">Enabled Capabilities & Monthly Quotas</h2>
+                  <h2 className="text-lg font-semibold">Features &amp; Usage</h2>
                   <p className="text-xs text-slate-400 mt-1">
-                    Disabled or ungranted modules are enforced server-side. Only Veyrai Founder approvals can unlock higher-tier entitlements.
+                    Disabled tools cannot be started. Your monthly usage limit is managed by the Veyrai team.
                   </p>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1008,7 +1025,7 @@ export function OrganisationWorkspaceClient() {
             {/* INTERVIEWS & REPORTS TAB */}
             {tab === "interviews" && (
               <div className="rounded-2xl border border-white/10 bg-[#0b0d17] p-6 space-y-4">
-                <h2 className="text-lg font-semibold">Scoped Interviews & Reports</h2>
+                <h2 className="text-lg font-semibold">Interviews</h2>
                 {workspace.interviews.length === 0 ? (
                   <p className="text-sm text-slate-400">
                     No interviews recorded under this organisation yet.
@@ -1050,9 +1067,9 @@ export function OrganisationWorkspaceClient() {
             {tab === "billing" && canViewBilling && (
               <div className="rounded-2xl border border-white/10 bg-[#0b0d17] p-6 space-y-5">
                 <div>
-                  <h2 className="text-lg font-semibold">Commercial Billing Architecture</h2>
+                  <h2 className="text-lg font-semibold">Your Billing</h2>
                   <p className="text-xs text-slate-400 mt-1">
-                    Manual agreements and INR allocations are active. Global multi-currency billing via Dodo Payments is architected as a future integration and remains inactive in this phase.
+                    Your platform runs on an approved setup agreement. Online card billing will open in a later release.
                   </p>
                 </div>
                 {workspace.billingAgreements.length === 0 ? (

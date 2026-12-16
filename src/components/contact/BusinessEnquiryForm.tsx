@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { AlertCircle, ArrowLeft, ArrowRight, Check, CheckCircle2, Loader2 } from "lucide-react";
 import { ORGANIZATION_TYPES, STUDIO_FEATURES } from "@/components/whitelabel/InteractiveBrandingStudio";
+import { trackAnalyticsEvent } from "@/lib/analytics";
 
 const PEOPLE_COUNT_OPTIONS = [
   "Under 100 people",
@@ -112,6 +113,10 @@ export const BusinessEnquiryForm: React.FC = () => {
         return;
       }
 
+      const submitDedupe = data.ticketId || `lead_${Date.now()}`;
+      trackAnalyticsEvent("generate_lead", { category: "studio_enquiry" }, submitDedupe);
+      trackAnalyticsEvent("demo_requested", { category: "studio_enquiry" }, submitDedupe);
+      trackAnalyticsEvent("platform_enquiry_submitted", { goal_count: selectedGoals.length }, submitDedupe);
       setTicketId(data.ticketId || null);
       setSubmitted(true);
       setSubmitting(false);

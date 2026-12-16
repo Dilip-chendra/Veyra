@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   Upload,
 } from "lucide-react";
+import { trackAnalyticsEvent } from "@/lib/analytics";
 
 export const ORGANIZATION_TYPES = [
   "College or University",
@@ -54,6 +55,9 @@ function getSafeInitials(name: string): string {
 }
 
 export const InteractiveBrandingStudio: React.FC<InteractiveBrandingStudioProps> = () => {
+  useEffect(() => {
+    trackAnalyticsEvent("brand_studio_opened", { surface: "interactive_studio" }, "brand_studio_opened");
+  }, []);
   const [orgName, setOrgName] = useState("Apex College of Engineering");
   const [orgType, setOrgType] = useState<string>(ORGANIZATION_TYPES[0]);
   const [primaryColor, setPrimaryColor] = useState("#4F46E5");

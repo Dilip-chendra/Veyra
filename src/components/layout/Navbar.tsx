@@ -404,8 +404,8 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
                               <Building2 className="w-3.5 h-3.5" />
                             </div>
                             <div>
-                              <div className="font-bold text-white">Organisation Approvals</div>
-                              <div className="text-[10px] text-slate-400">Founder tenant onboarding queue</div>
+                              <div className="font-bold text-white">Platform Requests</div>
+                              <div className="text-[10px] text-slate-400">Set up platform onboarding queue</div>
                             </div>
                           </Link>
 
@@ -775,7 +775,7 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
                         className="flex items-center gap-2 px-3 py-2 text-sm text-amber-300 hover:bg-amber-950/40 rounded-lg font-medium"
                       >
                         <Building2 className="w-4 h-4 text-amber-400" />
-                        <span>Organisation Approvals</span>
+                        <span>Platform Requests</span>
                       </Link>
                       <Link
                         href="/admin"

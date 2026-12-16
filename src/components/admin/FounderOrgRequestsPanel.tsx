@@ -93,10 +93,10 @@ export function FounderOrgRequestsPanel() {
             </Link>
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight flex items-center gap-2.5">
               <Building2 className="w-6 h-6 text-[#FFE57F]" />
-              <span>Founder Organisation Approvals</span>
+              <span>Platform Requests</span>
             </h1>
             <p className="text-sm text-slate-400 mt-1">
-              Idempotent multi-tenant provisioning queue gated exclusively to the Veyrai Founder.
+              Review and set up platform requests for universities, training institutes, and companies.
             </p>
           </div>
           <div className="flex items-center gap-2">

@@ -39,6 +39,7 @@ import { ReportJobModal } from "./ReportJobModal";
 import { CompanyLogo } from "./CompanyLogo";
 import { RequestReferralPassModal } from "./RequestReferralPassModal";
 import { useToast } from "@/components/ui/loading";
+import { trackAnalyticsEvent } from "@/lib/analytics";
 import {
   formatJobDate,
   formatJobExperience,
@@ -97,6 +98,10 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
     existingRequest: null,
     referralNote: null,
   });
+
+  React.useEffect(() => {
+    trackAnalyticsEvent("job_viewed", { job_slug: job.slug }, job.slug);
+  }, [job.slug]);
 
   React.useEffect(() => {
     // Only query personal referral eligibility/notes when authenticated; guests already have default launch-offer state

@@ -1,5 +1,7 @@
 import { verifyEdgeSession } from "./edgeAuth.ts";
 import { loadShellHtml } from "./edgeJobs.ts";
+import { enforceEdgeOrgExecutionPolicy } from "./edgeTenant.ts";
+import { getCurrentMonthKey } from "../lib/services/tenantAccessService.ts";
 import {
   type EdgeEnv,
   type EdgeExecutionContext,
@@ -531,6 +533,27 @@ export async function handleInterviewCreatePost(
 
   // Reuse recent unstarted scheduled session (< 24h)
   const existingScheduledId = (existingSchedRows[0] as any)?.id as string | undefined;
+  const effectiveOrgId = (user.orgId as string | null) || session.orgId || null;
+  const requiredOrgFeature =
+    interviewType === "CODING"
+      ? "LIVE_CODING"
+      : interviewType === "SYSTEM_DESIGN"
+        ? "SYSTEM_DESIGN"
+        : "VOICE_INTERVIEWS";
+
+  if (effectiveOrgId) {
+    const orgPolicy = await enforceEdgeOrgExecutionPolicy(
+      sql,
+      session,
+      effectiveOrgId,
+      requiredOrgFeature,
+      !existingScheduledId
+    );
+    if (!orgPolicy.ok) {
+      return orgPolicy.response;
+    }
+  }
+
   if (existingScheduledId) {
     await sql(
       `UPDATE "Interview"
@@ -1402,6 +1425,7 @@ export async function handleInterviewCompletePost(
   } catch {}
 
   const tx: any[] = [];
+  const wasAlreadyCompleted = interview.status === "COMPLETED";
   if (whiteboardState && Array.isArray(whiteboardState.nodes)) {
     bp.whiteboardState = whiteboardState;
     tx.push(
@@ -1419,6 +1443,18 @@ export async function handleInterviewCompletePost(
          SET "status" = 'COMPLETED', "completedAt" = COALESCE("completedAt", NOW())
          WHERE "id" = $1`,
         [interviewId]
+      )
+    );
+  }
+  if (!wasAlreadyCompleted && interview.orgId) {
+    const monthKey = getCurrentMonthKey();
+    tx.push(
+      sql(
+        `INSERT INTO "OrganizationUsageMonthly" ("id", "orgId", "monthKey", "interviewsCreated", "interviewsCompleted", "voiceSeconds")
+         VALUES ($1, $2, $3, 0, 1, 0)
+         ON CONFLICT ("orgId", "monthKey") DO UPDATE
+         SET "interviewsCompleted" = "OrganizationUsageMonthly"."interviewsCompleted" + 1, "updatedAt" = NOW()`,
+        [generateId("usg"), interview.orgId, monthKey]
       )
     );
   }

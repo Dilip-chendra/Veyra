@@ -123,6 +123,7 @@ export interface TenantInterviewSummary {
   role: string;
   status: string;
   overallScore: number | null;
+  blueprint?: string | null;
   createdAt: Date;
   candidateName?: string | null;
   candidateEmail?: string | null;
@@ -142,6 +143,7 @@ export interface TenantStore {
     name: string;
     role: string;
     orgId: string | null;
+    trustState?: string;
   } | null>;
   getUserByEmail(email: string): Promise<{
     id: string;
@@ -149,6 +151,7 @@ export interface TenantStore {
     name: string;
     role: string;
     orgId: string | null;
+    trustState?: string;
   } | null>;
   updateUserActiveOrg(userId: string, orgId: string | null): Promise<void>;
   listMembershipsForUser(userId: string): Promise<TenantMemberRecord[]>;
@@ -174,7 +177,12 @@ export interface TenantStore {
   }): Promise<TenantInvitationRecord>;
   findInvitationByTokenHash(tokenHash: string): Promise<TenantInvitationRecord | null>;
   findInvitationById(invitationId: string): Promise<TenantInvitationRecord | null>;
-  markInvitationAccepted(invitationId: string, userId: string): Promise<TenantInvitationRecord>;
+  markInvitationAccepted(invitationId: string, userId: string): Promise<TenantInvitationRecord | null>;
+  consumeMonthlyInterviewSlotAtomic(
+    orgId: string,
+    monthKey: string,
+    limit: number
+  ): Promise<{ allowed: boolean; usage: TenantUsageRecord }>;
   markInvitationRevoked(invitationId: string): Promise<TenantInvitationRecord>;
   createOrganizationRequest(input: {
     idempotencyKey: string;
@@ -239,7 +247,11 @@ export interface TenantStore {
     }>
   ): Promise<TenantUsageRecord>;
   listBillingAgreements(orgId: string): Promise<TenantBillingAgreementRecord[]>;
-  listOrgInterviews(orgId: string, onlyUserId?: string | null): Promise<TenantInterviewSummary[]>;
+  listOrgInterviews(
+    orgId: string,
+    onlyUserId?: string | null,
+    assignedTrainerId?: string | null
+  ): Promise<TenantInterviewSummary[]>;
   getInterviewById(interviewId: string): Promise<TenantInterviewSummary | null>;
   writeAuditEvent(input: TenantAuditInput): Promise<void>;
 }
@@ -295,7 +307,7 @@ export function buildPrismaTenantStore(): TenantStore {
     async getUserById(userId) {
       const user = await db.user.findUnique({
         where: { id: userId },
-        select: { id: true, email: true, name: true, role: true, orgId: true },
+        select: { id: true, email: true, name: true, role: true, orgId: true, trustState: true },
       });
       return user;
     },
@@ -303,7 +315,7 @@ export function buildPrismaTenantStore(): TenantStore {
     async getUserByEmail(email) {
       const user = await db.user.findUnique({
         where: { email: email.toLowerCase().trim() },
-        select: { id: true, email: true, name: true, role: true, orgId: true },
+        select: { id: true, email: true, name: true, role: true, orgId: true, trustState: true },
       });
       return user;
     },
@@ -316,11 +328,12 @@ export function buildPrismaTenantStore(): TenantStore {
     },
 
     async listMembershipsForUser(userId) {
+      let orgMemberTableAvailable = true;
       try {
         const rows = await db.organizationMember.findMany({
           where: { userId },
           include: {
-            user: { select: { email: true, name: true } },
+            user: { select: { email: true, name: true, trustState: true } },
           },
           orderBy: { joinedAt: "asc" },
         });
@@ -330,7 +343,10 @@ export function buildPrismaTenantStore(): TenantStore {
             orgId: r.orgId,
             userId: r.userId,
             orgRole: normalizeOrgRole(r.orgRole),
-            status: r.status === "SUSPENDED" ? "SUSPENDED" : "ACTIVE",
+            status:
+              r.status === "SUSPENDED" || r.user.trustState === "SUSPENDED"
+                ? "SUSPENDED"
+                : "ACTIVE",
             invitedByUserId: r.invitedByUserId,
             joinedAt: r.joinedAt,
             userEmail: r.user.email,
@@ -339,14 +355,34 @@ export function buildPrismaTenantStore(): TenantStore {
         }
       } catch (err) {
         if (!isSchemaNotMigratedError(err)) throw err;
+        orgMemberTableAvailable = false;
       }
 
-      // Backward-compatible legacy User.orgId fallback
+      // Check User.orgId fallback ONLY if organisation is unmigrated (0 OrganizationMember rows).
       const user = await db.user.findUnique({
         where: { id: userId },
-        select: { id: true, email: true, name: true, role: true, orgId: true, createdAt: true },
+        select: {
+          id: true,
+          email: true,
+          name: true,
+          role: true,
+          orgId: true,
+          trustState: true,
+          createdAt: true,
+        },
       });
-      if (!user?.orgId) return [];
+      if (!user?.orgId || user.trustState === "SUSPENDED") return [];
+
+      if (orgMemberTableAvailable) {
+        const migratedCount = await db.organizationMember.count({
+          where: { orgId: user.orgId },
+        });
+        if (migratedCount > 0) {
+          // Organisation uses OrganizationMember authority; revoked/removed users fail closed.
+          return [];
+        }
+      }
+
       return [
         {
           id: `legacy_${user.id}_${user.orgId}`,
@@ -363,10 +399,11 @@ export function buildPrismaTenantStore(): TenantStore {
     },
 
     async getMembership(orgId, userId) {
+      let orgMemberTableAvailable = true;
       try {
         const row = await db.organizationMember.findUnique({
           where: { orgId_userId: { orgId, userId } },
-          include: { user: { select: { email: true, name: true } } },
+          include: { user: { select: { email: true, name: true, trustState: true } } },
         });
         if (row) {
           return {
@@ -374,7 +411,10 @@ export function buildPrismaTenantStore(): TenantStore {
             orgId: row.orgId,
             userId: row.userId,
             orgRole: normalizeOrgRole(row.orgRole),
-            status: row.status === "SUSPENDED" ? "SUSPENDED" : "ACTIVE",
+            status:
+              row.status === "SUSPENDED" || row.user.trustState === "SUSPENDED"
+                ? "SUSPENDED"
+                : "ACTIVE",
             invitedByUserId: row.invitedByUserId,
             joinedAt: row.joinedAt,
             userEmail: row.user.email,
@@ -383,13 +423,29 @@ export function buildPrismaTenantStore(): TenantStore {
         }
       } catch (err) {
         if (!isSchemaNotMigratedError(err)) throw err;
+        orgMemberTableAvailable = false;
+      }
+
+      if (orgMemberTableAvailable) {
+        const migratedCount = await db.organizationMember.count({ where: { orgId } });
+        if (migratedCount > 0) {
+          return null;
+        }
       }
 
       const user = await db.user.findUnique({
         where: { id: userId },
-        select: { id: true, email: true, name: true, role: true, orgId: true, createdAt: true },
+        select: {
+          id: true,
+          email: true,
+          name: true,
+          role: true,
+          orgId: true,
+          trustState: true,
+          createdAt: true,
+        },
       });
-      if (!user || user.orgId !== orgId) return null;
+      if (!user || user.orgId !== orgId || user.trustState === "SUSPENDED") return null;
       return {
         id: `legacy_${user.id}_${orgId}`,
         orgId,
@@ -573,11 +629,39 @@ export function buildPrismaTenantStore(): TenantStore {
     },
 
     async markInvitationAccepted(invitationId, userId) {
-      const row = await db.organizationInvitation.update({
-        where: { id: invitationId },
+      const claim = await db.organizationInvitation.updateMany({
+        where: {
+          id: invitationId,
+          acceptedAt: null,
+          revokedAt: null,
+          expiresAt: { gt: new Date() },
+        },
         data: { acceptedAt: new Date(), acceptedByUserId: userId },
       });
+      if (claim.count === 0) return null;
+      const row = await db.organizationInvitation.findUnique({ where: { id: invitationId } });
+      if (!row) return null;
       return { ...row, orgRole: normalizeOrgRole(row.orgRole) };
+    },
+
+    async consumeMonthlyInterviewSlotAtomic(orgId, monthKey, limit) {
+      await db.organizationUsageMonthly.upsert({
+        where: { orgId_monthKey: { orgId, monthKey } },
+        create: { orgId, monthKey, interviewsCreated: 0, interviewsCompleted: 0, voiceSeconds: 0 },
+        update: {},
+      });
+      const updatedCount = await db.$executeRaw`
+        UPDATE "OrganizationUsageMonthly"
+        SET "interviewsCreated" = "interviewsCreated" + 1,
+            "updatedAt" = NOW()
+        WHERE "orgId" = ${orgId}
+          AND "monthKey" = ${monthKey}
+          AND "interviewsCreated" < ${limit}
+      `;
+      const row = await db.organizationUsageMonthly.findUniqueOrThrow({
+        where: { orgId_monthKey: { orgId, monthKey } },
+      });
+      return { allowed: Number(updatedCount) === 1, usage: row };
     },
 
     async markInvitationRevoked(invitationId) {
@@ -651,46 +735,94 @@ export function buildPrismaTenantStore(): TenantStore {
     },
 
     async approveOrganizationRequestAtomic(input) {
-      return db.$transaction(async (tx) => {
-        const existingReq = await tx.organizationRequest.findUnique({
-          where: { id: input.requestId },
-        });
-        if (!existingReq) {
-          throw new TenantNotFoundError("Organisation onboarding request not found.");
-        }
-
-        if (existingReq.status === "APPROVED" && existingReq.provisionedOrgId) {
-          const existingOrg = await tx.organization.findUniqueOrThrow({
-            where: { id: existingReq.provisionedOrgId },
+      return db.$transaction(
+        async (tx) => {
+          const existingReq = await tx.organizationRequest.findUnique({
+            where: { id: input.requestId },
           });
-          return {
-            request: {
-              ...existingReq,
-              organizationType: normalizeOrganizationType(existingReq.organizationType),
-              status: "APPROVED" as const,
-            },
-            organization: {
-              ...existingOrg,
-              organizationType: normalizeOrganizationType(existingOrg.organizationType),
-              status: (existingOrg.status as OrganizationStatus) || "ACTIVE",
-              displayName: existingOrg.displayName ?? existingOrg.name,
-              logoUrl: existingOrg.logoUrl ?? null,
-              primaryColor: existingOrg.primaryColor ?? null,
-              secondaryColor: existingOrg.secondaryColor ?? null,
-              aiInterviewerName: existingOrg.aiInterviewerName ?? null,
-              enabledFeaturesJson:
-                existingOrg.enabledFeaturesJson || JSON.stringify(DEFAULT_ORG_FEATURES),
-              monthlyInterviewLimit: existingOrg.monthlyInterviewLimit ?? 50,
-              approvedByUserId: existingOrg.approvedByUserId ?? null,
-              approvedAt: existingOrg.approvedAt ?? null,
-            },
-            idempotentReplay: true,
-          };
-        }
+          if (!existingReq) {
+            throw new TenantNotFoundError("Organisation onboarding request not found.");
+          }
+          if (existingReq.status === "REJECTED") {
+            throw new TenantConflictError("Cannot approve a rejected request.");
+          }
 
-        if (existingReq.status === "REJECTED") {
-          throw new TenantConflictError("Cannot approve a rejected request.");
-        }
+          if (existingReq.status === "APPROVED" && existingReq.provisionedOrgId) {
+            const existingOrg = await tx.organization.findUniqueOrThrow({
+              where: { id: existingReq.provisionedOrgId },
+            });
+            return {
+              request: {
+                ...existingReq,
+                organizationType: normalizeOrganizationType(existingReq.organizationType),
+                status: "APPROVED" as const,
+              },
+              organization: {
+                ...existingOrg,
+                organizationType: normalizeOrganizationType(existingOrg.organizationType),
+                status: (existingOrg.status as OrganizationStatus) || "ACTIVE",
+                displayName: existingOrg.displayName ?? existingOrg.name,
+                logoUrl: existingOrg.logoUrl ?? null,
+                primaryColor: existingOrg.primaryColor ?? null,
+                secondaryColor: existingOrg.secondaryColor ?? null,
+                aiInterviewerName: existingOrg.aiInterviewerName ?? null,
+                enabledFeaturesJson:
+                  existingOrg.enabledFeaturesJson || JSON.stringify(DEFAULT_ORG_FEATURES),
+                monthlyInterviewLimit: existingOrg.monthlyInterviewLimit ?? 50,
+                approvedByUserId: existingOrg.approvedByUserId ?? null,
+                approvedAt: existingOrg.approvedAt ?? null,
+              },
+              idempotentReplay: true,
+            };
+          }
+
+          const claim = await tx.organizationRequest.updateMany({
+            where: {
+              id: input.requestId,
+              status: "PENDING",
+              provisionedOrgId: null,
+            },
+            data: {
+              status: "APPROVED",
+              reviewedByUserId: input.reviewerUserId,
+              reviewedAt: new Date(),
+              reviewNote: input.note ?? null,
+            },
+          });
+          if (claim.count === 0) {
+            const latestReq = await tx.organizationRequest.findUniqueOrThrow({
+              where: { id: input.requestId },
+            });
+            if (!latestReq.provisionedOrgId) {
+              throw new TenantConflictError("Concurrent approval already in progress.");
+            }
+            const latestOrg = await tx.organization.findUniqueOrThrow({
+              where: { id: latestReq.provisionedOrgId },
+            });
+            return {
+              request: {
+                ...latestReq,
+                organizationType: normalizeOrganizationType(latestReq.organizationType),
+                status: "APPROVED" as const,
+              },
+              organization: {
+                ...latestOrg,
+                organizationType: normalizeOrganizationType(latestOrg.organizationType),
+                status: (latestOrg.status as OrganizationStatus) || "ACTIVE",
+                displayName: latestOrg.displayName ?? latestOrg.name,
+                logoUrl: latestOrg.logoUrl ?? null,
+                primaryColor: latestOrg.primaryColor ?? null,
+                secondaryColor: latestOrg.secondaryColor ?? null,
+                aiInterviewerName: latestOrg.aiInterviewerName ?? null,
+                enabledFeaturesJson:
+                  latestOrg.enabledFeaturesJson || JSON.stringify(DEFAULT_ORG_FEATURES),
+                monthlyInterviewLimit: latestOrg.monthlyInterviewLimit ?? 50,
+                approvedByUserId: latestOrg.approvedByUserId ?? null,
+                approvedAt: latestOrg.approvedAt ?? null,
+              },
+              idempotentReplay: true,
+            };
+          }
 
         const baseSlug =
           existingReq.requestedSlug ||
@@ -812,7 +944,7 @@ export function buildPrismaTenantStore(): TenantStore {
           },
           idempotentReplay: false,
         };
-      });
+      }, { isolationLevel: "Serializable" });
     },
 
     async rejectOrganizationRequest(input) {
@@ -953,11 +1085,20 @@ export function buildPrismaTenantStore(): TenantStore {
       }
     },
 
-    async listOrgInterviews(orgId, onlyUserId) {
+    async listOrgInterviews(orgId, onlyUserId, assignedTrainerId) {
       const rows = await db.interview.findMany({
         where: {
           orgId,
           ...(onlyUserId ? { userId: onlyUserId } : {}),
+          ...(assignedTrainerId
+            ? {
+                OR: [
+                  { userId: assignedTrainerId },
+                  { blueprint: { contains: `"invitedBy":"${assignedTrainerId}"` } },
+                  { blueprint: { contains: `"assignedTrainerId":"${assignedTrainerId}"` } },
+                ],
+              }
+            : {}),
         },
         orderBy: { createdAt: "desc" },
         take: 100,
@@ -968,6 +1109,7 @@ export function buildPrismaTenantStore(): TenantStore {
           title: true,
           role: true,
           status: true,
+          blueprint: true,
           createdAt: true,
           user: { select: { name: true, email: true } },
         },
@@ -980,6 +1122,7 @@ export function buildPrismaTenantStore(): TenantStore {
         role: r.role,
         status: r.status,
         overallScore: null,
+        blueprint: r.blueprint,
         createdAt: r.createdAt,
         candidateName: r.user?.name ?? null,
         candidateEmail: r.user?.email ?? null,
@@ -996,6 +1139,7 @@ export function buildPrismaTenantStore(): TenantStore {
           title: true,
           role: true,
           status: true,
+          blueprint: true,
           createdAt: true,
         },
       });
@@ -1024,14 +1168,24 @@ export function buildPrismaTenantStore(): TenantStore {
 }
 
 export function createInMemoryTenantStore(seed?: {
-  users?: Array<{ id: string; email: string; name: string; role: string; orgId: string | null }>;
+  users?: Array<{
+    id: string;
+    email: string;
+    name: string;
+    role: string;
+    orgId: string | null;
+    trustState?: string;
+  }>;
   organizations?: TenantOrganizationRecord[];
   members?: TenantMemberRecord[];
   requests?: TenantRequestRecord[];
   interviews?: TenantInterviewSummary[];
   billingAgreements?: TenantBillingAgreementRecord[];
 }): TenantStore & {
-  users: Map<string, { id: string; email: string; name: string; role: string; orgId: string | null }>;
+  users: Map<
+    string,
+    { id: string; email: string; name: string; role: string; orgId: string | null; trustState?: string }
+  >;
   organizations: Map<string, TenantOrganizationRecord>;
   members: Map<string, TenantMemberRecord>;
   invitations: Map<string, TenantInvitationRecord>;
@@ -1147,10 +1301,33 @@ export function createInMemoryTenantStore(seed?: {
     },
     async markInvitationAccepted(invitationId, userId) {
       const inv = invitations.get(invitationId);
-      if (!inv) throw new TenantNotFoundError("Invitation not found.");
+      if (!inv || inv.acceptedAt || inv.revokedAt || inv.expiresAt.getTime() <= Date.now()) {
+        return null;
+      }
       inv.acceptedAt = new Date();
       inv.acceptedByUserId = userId;
       return inv;
+    },
+    async consumeMonthlyInterviewSlotAtomic(orgId, monthKey, limit) {
+      const key = `${orgId}:${monthKey}`;
+      const existing = usage.get(key) ?? {
+        id: `usage_${orgId}_${monthKey}`,
+        orgId,
+        monthKey,
+        interviewsCreated: 0,
+        interviewsCompleted: 0,
+        activeMembersCount: 0,
+        voiceSeconds: 0,
+      };
+      if (existing.interviewsCreated >= limit) {
+        return { allowed: false, usage: existing };
+      }
+      const next: TenantUsageRecord = {
+        ...existing,
+        interviewsCreated: existing.interviewsCreated + 1,
+      };
+      usage.set(key, next);
+      return { allowed: true, usage: next };
     },
     async markInvitationRevoked(invitationId) {
       const inv = invitations.get(invitationId);
@@ -1230,8 +1407,9 @@ export function createInMemoryTenantStore(seed?: {
       const safeBrand = sanitizeOrganizationBrandInput(parsedBrand);
 
       const now = new Date();
+      const orgId = createId("org");
       const org: TenantOrganizationRecord = {
-        id: createId("org"),
+        id: orgId,
         name: req.organizationName,
         slug,
         plan: input.plan || "PRO",
@@ -1250,6 +1428,13 @@ export function createInMemoryTenantStore(seed?: {
         createdAt: now,
         updatedAt: now,
       };
+      // Mutate state synchronously BEFORE any await so concurrent approvals cannot race
+      req.status = "APPROVED";
+      req.reviewedByUserId = input.reviewerUserId;
+      req.reviewedAt = now;
+      req.reviewNote = input.note ?? null;
+      req.provisionedOrgId = orgId;
+      req.updatedAt = now;
       organizations.set(org.id, org);
 
       const ownerUser =
@@ -1355,10 +1540,15 @@ export function createInMemoryTenantStore(seed?: {
     async listBillingAgreements(orgId) {
       return Array.from(billingAgreements.values()).filter((b) => b.orgId === orgId);
     },
-    async listOrgInterviews(orgId, onlyUserId) {
-      return Array.from(interviews.values()).filter(
-        (i) => i.orgId === orgId && (!onlyUserId || i.userId === onlyUserId)
-      );
+    async listOrgInterviews(orgId, onlyUserId, assignedTrainerId) {
+      return Array.from(interviews.values()).filter((i) => {
+        if (i.orgId !== orgId) return false;
+        if (onlyUserId) return i.userId === onlyUserId;
+        if (assignedTrainerId) {
+          return isInterviewAssignedToTrainer(i, assignedTrainerId);
+        }
+        return true;
+      });
     },
     async getInterviewById(interviewId) {
       return interviews.get(interviewId) ?? null;
@@ -1370,6 +1560,24 @@ export function createInMemoryTenantStore(seed?: {
 }
 
 const defaultStore = buildPrismaTenantStore();
+
+export function isInterviewAssignedToTrainer(
+  interview: Pick<TenantInterviewSummary, "userId" | "blueprint">,
+  trainerUserId: string
+): boolean {
+  if (interview.userId === trainerUserId) return true;
+  if (!interview.blueprint) return false;
+  try {
+    const bp = JSON.parse(interview.blueprint) as Record<string, unknown>;
+    return (
+      bp.invitedBy === trainerUserId ||
+      bp.assignedTrainerId === trainerUserId ||
+      (Array.isArray(bp.assignedTrainerIds) && bp.assignedTrainerIds.includes(trainerUserId))
+    );
+  } catch {
+    return false;
+  }
+}
 
 export async function resolveTenantContext(
   session: UserSession,
@@ -1387,6 +1595,11 @@ export async function resolveTenantContext(
     organizationType: OrganizationType;
   }>;
 }> {
+  const actorRecord = await store.getUserById(session.userId);
+  if (actorRecord?.trustState === "SUSPENDED") {
+    throw new AuthorizationError("Forbidden: User account is currently suspended.", 403);
+  }
+
   const userMemberships = await store.listMembershipsForUser(session.userId);
   const activeMemberships = userMemberships.filter((m) => m.status === "ACTIVE");
 
@@ -1709,6 +1922,14 @@ export async function acceptOrganizationInvitation(
     throw new AuthorizationError("Target organisation is currently suspended.", 403);
   }
 
+  // Atomic CAS claim prevents double acceptance under concurrent requests
+  const claimed = await store.markInvitationAccepted(invitation.id, input.actor.userId);
+  if (!claimed) {
+    throw new TenantConflictError(
+      "This invitation could not be accepted because it was already claimed, revoked, or expired."
+    );
+  }
+
   const membership = await store.upsertOrganizationMember({
     orgId: org.id,
     userId: input.actor.userId,
@@ -1716,8 +1937,6 @@ export async function acceptOrganizationInvitation(
     status: "ACTIVE",
     invitedByUserId: invitation.invitedByUserId,
   });
-
-  await store.markInvitationAccepted(invitation.id, input.actor.userId);
 
   const actorUser = await store.getUserById(input.actor.userId);
   if (actorUser && !actorUser.orgId) {
@@ -1832,6 +2051,17 @@ export async function updateOrganizationMember(
     orgRole: input.orgRole,
     status: input.status ?? targetExisting.status,
   });
+
+  // Clear active org pointer immediately when a member is suspended so legacy fallback can never revive access
+  if (updated.status === "SUSPENDED") {
+    const targetUser = await store.getUserById(updated.userId);
+    if (targetUser?.orgId === organization.id) {
+      const remaining = (await store.listMembershipsForUser(updated.userId)).filter(
+        (m) => m.status === "ACTIVE" && m.orgId !== organization.id
+      );
+      await store.updateUserActiveOrg(updated.userId, remaining[0]?.orgId ?? null);
+    }
+  }
 
   await store.writeAuditEvent({
     userId: input.actor.userId,
@@ -1975,22 +2205,80 @@ export async function checkOrgQuotaAndRecordInterview(
 ): Promise<{ allowed: boolean; usage: TenantUsageRecord; limit: number }> {
   const org = await store.getOrganizationById(input.orgId);
   if (!org) throw new TenantNotFoundError("Organisation not found.");
-  if (org.status === "SUSPENDED") {
-    throw new AuthorizationError("Organisation account is suspended.", 403);
+  if (org.status === "SUSPENDED" || org.status === "REJECTED" || org.status === "PENDING_APPROVAL") {
+    throw new AuthorizationError("Organisation account is not active.", 403);
   }
 
   const monthKey = getCurrentMonthKey();
-  const current = await store.getMonthlyUsage(org.id, monthKey);
-  if (input.stage === "CREATED" && current.interviewsCreated >= org.monthlyInterviewLimit) {
-    return { allowed: false, usage: current, limit: org.monthlyInterviewLimit };
+  if (input.stage === "CREATED") {
+    const slot = await store.consumeMonthlyInterviewSlotAtomic(
+      org.id,
+      monthKey,
+      org.monthlyInterviewLimit
+    );
+    return { allowed: slot.allowed, usage: slot.usage, limit: org.monthlyInterviewLimit };
   }
 
   const updated = await store.incrementMonthlyUsage(org.id, monthKey, {
-    interviewsCreated: input.stage === "CREATED" ? 1 : 0,
-    interviewsCompleted: input.stage === "COMPLETED" ? 1 : 0,
+    interviewsCreated: 0,
+    interviewsCompleted: 1,
     voiceSeconds: input.voiceSeconds ?? 0,
   });
   return { allowed: true, usage: updated, limit: org.monthlyInterviewLimit };
+}
+
+export async function enforceOrganizationExecutionAllowance(
+  input: {
+    actor: UserSession;
+    orgId?: string | null;
+    requiredFeature: OrgFeatureKey;
+    consumeSlot?: boolean;
+  },
+  store: TenantStore = defaultStore
+): Promise<{
+  mode: "INDIVIDUAL" | "ORGANISATION";
+  allowed: boolean;
+  orgId: string | null;
+  reason?: string;
+}> {
+  if (!input.orgId) {
+    return { mode: "INDIVIDUAL", allowed: true, orgId: null };
+  }
+
+  const { organization, membership } = await resolveTenantContext(
+    input.actor,
+    input.orgId,
+    store
+  );
+  if (!organization || !membership || membership.status !== "ACTIVE") {
+    throw new AuthorizationError("Forbidden: Active organisation membership required.", 403);
+  }
+  if (organization.status !== "ACTIVE") {
+    throw new AuthorizationError("Forbidden: Organisation account is currently inactive or suspended.", 403);
+  }
+  if (!hasOrgFeature(organization.enabledFeaturesJson, input.requiredFeature)) {
+    throw new AuthorizationError(
+      `Forbidden: ${input.requiredFeature} is disabled for this organisation.`,
+      403
+    );
+  }
+
+  if (input.consumeSlot) {
+    const quota = await checkOrgQuotaAndRecordInterview(
+      { orgId: organization.id, stage: "CREATED" },
+      store
+    );
+    if (!quota.allowed) {
+      return {
+        mode: "ORGANISATION",
+        allowed: false,
+        orgId: organization.id,
+        reason: `Monthly organisation interview quota (${quota.limit}) has been reached.`,
+      };
+    }
+  }
+
+  return { mode: "ORGANISATION", allowed: true, orgId: organization.id };
 }
 
 export async function assertCanAccessTenantInterview(
@@ -2018,14 +2306,21 @@ export async function assertCanAccessTenantInterview(
     throw new AuthorizationError("Forbidden: Cross-tenant interview access denied.", 403);
   }
 
-  if (!hasOrgPermission(membership.orgRole, "org:view_all_interviews")) {
-    throw new AuthorizationError(
-      "Forbidden: Candidates cannot inspect other cohort members' interviews.",
-      403
-    );
+  if (hasOrgPermission(membership.orgRole, "org:view_all_interviews")) {
+    return interview;
   }
 
-  return interview;
+  if (
+    hasOrgPermission(membership.orgRole, "org:view_assigned_interviews") &&
+    isInterviewAssignedToTrainer(interview, input.actor.userId)
+  ) {
+    return interview;
+  }
+
+  throw new AuthorizationError(
+    "Forbidden: You do not have permission to inspect this organisation interview.",
+    403
+  );
 }
 
 export async function getOrganizationWorkspaceSnapshot(
@@ -2063,13 +2358,21 @@ export async function getOrganizationWorkspaceSnapshot(
   const canViewMembers = hasOrgPermission(role, "org:view_members");
   const canViewInvites = hasOrgPermission(role, "org:view_invitations");
   const canViewAllInterviews = hasOrgPermission(role, "org:view_all_interviews");
+  const canViewAssignedInterviews = hasOrgPermission(role, "org:view_assigned_interviews");
+  const canViewUsage = hasOrgPermission(role, "org:view_usage");
   const canViewBilling = hasOrgPermission(role, "org:view_billing");
 
   const [members, invitations, interviews, usage, billingAgreements] = await Promise.all([
     canViewMembers ? store.listOrganizationMembers(organization.id) : Promise.resolve([]),
     canViewInvites ? store.listOrganizationInvitations(organization.id) : Promise.resolve([]),
-    store.listOrgInterviews(organization.id, canViewAllInterviews ? null : input.actor.userId),
-    store.getMonthlyUsage(organization.id, getCurrentMonthKey()),
+    store.listOrgInterviews(
+      organization.id,
+      canViewAllInterviews || canViewAssignedInterviews ? null : input.actor.userId,
+      !canViewAllInterviews && canViewAssignedInterviews ? input.actor.userId : null
+    ),
+    canViewUsage
+      ? store.getMonthlyUsage(organization.id, getCurrentMonthKey())
+      : Promise.resolve(null),
     canViewBilling ? store.listBillingAgreements(organization.id) : Promise.resolve([]),
   ]);
 
@@ -2095,7 +2398,7 @@ export async function getOrganizationWorkspaceSnapshot(
       secondaryColor: organization.secondaryColor || "#4F46E5",
       aiInterviewerName: organization.aiInterviewerName || "Elena Rostova",
       enabledFeatures: parseEnabledFeatures(organization.enabledFeaturesJson),
-      monthlyInterviewLimit: organization.monthlyInterviewLimit,
+      monthlyInterviewLimit: canViewUsage ? organization.monthlyInterviewLimit : null,
     },
     metrics: {
       totalMembers: canViewMembers ? members.length : null,
@@ -2137,24 +2440,30 @@ export async function getOrganizationWorkspaceSnapshot(
       status: i.status,
       overallScore: i.overallScore,
       createdAt: i.createdAt,
-      candidateName: canViewAllInterviews ? i.candidateName : input.actor.name,
+      candidateName:
+        canViewAllInterviews || canViewAssignedInterviews ? i.candidateName : input.actor.name,
     })),
-    usage: {
-      monthKey: usage.monthKey,
-      interviewsCreated: usage.interviewsCreated,
-      interviewsCompleted: usage.interviewsCompleted,
-      limit: organization.monthlyInterviewLimit,
-    },
-    billingAgreements: billingAgreements.map((b) => ({
-      id: b.id,
-      provider: b.provider,
-      billingMode: b.billingMode,
-      currency: b.currency,
-      contractAmountMinor: b.contractAmountMinor,
-      status: b.status,
-      notes: b.notes,
-      startsAt: b.startsAt,
-      endsAt: b.endsAt,
-    })),
+    usage:
+      canViewUsage && usage
+        ? {
+            monthKey: usage.monthKey,
+            interviewsCreated: usage.interviewsCreated,
+            interviewsCompleted: usage.interviewsCompleted,
+            limit: organization.monthlyInterviewLimit,
+          }
+        : null,
+    billingAgreements: canViewBilling
+      ? billingAgreements.map((b) => ({
+          id: b.id,
+          provider: b.provider,
+          billingMode: b.billingMode,
+          currency: b.currency,
+          contractAmountMinor: b.contractAmountMinor,
+          status: b.status,
+          notes: b.notes,
+          startsAt: b.startsAt,
+          endsAt: b.endsAt,
+        }))
+      : [],
   };
 }

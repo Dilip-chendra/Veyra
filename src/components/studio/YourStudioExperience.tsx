@@ -6,6 +6,7 @@ import dynamic from "next/dynamic";
 import { ArrowRight, ChevronDown, Check } from "lucide-react";
 import { Footer } from "@/components/layout/Footer";
 import { EditorialReveal, ScrollWordReveal } from "@/components/motion/GsapEditorialPrimitives";
+import { trackAnalyticsEvent } from "@/lib/analytics";
 
 const InteractiveBrandingStudio = dynamic(
   () =>
@@ -182,6 +183,9 @@ const STUDIO_FAQS = [
 ];
 
 export const YourStudioExperience: React.FC = () => {
+  useEffect(() => {
+    trackAnalyticsEvent("studio_viewed", { section: "hero" }, "studio_viewed");
+  }, []);
   const artworkRef = useRef<HTMLDivElement>(null);
   const [activeAudienceId, setActiveAudienceId] =
     useState<(typeof AUDIENCES)[number]["id"]>("colleges");

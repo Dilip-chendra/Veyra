@@ -58,6 +58,7 @@ import {
   handleAdminOrgRequestsGet,
   handleOrgBrandingPatch,
   handleOrgFeaturesPatch,
+  handleOrgInvitationAcceptPost,
   handleOrgInvitationsDelete,
   handleOrgInvitationsPost,
   handleOrgWorkspaceGet,
@@ -736,6 +737,7 @@ export async function handleEdgeApi(
 
     if (pathname === "/api/auth/logout") return handleLogoutPost(request, env);
     if (pathname === "/api/org/invitations") return handleOrgInvitationsPost(request, env, ctx);
+    if (pathname === "/api/org/invitations/accept") return handleOrgInvitationAcceptPost(request, env, ctx);
     const orgReqDecisionMatch = pathname.match(/^\/api\/admin\/org-requests\/([^/]+)\/decision$/);
     if (orgReqDecisionMatch) {
       return handleAdminOrgRequestDecisionPost(

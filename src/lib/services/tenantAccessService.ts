@@ -46,9 +46,11 @@ export type OrgPermission =
   | "org:manage_branding"
   | "org:view_features"
   | "org:manage_features"
+  | "org:view_usage"
   | "org:view_billing"
   | "org:manage_billing"
   | "org:view_all_interviews"
+  | "org:view_assigned_interviews"
   | "org:create_requisitions"
   | "org:take_interview"
   | "org:view_own_reports";
@@ -129,9 +131,11 @@ const ROLE_PERMISSION_MAP: Record<OrgRole, ReadonlySet<OrgPermission>> = {
     "org:manage_branding",
     "org:view_features",
     "org:manage_features",
+    "org:view_usage",
     "org:view_billing",
     "org:manage_billing",
     "org:view_all_interviews",
+    "org:view_assigned_interviews",
     "org:create_requisitions",
     "org:take_interview",
     "org:view_own_reports",
@@ -146,7 +150,9 @@ const ROLE_PERMISSION_MAP: Record<OrgRole, ReadonlySet<OrgPermission>> = {
     "org:view_branding",
     "org:manage_branding",
     "org:view_features",
+    "org:view_usage",
     "org:view_all_interviews",
+    "org:view_assigned_interviews",
     "org:create_requisitions",
     "org:take_interview",
     "org:view_own_reports",
@@ -155,7 +161,7 @@ const ROLE_PERMISSION_MAP: Record<OrgRole, ReadonlySet<OrgPermission>> = {
     "org:view_overview",
     "org:invite_candidates",
     "org:view_invitations",
-    "org:view_all_interviews",
+    "org:view_assigned_interviews",
     "org:create_requisitions",
     "org:take_interview",
     "org:view_own_reports",

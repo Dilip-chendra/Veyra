@@ -8,6 +8,7 @@ import { VoiceController, playWebAudioChime, SpeechEvent } from "@/components/vo
 import { TimerDisplay } from "./TimerDisplay";
 import { LiveTranscript, TranscriptItem } from "./LiveTranscript";
 import { HumanTakeoverBar } from "./HumanTakeoverBar";
+import { trackAnalyticsEvent } from "@/lib/analytics";
 
 const CodeEditorPane = dynamic(
   () => import("@/components/coding/CodeEditorPane").then((m) => m.CodeEditorPane),
@@ -626,6 +627,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
       setProctoringConsent(Boolean(consents.cameraConsent));
       setShowSecureModal(false);
       setHasStartedSession(true);
+      trackAnalyticsEvent("interview_started", { mode: mode.toLowerCase() }, "session_started");
 
       const initTurnId = `init_${Date.now()}`;
       activeTurnIdRef.current = initTurnId;
@@ -1246,7 +1248,10 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
           headers: { "Content-Type": "application/json" },
           body: payload,
         });
-        if (res.ok) break;
+        if (res.ok) {
+          trackAnalyticsEvent("interview_completed", { status: "completed" }, "session_completed");
+          break;
+        }
       } catch (e) {
         console.warn(`[LiveRoom] Interview completion attempt ${attempt + 1} warning:`, e);
       }
@@ -1891,6 +1896,9 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                       );
                     }}
                     onCodeExecuted={(_code: string, _lang: string, res: CodeRunResult) => {
+                      if (res.exitCode === 0) {
+                        trackAnalyticsEvent("coding_assessment_completed", { language: _lang }, `code_${_lang}`);
+                      }
                       handleCandidateAnswer(`I executed my code. Output: ${res.stdout || res.stderr}`, {
                         codeState: {
                           code: _code,

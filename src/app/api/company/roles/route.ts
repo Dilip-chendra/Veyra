@@ -1,6 +1,12 @@
 import { db } from "../../../../lib/db.ts";
 import { getSessionFromRequest } from "../../../../lib/auth.ts";
+import { AuthorizationError } from "../../../../lib/auth/authorization.ts";
 import { OrganizationService } from "../../../../lib/services/organizationService.ts";
+import {
+  isInterviewAssignedToTrainer,
+  resolveTenantContext,
+} from "../../../../lib/services/organizationProvisioningService.ts";
+import { hasOrgPermission } from "../../../../lib/services/tenantAccessService.ts";
 
 export async function GET(req: Request) {
   const session = await getSessionFromRequest(req);
@@ -9,59 +15,44 @@ export async function GET(req: Request) {
   }
 
   try {
-    // 1. Resolve user's active organization ID
-    let orgId = session.orgId;
-    let userRole = session.role;
-
-    if (!orgId) {
-      // Check database directly in case org was created during this session
-      const dbUser = await db.user.findUnique({
-        where: { id: session.userId },
-        select: { orgId: true, role: true },
-      });
-      if (dbUser?.orgId) {
-        orgId = dbUser.orgId;
-        userRole = dbUser.role as any;
-      }
-    }
-
-    // If user does not belong to any organization, return empty tenant state
-    // NEVER fall back to global querying where: {}
-    if (!orgId) {
+    const resolved = await resolveTenantContext(session, null);
+    if (!resolved.organization || !resolved.membership) {
       return Response.json({
         organization: null,
-        userRole: userRole || "CANDIDATE",
+        userRole: session.role || "CANDIDATE",
         roles: [],
         candidates: [],
         requiresSetup: true,
       });
     }
 
-    // 2. Load organization details
-    const org = await db.organization.findUnique({
-      where: { id: orgId },
-      select: { id: true, name: true, slug: true, plan: true },
-    });
-
-    if (!org) {
-      return Response.json({
-        organization: null,
-        userRole: userRole || "CANDIDATE",
-        roles: [],
-        candidates: [],
-        requiresSetup: true,
-      });
+    const orgRole = resolved.membership.orgRole;
+    if (!hasOrgPermission(orgRole, "org:create_requisitions")) {
+      return Response.json(
+        { error: "Forbidden: Employer or Trainer access required." },
+        { status: 403 }
+      );
     }
 
-    // 3. Query role requisitions strictly scoped to this organization
-    const roles = await OrganizationService.getRoleRequisitions(orgId);
+    const org = {
+      id: resolved.organization.id,
+      name: resolved.organization.name,
+      slug: resolved.organization.slug,
+      plan: resolved.organization.plan,
+    };
 
-    // 4. Query candidate pipeline strictly scoped to this organization
-    const candidates = await OrganizationService.getCandidatePipeline(orgId);
+    const roles = await OrganizationService.getRoleRequisitions(org.id);
+    const allCandidates = await OrganizationService.getCandidatePipeline(org.id);
+    const canViewAll = hasOrgPermission(orgRole, "org:view_all_interviews");
+    const candidates = canViewAll
+      ? allCandidates
+      : allCandidates.filter((c: any) =>
+          isInterviewAssignedToTrainer({ userId: c.userId, blueprint: c.blueprint }, session.userId)
+        );
 
     return Response.json({
       organization: org,
-      userRole: userRole === "ADMIN" ? "ADMIN" : userRole === "CANDIDATE" ? "RECRUITER" : userRole,
+      userRole: orgRole,
       roles,
       candidates,
       requiresSetup: false,

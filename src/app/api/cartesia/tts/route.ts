@@ -17,6 +17,8 @@ import {
 } from "@/lib/providers/cartesiaTTSProvider";
 import { CartesiaSpeechService } from "@/lib/providers/cartesiaSpeechService";
 import { InfraMonitor } from "@/lib/observability/infraMonitor";
+import { AuthorizationError } from "@/lib/auth/authorization";
+import { enforceOrganizationExecutionAllowance } from "@/lib/services/organizationProvisioningService";
 
 export const runtime = "nodejs"; // Required for fetch streaming
 
@@ -60,6 +62,21 @@ export async function POST(req: NextRequest) {
       60,
       "Voice synthesis rate limit reached. Please wait a moment."
     );
+    if (!isPreview && session.orgId) {
+      try {
+        await enforceOrganizationExecutionAllowance({
+          actor: session,
+          orgId: session.orgId,
+          requiredFeature: "VOICE_INTERVIEWS",
+          consumeSlot: false,
+        });
+      } catch (policyErr: any) {
+        if (policyErr instanceof AuthorizationError) {
+          return NextResponse.json({ error: policyErr.message }, { status: policyErr.statusCode });
+        }
+        throw policyErr;
+      }
+    }
   }
 
   if (!text || text.length === 0) {

@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { Loader2, ShieldCheck, AlertCircle, CheckCircle2 } from "lucide-react";
+import { trackAnalyticsEvent } from "@/lib/analytics";
 
 export interface RazorpayCheckoutButtonProps {
   amount: number; // in paise (e.g. 100 = 1 INR)
@@ -148,6 +149,16 @@ export const RazorpayCheckoutButton: React.FC<RazorpayCheckoutButtonProps> = ({
         return;
       }
 
+      trackAnalyticsEvent(
+        "begin_checkout",
+        {
+          currency: orderData.currency || "INR",
+          value: Number(((orderData.amount || amount) / 100).toFixed(2)),
+          plan_tier: planId || effectiveProductId || "pack",
+        },
+        orderData.order_id
+      );
+
       const options = {
         key: keyId,
         amount: orderData.amount,
@@ -198,6 +209,16 @@ export const RazorpayCheckoutButton: React.FC<RazorpayCheckoutButtonProps> = ({
               const successText = isSubscription
                 ? `Subscription active! Payment ID: ${response.razorpay_payment_id}`
                 : `Payment verified! ${creditsGranted} interview credit${creditsGranted > 1 ? "s" : ""} added to your account.`;
+              trackAnalyticsEvent(
+                "purchase",
+                {
+                  transaction_id: response.razorpay_order_id,
+                  currency: orderData.currency || "INR",
+                  value: Number(((orderData.amount || amount) / 100).toFixed(2)),
+                  plan_tier: planId || effectiveProductId || "pack",
+                },
+                response.razorpay_order_id
+              );
               setStatusMessage({ type: "success", text: successText });
               onSuccess?.({
                 order_id: response.razorpay_order_id,

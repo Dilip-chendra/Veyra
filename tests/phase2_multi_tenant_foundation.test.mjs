@@ -15,6 +15,7 @@ import {
   checkOrgQuotaAndRecordInterview,
   createInMemoryTenantStore,
   decideOrganizationRequest,
+  enforceOrganizationExecutionAllowance,
   getOrganizationWorkspaceSnapshot,
   hashInviteToken,
   inviteOrganizationMember,
@@ -600,4 +601,227 @@ test("5. Cloudflare Edge router auth/shell isolation guards for /org and /admin/
   );
   assert.equal(adminApiRes?.status, 401);
   assert.match(adminApiRes?.headers.get("cache-control") || "", /no-store/);
+});
+
+test("6. Concurrent invite acceptance & quota races enforce strict single-use and monthly limits", async () => {
+  const store = createInMemoryTenantStore({
+    users: [founderSession, alphaOwner, multiOrgUser].map(toSeedUser),
+  });
+
+  const reqA = await submitOrganizationRequest(
+    {
+      applicantUserId: alphaOwner.userId,
+      requesterName: alphaOwner.name,
+      requesterEmail: alphaOwner.email,
+      organizationName: "Demo Training Institute Alpha",
+      organizationType: "TRAINING_INSTITUTE",
+    },
+    store
+  );
+
+  // Concurrent approval decisions only create 1 organisation
+  const [ap1, ap2] = await Promise.all([
+    decideOrganizationRequest(
+      {
+        requestId: reqA.request.id,
+        decision: "APPROVE",
+        actor: founderSession,
+        plan: "PRO",
+        monthlyInterviewLimit: 2,
+      },
+      store
+    ),
+    decideOrganizationRequest(
+      {
+        requestId: reqA.request.id,
+        decision: "APPROVE",
+        actor: founderSession,
+      },
+      store
+    ),
+  ]);
+  assert.equal(store.organizations.size, 1);
+  const orgA = ap1.organization || ap2.organization;
+
+  // Concurrent invite accept: strictly 1 succeeds, second rejected with 409
+  const inv = await inviteOrganizationMember(
+    {
+      orgId: orgA.id,
+      email: multiOrgUser.email,
+      orgRole: "TRAINER_RECRUITER",
+      actor: alphaOwner,
+    },
+    store
+  );
+
+  const acceptResults = await Promise.allSettled([
+    acceptOrganizationInvitation({ token: inv.inviteToken, actor: multiOrgUser }, store),
+    acceptOrganizationInvitation({ token: inv.inviteToken, actor: multiOrgUser }, store),
+  ]);
+  assert.equal(acceptResults.filter((r) => r.status === "fulfilled").length, 1);
+  assert.equal(acceptResults.filter((r) => r.status === "rejected").length, 1);
+
+  // Concurrent interview quota consumption: limit 2, 4 parallel requests -> 2 succeed, 2 blocked
+  const quotaRuns = await Promise.all([
+    checkOrgQuotaAndRecordInterview({ orgId: orgA.id, stage: "CREATED" }, store),
+    checkOrgQuotaAndRecordInterview({ orgId: orgA.id, stage: "CREATED" }, store),
+    checkOrgQuotaAndRecordInterview({ orgId: orgA.id, stage: "CREATED" }, store),
+    checkOrgQuotaAndRecordInterview({ orgId: orgA.id, stage: "CREATED" }, store),
+  ]);
+  assert.equal(quotaRuns.filter((q) => q.allowed).length, 2);
+  assert.equal(quotaRuns.filter((q) => !q.allowed).length, 2);
+});
+
+test("7. Least-privilege trainer scope, candidate usage stripping, and org execution enforcement", async () => {
+  const trainerAlpha = {
+    userId: "usr_trainer_alpha",
+    email: "trainer@alpha-college.edu",
+    name: "Trainer Alpha",
+    role: "CANDIDATE",
+    orgId: null,
+  };
+  const suspendedUser = {
+    userId: "usr_suspended",
+    email: "suspended@alpha-college.edu",
+    name: "Suspended User",
+    role: "CANDIDATE",
+    orgId: null,
+    trustState: "SUSPENDED",
+  };
+  const store = createInMemoryTenantStore({
+    users: [
+      founderSession,
+      alphaOwner,
+      trainerAlpha,
+      alphaStudent,
+      alphaStudentOther,
+      suspendedUser,
+    ].map((u) => ({ ...toSeedUser(u), trustState: u.trustState })),
+  });
+
+  const reqA = await submitOrganizationRequest(
+    {
+      applicantUserId: alphaOwner.userId,
+      requesterName: alphaOwner.name,
+      requesterEmail: alphaOwner.email,
+      organizationName: "Demo Training Institute Alpha",
+      organizationType: "TRAINING_INSTITUTE",
+      // Intentionally omit LIVE_CODING
+      requestedFeatures: ["VOICE_INTERVIEWS", "SCORE_REPORTS"],
+    },
+    store
+  );
+  const orgA = (
+    await decideOrganizationRequest(
+      {
+        requestId: reqA.request.id,
+        decision: "APPROVE",
+        actor: founderSession,
+        plan: "FREE",
+        monthlyInterviewLimit: 5,
+      },
+      store
+    )
+  ).organization;
+
+  await store.upsertOrganizationMember({
+    orgId: orgA.id,
+    userId: trainerAlpha.userId,
+    orgRole: "TRAINER_RECRUITER",
+    status: "ACTIVE",
+  });
+  await store.upsertOrganizationMember({
+    orgId: orgA.id,
+    userId: alphaStudent.userId,
+    orgRole: "STUDENT_CANDIDATE",
+    status: "ACTIVE",
+  });
+  await store.upsertOrganizationMember({
+    orgId: orgA.id,
+    userId: suspendedUser.userId,
+    orgRole: "ORG_ADMIN",
+    status: "ACTIVE",
+  });
+
+  store.interviews.set("iv_assigned", {
+    id: "iv_assigned",
+    userId: alphaStudent.userId,
+    orgId: orgA.id,
+    title: "Assigned Campus Screen",
+    role: "Backend Engineer",
+    status: "COMPLETED",
+    overallScore: null,
+    blueprint: JSON.stringify({ invitedBy: trainerAlpha.userId }),
+    createdAt: new Date(),
+  });
+  store.interviews.set("iv_unassigned", {
+    id: "iv_unassigned",
+    userId: alphaStudentOther.userId,
+    orgId: orgA.id,
+    title: "Unassigned Cohort Screen",
+    role: "ML Engineer",
+    status: "COMPLETED",
+    overallScore: null,
+    blueprint: JSON.stringify({ invitedBy: alphaOwner.userId }),
+    createdAt: new Date(),
+  });
+
+  // Trainer only sees assigned interview, forbidden from unassigned candidate interview
+  const trainerSnap = await getOrganizationWorkspaceSnapshot(
+    { actor: trainerAlpha, requestedOrgId: orgA.id },
+    store
+  );
+  assert.equal(trainerSnap.interviews.length, 1);
+  assert.equal(trainerSnap.interviews[0].id, "iv_assigned");
+  assert.equal(trainerSnap.usage, null);
+  assert.equal(trainerSnap.billingAgreements.length, 0);
+
+  await assert.rejects(
+    () => assertCanAccessTenantInterview({ interviewId: "iv_unassigned", actor: trainerAlpha }, store),
+    (err) => err instanceof AuthorizationError && err.statusCode === 403
+  );
+
+  // Candidate receives zero org usage/billing data
+  const studentSnap = await getOrganizationWorkspaceSnapshot(
+    { actor: alphaStudent, requestedOrgId: orgA.id },
+    store
+  );
+  assert.equal(studentSnap.usage, null);
+  assert.equal(studentSnap.organization.monthlyInterviewLimit, null);
+  assert.equal(studentSnap.billingAgreements.length, 0);
+
+  // Disabled LIVE_CODING blocked on execution check; suspended user blocked; individual learner passes
+  await assert.rejects(
+    () =>
+      enforceOrganizationExecutionAllowance(
+        {
+          actor: alphaOwner,
+          orgId: orgA.id,
+          requiredFeature: "LIVE_CODING",
+          consumeSlot: false,
+        },
+        store
+      ),
+    (err) => err instanceof AuthorizationError && err.statusCode === 403
+  );
+
+  await assert.rejects(
+    () =>
+      enforceOrganizationExecutionAllowance(
+        {
+          actor: suspendedUser,
+          orgId: orgA.id,
+          requiredFeature: "VOICE_INTERVIEWS",
+          consumeSlot: false,
+        },
+        store
+      ),
+    (err) => err instanceof AuthorizationError && err.statusCode === 403
+  );
+
+  const ind = await enforceOrganizationExecutionAllowance(
+    { actor: individualStudent, orgId: null, requiredFeature: "LIVE_CODING", consumeSlot: true },
+    store
+  );
+  assert.deepEqual(ind, { mode: "INDIVIDUAL", allowed: true, orgId: null });
 });

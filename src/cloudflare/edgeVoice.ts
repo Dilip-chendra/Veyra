@@ -1,4 +1,5 @@
 import { verifyEdgeSession } from "./edgeAuth.ts";
+import { enforceEdgeOrgExecutionPolicy } from "./edgeTenant.ts";
 import {
   type EdgeEnv,
   type EdgeExecutionContext,
@@ -138,6 +139,19 @@ export async function handleCartesiaTtsPost(
         429,
         PRIVATE_NO_STORE_HEADERS
       );
+    }
+    if (!isPreview && session.orgId) {
+      const sql = getSql(env);
+      if (sql) {
+        const orgPolicy = await enforceEdgeOrgExecutionPolicy(
+          sql,
+          session,
+          session.orgId,
+          "VOICE_INTERVIEWS",
+          false
+        );
+        if (!orgPolicy.ok) return orgPolicy.response;
+      }
     }
   }
 
@@ -880,6 +894,19 @@ export async function handleCodeExecutePost(
         429,
         PRIVATE_NO_STORE_HEADERS
       );
+    }
+    if (session.orgId) {
+      const sql = getSql(env);
+      if (sql) {
+        const orgPolicy = await enforceEdgeOrgExecutionPolicy(
+          sql,
+          session,
+          session.orgId,
+          "LIVE_CODING",
+          false
+        );
+        if (!orgPolicy.ok) return orgPolicy.response;
+      }
     }
   } else {
     if (!checkVoiceRateLimit(`code_exec_guest_min:${clientIp}`, 6, 60)) {

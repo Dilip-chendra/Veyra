@@ -9,6 +9,7 @@ import { OAuthButtons } from "@/components/auth/OAuthButtons";
 import { LoadingButton } from "@/components/ui/loading";
 import { AIProviderStack } from "@/components/ai/AIProviderStack";
 import { StartupProgramSupporters } from "@/components/trust/StartupProgramSupporters";
+import { trackAnalyticsEvent } from "@/lib/analytics";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -123,6 +124,7 @@ export default function LoginPage() {
             window.dispatchEvent(new Event("veyra_auth_change"));
           } catch {}
         }
+        trackAnalyticsEvent("login", { method: "email_otp" }, `otp_${data.user?.id || Date.now()}`);
         window.location.href = getSafeReturnUrl();
         return;
       }
@@ -152,6 +154,7 @@ export default function LoginPage() {
         } catch (e) {}
       }
 
+      trackAnalyticsEvent("login", { method: "password" }, `pw_${data.user?.id || Date.now()}`);
       window.location.href = getSafeReturnUrl();
     } catch (err: any) {
       setError(err.message);

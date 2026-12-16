@@ -70,58 +70,101 @@ async function resolveEdgeTenant(
   memberships: Array<Record<string, any>>;
   errorResponse: Response | null;
 }> {
+  let orgMemberTableAvailable = true;
   let memberships: Array<Record<string, any>> = [];
+  let suspendedOrgIds = new Set<string>();
   try {
-    memberships = (await sql(
+    const allRows = (await sql(
       `SELECT m."id", m."orgId", m."userId", m."orgRole", m."status", m."joinedAt",
               o."name", o."slug", o."plan", o."organizationType", o."status" AS "orgStatus",
               o."displayName", o."logoUrl", o."primaryColor", o."secondaryColor",
               o."aiInterviewerName", o."enabledFeaturesJson", o."monthlyInterviewLimit"
        FROM "OrganizationMember" m
        JOIN "Organization" o ON o."id" = m."orgId"
-       WHERE m."userId" = $1 AND m."status" = 'ACTIVE'
+       WHERE m."userId" = $1
        ORDER BY m."joinedAt" ASC`,
       [userId]
     )) as Array<Record<string, any>>;
+    for (const row of allRows) {
+      if (row.status === "ACTIVE") {
+        memberships.push(row);
+      } else {
+        suspendedOrgIds.add(String(row.orgId));
+      }
+    }
   } catch (err) {
     if (!isRelationMissing(err)) throw err;
-    const legacyUsers = (await sql(
-      `SELECT u."orgId", u."role", o."name", o."slug", o."plan"
-       FROM "User" u
-       JOIN "Organization" o ON o."id" = u."orgId"
-       WHERE u."id" = $1 AND u."orgId" IS NOT NULL`,
-      [userId]
-    )) as Array<Record<string, any>>;
-    memberships = legacyUsers.map((r) => ({
-      id: `legacy_${userId}_${r.orgId}`,
-      orgId: r.orgId,
-      userId,
-      orgRole: normalizeOrgRole(r.role),
-      status: "ACTIVE",
-      name: r.name,
-      slug: r.slug,
-      plan: r.plan,
-      organizationType: "BUSINESS_COMPANY",
-      orgStatus: "ACTIVE",
-      displayName: r.name,
-      logoUrl: null,
-      primaryColor: null,
-      secondaryColor: null,
-      aiInterviewerName: null,
-      enabledFeaturesJson: JSON.stringify(DEFAULT_ORG_FEATURES),
-      monthlyInterviewLimit: 50,
-    }));
+    orgMemberTableAvailable = false;
   }
 
-  const userRows = (await sql(`SELECT "orgId" FROM "User" WHERE "id" = $1 LIMIT 1`, [userId])) as Array<{
+  const userRows = (await sql(
+    `SELECT "orgId", "role", "name", "email", "trustState" FROM "User" WHERE "id" = $1 LIMIT 1`,
+    [userId]
+  )) as Array<{
     orgId: string | null;
+    role: string;
+    name: string;
+    email: string;
+    trustState: string | null;
   }>;
-  const sessionOrgId = userRows[0]?.orgId ?? null;
-  const targetOrgId =
-    (requestedOrgId && requestedOrgId.trim()) ||
-    sessionOrgId ||
-    memberships[0]?.orgId ||
-    null;
+  const userRec = userRows[0];
+  if (userRec?.trustState === "SUSPENDED") {
+    return {
+      org: null,
+      membership: null,
+      memberships: [],
+      errorResponse: jsonResponse(
+        { error: "Forbidden: User account is currently suspended." },
+        403,
+        PRIVATE_NO_STORE_HEADERS
+      ),
+    };
+  }
+
+  // Allow legacy User.orgId fallback ONLY pre-migration or when the org has zero OrganizationMember rows
+  if (!orgMemberTableAvailable || (memberships.length === 0 && suspendedOrgIds.size === 0 && userRec?.orgId)) {
+    let allowLegacyFallback = !orgMemberTableAvailable;
+    if (orgMemberTableAvailable && userRec?.orgId) {
+      const orgMemberCountRows = (await sql(
+        `SELECT COUNT(*)::int AS "cnt" FROM "OrganizationMember" WHERE "orgId" = $1`,
+        [userRec.orgId]
+      )) as Array<{ cnt: number }>;
+      allowLegacyFallback = Number(orgMemberCountRows[0]?.cnt ?? 0) === 0;
+    }
+    if (allowLegacyFallback && userRec?.orgId) {
+      const legacyOrgs = (await sql(
+        `SELECT "id", "name", "slug", "plan" FROM "Organization" WHERE "id" = $1 LIMIT 1`,
+        [userRec.orgId]
+      )) as Array<Record<string, any>>;
+      if (legacyOrgs[0]) {
+        memberships = [
+          {
+            id: `legacy_${userId}_${legacyOrgs[0].id}`,
+            orgId: legacyOrgs[0].id,
+            userId,
+            orgRole: normalizeOrgRole(userRec.role),
+            status: "ACTIVE",
+            name: legacyOrgs[0].name,
+            slug: legacyOrgs[0].slug,
+            plan: legacyOrgs[0].plan,
+            organizationType: "BUSINESS_COMPANY",
+            orgStatus: "ACTIVE",
+            displayName: legacyOrgs[0].name,
+            logoUrl: null,
+            primaryColor: null,
+            secondaryColor: null,
+            aiInterviewerName: null,
+            enabledFeaturesJson: JSON.stringify(DEFAULT_ORG_FEATURES),
+            monthlyInterviewLimit: 50,
+          },
+        ];
+      }
+    }
+  }
+
+  const sessionOrgId = userRec?.orgId ?? null;
+  const explicitTarget = requestedOrgId && requestedOrgId.trim() ? requestedOrgId.trim() : null;
+  const targetOrgId = explicitTarget || sessionOrgId || memberships[0]?.orgId || null;
 
   if (!targetOrgId) {
     return { org: null, membership: null, memberships, errorResponse: null };
@@ -238,6 +281,8 @@ export async function handleOrgWorkspaceGet(
     const canViewMembers = hasOrgPermission(orgRole, "org:view_members");
     const canViewInvites = hasOrgPermission(orgRole, "org:view_invitations");
     const canViewAllInterviews = hasOrgPermission(orgRole, "org:view_all_interviews");
+    const canViewAssignedInterviews = hasOrgPermission(orgRole, "org:view_assigned_interviews");
+    const canViewUsage = hasOrgPermission(orgRole, "org:view_usage");
     const canViewBilling = hasOrgPermission(orgRole, "org:view_billing");
     const monthKey = getCurrentMonthKey();
 
@@ -262,6 +307,8 @@ export async function handleOrgWorkspaceGet(
         )) as Array<Record<string, any>>)
       : [];
 
+    const assignedPattern = `%"invitedBy":"${session.userId}"%`;
+    const trainerPattern = `%"assignedTrainerId":"${session.userId}"%`;
     const interviews = (await sql(
       canViewAllInterviews
         ? `SELECT i."id", i."title", i."role", i."status", i."createdAt", u."name" AS "candidateName",
@@ -270,25 +317,39 @@ export async function handleOrgWorkspaceGet(
            LEFT JOIN "User" u ON u."id" = i."userId"
            WHERE i."orgId" = $1
            ORDER BY i."createdAt" DESC LIMIT 100`
-        : `SELECT i."id", i."title", i."role", i."status", i."createdAt",
-                  NULL::integer AS "overallScore"
-           FROM "Interview" i
-           WHERE i."orgId" = $1 AND i."userId" = $2
-           ORDER BY i."createdAt" DESC LIMIT 100`,
-      canViewAllInterviews ? [resolved.org.orgId] : [resolved.org.orgId, session.userId]
+        : canViewAssignedInterviews
+          ? `SELECT i."id", i."title", i."role", i."status", i."createdAt", u."name" AS "candidateName",
+                    NULL::integer AS "overallScore"
+             FROM "Interview" i
+             LEFT JOIN "User" u ON u."id" = i."userId"
+             WHERE i."orgId" = $1
+               AND (i."userId" = $2 OR i."blueprint" LIKE $3 OR i."blueprint" LIKE $4)
+             ORDER BY i."createdAt" DESC LIMIT 100`
+          : `SELECT i."id", i."title", i."role", i."status", i."createdAt",
+                    NULL::integer AS "overallScore"
+             FROM "Interview" i
+             WHERE i."orgId" = $1 AND i."userId" = $2
+             ORDER BY i."createdAt" DESC LIMIT 100`,
+      canViewAllInterviews
+        ? [resolved.org.orgId]
+        : canViewAssignedInterviews
+          ? [resolved.org.orgId, session.userId, assignedPattern, trainerPattern]
+          : [resolved.org.orgId, session.userId]
     )) as Array<Record<string, any>>;
 
     let usageRow: Record<string, any> | null = null;
-    try {
-      const usageRows = (await sql(
-        `SELECT "monthKey", "interviewsCreated", "interviewsCompleted", "voiceSeconds"
-         FROM "OrganizationUsageMonthly"
-         WHERE "orgId" = $1 AND "monthKey" = $2 LIMIT 1`,
-        [resolved.org.orgId, monthKey]
-      )) as Array<Record<string, any>>;
-      usageRow = usageRows[0] ?? null;
-    } catch (err) {
-      if (!isRelationMissing(err)) throw err;
+    if (canViewUsage) {
+      try {
+        const usageRows = (await sql(
+          `SELECT "monthKey", "interviewsCreated", "interviewsCompleted", "voiceSeconds"
+           FROM "OrganizationUsageMonthly"
+           WHERE "orgId" = $1 AND "monthKey" = $2 LIMIT 1`,
+          [resolved.org.orgId, monthKey]
+        )) as Array<Record<string, any>>;
+        usageRow = usageRows[0] ?? null;
+      } catch (err) {
+        if (!isRelationMissing(err)) throw err;
+      }
     }
 
     let billingAgreements: Array<Record<string, any>> = [];
@@ -328,7 +389,9 @@ export async function handleOrgWorkspaceGet(
           secondaryColor: resolved.org.secondaryColor || "#4F46E5",
           aiInterviewerName: resolved.org.aiInterviewerName || "Elena Rostova",
           enabledFeatures: parseEnabledFeatures(resolved.org.enabledFeaturesJson),
-          monthlyInterviewLimit: Number(resolved.org.monthlyInterviewLimit ?? 50),
+          monthlyInterviewLimit: canViewUsage
+            ? Number(resolved.org.monthlyInterviewLimit ?? 50)
+            : null,
         },
         metrics: {
           totalMembers: canViewMembers ? members.length : null,
@@ -359,14 +422,17 @@ export async function handleOrgWorkspaceGet(
         })),
         interviews: interviews.map((i) => ({
           ...i,
-          candidateName: canViewAllInterviews ? i.candidateName : session.name,
+          candidateName:
+            canViewAllInterviews || canViewAssignedInterviews ? i.candidateName : session.name,
         })),
-        usage: {
-          monthKey,
-          interviewsCreated: Number(usageRow?.interviewsCreated ?? 0),
-          interviewsCompleted: Number(usageRow?.interviewsCompleted ?? 0),
-          limit: Number(resolved.org.monthlyInterviewLimit ?? 50),
-        },
+        usage: canViewUsage
+          ? {
+              monthKey,
+              interviewsCreated: Number(usageRow?.interviewsCreated ?? 0),
+              interviewsCompleted: Number(usageRow?.interviewsCompleted ?? 0),
+              limit: Number(resolved.org.monthlyInterviewLimit ?? 50),
+            }
+          : null,
         billingAgreements,
       },
       200,
@@ -713,17 +779,37 @@ export async function handleAdminOrgRequestDecisionPost(
       );
     }
 
-    if (existingReq.status === "APPROVED" && existingReq.provisionedOrgId) {
-      const existingOrg = (await sql(
-        `SELECT * FROM "Organization" WHERE "id" = $1 LIMIT 1`,
-        [existingReq.provisionedOrgId]
-      )) as Array<Record<string, any>>;
+    // Atomic CAS lock prevents concurrent duplicate provisioning across workers
+    const claimedRows = (await sql(
+      `UPDATE "OrganizationRequest"
+       SET "status" = 'APPROVED', "reviewedByUserId" = $2, "reviewedAt" = NOW(), "reviewNote" = $3, "updatedAt" = NOW()
+       WHERE "id" = $1 AND "status" = 'PENDING' AND "provisionedOrgId" IS NULL
+       RETURNING *`,
+      [requestId, session.userId, body.note ?? null]
+    )) as Array<Record<string, any>>;
+
+    if (claimedRows.length === 0) {
+      let latest = (
+        await sql(`SELECT * FROM "OrganizationRequest" WHERE "id" = $1 LIMIT 1`, [requestId])
+      )[0] as Record<string, any> | undefined;
+      if (!latest) {
+        return jsonResponse({ error: "Organisation request not found." }, 404, PRIVATE_NO_STORE_HEADERS);
+      }
+      if (latest.status === "APPROVED" && !latest.provisionedOrgId) {
+        await new Promise((r) => setTimeout(r, 40));
+        latest = (
+          await sql(`SELECT * FROM "OrganizationRequest" WHERE "id" = $1 LIMIT 1`, [requestId])
+        )[0] as Record<string, any> | undefined;
+      }
+      const existingOrg = latest?.provisionedOrgId
+        ? ((await sql(`SELECT * FROM "Organization" WHERE "id" = $1 LIMIT 1`, [latest.provisionedOrgId]))[0] ?? null)
+        : null;
       return jsonResponse(
         {
           success: true,
-          status: "APPROVED",
-          request: existingReq,
-          organization: existingOrg[0] ?? null,
+          status: latest?.status || "APPROVED",
+          request: latest,
+          organization: existingOrg,
           idempotentReplay: true,
         },
         200,
@@ -731,9 +817,10 @@ export async function handleAdminOrgRequestDecisionPost(
       );
     }
 
+    const claimedReq = claimedRows[0];
     const baseSlug =
-      existingReq.requestedSlug ||
-      getTenantSlug(existingReq.organizationName) ||
+      claimedReq.requestedSlug ||
+      getTenantSlug(claimedReq.organizationName) ||
       `org-${requestId.slice(0, 6)}`;
     const slugHit = (await sql(`SELECT "id" FROM "Organization" WHERE "slug" = $1 LIMIT 1`, [baseSlug])) as Array<{
       id: string;
@@ -742,7 +829,7 @@ export async function handleAdminOrgRequestDecisionPost(
     const orgId = generateId("org");
     const features = body.enabledFeatures?.length
       ? parseEnabledFeatures(body.enabledFeatures)
-      : parseEnabledFeatures(existingReq.requestedFeaturesJson);
+      : parseEnabledFeatures(claimedReq.requestedFeaturesJson);
 
     const orgRows = (await sql(
       `INSERT INTO "Organization"
@@ -787,17 +874,17 @@ export async function handleAdminOrgRequestDecisionPost(
 
     const updatedReq = (await sql(
       `UPDATE "OrganizationRequest"
-       SET "status" = 'APPROVED', "reviewedByUserId" = $2, "reviewedAt" = NOW(), "reviewNote" = $3, "provisionedOrgId" = $4, "updatedAt" = NOW()
+       SET "provisionedOrgId" = $2, "updatedAt" = NOW()
        WHERE "id" = $1 AND "provisionedOrgId" IS NULL
        RETURNING *`,
-      [requestId, session.userId, body.note ?? null, orgId]
+      [requestId, orgId]
     )) as Array<Record<string, any>>;
 
     return jsonResponse(
       {
         success: true,
         status: "APPROVED",
-        request: updatedReq[0] ?? existingReq,
+        request: updatedReq[0] ?? claimedReq,
         organization: orgRows[0],
         idempotentReplay: false,
       },
@@ -807,4 +894,174 @@ export async function handleAdminOrgRequestDecisionPost(
   } catch (err) {
     return handleSqlError(err, "admin-org-decision");
   }
+}
+
+export async function handleOrgInvitationAcceptPost(
+  req: Request,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext
+): Promise<Response> {
+  const session = await verifyEdgeSession(req, env, ctx);
+  if (!session) return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+
+  const sql = getSql(env);
+  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+
+  try {
+    const body = (await req.json()) as { token?: string };
+    const raw = String(body.token || "").trim();
+    if (!raw) return jsonResponse({ error: "Invitation token is required." }, 400, PRIVATE_NO_STORE_HEADERS);
+
+    const tokenHash = await sha256HexEdge(raw);
+    const rows = (await sql(
+      `SELECT * FROM "OrganizationInvitation" WHERE "tokenHash" = $1 LIMIT 1`,
+      [tokenHash]
+    )) as Array<Record<string, any>>;
+    const inv = rows[0];
+    if (!inv) return jsonResponse({ error: "Invitation link is invalid." }, 404, PRIVATE_NO_STORE_HEADERS);
+    if (inv.revokedAt) return jsonResponse({ error: "Invitation has been revoked." }, 403, PRIVATE_NO_STORE_HEADERS);
+    if (inv.acceptedAt) return jsonResponse({ error: "Invitation has already been accepted." }, 409, PRIVATE_NO_STORE_HEADERS);
+    if (new Date(inv.expiresAt).getTime() <= Date.now()) {
+      return jsonResponse({ error: "Invitation has expired." }, 403, PRIVATE_NO_STORE_HEADERS);
+    }
+    if (String(inv.email).toLowerCase().trim() !== session.email.toLowerCase().trim()) {
+      return jsonResponse(
+        { error: "Forbidden: Sign in with the invited email address to accept this invitation." },
+        403,
+        PRIVATE_NO_STORE_HEADERS
+      );
+    }
+
+    const orgRows = (await sql(
+      `SELECT "id", "name", "displayName", "status" FROM "Organization" WHERE "id" = $1 LIMIT 1`,
+      [inv.orgId]
+    )) as Array<Record<string, any>>;
+    const org = orgRows[0];
+    if (!org) return jsonResponse({ error: "Target organisation not found." }, 404, PRIVATE_NO_STORE_HEADERS);
+    if (org.status === "SUSPENDED") {
+      return jsonResponse({ error: "Target organisation is suspended." }, 403, PRIVATE_NO_STORE_HEADERS);
+    }
+
+    // Atomic single-use CAS claim
+    const claimed = (await sql(
+      `UPDATE "OrganizationInvitation"
+       SET "acceptedAt" = NOW(), "acceptedByUserId" = $2
+       WHERE "id" = $1 AND "acceptedAt" IS NULL AND "revokedAt" IS NULL AND "expiresAt" > NOW()
+       RETURNING "id"`,
+      [inv.id, session.userId]
+    )) as Array<{ id: string }>;
+
+    if (claimed.length === 0) {
+      return jsonResponse(
+        { error: "Invitation was already accepted, revoked, or expired." },
+        409,
+        PRIVATE_NO_STORE_HEADERS
+      );
+    }
+
+    const orgRole = normalizeOrgRole(inv.orgRole);
+    await sql(
+      `INSERT INTO "OrganizationMember" ("id", "orgId", "userId", "orgRole", "status", "invitedByUserId")
+       VALUES ($1, $2, $3, $4, 'ACTIVE', $5)
+       ON CONFLICT ("orgId", "userId") DO UPDATE SET "orgRole" = $4, "status" = 'ACTIVE'`,
+      [generateId("mem"), org.id, session.userId, orgRole, inv.invitedByUserId]
+    );
+    await sql(`UPDATE "User" SET "orgId" = COALESCE("orgId", $2) WHERE "id" = $1`, [
+      session.userId,
+      org.id,
+    ]);
+
+    return jsonResponse(
+      {
+        success: true,
+        orgId: org.id,
+        organizationName: org.displayName || org.name,
+        orgRole,
+      },
+      200,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  } catch (err) {
+    return handleSqlError(err, "invitation-accept");
+  }
+}
+
+export async function enforceEdgeOrgExecutionPolicy(
+  sql: NonNullable<ReturnType<typeof getSql>>,
+  session: { userId: string; email: string; role: string; orgId?: string | null },
+  orgId: string | null | undefined,
+  requiredFeature: "VOICE_INTERVIEWS" | "LIVE_CODING" | "SYSTEM_DESIGN" | "SCORE_REPORTS",
+  consumeInterviewSlot = false
+): Promise<{ ok: true; mode: "INDIVIDUAL" | "ORGANISATION" } | { ok: false; response: Response }> {
+  if (!orgId) {
+    return { ok: true, mode: "INDIVIDUAL" };
+  }
+
+  const resolved = await resolveEdgeTenant(sql, session.userId, session.email, session.role, orgId);
+  if (resolved.errorResponse) return { ok: false, response: resolved.errorResponse };
+  if (!resolved.org || !resolved.membership) {
+    return {
+      ok: false,
+      response: jsonResponse(
+        { error: "Forbidden: Active organisation membership required." },
+        403,
+        PRIVATE_NO_STORE_HEADERS
+      ),
+    };
+  }
+  if (resolved.org.orgStatus && resolved.org.orgStatus !== "ACTIVE") {
+    return {
+      ok: false,
+      response: jsonResponse(
+        { error: "Forbidden: Organisation account is suspended or inactive." },
+        403,
+        PRIVATE_NO_STORE_HEADERS
+      ),
+    };
+  }
+  if (!hasOrgFeature(resolved.org.enabledFeaturesJson, requiredFeature)) {
+    return {
+      ok: false,
+      response: jsonResponse(
+        { error: `Forbidden: ${requiredFeature} is disabled for this organisation.` },
+        403,
+        PRIVATE_NO_STORE_HEADERS
+      ),
+    };
+  }
+
+  if (consumeInterviewSlot) {
+    try {
+      const monthKey = getCurrentMonthKey();
+      const limit = Number(resolved.org.monthlyInterviewLimit ?? 50);
+      await sql(
+        `INSERT INTO "OrganizationUsageMonthly" ("id", "orgId", "monthKey", "interviewsCreated", "interviewsCompleted", "voiceSeconds")
+         VALUES ($1, $2, $3, 0, 0, 0)
+         ON CONFLICT ("orgId", "monthKey") DO NOTHING`,
+        [generateId("usg"), orgId, monthKey]
+      );
+      const bumped = (await sql(
+        `UPDATE "OrganizationUsageMonthly"
+         SET "interviewsCreated" = "interviewsCreated" + 1, "updatedAt" = NOW()
+         WHERE "orgId" = $1 AND "monthKey" = $2 AND "interviewsCreated" < $3
+         RETURNING "interviewsCreated"`,
+        [orgId, monthKey, limit]
+      )) as Array<{ interviewsCreated: number }>;
+
+      if (bumped.length === 0) {
+        return {
+          ok: false,
+          response: jsonResponse(
+            { error: `Monthly organisation interview quota (${limit}) has been reached.` },
+            403,
+            PRIVATE_NO_STORE_HEADERS
+          ),
+        };
+      }
+    } catch (err) {
+      if (!isRelationMissing(err)) throw err;
+    }
+  }
+
+  return { ok: true, mode: "ORGANISATION" };
 }
