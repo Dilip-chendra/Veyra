@@ -29,6 +29,10 @@
   "vars": {
     "APP_URL": "https://veyrai.world",
     "NEXT_PUBLIC_APP_URL": "https://veyrai.world",
+    "AUTH_URL": "https://veyrai.world",
+    "EMAIL_FROM": "Veyrai Security <security@veyrai.world>",
+    "GOOGLE_REDIRECT_URI": "https://veyrai.world/api/auth/callback/google",
+    "MICROSOFT_REDIRECT_URI": "https://veyrai.world/api/auth/callback/microsoft",
     "SKIP_DB_ENSURE_SCHEMA": "true",
     "STRICT_FREE_MODE": "true",
     "FREE_ONLY": "true",
