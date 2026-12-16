@@ -2173,6 +2173,13 @@ export async function handlePublicOrgPortalHtmlGet(
   }
 }
 
+const DEMO_HTML_CACHE_TTL_MS = 30_000;
+const demoHtmlCache = new Map<string, { expiresAt: number; demoId: string; status: number; html: string }>();
+
+export function clearDemoEdgeCaches(): void {
+  demoHtmlCache.clear();
+}
+
 export async function handlePublicDemoHtmlGet(
   rawToken: string,
   env: EdgeEnv,
@@ -2193,8 +2200,35 @@ export async function handlePublicDemoHtmlGet(
 
   try {
     const tokenHash = await sha256HexEdge(clean);
+    const now = Date.now();
+    const cached = demoHtmlCache.get(tokenHash);
+    if (cached && cached.expiresAt > now) {
+      if (cached.status === 200) {
+        ctx.waitUntil(
+          sql(
+            `UPDATE "CustomerDemoPreview" SET "viewCount" = COALESCE("viewCount",0)+1, "lastViewedAt" = NOW() WHERE "id" = $1`,
+            [cached.demoId]
+          ).catch(() => null)
+        );
+        recordEdgeServerMilestone(sql, "demo_viewed", ctx);
+      }
+      return new Response(cached.html, {
+        status: cached.status,
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+          "X-Robots-Tag": "noindex, nofollow",
+          "Referrer-Policy": "no-referrer",
+          "X-Veyra-Edge": "1",
+          "X-Veyra-Edge-Cache": "HIT",
+        },
+      });
+    }
+
     const rows = (await sql(
-      `SELECT * FROM "CustomerDemoPreview" WHERE "tokenHash" = $1 LIMIT 1`,
+      `SELECT "id", "organizationName", "organizationType", "logoUrl", "primaryColor", "secondaryColor",
+              "aiInterviewerName", "welcomeMessage", "enabledFeaturesJson", "expiresAt", "status"
+       FROM "CustomerDemoPreview" WHERE "tokenHash" = $1 LIMIT 1`,
       [tokenHash]
     )) as Array<Record<string, any>>;
     const demo = rows[0];
@@ -2206,7 +2240,7 @@ export async function handlePublicDemoHtmlGet(
     }
 
     const isRevoked = demo.status === "REVOKED";
-    const isExpired = new Date(demo.expiresAt).getTime() <= Date.now();
+    const isExpired = new Date(demo.expiresAt).getTime() <= now;
     if (isRevoked || isExpired) {
       const renderedUnavailable = injectShellDocument(shellHtml, {
         title: "Personalised Platform Preview | Veyrai",
@@ -2215,6 +2249,12 @@ export async function handlePublicDemoHtmlGet(
         initPayload: null,
         extraVarName: "__VEYRAI_DEMO_UNAVAILABLE__",
         extraPayload: isRevoked ? "REVOKED" : "EXPIRED",
+      });
+      demoHtmlCache.set(tokenHash, {
+        expiresAt: Math.min(now + DEMO_HTML_CACHE_TTL_MS, new Date(demo.expiresAt).getTime() + DEMO_HTML_CACHE_TTL_MS),
+        demoId: demo.id,
+        status: 410,
+        html: renderedUnavailable,
       });
       return new Response(renderedUnavailable, {
         status: 410,
@@ -2253,6 +2293,16 @@ export async function handlePublicDemoHtmlGet(
       description: `Sample demonstration prepared for ${demo.organizationName}.`,
       initVarName: "__VEYRAI_INITIAL_DEMO__",
       initPayload: payload,
+    });
+    if (demoHtmlCache.size >= 100) {
+      const firstKey = demoHtmlCache.keys().next().value;
+      if (firstKey) demoHtmlCache.delete(firstKey);
+    }
+    demoHtmlCache.set(tokenHash, {
+      expiresAt: Math.min(now + DEMO_HTML_CACHE_TTL_MS, new Date(demo.expiresAt).getTime()),
+      demoId: demo.id,
+      status: 200,
+      html: rendered,
     });
     return new Response(rendered, {
       status: 200,

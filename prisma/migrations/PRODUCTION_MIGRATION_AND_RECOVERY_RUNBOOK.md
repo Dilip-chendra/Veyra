@@ -1,45 +1,42 @@
-# Production Migration & Data-Preserving Recovery Runbook (Phase 5.2 Audited)
+# Production Migration & Recovery Runbook (Single Authoritative Locked Order)
 
-## 1. Read-Only Production Schema & Record Count Verification
-- **Production Endpoint**: `ep-green-tree-b50u9l0u` (inspected read-only via `SELECT`)
+## 1. Read-Only Production Schema Reconciliation (Verified 2026-12-16)
+- **Production Endpoint**: `ep-green-tree-b50u9l0u` (inspected strictly read-only — zero writes, zero PII).
 - **Total Public Tables**: `85`
-- **`_prisma_migrations` table**: Absent (`42P01`) — schema was previously pushed via idempotent DDL.
-- **Verified Existing Production Counts**:
-  - `User`: `745`, `Organization`: `3`, `OrganizationMember`: `3`
-  - `PaymentOrder`: `8`, `PaymentWebhookEvent`: `30`, `Subscription`: `0`, `BillingAgreement`: `0`
-  - `Interview`: `147`, `InterviewReport`: `107`, `Job`: `73`, `FoundingAccessGrant`: `33`
-- **Gaps Identified on Production**:
-  - `Organization.updatedAt` currently has `column_default = NULL` (missing `DEFAULT CURRENT_TIMESTAMP`)
-  - Missing columns on `Organization`: `welcomeMessage`, `customDomain`, `setupSkippedStepsJson`
-  - Missing columns on `OrganizationInvitation`: `cohortGroup`, `resentCount`, `lastSentAt`
-  - Missing tables (`42P01`): `SiteAnalyticsDaily`, `CustomerDemoPreview`, `CommercialLead`, `GlobalCheckoutSession`, `GlobalWebhookReceipt`
+- **`_prisma_migrations` table**: Absent (`db push` was previously used on production).
+- **Reconciling "Phase 2-5" vs "Phase 3-5"**:
+  - Production ALREADY contains Phase 2 (`OrganizationMember`) and Phase 3 (`BillingAgreement`, `OrganizationUsageMonthly`) tables, **except** `Organization.updatedAt` currently has `column_default = NULL` (fixed by Phase 2 SQL) and Phase 4 (`CommercialLead`, `CustomerDemoPreview`, `SiteAnalyticsDaily`) + Phase 5 (`GlobalCheckoutSession`, `GlobalWebhookReceipt`) tables do NOT exist yet (`42P01`).
+  - Therefore, the **single authoritative execution order** is idempotent **Phase 2 -> Phase 3 -> Phase 4 -> Phase 5**, which safely repairs `Organization.updatedAt` default, backfills missing org memberships without duplicates, and creates Phase 4/5 tables.
+- **Verified Legacy Auth Aggregate (`User` = 764 total)**:
+  - `90` accounts hold `$2*` bcrypt password hashes (`2` email-verified, `88` unverified email); `674` use OAuth / passwordless OTP (`428` total verified emails). All password hashes remain untouched.
 
-## 2. Pre-Migration Checkpoint & Concurrency Lock Procedure (Mandatory Before Prod DDL)
-1. **Create Neon Branch/PITR Checkpoint**: Create `pre-phase2-5-release` snapshot in Neon console and record pre-migration row counts for `User`, `Organization`, `OrganizationMember`, `Interview`, `InterviewReport`, `Job`, `PaymentOrder`, `InterviewEntitlement`, `FoundingAccessGrant`.
-2. **Prevent Concurrent Migration Runs**: Acquire PostgreSQL session advisory lock before running any DDL:
+## 2. Mandatory Direct-Connection Advisory Lock & Pre-Cutover Snapshot
+1. **Create Neon PITR Snapshot Branch**: Take a named Neon branch snapshot (`pre-phase5-3-release`) immediately before running DDL and record expected restore retention window in Neon console.
+2. **Connect Using Direct Non-Pooled Session ONLY**: Advisory locks (`pg_try_advisory_lock`) MUST run inside ONE persistent direct TCP/WebSocket Postgres session (`DIRECT_URL`), NEVER through transaction-mode PgBouncer (`-pooler`) where session locks can silently unbind across transactions.
+3. **Acquire Session Lock & Verify Ownership**:
    ```sql
-   SELECT pg_try_advisory_lock(87342026) AS acquired; -- Abort if false!
+   SELECT pg_try_advisory_lock(87342026) AS acquired; -- OPERATOR ABORT GATE: Abort immediately if false!
+   SELECT locktype, mode, granted FROM pg_locks WHERE locktype = 'advisory' AND objid = 87342026;
    ```
-3. **Never Run `prisma migrate reset`**: Strictly prohibited on production.
+4. **Never Execute `prisma migrate reset` or `prisma db push --force-reset`** against production.
 
-## 3. Exact Idempotent Execution Order (Upon Founder Approval ONLY)
-Execute sequentially inside one locked maintenance run:
-1. `prisma/migrations/20261216_phase2_multi_tenant_foundation/migration.sql` (adds org foundation + backfills legacy memberships without duplicates)
+## 3. Single Locked Execution Sequence (Upon Explicit Founder Cutover Approval)
+Execute in the exact order below over the SAME locked direct session:
+1. `prisma/migrations/20261216_phase2_multi_tenant_foundation/migration.sql`
 2. `prisma/migrations/20261216_phase3_branded_platforms/migration.sql`
 3. `prisma/migrations/20261216_phase4_customer_growth_engine/migration.sql`
 4. `prisma/migrations/20261216_phase5_global_monetisation_test_mode/migration.sql`
-5. Verify post-migration row counts equal pre-migration counts (`>=`), confirm `Organization.updatedAt` column default = `CURRENT_TIMESTAMP`, and release lock: `SELECT pg_advisory_unlock(87342026);`.
+5. **Post-DDL Integrity Check**:
+   - Confirm `Organization.updatedAt` default contains `CURRENT_TIMESTAMP`.
+   - Confirm all baseline table counts equal or exceed pre-migration counts.
+   - Release lock cleanly: `SELECT pg_advisory_unlock(87342026);`.
 
-## 4. Recovery Time & Recovery Point Objectives (RTO / RPO) & Restore Drill
-- **RPO (Data Loss Ceiling)**: `< 5 minutes` (Neon continuous WAL instant branch/point-in-time restore; additive-only migrations drop zero columns/rows).
-- **RTO (Service Recovery Ceiling)**:
-  - **Worker / Application Rollback**: `< 3 minutes` (`npx wrangler rollback` + feature flag toggle).
-  - **Full Database Point-in-Time Restore**: `< 20 minutes` via Neon branch recovery (restore strictly into a new verification branch first if post-deploy customer payments exist — never overwrite newer paid transactions blindly).
-- **Safe Deployment Order**:
-  1. Neon snapshot + advisory-locked sequential migrations (Phase 2 -> 3 -> 4 -> 5).
-  2. Verify read-only schema & baseline app compatibility (old Worker stays compatible because changes are strictly additive).
-  3. Deploy `veyra` production Worker with `ENABLE_DODO_SANDBOX_PREVIEW="false"`, `DODO_PAYMENTS_TEST_MODE="true"`, `ALLOW_LIVE_DODO_PAYMENTS="false"`.
-
-## 5. Zero-Data-Loss, Duplicate-Proof & Reconciled Archival Strategy
-- **Routine Recovery = Application Rollback Only**: Additive columns and new tables remain backwards-compatible with rolled-back Worker builds.
-- **Reconciled Archive Scripts**: Both Phase 4 and Phase 5 `rollback.sql` create `_archive_*` tables via `CREATE TABLE IF NOT EXISTS ... (LIKE ... INCLUDING INDEXES)` and execute `ON CONFLICT ("id") DO UPDATE SET ...`, guaranteeing **zero duplicate rows** and **zero stale archive records** across repeated runs.
+## 4. Compatibility, Abort Gates & Measured Restore Procedure
+- **Old / New App Compatibility**: All Phase 2-5 changes are strictly additive (`ADD COLUMN IF NOT EXISTS`, `CREATE TABLE IF NOT EXISTS`, default constraints). Existing Worker deployments continue running without error both before and immediately after DDL.
+- **Cloudflare Production Secret/Var Gate Before Cutover**:
+  - `DODO_PAYMENTS_TEST_MODE="true"`, `ALLOW_LIVE_DODO_PAYMENTS="false"`, `ENABLE_DODO_SANDBOX_PREVIEW="false"`.
+- **Operator Abort Gate**:
+  - Abort deploy or run immediate `npx wrangler rollback` if health checks, `/api/auth/session`, `/api/jobs`, `/api/interviews/create`, or `/api/webhooks/razorpay` return unexpected `5xx` or Error `1102`.
+- **Restore & Intervening Payment Protection**:
+  - Routine application issues roll back the Worker ONLY (< 3 min measured via `npx wrangler rollback`); DO NOT blindly rewind the whole database if new legitimate customer `PaymentOrder` / `InterviewEntitlement` / `User` rows were committed post-deploy.
+  - For genuine DB corruption, first branch/restore Neon PITR into an **isolated recovery branch**, reconcile newer legitimate `PaymentOrder` & `Interview` rows, verify row counts & smoke queries, and then promote. Do NOT treat archival `rollback.sql` scripts as full PITR replacement; archival scripts (`ON CONFLICT ("id") DO UPDATE`) strictly snapshot commercial/Dodo tables without dropping active user/payment rows.

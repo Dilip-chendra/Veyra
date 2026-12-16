@@ -456,20 +456,32 @@ export function sanitizeOrganizationBrandInput(
         if (parsed.protocol !== "https:") {
           return { ok: false, error: "External logo URLs must use HTTPS." };
         }
-        const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+        if (parsed.username || parsed.password) {
+          return { ok: false, error: "Embedded URL credentials are not permitted." };
+        }
+        const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
         if (
+          !host ||
           host === "localhost" ||
+          host === "::" ||
           host === "::1" ||
+          host.startsWith("::ffff:") ||
+          host.startsWith("0:") ||
           host.endsWith(".local") ||
           host.endsWith(".internal") ||
+          host.endsWith(".localhost") ||
           /^127\./.test(host) ||
           /^10\./.test(host) ||
           /^192\.168\./.test(host) ||
           /^169\.254\./.test(host) ||
           /^172\.(1[6-9]|2\d|3[0-1])\./.test(host) ||
-          /^0\./.test(host)
+          /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host) ||
+          /^0\./.test(host) ||
+          /^f[cd][0-9a-f]{2}:/.test(host) ||
+          /^fe[89ab][0-9a-f]:/.test(host) ||
+          /^(0x[0-9a-f]+|\d+)$/i.test(host)
         ) {
-          return { ok: false, error: "Private, loopback, or internal network logo URLs are not permitted." };
+          return { ok: false, error: "Private, loopback, IPv6-local, or internal network logo URLs are not permitted." };
         }
         cleanLogoUrl = parsed.toString().slice(0, 500);
       } catch {

@@ -199,18 +199,76 @@ export default function InterviewReportPage() {
     const doc = new JsPdfCtor({ orientation: "portrait", unit: "mm", format: "a4" });
     const marginX = 14;
     const maxWidth = 182;
-    const pageBottom = 278;
+    const pageBottom = 274;
     let y = 18;
 
-    const safePdfText = (val: unknown) =>
+    const sanitizeControlChars = (val: unknown) =>
       String(val ?? "")
         .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, " ")
         .trim();
+
+    const toWinAnsiSafe = (str: string) =>
+      str
+        .replace(/[—–]/g, "-")
+        .replace(/[•·]/g, "*")
+        .replace(/[“”]/g, '"')
+        .replace(/[‘’]/g, "'")
+        .replace(/₹/g, "INR ");
 
     const ensureSpace = (neededMm: number) => {
       if (y + neededMm > pageBottom) {
         doc.addPage();
         y = 18;
+      }
+    };
+
+    const writeUnicodeCanvasBlock = (
+      text: string,
+      opts: { size?: number; style?: "normal" | "bold" | "italic"; gapAfter?: number; color?: [number, number, number] }
+    ): boolean => {
+      if (typeof document === "undefined") return false;
+      try {
+        const ptSize = opts.size ?? 9.5;
+        const scale = 2;
+        const pxWidth = 720;
+        const pxFont = Math.round(ptSize * 1.45 * scale);
+        const lineHeightPx = Math.round(pxFont * 1.38);
+        const canvas = document.createElement("canvas");
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return false;
+        const fontSpec = `${opts.style === "bold" ? "700" : opts.style === "italic" ? "italic" : "400"} ${pxFont}px "Segoe UI", "Noto Sans", system-ui, sans-serif`;
+        ctx.font = fontSpec;
+
+        const words = text.split(/\s+/);
+        const lines: string[] = [];
+        let cur = "";
+        for (const w of words) {
+          const cand = cur ? `${cur} ${w}` : w;
+          if (ctx.measureText(cand).width <= pxWidth * scale - 8) {
+            cur = cand;
+          } else {
+            if (cur) lines.push(cur);
+            cur = w;
+          }
+        }
+        if (cur) lines.push(cur);
+        if (lines.length === 0) return false;
+
+        canvas.width = pxWidth * scale;
+        canvas.height = lines.length * lineHeightPx + 10;
+        ctx.font = fontSpec;
+        ctx.textBaseline = "top";
+        const [r, g, b] = opts.color || [25, 30, 42];
+        ctx.fillStyle = `rgb(${r},${g},${b})`;
+        lines.forEach((ln, idx) => ctx.fillText(ln, 0, idx * lineHeightPx + 2));
+
+        const mmHeight = (canvas.height / canvas.width) * maxWidth;
+        ensureSpace(mmHeight + 1.5);
+        doc.addImage(canvas.toDataURL("image/png"), "PNG", marginX, y - 2, maxWidth, mmHeight);
+        y += mmHeight + (opts.gapAfter ?? 2.2);
+        return true;
+      } catch {
+        return false;
       }
     };
 
@@ -221,13 +279,21 @@ export default function InterviewReportPage() {
       const size = opts.size ?? 9.5;
       const style = opts.style ?? "normal";
       const gapAfter = opts.gapAfter ?? 2.5;
-      const clean = safePdfText(rawText);
+      const clean = sanitizeControlChars(rawText);
       if (!clean) return;
+
+      const winAnsiCand = toWinAnsiSafe(clean);
+      const hasNonWinAnsi = /[^\u0000-\u00FF]/.test(winAnsiCand);
+      if (hasNonWinAnsi && writeUnicodeCanvasBlock(clean, opts)) {
+        return;
+      }
+
+      const renderStr = hasNonWinAnsi ? winAnsiCand.replace(/[^\u0020-\u00FF]/g, "?") : winAnsiCand;
       doc.setFont("helvetica", style);
       doc.setFontSize(size);
       if (opts.color) doc.setTextColor(opts.color[0], opts.color[1], opts.color[2]);
       else doc.setTextColor(25, 30, 42);
-      const lines: string[] = doc.splitTextToSize(clean, maxWidth);
+      const lines: string[] = doc.splitTextToSize(renderStr, maxWidth);
       const lineHeight = size * 0.44;
       for (const line of lines) {
         ensureSpace(lineHeight + 1.5);
@@ -246,7 +312,7 @@ export default function InterviewReportPage() {
     };
 
     const brandLabel = organizationBrand?.displayName || "Veyrai";
-    writeWrapped(`${brandLabel} — Evidence-Based Assessment Scorecard`, { size: 16, style: "bold", gapAfter: 2 });
+    writeWrapped(`${brandLabel} - Evidence-Based Assessment Scorecard`, { size: 16, style: "bold", gapAfter: 2 });
     writeWrapped(
       `Role: ${interview.role} | Type: ${interview.interviewType || "TECHNICAL"} | Duration: ${interview.durationMinutes} min | Date: ${new Date().toISOString().slice(0, 10)}`,
       { size: 9, color: [80, 90, 110], gapAfter: 1.5 }
@@ -261,7 +327,7 @@ export default function InterviewReportPage() {
     );
     if (report.fallbackActivated) {
       writeWrapped(
-        `Fallback Notice: ${report.fallbackLabel || "Deterministic Rule-Based Evaluation — Primary AI Unavailable"}`,
+        `Fallback Notice: ${report.fallbackLabel || "Deterministic Rule-Based Evaluation - Primary AI Unavailable"}`,
         { size: 8.5, style: "bold", color: [155, 85, 10], gapAfter: 2 }
       );
     }
@@ -277,18 +343,56 @@ export default function InterviewReportPage() {
     writeHeading("Overall & Dimensional Scores (Zero Unexplained Scores Policy)");
     writeWrapped(
       isInsufficient
-        ? "Composite Rubric Score: NOT AVAILABLE (Insufficient Technical Evidence — No invented or default score)"
+        ? "Composite Rubric Score: NOT AVAILABLE (Insufficient Technical Evidence - No invented or default score)"
         : `Composite Rubric Score: ${finalDisplayScore}/100 (Coverage: ${report.assessmentCoverage ?? 0}% | Confidence: ${report.scoreConfidence || "MEDIUM"})`,
-      { size: 10.5, style: "bold", gapAfter: 2 }
+      { size: 10.5, style: "bold", gapAfter: 2.5 }
     );
-    const dimLines = [
-      `Technical Knowledge: ${rScores.technicalDepth !== undefined && rScores.technicalDepth !== null ? `${rScores.technicalDepth}/100` : "Not Assessed"}`,
-      `Problem-Solving Ability: ${rScores.problemSolving !== undefined && rScores.problemSolving !== null ? `${rScores.problemSolving}/100` : "Not Assessed"}`,
-      `Communication: ${rScores.communication !== undefined && rScores.communication !== null ? `${rScores.communication}/100` : "Not Assessed"}`,
-      `Coding Quality: ${rScores.codeQuality !== undefined && rScores.codeQuality !== null ? `${rScores.codeQuality}/100` : "Not Applicable / Not Assessed"}`,
-      `System Design Reasoning: ${rScores.systemDesign !== undefined && rScores.systemDesign !== null ? `${rScores.systemDesign}/100` : "Not Applicable / Not Assessed"}`,
+
+    const compDetailedArr = Array.isArray(report.competenciesDetailed) ? report.competenciesDetailed : [];
+    if (compDetailedArr.length > 0) {
+      for (const comp of compDetailedArr) {
+        const compScoreText =
+          typeof comp.scoreOutOf100 === "number"
+            ? `${comp.scoreOutOf100}/100 (${comp.rating ?? "-"}/5)`
+            : comp.rating === 0
+            ? "0/100 (0/5)"
+            : "Not Assessed";
+        const metaLine = `* ${comp.name || "Competency"}: ${compScoreText} [${String(comp.status || "NOT_ASSESSED").replace(/_/g, " ")}, Confidence: ${comp.confidence || "MEDIUM"}]`;
+        writeWrapped(metaLine, { size: 9, style: "bold", gapAfter: 1, color: [30, 41, 59] });
+        if (comp.reasoning) {
+          writeWrapped(`  Rationale: ${comp.reasoning}`, { size: 8.5, gapAfter: 1, color: [60, 70, 90] });
+        }
+        const firstEv = Array.isArray(comp.evidence) && comp.evidence[0]?.quote ? comp.evidence[0].quote : null;
+        if (firstEv) {
+          writeWrapped(`  Citation: "${firstEv}"`, { size: 8.2, style: "italic", gapAfter: 1.8, color: [20, 83, 45] });
+        }
+      }
+    }
+
+    const readDimScore = (v2Obj: any, v1Fallback: any): string => {
+      if (v2Obj && typeof v2Obj === "object") {
+        if (typeof v2Obj.score === "number") {
+          return `${v2Obj.score}/100 (${String(v2Obj.status || "ASSESSED").replace(/_/g, " ")})`;
+        }
+        return String(v2Obj.status || "NOT_ASSESSED").replace(/_/g, " ");
+      }
+      if (typeof v1Fallback === "number") return `${v1Fallback}/100`;
+      return "Not Assessed";
+    };
+
+    const dimEntries = [
+      `Technical Correctness & Foundations: ${readDimScore(rScores.technicalCorrectness, rScores.technicalDepth)}`,
+      `Problem Decomposition & Structure: ${readDimScore(rScores.problemDecomposition, rScores.problemSolving)}`,
+      `Edge-Case & Resilience Handling: ${readDimScore(rScores.edgeCaseHandling, null)}`,
+      `Algorithmic & Coding Efficiency: ${readDimScore(rScores.algorithmicEfficiency, rScores.codeQuality)}`,
+      `Architectural Trade-Offs: ${readDimScore(rScores.architecturalTradeoffs, rScores.systemDesign)}`,
+      `Reliability & Security Foundations: ${readDimScore(rScores.reliabilityAndSecurity, null)}`,
+      `Communication Clarity & Pacing: ${readDimScore(rScores.communicationClarity, rScores.communication)}`,
     ];
-    writeWrapped(dimLines.join("  |  "), { size: 8.5, color: [55, 65, 81], gapAfter: 2.5 });
+    for (const dimLine of dimEntries) {
+      writeWrapped(`- ${dimLine}`, { size: 8.5, color: [55, 65, 81], gapAfter: 1.2 });
+    }
+    y += 1.5;
 
     writeHeading("Executive Summary");
     writeWrapped(report.overallSummary || "No verified summary available.", { size: 9.5, gapAfter: 3 });
@@ -297,40 +401,80 @@ export default function InterviewReportPage() {
     const evidenceList = typeof report.technicalEvidence === "string"
       ? (() => { try { return JSON.parse(report.technicalEvidence); } catch { return []; } })()
       : Array.isArray(report.technicalEvidence) ? report.technicalEvidence : [];
-    if (evidenceList.length === 0) {
+    const cleanedEvidence = evidenceList.filter((item: any) => sanitizeControlChars(item?.evidenceQuote || item?.quote || item?.summary || "").length > 0);
+    if (cleanedEvidence.length === 0) {
       writeWrapped("No verified technical evidence quotes were recorded during this session.", { size: 9, style: "italic", gapAfter: 2 });
     } else {
-      for (const item of evidenceList.slice(0, 12)) {
-        const label = item.competency || item.topic || "Verified Evidence";
-        const quote = item.evidenceQuote || item.quote || item.summary || JSON.stringify(item);
-        writeWrapped(`• ${label}: "${quote}"`, { size: 9, gapAfter: 1.8 });
+      for (const item of cleanedEvidence.slice(0, 15)) {
+        const label = sanitizeControlChars(item.competency || item.topic || "Verified Evidence");
+        const quote = sanitizeControlChars(item.evidenceQuote || item.quote || item.summary || "");
+        if (!quote) continue;
+        writeWrapped(`* ${label}: "${quote.replace(/^"+|"+$/g, "")}"`, { size: 9, gapAfter: 1.8 });
       }
     }
 
     writeHeading("Areas Requiring Improvement & Knowledge Gaps");
-    const gapsArr = typeof report.gaps === "string"
+    const gapsRaw = typeof report.gaps === "string"
       ? (() => { try { return JSON.parse(report.gaps); } catch { return [report.gaps]; } })()
       : Array.isArray(report.gaps) ? report.gaps : [];
-    if (gapsArr.length === 0) {
+    const cleanedGaps = gapsRaw
+      .map((g: any) => {
+        if (typeof g === "string") return sanitizeControlChars(g);
+        if (!g || typeof g !== "object") return "";
+        const area = sanitizeControlChars(g.area || g.topic || "");
+        const detail = sanitizeControlChars(g.reason || g.description || g.detail || "");
+        const impact = sanitizeControlChars(g.impact || "");
+        return [area && detail ? `${area}: ${detail}` : area || detail, impact].filter(Boolean).join(" - ");
+      })
+      .filter((line: string) => line.length > 0);
+
+    if (cleanedGaps.length === 0) {
       writeWrapped("No specific technical knowledge gaps itemized.", { size: 9, style: "italic", gapAfter: 2 });
     } else {
-      for (const g of gapsArr.slice(0, 10)) {
-        const line = typeof g === "string" ? g : `${g.topic || g.area || "Gap"}: ${g.description || g.detail || ""}`;
-        writeWrapped(`• ${line}`, { size: 9, gapAfter: 1.5 });
+      for (const gapLine of cleanedGaps.slice(0, 12)) {
+        writeWrapped(`* ${gapLine}`, { size: 9, gapAfter: 1.6 });
       }
     }
 
-    writeHeading("Recommended Next Steps");
+    writeHeading("Recommended Next Steps & Practice Exercises");
     const recArr = typeof report.recommendations === "string"
       ? (() => { try { return JSON.parse(report.recommendations); } catch { return []; } })()
       : Array.isArray(report.recommendations) ? report.recommendations : [];
-    if (recArr.length === 0) {
+    const cleanedRecs = recArr
+      .map((rec: any) =>
+        typeof rec === "string"
+          ? sanitizeControlChars(rec)
+          : [sanitizeControlChars(rec?.title || ""), sanitizeControlChars(rec?.description || "")].filter(Boolean).join(": ")
+      )
+      .filter((s: string) => s.length > 0);
+    if (cleanedRecs.length === 0) {
       writeWrapped("Complete a focused follow-up interview with verified spoken and coding responses.", { size: 9, gapAfter: 2 });
     } else {
-      for (const rec of recArr.slice(0, 8)) {
-        const line = typeof rec === "string" ? rec : `${rec.title || "Action"} (${rec.priority || "NORMAL"}): ${rec.description || ""}`;
-        writeWrapped(`• ${line}`, { size: 9, gapAfter: 1.5 });
+      for (const recLine of cleanedRecs.slice(0, 10)) {
+        writeWrapped(`* ${recLine}`, { size: 9, gapAfter: 1.6 });
       }
+    }
+
+    const exercises = Array.isArray(trainingPlan?.exercises) ? trainingPlan.exercises : [];
+    if (exercises.length > 0) {
+      for (const ex of exercises.slice(0, 8)) {
+        const line = [sanitizeControlChars(ex.title || "Practice Drill"), sanitizeControlChars(ex.focusArea || ""), sanitizeControlChars(ex.instructions || ex.prompt || "")].filter(Boolean).join(" - ");
+        if (line) writeWrapped(`  > Drill: ${line}`, { size: 8.5, gapAfter: 1.5, color: [55, 65, 81] });
+      }
+    }
+
+    const qBreakdown = Array.isArray(report.questionBreakdown) ? report.questionBreakdown : [];
+    if (qBreakdown.length > 0) {
+      writeHeading("Question-by-Question Evidence Breakdown");
+      qBreakdown.forEach((qb: any, idx: number) => {
+        const qText = sanitizeControlChars(qb.questionText || "");
+        const cText = sanitizeControlChars(qb.candidateSummary || "No answer recorded.");
+        const aText = sanitizeControlChars(qb.assessment || "");
+        if (!qText && !cText) return;
+        writeWrapped(`Q${idx + 1}: ${qText}`, { size: 9, style: "bold", gapAfter: 1, color: [30, 41, 59] });
+        writeWrapped(`Candidate Response: ${cText}`, { size: 8.5, gapAfter: 1, color: [55, 65, 81] });
+        if (aText) writeWrapped(`Assessment: ${aText}`, { size: 8.2, style: "italic", gapAfter: 2, color: [75, 85, 99] });
+      });
     }
 
     writeHeading("Interview Integrity Observations & Limitations");
@@ -340,7 +484,7 @@ export default function InterviewReportPage() {
       { size: 8.5, gapAfter: 1.5 }
     );
     writeWrapped(
-      `Limitations: ${report.limitations || "Evaluation covers only prompts attempted within this session."}`,
+      `Limitations: ${sanitizeControlChars(report.limitations || "Evaluation covers only prompts attempted within this session.")}`,
       { size: 8.5, color: [75, 85, 99], gapAfter: 1.5 }
     );
     writeWrapped(
@@ -348,8 +492,17 @@ export default function InterviewReportPage() {
       { size: 8.5, style: "bold", color: [40, 50, 75], gapAfter: 3 }
     );
 
-    const safeFilePrefix = safePdfText(organizationBrand?.slug || "Veyrai").replace(/[^A-Za-z0-9_-]/g, "_");
-    const safeRole = safePdfText(interview.role || "Interview").replace(/\s+/g, "_").replace(/[^A-Za-z0-9_-]/g, "");
+    const totalPages = doc.getNumberOfPages();
+    for (let p = 1; p <= totalPages; p++) {
+      doc.setPage(p);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8);
+      doc.setTextColor(120, 130, 145);
+      doc.text(`${brandLabel} Scorecard | Session ${interview.id || id} | Page ${p} of ${totalPages}`, marginX, 287);
+    }
+
+    const safeFilePrefix = sanitizeControlChars(organizationBrand?.slug || "Veyrai").replace(/[^A-Za-z0-9_-]/g, "_");
+    const safeRole = sanitizeControlChars(interview.role || "Interview").replace(/\s+/g, "_").replace(/[^A-Za-z0-9_-]/g, "");
     doc.save(`${safeFilePrefix}_Scorecard_${safeRole}.pdf`);
   };
 

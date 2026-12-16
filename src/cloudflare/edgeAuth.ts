@@ -1270,3 +1270,171 @@ export async function handleEdgePasswordRouteGuard(
     PRIVATE_NO_STORE_HEADERS
   );
 }
+
+/**
+ * POST /api/auth/recovery-signin
+ * Completes account recovery on Cloudflare Edge (< 3ms CPU) by verifying the 6-digit resetToken
+ * issued by /api/auth/forgot-password, atomically marking the email verified, clearing resetToken,
+ * and minting a live SessionRecord + HttpOnly veyra_session cookie without hitting bcrypt CPU timeouts.
+ */
+export async function handleEdgeRecoveryVerifyPost(
+  req: Request,
+  env: EdgeEnv,
+  sqlOverride?: any
+): Promise<Response> {
+  try {
+    const body = (await req.json().catch(() => ({}))) as Record<string, any>;
+    const cleanEmail = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+    const cleanCode = typeof body.code === "string" ? body.code.replace(/\D/g, "").trim() : "";
+
+    if (!cleanEmail || !/^\d{6}$/.test(cleanCode)) {
+      return jsonResponse({ error: "Valid email and 6-digit recovery code are required." }, 400, PRIVATE_NO_STORE_HEADERS);
+    }
+
+    const sql = sqlOverride || getSql(env);
+    const authSecret = getAuthSecret(env);
+    if (!sql || !authSecret) {
+      return jsonResponse({ error: "Authentication service unavailable" }, 503, PRIVATE_NO_STORE_HEADERS);
+    }
+
+    const clientIp = getClientIp(req);
+    const userAgent = (req.headers.get("user-agent") || "").slice(0, 250);
+    const ipOk = await consumeRateLimit(sql, `rec_verify:ip:${clientIp}`, 12, 900);
+    const emailOk = await consumeRateLimit(sql, `rec_verify:email:${cleanEmail}`, 6, 900);
+    if (!ipOk || !emailOk) {
+      return jsonResponse({ error: "Too many recovery attempts. Please wait 15 minutes." }, 429, PRIVATE_NO_STORE_HEADERS);
+    }
+
+    const codeHash = await sha256Hex(cleanCode);
+    const claimedUsers = (await sql(
+      `UPDATE "User"
+       SET "resetToken" = NULL,
+           "resetTokenExpiry" = NULL,
+           "emailVerified" = COALESCE("emailVerified", NOW()),
+           "trustState" = CASE WHEN "trustState" = 'IDENTITY_UNVERIFIED' THEN 'EMAIL_VERIFIED' ELSE "trustState" END,
+           "updatedAt" = NOW()
+       WHERE "email" = $1
+         AND "resetToken" = $2
+         AND "resetTokenExpiry" > NOW()
+         AND COALESCE("trustState", 'TRUSTED') <> 'SUSPENDED'
+       RETURNING "id", "email", "name", "role", "orgId", "phone", "phoneVerified", "emailVerified", "trustState"`,
+      [cleanEmail, codeHash]
+    )) as any[];
+
+    const user = claimedUsers[0];
+    if (!user) {
+      return jsonResponse({ error: "Invalid or expired recovery code." }, 401, PRIVATE_NO_STORE_HEADERS);
+    }
+
+    const issued = await issueEdgeSessionForUser({
+      req,
+      sql,
+      authSecret,
+      user,
+      clientIp,
+      userAgent,
+      extraSql: [
+        sql(
+          `INSERT INTO "AuditEvent" ("id", "userId", "action", "ipAddress", "userAgent", "details")
+           VALUES ($1, $2, 'ACCOUNT_RECOVERY_SIGNIN_EDGE', $3, $4, $5)`,
+          [generateId("aud"), user.id, clientIp, userAgent, JSON.stringify({ method: "RECOVERY_CODE_OTP" })]
+        ),
+      ],
+    });
+
+    const headers = new Headers({
+      "Content-Type": "application/json; charset=utf-8",
+      ...PRIVATE_NO_STORE_HEADERS,
+    });
+    headers.append("Set-Cookie", issued.cookieHeader);
+
+    return new Response(
+      JSON.stringify({
+        success: true,
+        authMethod: "RECOVERY_CODE",
+        user: {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          role: issued.normalizedRole,
+          orgId: user.orgId,
+          emailVerified: issued.emailVerified || new Date().toISOString(),
+        },
+      }),
+      { status: 200, headers }
+    );
+  } catch (err: any) {
+    console.error("[Edge Recovery SignIn Error]:", err?.message || err);
+    return jsonResponse({ error: "Failed to complete recovery sign-in." }, 500, PRIVATE_NO_STORE_HEADERS);
+  }
+}
+
+/**
+ * POST /api/auth/account-recovery
+ * Anti-enumeration manual recovery intake for legacy password users whose signup email inbox is unavailable.
+ */
+export async function handleEdgeAccountRecoveryRequestPost(
+  req: Request,
+  env: EdgeEnv,
+  sqlOverride?: any
+): Promise<Response> {
+  try {
+    const sql = sqlOverride || getSql(env);
+    if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+
+    const clientIp = getClientIp(req);
+    const allowedIp = await consumeRateLimit(sql, `acct_rec:ip:${clientIp}`, 5, 3600);
+    if (!allowedIp) {
+      return jsonResponse({ error: "Too many recovery requests. Please wait 1 hour." }, 429, PRIVATE_NO_STORE_HEADERS);
+    }
+
+    const body = (await req.json().catch(() => ({}))) as Record<string, any>;
+    const registeredEmail = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+    const contactEmail = typeof body.contactEmail === "string" ? body.contactEmail.trim().toLowerCase() : "";
+    const note = typeof body.note === "string" ? body.note.trim().slice(0, 400) : "";
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(registeredEmail) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail)) {
+      return jsonResponse({ error: "Both registered email and reachable contact email are required." }, 400, PRIVATE_NO_STORE_HEADERS);
+    }
+
+    const userRows = (await sql(
+      `SELECT "id", "trustState" FROM "User" WHERE "email" = $1 LIMIT 1`,
+      [registeredEmail]
+    )) as any[];
+    const user = userRows[0];
+
+    if (user && String(user.trustState || "").toUpperCase() !== "SUSPENDED") {
+      const appealId = generateId("app");
+      const reasonPayload = JSON.stringify({
+        type: "LEGACY_INBOX_UNAVAILABLE_RECOVERY",
+        contactEmail,
+        note: note || "User requested manual account ownership review.",
+      }).slice(0, 500);
+      await sql.transaction([
+        sql(
+          `INSERT INTO "SecurityAppeal" ("id", "userId", "reason", "status", "createdAt")
+           VALUES ($1, $2, $3, 'PENDING', NOW())`,
+          [appealId, user.id, reasonPayload]
+        ),
+        sql(
+          `INSERT INTO "AuditEvent" ("id", "userId", "action", "ipAddress", "details")
+           VALUES ($1, $2, 'MANUAL_ACCOUNT_RECOVERY_REQUESTED', $3, $4)`,
+          [generateId("aud"), user.id, clientIp, JSON.stringify({ appealId })]
+        ),
+      ]);
+    }
+
+    return jsonResponse(
+      {
+        success: true,
+        message:
+          "If that account exists, your manual verification appeal has been logged for Founder Security Review.",
+      },
+      200,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  } catch (err: any) {
+    console.error("[Edge Account Recovery Error]:", err?.message || err);
+    return jsonResponse({ error: "Failed to log recovery appeal." }, 500, PRIVATE_NO_STORE_HEADERS);
+  }
+}

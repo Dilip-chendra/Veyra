@@ -36,6 +36,8 @@ import {
   handleEmailOtpRequest,
   handleEmailOtpVerify,
   handleEdgeForgotPasswordPost,
+  handleEdgeRecoveryVerifyPost,
+  handleEdgeAccountRecoveryRequestPost,
   handleEdgePasswordRouteGuard,
 } from "./edgeAuth.ts";
 import {
@@ -86,6 +88,7 @@ import {
   handleOrgSwitchEdgePost,
   handleOrgWorkspaceGet,
   handlePublicDemoHtmlGet,
+  clearDemoEdgeCaches,
   handlePublicDemoTokenGet,
   handlePublicOrgPortalGet,
   handlePublicOrgPortalHtmlGet,
@@ -722,6 +725,9 @@ export async function handleEdgeApi(
 
   // Invalidate isolate caches immediately on job/campaign or permission/account mutations
   if (method !== "GET" && method !== "HEAD") {
+    if (pathname === "/api/admin/demos") {
+      clearDemoEdgeCaches();
+    }
     if (pathname.startsWith("/api/admin/jobs") || pathname === "/api/jobs") {
       clearJobsEdgeCaches();
       cachedPublicMetrics = null;
@@ -915,6 +921,8 @@ export async function handleEdgeApi(
     if (pathname === "/api/auth/signup") return handleEdgePasswordRouteGuard("signup", request, env);
     if (pathname === "/api/auth/login") return handleEdgePasswordRouteGuard("login", request, env);
     if (pathname === "/api/auth/forgot-password") return handleEdgeForgotPasswordPost(request, env);
+    if (pathname === "/api/auth/recovery-signin") return handleEdgeRecoveryVerifyPost(request, env);
+    if (pathname === "/api/auth/account-recovery") return handleEdgeAccountRecoveryRequestPost(request, env);
     if (pathname === "/api/auth/reset-password") return handleEdgePasswordRouteGuard("reset-password", request, env);
     if (pathname === "/api/org/switch") return handleOrgSwitchEdgePost(request, env, ctx);
     if (pathname === "/api/org/invitations") return handleOrgInvitationsPost(request, env, ctx);

@@ -1886,37 +1886,84 @@ function buildEdgeReportPayload(params: {
   const dynamicRating = Math.min(4.2, Math.max(2.0, 2.0 + Math.min(2.2, totalWords / 110)));
   const fallbackScore = Math.round((dynamicRating / 5) * 100);
   const firstQuote = candidateTurns[0]?.text?.slice(0, 140) || "";
+  const fallbackConfidence = totalWords >= 120 && candidateTurns.length >= 2 ? "MEDIUM" : "LOW";
+  const fallbackCoverage = Math.min(
+    85,
+    Math.max(15, sufficiency.metrics.evidenceCoveragePercentage || candidateTurns.length * 20)
+  );
 
-  const fallbackDim = (name: string): RubricDimensionResult => ({
-    dimension: name,
-    score: fallbackScore,
-    status: "PARTIALLY_DEMONSTRATED",
-    evidenceQuotes: firstQuote ? [{ quote: `"${firstQuote}"`, timestampSeconds: 0 }] : [],
-    rationale: "Rule-Based Evaluation — AI Evaluation Unavailable; scored dynamically from recorded transcript evidence.",
+  const fallbackCompetencies = criteria.map((c) => {
+    const isCodeReq = Boolean(c.requiresCodingTask && codeArtifacts.length === 0);
+    if (isCodeReq) {
+      return {
+        id: c.id,
+        name: c.name,
+        status: "NOT_ASSESSED" as const,
+        rating: null,
+        scoreOutOf100: null,
+        weight: c.weight,
+        confidence: "LOW" as const,
+        supportingQuestions: [],
+        evidence: [],
+        reasoning: "No coding artifact submitted during this session.",
+        knowledgeGaps: ["Submit and test executable code for automated complexity review."],
+        improvementRecommendations: [],
+      };
+    }
+    return {
+      id: c.id,
+      name: c.name,
+      status: "PARTIAL_EVIDENCE" as const,
+      rating: Number(dynamicRating.toFixed(1)),
+      scoreOutOf100: fallbackScore,
+      weight: c.weight,
+      confidence: fallbackConfidence as "LOW" | "MEDIUM",
+      supportingQuestions: questionsFormatted[0] ? [questionsFormatted[0].questionText.slice(0, 80)] : [],
+      evidence: firstQuote
+        ? [{ questionId: questionsFormatted[0]?.questionId || "q_1", responseId: "r_1", quote: firstQuote }]
+        : [],
+      reasoning: "Rule-Based Fallback Evaluation - AI model unavailable; conservatively scored from recorded transcript.",
+      knowledgeGaps: ["Deep AI reasoning verification recommended once provider connectivity resumes."],
+      improvementRecommendations: ["Regenerate scorecard when primary AI evaluation is available."],
+    };
   });
+
+  const fallbackDim = (name: string, applicable = true): RubricDimensionResult =>
+    applicable
+      ? {
+          dimension: name,
+          score: fallbackScore,
+          status: "PARTIALLY_DEMONSTRATED",
+          evidenceQuotes: firstQuote ? [{ quote: `"${firstQuote}"`, timestampSeconds: 0 }] : [],
+          rationale: "Rule-Based Evaluation - AI Evaluation Unavailable; conservatively scored from recorded transcript.",
+        }
+      : emptyDim(name, "NOT_ASSESSED", "No coding or system-design task artifact captured for this dimension.");
+
+  const hasCodeDim = codeArtifacts.length > 0 || rubricCategory === "CODING";
+  const hasSdDim = rubricCategory === "SYSTEM_DESIGN" || criteria.some((c) => c.requiresSystemDesign);
 
   const report: any = {
     overallScore: fallbackScore,
     overallSummary: `Rule-based fallback evaluation generated for ${interview.role} (${candidateTurns.length} candidate response(s), ${totalWords} words captured) while primary AI models were unavailable.`,
-    confidenceScore: 0.55,
-    scoreConfidence: "MEDIUM",
-    assessmentStatus: "COMPLETED_SUFFICIENT_EVIDENCE",
+    confidenceScore: fallbackConfidence === "MEDIUM" ? 0.55 : 0.35,
+    scoreConfidence: fallbackConfidence,
+    assessmentStatus: "PARTIALLY_COMPLETED_LIMITED_EVIDENCE",
     evidenceSufficiency: sufficiency,
     rubricVersion: EVALUATION_VERSION,
     evaluationVersion: EVALUATION_VERSION,
     evaluationSource: "RULE_BASED_FALLBACK",
     fallbackActivated: true,
-    fallbackLabel: "Rule-Based Evaluation — AI Evaluation Unavailable",
+    fallbackLabel: "Rule-Based Evaluation - AI Evaluation Unavailable",
     evaluationProvider: "RuleBasedFallbackEngine",
     evaluationModel: "Rubric-v4-Deterministic-Fallback",
     evaluationTimestamp: new Date().toISOString(),
-    assessmentCoverage: Math.min(100, Math.max(25, candidateTurns.length * 25)),
+    assessmentCoverage: fallbackCoverage,
     rubricCategory,
     questionsAskedCount: questionsFormatted.length,
     questionsAnsweredCount: sufficiency.metrics.questionsAnswered,
     technicalTasksCompleted: codeArtifacts.length,
-    competenciesDetailed: [],
-    strengths: [],
+    competenciesDetailed: fallbackCompetencies,
+    strengths: firstQuote ? [`Recorded technical explanation (${totalWords} words) captured on transcript.`] : [],
     validationIssues: [],
     technicalEvidence: firstQuote
       ? [{ competency: "Technical Communication", evidenceQuote: `"${firstQuote}"`, context: "Recorded transcript turn" }]
@@ -1947,13 +1994,13 @@ function buildEdgeReportPayload(params: {
     methodology: "Deterministic Rule-Based Fallback Engine (AI Evaluation Unavailable).",
     limitations: "AI reasoning models were unavailable at evaluation time.",
     rubricScores: {
-      technicalCorrectness: fallbackDim("Technical Correctness"),
-      problemDecomposition: fallbackDim("Problem Decomposition"),
-      edgeCaseHandling: fallbackDim("Edge-Case Handling"),
-      algorithmicEfficiency: fallbackDim("Algorithmic Efficiency"),
-      architecturalTradeoffs: fallbackDim("Architectural Trade-Offs"),
-      reliabilityAndSecurity: fallbackDim("Reliability & Security"),
-      communicationClarity: fallbackDim("Communication Clarity"),
+      technicalCorrectness: fallbackDim("Technical Correctness", true),
+      problemDecomposition: fallbackDim("Problem Decomposition", true),
+      edgeCaseHandling: fallbackDim("Edge-Case Handling", true),
+      algorithmicEfficiency: fallbackDim("Algorithmic Efficiency", hasCodeDim),
+      architecturalTradeoffs: fallbackDim("Architectural Trade-Offs", hasSdDim || candidateTurns.length >= 2),
+      reliabilityAndSecurity: fallbackDim("Reliability & Security", candidateTurns.length >= 2),
+      communicationClarity: fallbackDim("Communication Clarity", true),
       overallScore: fallbackScore,
     },
   };

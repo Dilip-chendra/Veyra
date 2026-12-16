@@ -247,7 +247,8 @@ export async function handleDodoCheckoutEdgePost(
 
     const bytes = new Uint8Array(8);
     crypto.getRandomValues(bytes);
-    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+    let hex = "";
+    for (let i = 0; i < 8; i++) hex += bytes[i].toString(16).padStart(2, "0");
     const extSessId = `dodo_sim_preview_${hex}`;
     const id = generateId("gcs");
     const origin = new URL(req.url).origin;
