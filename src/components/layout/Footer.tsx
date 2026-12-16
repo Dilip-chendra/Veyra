@@ -5,6 +5,7 @@ import { Mail, Phone, MapPin } from "lucide-react";
 import { CompactTechnologyTrust } from "@/components/trust/CompactTechnologyTrust";
 import { StartupProgramSupporters } from "@/components/trust/StartupProgramSupporters";
 import { AIModelToolbar } from "@/components/ai/AIModelToolbar";
+import { PrivacyPreferencesControl } from "@/components/analytics/PrivacyPreferencesControl";
 
 export const Footer: React.FC = () => {
   return (
@@ -204,7 +205,9 @@ export const Footer: React.FC = () => {
 
         <div className="pt-8 border-t border-white/5 flex flex-col sm:flex-row items-center justify-between gap-4 text-[11px] text-slate-500">
           <div>© {new Date().getFullYear()} Veyrai (Veyrai Technologies). All rights reserved. Zero fake data policy.</div>
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-4">
+            <PrivacyPreferencesControl />
+            <span>•</span>
             <span>Sub-200ms AI Voice Interviews</span>
             <span>•</span>
             <span>Piston Code Sandbox</span>

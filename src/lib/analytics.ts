@@ -33,8 +33,16 @@ export type VeyraiAnalyticsEvent =
   | "platform_request_submitted"
   | "org_portal_viewed"
   | "generate_lead"
+  | "demo_created"
+  | "demo_viewed"
   | "demo_requested"
   | "platform_enquiry_submitted"
+  | "organisation_approved"
+  | "organisation_setup_completed"
+  | "first_candidate_invited"
+  | "first_assessment_created"
+  | "first_assessment_completed"
+  | "organisation_activated"
   | "begin_checkout"
   | "purchase"
   | "compiler_page_view"
@@ -99,17 +107,48 @@ export function isAnalyticsProductionHost(
   return true;
 }
 
+export function isOptInConsentJurisdiction(): boolean {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+    if (tz.startsWith("Europe/")) return true;
+  } catch {
+    // Ignore Intl errors
+  }
+  return false;
+}
+
+export function isPrivacySignalActive(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    if (window.localStorage.getItem(ANALYTICS_CONSENT_KEY) === "denied") return true;
+    const nav = typeof navigator !== "undefined" ? navigator : window.navigator;
+    if (nav?.doNotTrack === "1") return true;
+    if ((nav as { globalPrivacyControl?: boolean })?.globalPrivacyControl === true) {
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
 export function readStoredAnalyticsConsent(): AnalyticsConsentState {
   if (typeof window === "undefined") return "unset";
   try {
+    const nav = typeof navigator !== "undefined" ? navigator : window.navigator;
+    if (
+      nav?.doNotTrack === "1" ||
+      (nav as { globalPrivacyControl?: boolean })?.globalPrivacyControl === true
+    ) {
+      return "denied";
+    }
     const val = window.localStorage.getItem(ANALYTICS_CONSENT_KEY);
     if (val === "denied") return "denied";
     if (val === "granted") return "granted";
-    if (
-      window.navigator?.doNotTrack === "1" ||
-      (window.navigator as { globalPrivacyControl?: boolean })?.globalPrivacyControl === true
-    ) {
-      return "denied";
+    // Section 5.2: Where opt-in consent is legally required and not yet granted, keep GA4 disabled
+    // without blocking the website with a consent popup.
+    if (isOptInConsentJurisdiction()) {
+      return "unset";
     }
   } catch {
     return "denied";
@@ -133,7 +172,55 @@ export function sanitizeAnalyticsPath(rawPath: string | null | undefined): strin
     .replace(/\/referral\/[^/]+/gi, "/referral/[code]")
     .replace(/\/r\/[^/]+/gi, "/r/[code]")
     .replace(/\/org\/[^/]+/gi, "/org/[tenant]")
-    .replace(/\/p\/[^/]+/gi, "/p/[portal]");
+    .replace(/\/p\/[^/]+/gi, "/p/[portal]")
+    .replace(/\/demo\/[^/]+/gi, "/demo/[token]");
+}
+
+const FIRST_PARTY_ALLOWED_EVENTS = new Set([
+  "website_visit",
+  "sign_up",
+  "interview_completed",
+  "studio_viewed",
+  "demo_created",
+  "demo_viewed",
+  "demo_requested",
+  "organisation_approved",
+  "organisation_setup_completed",
+  "first_candidate_invited",
+  "first_assessment_created",
+  "first_assessment_completed",
+  "organisation_activated",
+  "platform_request_submitted",
+  "purchase",
+]);
+
+export function sendFirstPartyAggregatePing(
+  items: Array<{ metricType: "PAGE_VIEW" | "EVENT" | "SOURCE"; dimensionKey: string }>
+): void {
+  if (typeof window === "undefined") return;
+  if (window.navigator?.webdriver === true) return;
+  if (isPrivacySignalActive()) return;
+  const host = window.location.hostname.toLowerCase().split(":")[0];
+  // Never pollute production DB from non-prod when testing locally unless explicitly enabled in staging/prod
+  const isProdOrStaging = host === "veyrai.world" || host === "www.veyrai.world" || host === "veyra-staging.soultech351.workers.dev";
+  if (!isProdOrStaging) return;
+
+  try {
+    const payload = JSON.stringify({ items: items.slice(0, 5) });
+    if (typeof window.navigator?.sendBeacon === "function") {
+      const blob = new Blob([payload], { type: "application/json" });
+      window.navigator.sendBeacon("/api/analytics/collect", blob);
+      return;
+    }
+    fetch("/api/analytics/collect", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: payload,
+      keepalive: true,
+    }).catch(() => {});
+  } catch {
+    // Non-blocking
+  }
 }
 
 export function scrubAnalyticsParams(
@@ -185,13 +272,13 @@ export function trackAnalyticsEvent(
   dedupeKey?: string
 ): boolean {
   if (typeof window === "undefined") return false;
-  if (!isAnalyticsProductionHost(window.location.hostname, window.navigator)) {
-    return false;
-  }
-  if (readStoredAnalyticsConsent() !== "granted") {
-    return false;
-  }
   if (dedupeKey && !markAnalyticsDedupe(`${eventName}:${dedupeKey}`)) {
+    return false;
+  }
+  if (!isAnalyticsProductionHost(window.location.hostname, window.navigator)) {
+    if (FIRST_PARTY_ALLOWED_EVENTS.has(eventName)) {
+      sendFirstPartyAggregatePing([{ metricType: "EVENT", dimensionKey: eventName }]);
+    }
     return false;
   }
 
@@ -200,6 +287,14 @@ export function trackAnalyticsEvent(
       ...params,
       page_path: sanitizeAnalyticsPath(params?.page_path ? String(params.page_path) : window.location.pathname),
     });
+
+    if (FIRST_PARTY_ALLOWED_EVENTS.has(eventName)) {
+      sendFirstPartyAggregatePing([{ metricType: "EVENT", dimensionKey: eventName }]);
+    }
+
+    if (readStoredAnalyticsConsent() !== "granted") {
+      return false;
+    }
 
     if (typeof window.gtag === "function") {
       window.gtag("event", eventName, cleanPayload);

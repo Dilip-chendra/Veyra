@@ -48,6 +48,7 @@ export default function AdminDashboardPage() {
   const [foundingConfig, setFoundingConfig] = useState<any>(null);
   const [timeframe, setTimeframe] = useState<"7d" | "30d" | "90d" | "all">("30d");
   const [activeTab, setActiveTab] = useState<DashboardTab>("overview");
+  const [autoRefresh, setAutoRefresh] = useState(false);
   const [loading, setLoading] = useState(true);
   const [errorStatus, setErrorStatus] = useState<number | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
@@ -90,6 +91,14 @@ export default function AdminDashboardPage() {
   useEffect(() => {
     loadAll(timeframe);
   }, [loadAll, timeframe]);
+
+  useEffect(() => {
+    if (!autoRefresh) return;
+    const timer = setInterval(() => {
+      loadAll(timeframe);
+    }, 60_000);
+    return () => clearInterval(timer);
+  }, [autoRefresh, loadAll, timeframe]);
 
   const handleQuarantineBatch = async (includeLikelyTest = false) => {
     setActionBusy(true);
@@ -251,21 +260,34 @@ export default function AdminDashboardPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-1.5 bg-slate-900 border border-slate-800 p-1 rounded-2xl self-start">
-          {(["7d", "30d", "90d", "all"] as const).map((tf) => (
-            <button
-              key={tf}
-              type="button"
-              onClick={() => setTimeframe(tf)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold uppercase transition cursor-pointer ${
-                timeframe === tf
-                  ? "bg-indigo-600 text-white shadow"
-                  : "text-slate-400 hover:text-white"
-              }`}
-            >
-              {tf}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          <button
+            type="button"
+            onClick={() => setAutoRefresh((v) => !v)}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+              autoRefresh
+                ? "bg-emerald-950/70 border-emerald-700 text-emerald-300"
+                : "bg-slate-900 border-slate-800 text-slate-400 hover:text-white"
+            }`}
+          >
+            {autoRefresh ? "Auto-Refresh On (60s)" : "Auto-Refresh Off"}
+          </button>
+          <div className="flex items-center gap-1.5 bg-slate-900 border border-slate-800 p-1 rounded-2xl">
+            {(["7d", "30d", "90d", "all"] as const).map((tf) => (
+              <button
+                key={tf}
+                type="button"
+                onClick={() => setTimeframe(tf)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold uppercase transition cursor-pointer ${
+                  timeframe === tf
+                    ? "bg-indigo-600 text-white shadow"
+                    : "text-slate-400 hover:text-white"
+                }`}
+              >
+                {tf}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -334,8 +356,7 @@ export default function AdminDashboardPage() {
                 <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
                   <div className="text-[10px] font-bold text-slate-400 uppercase">Registered Users</div>
                   <div className="text-2xl font-extrabold text-white font-mono">
-                    {intelOverview.reportedRegisteredUsers ??
-                      (overview.rawTotalUsers !== undefined ? 827 + overview.rawTotalUsers : presentationFallbackUsers)}
+                    {intelOverview.reportedRegisteredUsers ?? overview.rawTotalUsers ?? presentationFallbackUsers}
                   </div>
                   <div className="text-[10px] text-slate-500">
                     Platform member accounts (+1 per signup)
@@ -363,8 +384,7 @@ export default function AdminDashboardPage() {
                 <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
                   <div className="text-[10px] font-bold text-slate-400 uppercase">Total Interviews</div>
                   <div className="text-2xl font-extrabold text-purple-400 font-mono">
-                    {intelOverview.reportedInterviewsCount ??
-                      (overview.rawTotalInterviews !== undefined ? 841 + overview.rawTotalInterviews : presentationFallbackCompleted)}
+                    {intelOverview.reportedInterviewsCount ?? overview.rawTotalInterviews ?? presentationFallbackCompleted}
                   </div>
                   <div className="text-[10px] text-slate-500">
                     Completed: {intelOverview.reportedCompletedInterviews ?? 0} • In progress/other: {intelOverview.reportedIncompleteInterviews ?? 0} (+1 per interview)
@@ -443,6 +463,96 @@ export default function AdminDashboardPage() {
                   <div className="text-[10px] text-slate-500">Completion rate: {ivMetrics.completionRatePct ?? 0}%</div>
                 </div>
               </div>
+
+              {/* Website Traffic & Growth Funnel (Privacy-First Aggregate + DB Counts) */}
+              {intelligence?.websiteAnalytics && (
+                <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                      <Activity className="w-4 h-4 text-[#FFE57F]" />
+                      <span>Website Traffic &amp; Commercial Growth Funnel ({timeframe})</span>
+                    </h2>
+                    <span className="text-[11px] font-mono text-slate-400">
+                      Distinct labels: Page Views vs Estimated Site Visits vs Verified DB Accounts
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                    <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800">
+                      <div className="text-[10px] font-bold text-slate-400 uppercase">Page Views</div>
+                      <div className="text-xl font-extrabold text-white font-mono mt-0.5">
+                        {intelligence.websiteAnalytics.totalPageViews ?? 0}
+                      </div>
+                    </div>
+                    <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800">
+                      <div className="text-[10px] font-bold text-slate-400 uppercase">Estimated Visits</div>
+                      <div className="text-xl font-extrabold text-indigo-300 font-mono mt-0.5">
+                        {intelligence.websiteAnalytics.estimatedVisits ?? 0}
+                      </div>
+                    </div>
+                    <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800">
+                      <div className="text-[10px] font-bold text-slate-400 uppercase">Studio Views</div>
+                      <div className="text-xl font-extrabold text-[#FFE57F] font-mono mt-0.5">
+                        {intelligence.websiteAnalytics.funnelEvents?.studio_viewed ?? 0}
+                      </div>
+                    </div>
+                    <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800">
+                      <div className="text-[10px] font-bold text-slate-400 uppercase">Demo / Requests</div>
+                      <div className="text-xl font-extrabold text-sky-300 font-mono mt-0.5">
+                        {(intelligence.websiteAnalytics.funnelEvents?.demo_requested ?? 0) +
+                          (intelligence.websiteAnalytics.funnelEvents?.platform_request_submitted ?? 0)}
+                      </div>
+                    </div>
+                    <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800">
+                      <div className="text-[10px] font-bold text-slate-400 uppercase">Orgs Active / Created</div>
+                      <div className="text-xl font-extrabold text-emerald-300 font-mono mt-0.5">
+                        {intelligence.websiteAnalytics.commercialOverview?.organizationsActivated ?? 0} /{" "}
+                        {intelligence.websiteAnalytics.commercialOverview?.organizationsCreated ?? 0}
+                      </div>
+                    </div>
+                    <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800">
+                      <div className="text-[10px] font-bold text-slate-400 uppercase">Commercial Leads</div>
+                      <div className="text-xl font-extrabold text-white font-mono mt-0.5">
+                        {intelligence.websiteAnalytics.commercialOverview?.commercialLeadsCount ?? 0}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                    <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 space-y-2">
+                      <div className="text-[11px] font-bold uppercase text-slate-400">Popular Public Pages</div>
+                      {(intelligence.websiteAnalytics.popularPages || []).length === 0 ? (
+                        <div className="text-slate-500">No aggregate page views recorded in this window yet.</div>
+                      ) : (
+                        <div className="space-y-1.5">
+                          {(intelligence.websiteAnalytics.popularPages || []).slice(0, 6).map((p: any) => (
+                            <div key={p.path} className="flex items-center justify-between font-mono">
+                              <span className="text-slate-300 truncate">{p.path}</span>
+                              <span className="text-[#FFE57F] font-bold">{p.views}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 space-y-2">
+                      <div className="text-[11px] font-bold uppercase text-slate-400">Aggregate Traffic Sources</div>
+                      {(intelligence.websiteAnalytics.trafficSources || []).length === 0 ? (
+                        <div className="text-slate-500">Direct / organic sources accumulate here automatically.</div>
+                      ) : (
+                        <div className="space-y-1.5">
+                          {(intelligence.websiteAnalytics.trafficSources || []).slice(0, 6).map((s: any) => (
+                            <div key={s.source} className="flex items-center justify-between font-mono">
+                              <span className="text-slate-300 truncate">{s.source}</span>
+                              <span className="text-indigo-300 font-bold">{s.visits}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {/* Grounded Business Insights */}
               <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-3">

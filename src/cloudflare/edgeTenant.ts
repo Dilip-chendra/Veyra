@@ -1,4 +1,6 @@
 import { verifyEdgeSession } from "./edgeAuth.ts";
+import { MAX_BULK_INVITE_BATCH } from "../lib/services/bulkInvitationService.ts";
+import { getUtcDateKey } from "../lib/services/siteAnalyticsHelpers.ts";
 import {
   type EdgeEnv,
   type EdgeExecutionContext,
@@ -79,7 +81,7 @@ async function resolveEdgeTenant(
       `SELECT m."id", m."orgId", m."userId", m."orgRole", m."status", m."joinedAt",
               o."name", o."slug", o."plan", o."organizationType", o."status" AS "orgStatus",
               o."displayName", o."logoUrl", o."primaryColor", o."secondaryColor",
-              o."aiInterviewerName", o."welcomeMessage", o."customDomain", o."enabledFeaturesJson", o."monthlyInterviewLimit"
+              o."aiInterviewerName", o."welcomeMessage", o."customDomain", o."setupSkippedStepsJson", o."enabledFeaturesJson", o."monthlyInterviewLimit"
        FROM "OrganizationMember" m
        JOIN "Organization" o ON o."id" = m."orgId"
        WHERE m."userId" = $1
@@ -157,6 +159,7 @@ async function resolveEdgeTenant(
             aiInterviewerName: null,
             welcomeMessage: null,
             customDomain: null,
+            setupSkippedStepsJson: "[]",
             enabledFeaturesJson: JSON.stringify(DEFAULT_ORG_FEATURES),
             monthlyInterviewLimit: 50,
           },
@@ -194,7 +197,7 @@ async function resolveEdgeTenant(
     const orgRows = (await sql(
       `SELECT "id", "name", "slug", "plan", "organizationType", "status" AS "orgStatus",
               "displayName", "logoUrl", "primaryColor", "secondaryColor",
-              "aiInterviewerName", "welcomeMessage", "customDomain", "enabledFeaturesJson", "monthlyInterviewLimit"
+              "aiInterviewerName", "welcomeMessage", "customDomain", "setupSkippedStepsJson", "enabledFeaturesJson", "monthlyInterviewLimit"
        FROM "Organization" WHERE "id" = $1 LIMIT 1`,
       [targetOrgId]
     )) as Array<Record<string, any>>;
@@ -302,7 +305,7 @@ export async function handleOrgWorkspaceGet(
 
     const invitations = canViewInvites
       ? ((await sql(
-          `SELECT "id", "email", "orgRole", "expiresAt", "acceptedAt", "revokedAt", "createdAt"
+          `SELECT "id", "email", "orgRole", "expiresAt", "acceptedAt", "revokedAt", "cohortGroup", "resentCount", "lastSentAt", "createdAt"
            FROM "OrganizationInvitation"
            WHERE "orgId" = $1
            ORDER BY "createdAt" DESC LIMIT 100`,
@@ -312,25 +315,28 @@ export async function handleOrgWorkspaceGet(
 
     const assignedPattern = `%"invitedBy":"${session.userId}"%`;
     const trainerPattern = `%"assignedTrainerId":"${session.userId}"%`;
-    const interviews = (await sql(
+    const interviewsRaw = (await sql(
       canViewAllInterviews
         ? `SELECT i."id", i."title", i."role", i."status", i."createdAt", u."name" AS "candidateName",
-                  NULL::integer AS "overallScore"
+                  rep."problemSolvingObservations", rep."gaps"
            FROM "Interview" i
            LEFT JOIN "User" u ON u."id" = i."userId"
+           LEFT JOIN "InterviewReport" rep ON rep."interviewId" = i."id"
            WHERE i."orgId" = $1
            ORDER BY i."createdAt" DESC LIMIT 100`
         : canViewAssignedInterviews
           ? `SELECT i."id", i."title", i."role", i."status", i."createdAt", u."name" AS "candidateName",
-                    NULL::integer AS "overallScore"
+                    rep."problemSolvingObservations", rep."gaps"
              FROM "Interview" i
              LEFT JOIN "User" u ON u."id" = i."userId"
+             LEFT JOIN "InterviewReport" rep ON rep."interviewId" = i."id"
              WHERE i."orgId" = $1
                AND (i."userId" = $2 OR i."blueprint" LIKE $3 OR i."blueprint" LIKE $4)
              ORDER BY i."createdAt" DESC LIMIT 100`
           : `SELECT i."id", i."title", i."role", i."status", i."createdAt",
-                    NULL::integer AS "overallScore"
+                    rep."problemSolvingObservations", rep."gaps"
              FROM "Interview" i
+             LEFT JOIN "InterviewReport" rep ON rep."interviewId" = i."id"
              WHERE i."orgId" = $1 AND i."userId" = $2
              ORDER BY i."createdAt" DESC LIMIT 100`,
       canViewAllInterviews
@@ -339,6 +345,33 @@ export async function handleOrgWorkspaceGet(
           ? [resolved.org.orgId, session.userId, assignedPattern, trainerPattern]
           : [resolved.org.orgId, session.userId]
     )) as Array<Record<string, any>>;
+
+    const interviews = interviewsRaw.map((i) => {
+      let overallScore: number | null = null;
+      let reportGaps: string[] = [];
+      try {
+        const obs = JSON.parse(String(i.problemSolvingObservations || "{}"));
+        if (typeof obs?.rubricScores?.overallScore === "number") {
+          overallScore = Math.round(obs.rubricScores.overallScore);
+        }
+      } catch {}
+      try {
+        const gArr = JSON.parse(String(i.gaps || "[]"));
+        if (Array.isArray(gArr)) {
+          reportGaps = gArr.filter((g: unknown) => typeof g === "string" && g.trim().length > 0).slice(0, 5);
+        }
+      } catch {}
+      return {
+        id: i.id,
+        title: i.title,
+        role: i.role,
+        status: i.status,
+        createdAt: i.createdAt,
+        candidateName: i.candidateName,
+        overallScore,
+        reportGaps,
+      };
+    });
 
     let usageRow: Record<string, any> | null = null;
     if (canViewUsage) {
@@ -371,6 +404,62 @@ export async function handleOrgWorkspaceGet(
     }
 
     const nowMs = Date.now();
+    const completedList = interviews.filter((i) => i.status === "COMPLETED");
+    const completedCount = completedList.length;
+    const scoredList = completedList.filter((i) => typeof i.overallScore === "number");
+    const averageScore =
+      scoredList.length > 0
+        ? Math.round(scoredList.reduce((acc, i) => acc + Number(i.overallScore), 0) / scoredList.length)
+        : null;
+    const gapFreq = new Map<string, number>();
+    for (const iv of completedList) {
+      for (const g of iv.reportGaps) {
+        const clean = g.trim().slice(0, 120);
+        if (clean) gapFreq.set(clean, (gapFreq.get(clean) || 0) + 1);
+      }
+    }
+    const commonSkillGaps = Array.from(gapFreq.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+      .map(([gap, count]) => ({ gap, count }));
+
+    let setupSkippedSteps: string[] = [];
+    try {
+      const parsedSkip = JSON.parse(String(resolved.org.setupSkippedStepsJson || "[]"));
+      if (Array.isArray(parsedSkip)) setupSkippedSteps = parsedSkip.map(String);
+    } catch {}
+
+    const activeInvitesCount = canViewInvites
+      ? invitations.filter((i) => !i.acceptedAt && !i.revokedAt && new Date(i.expiresAt).getTime() > nowMs).length
+      : 0;
+    const limitVal = Number(resolved.org.monthlyInterviewLimit ?? 50);
+    const createdMonth = Number(usageRow?.interviewsCreated ?? 0);
+    const remainingQuota = canViewUsage ? Math.max(0, limitVal - createdMonth) : null;
+    const recommendedNextAction =
+      interviews.length === 0
+        ? {
+            label: "Configure & Launch First Assessment",
+            href: `/interviews/new?orgId=${encodeURIComponent(resolved.org.orgId)}`,
+            reason: "Launch an initial voice or coding interview to generate evidence scorecards.",
+          }
+        : activeInvitesCount === 0 && canViewMembers && members.length <= 1
+          ? {
+              label: "Invite Team & Candidates",
+              href: "#tab-members",
+              reason: "Add trainers or upload candidate CSV batches to populate your workspace.",
+            }
+          : completedCount === 0
+            ? {
+                label: "Resume Pending Session",
+                href: `/interviews/${interviews[0].id}/live`,
+                reason: "Complete your active interview to unlock your first verified competency report.",
+              }
+            : {
+                label: "Review Verified Reports",
+                href: `/interviews/${completedList[0].id}/report`,
+                reason: "Inspect completed evidence citations and export branded PDF scorecards.",
+              };
+
     return jsonResponse(
       {
         authenticated: true,
@@ -393,20 +482,23 @@ export async function handleOrgWorkspaceGet(
           aiInterviewerName: resolved.org.aiInterviewerName || "Elena Rostova",
           welcomeMessage: resolved.org.welcomeMessage ?? null,
           customDomain: resolved.org.customDomain ?? null,
+          setupSkippedSteps,
           enabledFeatures: parseEnabledFeatures(resolved.org.enabledFeaturesJson),
-          monthlyInterviewLimit: canViewUsage
-            ? Number(resolved.org.monthlyInterviewLimit ?? 50)
-            : null,
+          monthlyInterviewLimit: canViewUsage ? limitVal : null,
         },
         metrics: {
           totalMembers: canViewMembers ? members.length : null,
-          activeInvitations: canViewInvites
-            ? invitations.filter(
-                (i) => !i.acceptedAt && !i.revokedAt && new Date(i.expiresAt).getTime() > nowMs
-              ).length
-            : null,
+          activeInvitations: canViewInvites ? activeInvitesCount : null,
           totalInterviews: interviews.length,
-          completedInterviews: interviews.filter((i) => i.status === "COMPLETED").length,
+          completedInterviews: completedCount,
+        },
+        customerSuccess: {
+          completionRatePct: interviews.length > 0 ? Math.round((completedCount / interviews.length) * 100) : 0,
+          averageScore,
+          pendingInvitationsCount: canViewInvites ? activeInvitesCount : null,
+          remainingQuota,
+          commonSkillGaps,
+          recommendedNextAction,
         },
         members,
         invitations: invitations.map((inv) => ({
@@ -416,6 +508,9 @@ export async function handleOrgWorkspaceGet(
           expiresAt: inv.expiresAt,
           acceptedAt: inv.acceptedAt,
           revokedAt: inv.revokedAt,
+          cohortGroup: inv.cohortGroup ?? null,
+          resentCount: Number(inv.resentCount ?? 0),
+          lastSentAt: inv.lastSentAt ?? null,
           createdAt: inv.createdAt,
           status: inv.revokedAt
             ? "REVOKED"
@@ -426,7 +521,12 @@ export async function handleOrgWorkspaceGet(
                 : "PENDING",
         })),
         interviews: interviews.map((i) => ({
-          ...i,
+          id: i.id,
+          title: i.title,
+          role: i.role,
+          status: i.status,
+          overallScore: i.overallScore,
+          createdAt: i.createdAt,
           candidateName:
             canViewAllInterviews || canViewAssignedInterviews ? i.candidateName : session.name,
         })),
@@ -1462,5 +1562,476 @@ export async function handleAdminOrganisationPatch(
     return jsonResponse({ success: true, organization: updated[0] }, 200, PRIVATE_NO_STORE_HEADERS);
   } catch (err) {
     return handleSqlError(err, "admin-organisations-patch");
+  }
+}
+
+export async function handleOrgOnboardingPatch(
+  req: Request,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext
+): Promise<Response> {
+  const session = await verifyEdgeSession(req, env, ctx);
+  if (!session) return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+  const sql = getSql(env);
+  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+
+  try {
+    const body = (await req.json()) as {
+      orgId?: string;
+      skipStep?: string;
+      unskipStep?: string;
+      markSetupCompleted?: boolean;
+    };
+    const orgId = String(body.orgId || "").trim();
+    if (!orgId) return jsonResponse({ error: "orgId required" }, 400, PRIVATE_NO_STORE_HEADERS);
+
+    const resolved = await resolveEdgeTenant(sql, session.userId, session.email, session.role, orgId);
+    if (resolved.errorResponse) return resolved.errorResponse;
+    if (!resolved.org || !resolved.membership || !hasOrgPermission(normalizeOrgRole(resolved.membership.orgRole), "org:manage_branding")) {
+      return jsonResponse({ error: "Forbidden: Onboarding updates require Admin or Owner role." }, 403, PRIVATE_NO_STORE_HEADERS);
+    }
+
+    const allowedSteps = new Set(["upload_logo", "select_colors", "preview_portal", "invite_team", "complete_first_assessment"]);
+    let skipped: string[] = [];
+    try {
+      const arr = JSON.parse(String(resolved.org.setupSkippedStepsJson || "[]"));
+      if (Array.isArray(arr)) skipped = arr.map(String);
+    } catch {}
+    const set = new Set(skipped);
+    if (body.skipStep && allowedSteps.has(body.skipStep)) set.add(body.skipStep);
+    if (body.unskipStep) set.delete(body.unskipStep);
+    const nextSkipped = Array.from(set);
+
+    await sql(
+      `UPDATE "Organization" SET "setupSkippedStepsJson" = $2, "updatedAt" = NOW() WHERE "id" = $1`,
+      [orgId, JSON.stringify(nextSkipped)]
+    );
+
+    if (body.markSetupCompleted) {
+      await sql(
+        `INSERT INTO "SiteAnalyticsDaily" ("id", "dateKey", "metricType", "dimensionKey", "count", "updatedAt")
+         VALUES ($1, $2, 'EVENT', 'organisation_setup_completed', 1, NOW())
+         ON CONFLICT ("dateKey", "metricType", "dimensionKey")
+         DO UPDATE SET "count" = "SiteAnalyticsDaily"."count" + 1, "updatedAt" = NOW()`,
+        [generateId("ana"), getUtcDateKey()]
+      ).catch(() => null);
+    }
+
+    return jsonResponse({ success: true, skippedSteps: nextSkipped }, 200, PRIVATE_NO_STORE_HEADERS);
+  } catch (err) {
+    return handleSqlError(err, "org-onboarding-patch");
+  }
+}
+
+export async function handleOrgInvitationsPatch(
+  req: Request,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext
+): Promise<Response> {
+  const session = await verifyEdgeSession(req, env, ctx);
+  if (!session) return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+  const sql = getSql(env);
+  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+
+  try {
+    const body = (await req.json()) as { orgId?: string; invitationId?: string };
+    const orgId = String(body.orgId || "").trim();
+    const invitationId = String(body.invitationId || "").trim();
+    if (!orgId || !invitationId) return jsonResponse({ error: "orgId and invitationId required" }, 400, PRIVATE_NO_STORE_HEADERS);
+
+    const resolved = await resolveEdgeTenant(sql, session.userId, session.email, session.role, orgId);
+    if (resolved.errorResponse) return resolved.errorResponse;
+    const role = resolved.membership ? normalizeOrgRole(resolved.membership.orgRole) : "STUDENT_CANDIDATE";
+    if (!resolved.org || !resolved.membership || (!hasOrgPermission(role, "org:manage_invitations") && !hasOrgPermission(role, "org:invite_candidates"))) {
+      return jsonResponse({ error: "Forbidden" }, 403, PRIVATE_NO_STORE_HEADERS);
+    }
+
+    const existingRows = (await sql(
+      `SELECT * FROM "OrganizationInvitation" WHERE "id" = $1 AND "orgId" = $2 LIMIT 1`,
+      [invitationId, orgId]
+    )) as Array<Record<string, any>>;
+    const inv = existingRows[0];
+    if (!inv) return jsonResponse({ error: "Invitation not found" }, 404, PRIVATE_NO_STORE_HEADERS);
+    if (inv.acceptedAt || inv.revokedAt) {
+      return jsonResponse({ error: "Cannot resend accepted or revoked invitation." }, 409, PRIVATE_NO_STORE_HEADERS);
+    }
+
+    const updated = (await sql(
+      `UPDATE "OrganizationInvitation"
+       SET "expiresAt" = NOW() + INTERVAL '72 hours',
+           "resentCount" = COALESCE("resentCount", 0) + 1,
+           "lastSentAt" = NOW()
+       WHERE "id" = $1
+       RETURNING "id", "email", "expiresAt", "resentCount"`,
+      [inv.id]
+    )) as Array<Record<string, any>>;
+
+    return jsonResponse({ success: true, invitation: updated[0] }, 200, PRIVATE_NO_STORE_HEADERS);
+  } catch (err) {
+    return handleSqlError(err, "org-invitations-patch");
+  }
+}
+
+export async function handleOrgInvitationsBulkPost(
+  req: Request,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext
+): Promise<Response> {
+  const session = await verifyEdgeSession(req, env, ctx);
+  if (!session) return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+  const sql = getSql(env);
+  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+
+  try {
+    const body = (await req.json()) as {
+      orgId?: string;
+      expiresInHours?: number;
+      cohortGroup?: string;
+      items?: Array<{ email?: string; orgRole?: string; cohortGroup?: string }>;
+    };
+    const orgId = String(body.orgId || "").trim();
+    const items = Array.isArray(body.items) ? body.items : [];
+    if (!orgId || items.length === 0 || items.length > MAX_BULK_INVITE_BATCH) {
+      return jsonResponse({ error: `1 to ${MAX_BULK_INVITE_BATCH} invitations permitted per batch.` }, 400, PRIVATE_NO_STORE_HEADERS);
+    }
+
+    const resolved = await resolveEdgeTenant(sql, session.userId, session.email, session.role, orgId);
+    if (resolved.errorResponse) return resolved.errorResponse;
+    const role = resolved.membership ? normalizeOrgRole(resolved.membership.orgRole) : "STUDENT_CANDIDATE";
+    const canManageAll = hasOrgPermission(role, "org:manage_invitations");
+    const canInviteCandidates = hasOrgPermission(role, "org:invite_candidates");
+    if (!resolved.org || !resolved.membership || (!canManageAll && !canInviteCandidates)) {
+      return jsonResponse({ error: "Forbidden" }, 403, PRIVATE_NO_STORE_HEADERS);
+    }
+
+    const recentRows = (await sql(
+      `SELECT COUNT(*) AS "cnt" FROM "OrganizationInvitation" WHERE "orgId" = $1 AND "createdAt" >= NOW() - INTERVAL '1 hour'`,
+      [orgId]
+    )) as Array<{ cnt: string | number }>;
+    const recentCount = Number(recentRows[0]?.cnt ?? 0);
+    if (recentCount + items.length > 60) {
+      return jsonResponse({ error: `Hourly invitation quota limit reached (${recentCount}/60).` }, 429, PRIVATE_NO_STORE_HEADERS);
+    }
+
+    const memberRows = (await sql(
+      `SELECT LOWER(u."email") AS "email" FROM "OrganizationMember" m JOIN "User" u ON u."id" = m."userId" WHERE m."orgId" = $1 AND m."status" = 'ACTIVE'`,
+      [orgId]
+    )) as Array<{ email: string }>;
+    const pendingRows = (await sql(
+      `SELECT LOWER("email") AS "email" FROM "OrganizationInvitation" WHERE "orgId" = $1 AND "acceptedAt" IS NULL AND "revokedAt" IS NULL AND "expiresAt" > NOW()`,
+      [orgId]
+    )) as Array<{ email: string }>;
+
+    const existingMemberEmails = new Set(memberRows.map((r) => r.email));
+    const pendingEmails = new Set(pendingRows.map((r) => r.email));
+    const seenInPayload = new Set<string>();
+    const origin = new URL(req.url).origin;
+    const hours = Math.max(1, Math.min(336, Number(body.expiresInHours ?? 72)));
+    const expiresAt = new Date(Date.now() + hours * 3600 * 1000).toISOString();
+
+    const created: Array<Record<string, any>> = [];
+    const skipped: Array<{ email: string; reason: string }> = [];
+
+    for (const row of items) {
+      const email = String(row.email || "").trim().toLowerCase();
+      if (!email || !email.includes("@")) {
+        skipped.push({ email: email || "invalid", reason: "Invalid email address" });
+        continue;
+      }
+      const targetRole = normalizeOrgRole(row.orgRole || "STUDENT_CANDIDATE");
+      const cohortGroup = String(row.cohortGroup || body.cohortGroup || "").trim().slice(0, 64) || null;
+      if (!canManageAll && targetRole !== "STUDENT_CANDIDATE") {
+        skipped.push({ email, reason: "Your role can only invite candidates" });
+        continue;
+      }
+      if (targetRole === "ORG_OWNER" && role !== "ORG_OWNER" && !isFounderActor(session)) {
+        skipped.push({ email, reason: "Only Organisation Owners can invite Owners" });
+        continue;
+      }
+      if (seenInPayload.has(email)) {
+        skipped.push({ email, reason: "Duplicate in batch" });
+        continue;
+      }
+      seenInPayload.add(email);
+      if (existingMemberEmails.has(email)) {
+        skipped.push({ email, reason: "Already an active member" });
+        continue;
+      }
+      if (pendingEmails.has(email)) {
+        skipped.push({ email, reason: "Pending invitation already exists" });
+        continue;
+      }
+
+      const rawToken = randomHexEdge(24);
+      const tokenHash = await sha256HexEdge(rawToken);
+      const invId = generateId("inv");
+      await sql(
+        `INSERT INTO "OrganizationInvitation" ("id", "orgId", "email", "orgRole", "tokenHash", "invitedByUserId", "expiresAt", "cohortGroup", "lastSentAt")
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())`,
+        [invId, orgId, email, targetRole, tokenHash, session.userId, expiresAt, cohortGroup]
+      );
+      created.push({
+        id: invId,
+        email,
+        orgRole: targetRole,
+        cohortGroup,
+        inviteUrl: `${origin}/p/${resolved.org.slug}?inviteToken=${encodeURIComponent(rawToken)}`,
+      });
+    }
+
+    return jsonResponse(
+      { success: true, createdCount: created.length, skippedCount: skipped.length, created, skipped },
+      created.length > 0 ? 201 : 200,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  } catch (err) {
+    return handleSqlError(err, "org-invitations-bulk-post");
+  }
+}
+
+export async function handleAdminDemosGet(req: Request, env: EdgeEnv, ctx: EdgeExecutionContext): Promise<Response> {
+  const session = await verifyEdgeSession(req, env, ctx);
+  if (!session) return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+  if (!isFounderActor(session)) return jsonResponse({ error: "Forbidden: Founder access required." }, 403, PRIVATE_NO_STORE_HEADERS);
+  const sql = getSql(env);
+  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+  try {
+    const rows = (await sql(
+      `SELECT "id", "organizationName", "organizationType", "primaryColor", "secondaryColor", "aiInterviewerName",
+              "welcomeMessage", "enabledFeaturesJson", "status", "expiresAt", "viewCount", "lastViewedAt", "createdAt"
+       FROM "CustomerDemoPreview" ORDER BY "createdAt" DESC LIMIT 100`,
+      []
+    )) as Array<Record<string, any>>;
+    const now = Date.now();
+    return jsonResponse(
+      {
+        demos: rows.map((d) => ({
+          ...d,
+          enabledFeatures: parseEnabledFeatures(d.enabledFeaturesJson),
+          isExpired: new Date(d.expiresAt).getTime() <= now,
+        })),
+      },
+      200,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  } catch (err) {
+    return handleSqlError(err, "admin-demos-get");
+  }
+}
+
+export async function handleAdminDemosPost(req: Request, env: EdgeEnv, ctx: EdgeExecutionContext): Promise<Response> {
+  const session = await verifyEdgeSession(req, env, ctx);
+  if (!session) return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+  if (!isFounderActor(session)) return jsonResponse({ error: "Forbidden: Founder access required." }, 403, PRIVATE_NO_STORE_HEADERS);
+  const sql = getSql(env);
+  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+  try {
+    const body = (await req.json()) as Record<string, any>;
+    const orgName = String(body.organizationName || "").trim();
+    if (orgName.length < 2) return jsonResponse({ error: "Organisation name required" }, 400, PRIVATE_NO_STORE_HEADERS);
+
+    const sanitized = sanitizeOrganizationBrandInput({
+      displayName: orgName,
+      logoUrl: body.logoUrl ?? null,
+      primaryColor: body.primaryColor || "#4F46E5",
+      secondaryColor: body.secondaryColor || "#FFE57F",
+      aiInterviewerName: body.aiInterviewerName || "Elena Rostova",
+      welcomeMessage: body.welcomeMessage ?? null,
+    });
+    if (!sanitized.ok) return jsonResponse({ error: sanitized.error }, 400, PRIVATE_NO_STORE_HEADERS);
+
+    const rawToken = randomHexEdge(24);
+    const tokenHash = await sha256HexEdge(rawToken);
+    const days = Math.max(1, Math.min(60, Number(body.expiresInDays ?? 14)));
+    const expiresAt = new Date(Date.now() + days * 86400_000).toISOString();
+    const features = Array.isArray(body.enabledFeatures) && body.enabledFeatures.length > 0
+      ? parseEnabledFeatures(body.enabledFeatures)
+      : ["VOICE_INTERVIEWS", "LIVE_CODING", "SCORE_REPORTS"];
+    const demoId = generateId("demo");
+
+    const rows = (await sql(
+      `INSERT INTO "CustomerDemoPreview"
+       ("id", "tokenHash", "organizationName", "organizationType", "logoUrl", "primaryColor", "secondaryColor",
+        "aiInterviewerName", "welcomeMessage", "enabledFeaturesJson", "status", "expiresAt", "createdByUserId", "updatedAt")
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'ACTIVE', $11, $12, NOW())
+       RETURNING "id", "organizationName", "organizationType", "status", "expiresAt"`,
+      [
+        demoId,
+        tokenHash,
+        sanitized.brand.displayName || orgName,
+        normalizeOrganizationType(body.organizationType),
+        sanitized.brand.logoUrl,
+        sanitized.brand.primaryColor || "#4F46E5",
+        sanitized.brand.secondaryColor || "#FFE57F",
+        sanitized.brand.aiInterviewerName || "Elena Rostova",
+        sanitized.brand.welcomeMessage,
+        JSON.stringify(features),
+        expiresAt,
+        session.userId,
+      ]
+    )) as Array<Record<string, any>>;
+
+    const origin = new URL(req.url).origin;
+    return jsonResponse(
+      { success: true, demo: rows[0], shareUrl: `${origin}/demo/${rawToken}`, demoPath: `/demo/${rawToken}` },
+      201,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  } catch (err) {
+    return handleSqlError(err, "admin-demos-post");
+  }
+}
+
+export async function handleAdminDemosPatch(req: Request, env: EdgeEnv, ctx: EdgeExecutionContext): Promise<Response> {
+  const session = await verifyEdgeSession(req, env, ctx);
+  if (!session) return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+  if (!isFounderActor(session)) return jsonResponse({ error: "Forbidden: Founder access required." }, 403, PRIVATE_NO_STORE_HEADERS);
+  const sql = getSql(env);
+  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+  try {
+    const body = (await req.json()) as { id?: string; status?: "ACTIVE" | "REVOKED"; extendDays?: number };
+    const id = String(body.id || "").trim();
+    if (!id) return jsonResponse({ error: "id required" }, 400, PRIVATE_NO_STORE_HEADERS);
+    const updated = (await sql(
+      `UPDATE "CustomerDemoPreview"
+       SET "status" = COALESCE($2, "status"),
+           "expiresAt" = CASE WHEN $3::int IS NOT NULL THEN NOW() + ($3::int * INTERVAL '1 day') ELSE "expiresAt" END,
+           "updatedAt" = NOW()
+       WHERE "id" = $1 RETURNING *`,
+      [id, body.status === "ACTIVE" || body.status === "REVOKED" ? body.status : null, body.extendDays ?? null]
+    )) as Array<Record<string, any>>;
+    if (!updated[0]) return jsonResponse({ error: "Demo not found" }, 404, PRIVATE_NO_STORE_HEADERS);
+    return jsonResponse({ success: true, demo: updated[0] }, 200, PRIVATE_NO_STORE_HEADERS);
+  } catch (err) {
+    return handleSqlError(err, "admin-demos-patch");
+  }
+}
+
+export async function handlePublicDemoTokenGet(rawToken: string, env: EdgeEnv): Promise<Response> {
+  const clean = String(rawToken || "").trim();
+  if (!clean || !/^[a-f0-9]{16,128}$/i.test(clean)) {
+    return jsonResponse({ error: "Demonstration not found" }, 404, PRIVATE_NO_STORE_HEADERS);
+  }
+  const sql = getSql(env);
+  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+  try {
+    const tokenHash = await sha256HexEdge(clean);
+    const rows = (await sql(`SELECT * FROM "CustomerDemoPreview" WHERE "tokenHash" = $1 LIMIT 1`, [tokenHash])) as Array<Record<string, any>>;
+    const demo = rows[0];
+    if (!demo) return jsonResponse({ error: "Demonstration not found" }, 404, PRIVATE_NO_STORE_HEADERS);
+    if (demo.status === "REVOKED") return jsonResponse({ error: "Demonstration revoked", status: "REVOKED" }, 410, PRIVATE_NO_STORE_HEADERS);
+    if (new Date(demo.expiresAt).getTime() <= Date.now()) return jsonResponse({ error: "Demonstration expired", status: "EXPIRED" }, 410, PRIVATE_NO_STORE_HEADERS);
+
+    await sql(`UPDATE "CustomerDemoPreview" SET "viewCount" = COALESCE("viewCount",0)+1, "lastViewedAt" = NOW() WHERE "id" = $1`, [demo.id]).catch(() => null);
+    return jsonResponse(
+      {
+        demo: {
+          organizationName: demo.organizationName,
+          organizationType: normalizeOrganizationType(demo.organizationType),
+          logoUrl: demo.logoUrl,
+          primaryColor: demo.primaryColor,
+          secondaryColor: demo.secondaryColor,
+          aiInterviewerName: demo.aiInterviewerName,
+          welcomeMessage: demo.welcomeMessage,
+          enabledFeatures: parseEnabledFeatures(demo.enabledFeaturesJson),
+          expiresAt: demo.expiresAt,
+          isSampleDemo: true,
+        },
+      },
+      200,
+      { "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow" }
+    );
+  } catch (err) {
+    return handleSqlError(err, "public-demo-get");
+  }
+}
+
+const EDGE_PIPELINE_STAGES = ["NEW_ENQUIRY", "CONTACTED", "DEMO_PREPARED", "DEMO_COMPLETED", "PILOT_PROPOSED", "PILOT_ACTIVE", "CUSTOMER_CONVERTED", "CLOSED"];
+
+export async function handleAdminPipelineGet(req: Request, env: EdgeEnv, ctx: EdgeExecutionContext): Promise<Response> {
+  const session = await verifyEdgeSession(req, env, ctx);
+  if (!session) return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+  if (!isFounderActor(session)) return jsonResponse({ error: "Forbidden: Founder access required." }, 403, PRIVATE_NO_STORE_HEADERS);
+  const sql = getSql(env);
+  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+  try {
+    const leads = (await sql(
+      `SELECT * FROM "CommercialLead" ORDER BY "followUpDate" ASC NULLS LAST, "createdAt" DESC LIMIT 200`,
+      []
+    )) as Array<Record<string, any>>;
+    const stageCounts: Record<string, number> = {};
+    for (const s of EDGE_PIPELINE_STAGES) stageCounts[s] = 0;
+    for (const l of leads) stageCounts[String(l.stage)] = (stageCounts[String(l.stage)] || 0) + 1;
+    return jsonResponse({ leads, stageCounts, stages: EDGE_PIPELINE_STAGES }, 200, PRIVATE_NO_STORE_HEADERS);
+  } catch (err) {
+    return handleSqlError(err, "admin-pipeline-get");
+  }
+}
+
+export async function handleAdminPipelinePost(req: Request, env: EdgeEnv, ctx: EdgeExecutionContext): Promise<Response> {
+  const session = await verifyEdgeSession(req, env, ctx);
+  if (!session) return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+  if (!isFounderActor(session)) return jsonResponse({ error: "Forbidden: Founder access required." }, 403, PRIVATE_NO_STORE_HEADERS);
+  const sql = getSql(env);
+  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+  try {
+    const body = (await req.json()) as Record<string, any>;
+    const orgName = String(body.organizationName || "").trim();
+    if (orgName.length < 2) return jsonResponse({ error: "organizationName required" }, 400, PRIVATE_NO_STORE_HEADERS);
+    const stage = EDGE_PIPELINE_STAGES.includes(String(body.stage)) ? String(body.stage) : "NEW_ENQUIRY";
+    const rows = (await sql(
+      `INSERT INTO "CommercialLead"
+       ("id", "organizationName", "organizationType", "contactName", "contactEmail", "stage", "privateNotes", "followUpDate", "demoPreviewId", "linkedOrgId", "createdByUserId", "updatedAt")
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW())
+       RETURNING *`,
+      [
+        generateId("lead"),
+        orgName.slice(0, 120),
+        normalizeOrganizationType(body.organizationType),
+        body.contactName ? String(body.contactName).trim().slice(0, 100) : null,
+        body.contactEmail ? String(body.contactEmail).trim().toLowerCase().slice(0, 160) : null,
+        stage,
+        body.privateNotes ? String(body.privateNotes).trim().slice(0, 2000) : null,
+        body.followUpDate ? new Date(String(body.followUpDate)).toISOString() : null,
+        body.demoPreviewId || null,
+        body.linkedOrgId || null,
+        session.userId,
+      ]
+    )) as Array<Record<string, any>>;
+    return jsonResponse({ success: true, lead: rows[0] }, 201, PRIVATE_NO_STORE_HEADERS);
+  } catch (err) {
+    return handleSqlError(err, "admin-pipeline-post");
+  }
+}
+
+export async function handleAdminPipelinePatch(req: Request, env: EdgeEnv, ctx: EdgeExecutionContext): Promise<Response> {
+  const session = await verifyEdgeSession(req, env, ctx);
+  if (!session) return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+  if (!isFounderActor(session)) return jsonResponse({ error: "Forbidden: Founder access required." }, 403, PRIVATE_NO_STORE_HEADERS);
+  const sql = getSql(env);
+  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+  try {
+    const body = (await req.json()) as Record<string, any>;
+    const id = String(body.id || "").trim();
+    if (!id) return jsonResponse({ error: "id required" }, 400, PRIVATE_NO_STORE_HEADERS);
+    const nextStage = body.stage && EDGE_PIPELINE_STAGES.includes(String(body.stage)) ? String(body.stage) : null;
+    const rows = (await sql(
+      `UPDATE "CommercialLead"
+       SET "stage" = COALESCE($2, "stage"),
+           "privateNotes" = CASE WHEN $3::text IS NOT NULL THEN $3::text ELSE "privateNotes" END,
+           "followUpDate" = CASE WHEN $4::text IS NOT NULL THEN NULLIF($4::text,'')::timestamptz ELSE "followUpDate" END,
+           "updatedAt" = NOW()
+       WHERE "id" = $1 RETURNING *`,
+      [
+        id,
+        nextStage,
+        body.privateNotes !== undefined ? String(body.privateNotes ?? "") : null,
+        body.followUpDate !== undefined ? String(body.followUpDate ?? "") : null,
+      ]
+    )) as Array<Record<string, any>>;
+    if (!rows[0]) return jsonResponse({ error: "Lead not found" }, 404, PRIVATE_NO_STORE_HEADERS);
+    return jsonResponse({ success: true, lead: rows[0] }, 200, PRIVATE_NO_STORE_HEADERS);
+  } catch (err) {
+    return handleSqlError(err, "admin-pipeline-patch");
   }
 }

@@ -1,4 +1,5 @@
 import { AIProviderRegistry } from "../lib/ai/providerRegistry.ts";
+import { sanitizeAggregateDimension, getUtcDateKey } from "../lib/services/siteAnalyticsHelpers.ts";
 import {
   SITE_BASE_URL,
   STATIC_CONTENT_LASTMOD,
@@ -14,6 +15,7 @@ import {
   type EdgeExecutionContext,
   SESSION_COOKIE,
   PRIVATE_NO_STORE_HEADERS,
+  generateId,
   getSql,
   getCookie,
   jsonResponse,
@@ -54,17 +56,27 @@ import {
   handleRazorpayWebhookEdgePost,
 } from "./edgeWorkspace.ts";
 import {
+  handleAdminDemosGet,
+  handleAdminDemosPatch,
+  handleAdminDemosPost,
   handleAdminOrganisationPatch,
   handleAdminOrganisationsGet,
   handleAdminOrgRequestDecisionPost,
   handleAdminOrgRequestsGet,
+  handleAdminPipelineGet,
+  handleAdminPipelinePatch,
+  handleAdminPipelinePost,
   handleOrgBrandingPatch,
   handleOrgFeaturesPatch,
   handleOrgInvitationAcceptPost,
+  handleOrgInvitationsBulkPost,
   handleOrgInvitationsDelete,
+  handleOrgInvitationsPatch,
   handleOrgInvitationsPost,
+  handleOrgOnboardingPatch,
   handleOrgRequestsPost,
   handleOrgWorkspaceGet,
+  handlePublicDemoTokenGet,
   handlePublicOrgPortalGet,
 } from "./edgeTenant.ts";
 import {
@@ -698,10 +710,16 @@ export async function handleEdgeApi(
     if (pathname === "/api/org/workspace") return handleOrgWorkspaceGet(request, env, ctx);
     if (pathname === "/api/admin/org-requests") return handleAdminOrgRequestsGet(request, env, ctx);
     if (pathname === "/api/admin/organisations") return handleAdminOrganisationsGet(request, env, ctx);
+    if (pathname === "/api/admin/demos") return handleAdminDemosGet(request, env, ctx);
+    if (pathname === "/api/admin/pipeline") return handleAdminPipelineGet(request, env, ctx);
 
     const publicOrgMatch = pathname.match(/^\/api\/org\/public\/([^/]+)$/);
     if (publicOrgMatch) {
       return handlePublicOrgPortalGet(decodeURIComponent(publicOrgMatch[1]), env);
+    }
+    const publicDemoMatch = pathname.match(/^\/api\/demos\/public\/([^/]+)$/);
+    if (publicDemoMatch) {
+      return handlePublicDemoTokenGet(decodeURIComponent(publicDemoMatch[1]), env);
     }
 
     const liveDataMatch = pathname.match(/^\/api\/interviews\/([^/]+)\/live-data$/);
@@ -751,8 +769,11 @@ export async function handleEdgeApi(
 
     if (pathname === "/api/auth/logout") return handleLogoutPost(request, env);
     if (pathname === "/api/org/invitations") return handleOrgInvitationsPost(request, env, ctx);
+    if (pathname === "/api/org/invitations/bulk") return handleOrgInvitationsBulkPost(request, env, ctx);
     if (pathname === "/api/org/invitations/accept") return handleOrgInvitationAcceptPost(request, env, ctx);
     if (pathname === "/api/org/requests") return handleOrgRequestsPost(request, env, ctx);
+    if (pathname === "/api/admin/demos") return handleAdminDemosPost(request, env, ctx);
+    if (pathname === "/api/admin/pipeline") return handleAdminPipelinePost(request, env, ctx);
     const orgReqDecisionMatch = pathname.match(/^\/api\/admin\/org-requests\/([^/]+)\/decision$/);
     if (orgReqDecisionMatch) {
       return handleAdminOrgRequestDecisionPost(
@@ -764,6 +785,7 @@ export async function handleEdgeApi(
     }
     if (pathname === "/api/auth/email-otp/request") return handleEmailOtpRequest(request, env);
     if (pathname === "/api/auth/email-otp/verify") return handleEmailOtpVerify(request, env);
+    if (pathname === "/api/analytics/collect") return handleEdgeAnalyticsCollectPost(request, env);
     if (pathname === "/api/profile") return handleProfilePost(request, env, ctx);
     if (pathname === "/api/create-order" || pathname === "/api/razorpay/create-order") {
       return handleCreateOrderEdgePost(request, env, ctx, { requireAuth: false });
@@ -809,11 +831,66 @@ export async function handleEdgeApi(
   } else if (method === "PATCH") {
     if (pathname === "/api/org/branding") return handleOrgBrandingPatch(request, env, ctx);
     if (pathname === "/api/org/features") return handleOrgFeaturesPatch(request, env, ctx);
+    if (pathname === "/api/org/onboarding") return handleOrgOnboardingPatch(request, env, ctx);
+    if (pathname === "/api/org/invitations") return handleOrgInvitationsPatch(request, env, ctx);
     if (pathname === "/api/admin/organisations") return handleAdminOrganisationPatch(request, env, ctx);
+    if (pathname === "/api/admin/demos") return handleAdminDemosPatch(request, env, ctx);
+    if (pathname === "/api/admin/pipeline") return handleAdminPipelinePatch(request, env, ctx);
   } else if (method === "DELETE") {
     if (pathname === "/api/auth/sessions") return handleSessionsDelete(request, env, ctx);
     if (pathname === "/api/org/invitations") return handleOrgInvitationsDelete(request, env, ctx);
   }
 
   return null;
+}
+
+const EDGE_BOT_RE = /bot|crawler|spider|headless|puppeteer|playwright|lighthouse|slurp|curl|wget/i;
+
+async function handleEdgeAnalyticsCollectPost(request: Request, env: EdgeEnv): Promise<Response> {
+  if (request.headers.get("dnt") === "1" || request.headers.get("sec-gpc") === "1") {
+    return jsonResponse({ ok: true, respectedPrivacySignal: true }, 202, PRIVATE_NO_STORE_HEADERS);
+  }
+  const ua = request.headers.get("user-agent") || "";
+  if (EDGE_BOT_RE.test(ua)) {
+    return jsonResponse({ ok: true, filteredBot: true }, 202, PRIVATE_NO_STORE_HEADERS);
+  }
+  const sql = getSql(env);
+  if (!sql) return jsonResponse({ ok: true, recorded: 0 }, 200, PRIVATE_NO_STORE_HEADERS);
+
+  try {
+    const body = (await request.json().catch(() => null)) as
+      | { items?: Array<{ metricType?: string; dimensionKey?: string }> }
+      | { metricType?: string; dimensionKey?: string }
+      | null;
+    if (!body) return jsonResponse({ error: "Invalid payload" }, 400, PRIVATE_NO_STORE_HEADERS);
+
+    const items = Array.isArray((body as any).items)
+      ? (body as any).items.slice(0, 5)
+      : [body as { metricType?: string; dimensionKey?: string }];
+
+    const dateKey = getUtcDateKey();
+    let recorded = 0;
+    for (const item of items) {
+      if (
+        item.metricType !== "PAGE_VIEW" &&
+        item.metricType !== "EVENT" &&
+        item.metricType !== "SOURCE"
+      ) {
+        continue;
+      }
+      const dim = sanitizeAggregateDimension(item.metricType, String(item.dimensionKey || ""));
+      if (!dim) continue;
+      await sql(
+        `INSERT INTO "SiteAnalyticsDaily" ("id", "dateKey", "metricType", "dimensionKey", "count", "updatedAt")
+         VALUES ($1, $2, $3, $4, 1, NOW())
+         ON CONFLICT ("dateKey", "metricType", "dimensionKey")
+         DO UPDATE SET "count" = "SiteAnalyticsDaily"."count" + 1, "updatedAt" = NOW()`,
+        [generateId("ana"), dateKey, item.metricType, dim]
+      ).catch(() => null);
+      recorded++;
+    }
+    return jsonResponse({ ok: true, recorded }, 200, PRIVATE_NO_STORE_HEADERS);
+  } catch {
+    return jsonResponse({ ok: true, recorded: 0 }, 200, PRIVATE_NO_STORE_HEADERS);
+  }
 }

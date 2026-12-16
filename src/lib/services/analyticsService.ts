@@ -14,6 +14,10 @@ import {
 import { CartesiaUsageMonitor } from "./cartesiaUsageMonitor.ts";
 import { FoundingAccessService } from "./foundingAccessService.ts";
 import { AIQualityEvaluator } from "../ai/aiQualityEvaluator.ts";
+import {
+  getWebsiteIntelligenceSummary,
+  type WebsiteIntelligenceSummary,
+} from "./siteAnalyticsService.ts";
 
 export type AnalyticsTimeframe = "7d" | "30d" | "90d" | "all";
 
@@ -193,6 +197,7 @@ export interface FounderIntelligenceSnapshot {
     scoreDistribution: Record<string, number>;
     repeatedScoreAlerts: Array<{ score: string; count: number; pctOfScored: number; message: string }>;
   };
+  websiteAnalytics?: WebsiteIntelligenceSummary;
   insights: AuthoritativeInsight[];
 }
 
@@ -816,6 +821,7 @@ export class AnalyticsService {
           repeatedScoreAlerts,
         };
       })(),
+      websiteAnalytics: await getWebsiteIntelligenceSummary(timeframe),
       insights,
     };
   }

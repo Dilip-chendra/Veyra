@@ -19,6 +19,8 @@ import {
   Lock,
   Sparkles,
 } from "lucide-react";
+import { OrgActivationWizardAndSuccess } from "./OrgActivationWizardAndSuccess";
+import { BulkInviteCsvPanel } from "./BulkInviteCsvPanel";
 
 type WorkspaceTab =
   | "overview"
@@ -56,6 +58,7 @@ interface WorkspaceResponse {
     aiInterviewerName: string;
     welcomeMessage?: string | null;
     customDomain?: string | null;
+    setupSkippedSteps?: string[];
     enabledFeatures: string[];
     monthlyInterviewLimit: number;
   } | null;
@@ -64,6 +67,14 @@ interface WorkspaceResponse {
     activeInvitations: number | null;
     totalInterviews: number;
     completedInterviews: number;
+  };
+  customerSuccess?: {
+    completionRatePct: number;
+    averageScore: number | null;
+    pendingInvitationsCount: number | null;
+    remainingQuota: number | null;
+    commonSkillGaps: Array<{ gap: string; count: number }>;
+    recommendedNextAction: { label: string; href: string; reason: string } | null;
   };
   members: Array<{
     id: string;
@@ -80,6 +91,8 @@ interface WorkspaceResponse {
     orgRole: string;
     status: "PENDING" | "ACCEPTED" | "EXPIRED" | "REVOKED";
     expiresAt: string;
+    cohortGroup?: string | null;
+    resentCount?: number;
     createdAt: string;
   }>;
   interviews: Array<{
@@ -308,6 +321,24 @@ export function OrganisationWorkspaceClient() {
       return;
     }
     setStatusBanner("Invitation revoked.");
+    await loadWorkspace(workspace.organization.id);
+  };
+
+  const handleResendInvite = async (invitationId: string) => {
+    if (!workspace?.organization) return;
+    setErrorMsg(null);
+    setStatusBanner(null);
+    const res = await fetch("/api/org/invitations", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ orgId: workspace.organization.id, invitationId }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setErrorMsg(data.error || "Unable to resend invitation.");
+      return;
+    }
+    setStatusBanner("Invitation expiry extended (+72h) and resend counter updated.");
     await loadWorkspace(workspace.organization.id);
   };
 
@@ -784,6 +815,17 @@ export function OrganisationWorkspaceClient() {
                   </div>
                 </div>
 
+                <OrgActivationWizardAndSuccess
+                  organization={org}
+                  metrics={workspace.metrics}
+                  customerSuccess={workspace.customerSuccess}
+                  invitationsCount={workspace.invitations.length}
+                  canManageSetup={canManageBranding}
+                  isCandidateOnly={isCandidateOnly}
+                  onJumpTab={(nextTab) => setTab(nextTab)}
+                  onRefresh={() => loadWorkspace(org.id)}
+                />
+
                 {workspace.interviews.length === 0 && (
                   <div className="rounded-2xl border border-white/10 bg-[#0b0d17] p-8 text-center space-y-3">
                     <FileCheck2 className="w-8 h-8 text-slate-400 mx-auto" />
@@ -839,20 +881,42 @@ export function OrganisationWorkspaceClient() {
                             className="py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
                           >
                             <div>
-                              <p className="text-sm font-medium text-white">{inv.email}</p>
+                              <p className="text-sm font-medium text-white">
+                                {inv.email}
+                                {inv.cohortGroup && (
+                                  <span className="ml-2 px-2 py-0.5 rounded bg-white/5 text-[11px] font-mono text-slate-300">
+                                    {inv.cohortGroup}
+                                  </span>
+                                )}
+                              </p>
                               <p className="text-xs text-slate-400">
                                 {ROLE_LABELS[inv.orgRole] || inv.orgRole} · Status: {inv.status}
+                                {typeof inv.resentCount === "number" && inv.resentCount > 0
+                                  ? ` · Resent ×${inv.resentCount}`
+                                  : ""}
                               </p>
                             </div>
-                            {inv.status === "PENDING" && perms.has("org:manage_invitations") && (
-                              <button
-                                type="button"
-                                onClick={() => handleRevokeInvite(inv.id)}
-                                className="min-h-[40px] inline-flex items-center gap-1.5 px-3 rounded-lg border border-rose-500/30 text-xs text-rose-300 hover:bg-rose-500/10"
-                              >
-                                <Ban className="w-3.5 h-3.5" /> Revoke
-                              </button>
-                            )}
+                            <div className="flex items-center gap-2">
+                              {(inv.status === "PENDING" || inv.status === "EXPIRED") &&
+                                (perms.has("org:manage_invitations") || perms.has("org:invite_candidates")) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleResendInvite(inv.id)}
+                                    className="min-h-[36px] inline-flex items-center gap-1.5 px-3 rounded-lg border border-white/20 text-xs text-slate-200 hover:border-[#FFE57F] cursor-pointer"
+                                  >
+                                    Resend
+                                  </button>
+                                )}
+                              {inv.status === "PENDING" && perms.has("org:manage_invitations") && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleRevokeInvite(inv.id)}
+                                  className="min-h-[36px] inline-flex items-center gap-1.5 px-3 rounded-lg border border-rose-500/30 text-xs text-rose-300 hover:bg-rose-500/10 cursor-pointer"
+                                >
+                                  <Ban className="w-3.5 h-3.5" /> Revoke
+                                </button>
+                              )}
+                            </div>
                           </div>
                         ))}
                       </div>
@@ -860,10 +924,11 @@ export function OrganisationWorkspaceClient() {
                   </div>
                 </div>
 
-                <form
-                  onSubmit={handleSendInvite}
-                  className="lg:col-span-2 rounded-2xl border border-white/10 bg-[#0b0d17] p-6 space-y-4 h-fit"
-                >
+                <div className="lg:col-span-2 space-y-6 h-fit">
+                  <form
+                    onSubmit={handleSendInvite}
+                    className="rounded-2xl border border-white/10 bg-[#0b0d17] p-6 space-y-4"
+                  >
                   <div className="flex items-center gap-2 text-[#FFE57F]">
                     <Mail className="w-4 h-4" />
                     <h2 className="text-base font-semibold text-white">Invite Member</h2>
@@ -920,6 +985,13 @@ export function OrganisationWorkspaceClient() {
                     </div>
                   )}
                 </form>
+
+                  <BulkInviteCsvPanel
+                    orgId={org.id}
+                    canManageAllRoles={perms.has("org:manage_invitations")}
+                    onCompleted={() => loadWorkspace(org.id)}
+                  />
+                </div>
               </div>
             )}
 

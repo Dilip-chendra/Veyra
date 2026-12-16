@@ -37,6 +37,7 @@ export interface TenantOrganizationRecord {
   aiInterviewerName: string | null;
   welcomeMessage?: string | null;
   customDomain?: string | null;
+  setupSkippedStepsJson?: string;
   enabledFeaturesJson: string;
   monthlyInterviewLimit: number;
   approvedByUserId: string | null;
@@ -68,6 +69,9 @@ export interface TenantInvitationRecord {
   acceptedAt: Date | null;
   revokedAt: Date | null;
   acceptedByUserId: string | null;
+  cohortGroup?: string | null;
+  resentCount?: number;
+  lastSentAt?: Date | null;
   createdAt: Date;
 }
 
@@ -297,7 +301,7 @@ export function hashInviteToken(rawToken: string): string {
   return crypto.createHash("sha256").update(rawToken).digest("hex");
 }
 
-function generateRawInviteToken(): string {
+export function generateRawInviteToken(): string {
   return crypto.randomBytes(24).toString("hex");
 }
 
@@ -480,6 +484,7 @@ export function buildPrismaTenantStore(): TenantStore {
           aiInterviewerName: org.aiInterviewerName ?? null,
           welcomeMessage: org.welcomeMessage ?? null,
           customDomain: org.customDomain ?? null,
+          setupSkippedStepsJson: org.setupSkippedStepsJson ?? "[]",
           enabledFeaturesJson: org.enabledFeaturesJson || JSON.stringify(DEFAULT_ORG_FEATURES),
           monthlyInterviewLimit: org.monthlyInterviewLimit ?? 50,
           approvedByUserId: org.approvedByUserId ?? null,
@@ -1131,21 +1136,39 @@ export function buildPrismaTenantStore(): TenantStore {
           blueprint: true,
           createdAt: true,
           user: { select: { name: true, email: true } },
+          report: { select: { problemSolvingObservations: true, gaps: true } },
         },
       });
-      return rows.map((r) => ({
-        id: r.id,
-        userId: r.userId,
-        orgId: r.orgId,
-        title: r.title,
-        role: r.role,
-        status: r.status,
-        overallScore: null,
-        blueprint: r.blueprint,
-        createdAt: r.createdAt,
-        candidateName: r.user?.name ?? null,
-        candidateEmail: r.user?.email ?? null,
-      }));
+      return rows.map((r) => {
+        let extractedScore: number | null = null;
+        let extractedGaps: string[] = [];
+        try {
+          const obs = JSON.parse(r.report?.problemSolvingObservations || "{}");
+          if (typeof obs?.rubricScores?.overallScore === "number") {
+            extractedScore = Math.round(obs.rubricScores.overallScore);
+          }
+        } catch {}
+        try {
+          const gapsArr = JSON.parse(r.report?.gaps || "[]");
+          if (Array.isArray(gapsArr)) {
+            extractedGaps = gapsArr.filter((g) => typeof g === "string" && g.trim().length > 0).slice(0, 5);
+          }
+        } catch {}
+        return {
+          id: r.id,
+          userId: r.userId,
+          orgId: r.orgId,
+          title: r.title,
+          role: r.role,
+          status: r.status,
+          overallScore: extractedScore,
+          reportGaps: extractedGaps,
+          blueprint: r.blueprint,
+          createdAt: r.createdAt,
+          candidateName: r.user?.name ?? null,
+          candidateEmail: r.user?.email ?? null,
+        };
+      });
     },
 
     async getInterviewById(interviewId) {
@@ -2398,7 +2421,66 @@ export async function getOrganizationWorkspaceSnapshot(
     canViewBilling ? store.listBillingAgreements(organization.id) : Promise.resolve([]),
   ]);
 
-  const completedCount = interviews.filter((i) => i.status === "COMPLETED").length;
+  const completedList = interviews.filter((i) => i.status === "COMPLETED");
+  const completedCount = completedList.length;
+  const scoredList = completedList.filter((i) => typeof i.overallScore === "number");
+  const avgScore =
+    scoredList.length > 0
+      ? Math.round(scoredList.reduce((acc, i) => acc + Number(i.overallScore), 0) / scoredList.length)
+      : null;
+
+  const gapFreq = new Map<string, number>();
+  for (const iv of completedList as Array<TenantInterviewSummary & { reportGaps?: string[] }>) {
+    for (const g of iv.reportGaps ?? []) {
+      const clean = g.trim().slice(0, 120);
+      if (clean) gapFreq.set(clean, (gapFreq.get(clean) || 0) + 1);
+    }
+  }
+  const commonSkillGaps = Array.from(gapFreq.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([gap, count]) => ({ gap, count }));
+
+  let setupSkippedSteps: string[] = [];
+  try {
+    const parsedSkip = JSON.parse(organization.setupSkippedStepsJson || "[]");
+    if (Array.isArray(parsedSkip)) setupSkippedSteps = parsedSkip.map(String);
+  } catch {}
+
+  const pendingInvitationsCount = canViewInvites
+    ? invitations.filter((inv) => !inv.acceptedAt && !inv.revokedAt && inv.expiresAt.getTime() > Date.now()).length
+    : 0;
+  const remainingQuota =
+    canViewUsage && usage
+      ? Math.max(0, organization.monthlyInterviewLimit - usage.interviewsCreated)
+      : canViewUsage
+        ? organization.monthlyInterviewLimit
+        : null;
+
+  const nextAction =
+    interviews.length === 0
+      ? {
+          label: "Configure & Launch First Assessment",
+          href: `/interviews/new?orgId=${encodeURIComponent(organization.id)}`,
+          reason: "Launch an initial voice or coding interview to generate evidence scorecards.",
+        }
+      : pendingInvitationsCount === 0 && canViewMembers && members.length <= 1
+        ? {
+            label: "Invite Team & Candidates",
+            href: "#tab-members",
+            reason: "Add trainers or upload candidate CSV batches to populate your workspace.",
+          }
+        : completedCount === 0
+          ? {
+              label: "Resume Pending Session",
+              href: `/interviews/${interviews[0].id}/live`,
+              reason: "Complete your active interview to unlock your first verified competency report.",
+            }
+          : {
+              label: "Review Verified Reports",
+              href: `/interviews/${completedList[0].id}/report`,
+              reason: "Inspect completed evidence citations and export branded PDF scorecards.",
+            };
 
   return {
     authenticated: true,
@@ -2421,16 +2503,23 @@ export async function getOrganizationWorkspaceSnapshot(
       aiInterviewerName: organization.aiInterviewerName || "Elena Rostova",
       welcomeMessage: organization.welcomeMessage ?? null,
       customDomain: organization.customDomain ?? null,
+      setupSkippedSteps,
       enabledFeatures: parseEnabledFeatures(organization.enabledFeaturesJson),
       monthlyInterviewLimit: canViewUsage ? organization.monthlyInterviewLimit : null,
     },
     metrics: {
       totalMembers: canViewMembers ? members.length : null,
-      activeInvitations: canViewInvites
-        ? invitations.filter((inv) => !inv.acceptedAt && !inv.revokedAt && inv.expiresAt.getTime() > Date.now()).length
-        : null,
+      activeInvitations: canViewInvites ? pendingInvitationsCount : null,
       totalInterviews: interviews.length,
       completedInterviews: completedCount,
+    },
+    customerSuccess: {
+      completionRatePct: interviews.length > 0 ? Math.round((completedCount / interviews.length) * 100) : 0,
+      averageScore: avgScore,
+      pendingInvitationsCount: canViewInvites ? pendingInvitationsCount : null,
+      remainingQuota,
+      commonSkillGaps,
+      recommendedNextAction: nextAction,
     },
     members: members.map((m) => ({
       id: m.id,
@@ -2449,6 +2538,9 @@ export async function getOrganizationWorkspaceSnapshot(
       acceptedAt: inv.acceptedAt,
       revokedAt: inv.revokedAt,
       createdAt: inv.createdAt,
+      cohortGroup: inv.cohortGroup ?? null,
+      resentCount: inv.resentCount ?? 0,
+      lastSentAt: inv.lastSentAt ?? null,
       status: inv.revokedAt
         ? "REVOKED"
         : inv.acceptedAt

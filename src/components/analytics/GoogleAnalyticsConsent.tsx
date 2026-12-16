@@ -5,9 +5,10 @@ import { usePathname } from "next/navigation";
 import {
   GA_MEASUREMENT_ID,
   isAnalyticsProductionHost,
+  markAnalyticsDedupe,
   readStoredAnalyticsConsent,
   sanitizeAnalyticsPath,
-  writeStoredAnalyticsConsent,
+  sendFirstPartyAggregatePing,
   type AnalyticsConsentState,
 } from "@/lib/analytics";
 
@@ -17,16 +18,45 @@ export function GoogleAnalyticsConsent() {
   const [consent, setConsent] = useState<AnalyticsConsentState>("denied");
   const initializedRef = useRef(false);
   const lastTrackedPathRef = useRef<string | null>(null);
+  const lastFirstPartyPathRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
     const isProd = isAnalyticsProductionHost(window.location.hostname, window.navigator);
     setEligibleProdHost(isProd);
-    if (!isProd) return;
+    setConsent(readStoredAnalyticsConsent());
 
-    const stored = readStoredAnalyticsConsent();
-    setConsent(stored);
+    const handleUpdate = () => setConsent(readStoredAnalyticsConsent());
+    window.addEventListener("veyrai:consent-updated", handleUpdate);
+    return () => window.removeEventListener("veyrai:consent-updated", handleUpdate);
   }, []);
+
+  // Aggregate privacy-friendly first-party tracking (respects DNT/GPC, zero PII/cookies)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const cleanPath = sanitizeAnalyticsPath(pathname);
+    if (lastFirstPartyPathRef.current === cleanPath) return;
+    lastFirstPartyPathRef.current = cleanPath;
+
+    const batch: Array<{ metricType: "PAGE_VIEW" | "EVENT" | "SOURCE"; dimensionKey: string }> = [
+      { metricType: "PAGE_VIEW", dimensionKey: cleanPath },
+    ];
+    if (markAnalyticsDedupe("first_party_session_visit")) {
+      batch.push({ metricType: "EVENT", dimensionKey: "website_visit" });
+      const refHost = document.referrer ? new URL(document.referrer).hostname.replace(/^www\./, "") : "direct";
+      const src = refHost.includes("google.")
+        ? "google"
+        : refHost.includes("linkedin.com")
+          ? "linkedin"
+          : refHost.includes("github.com")
+            ? "github"
+            : refHost.includes("x.com") || refHost === "t.co"
+              ? "x"
+              : refHost || "direct";
+      batch.push({ metricType: "SOURCE", dimensionKey: src });
+    }
+    sendFirstPartyAggregatePing(batch);
+  }, [pathname]);
 
   useEffect(() => {
     if (!eligibleProdHost || consent !== "granted") return;
