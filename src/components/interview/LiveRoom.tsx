@@ -103,6 +103,14 @@ interface LiveRoomProps {
   candidateName?: string;
   candidateEmail?: string;
   policyTier?: AssessmentPolicyTier;
+  orgBrand?: {
+    displayName: string;
+    slug: string;
+    logoUrl?: string | null;
+    primaryColor: string;
+    secondaryColor: string;
+    aiInterviewerName?: string | null;
+  } | null;
 }
 
 export const LiveRoom: React.FC<LiveRoomProps> = ({
@@ -121,6 +129,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   candidateEmail,
   policyTier = "PROCTORED",
   isSessionStarted = false,
+  orgBrand = null,
 }) => {
   const router = useRouter();
 
@@ -1339,8 +1348,15 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
           {/* Left: Connection Status, Brand, Readable Role Title & Compact AI Stack Badge */}
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-            <span className="font-bold text-xs sm:text-sm text-slate-100 tracking-tight shrink-0">
-              Veyrai Live
+            <span className="font-bold text-xs sm:text-sm text-slate-100 tracking-tight shrink-0 flex items-center gap-1.5">
+              {orgBrand?.logoUrl && (
+                <img
+                  src={orgBrand.logoUrl}
+                  alt={orgBrand.displayName}
+                  className="w-4 h-4 rounded object-contain bg-white/10"
+                />
+              )}
+              <span>{orgBrand ? orgBrand.displayName : "Veyrai Live"}</span>
             </span>
             <span className="text-slate-700 shrink-0 hidden sm:inline">•</span>
             <span

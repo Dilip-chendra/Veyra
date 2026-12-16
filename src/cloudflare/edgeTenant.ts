@@ -79,7 +79,7 @@ async function resolveEdgeTenant(
       `SELECT m."id", m."orgId", m."userId", m."orgRole", m."status", m."joinedAt",
               o."name", o."slug", o."plan", o."organizationType", o."status" AS "orgStatus",
               o."displayName", o."logoUrl", o."primaryColor", o."secondaryColor",
-              o."aiInterviewerName", o."enabledFeaturesJson", o."monthlyInterviewLimit"
+              o."aiInterviewerName", o."welcomeMessage", o."customDomain", o."enabledFeaturesJson", o."monthlyInterviewLimit"
        FROM "OrganizationMember" m
        JOIN "Organization" o ON o."id" = m."orgId"
        WHERE m."userId" = $1
@@ -155,6 +155,8 @@ async function resolveEdgeTenant(
             primaryColor: null,
             secondaryColor: null,
             aiInterviewerName: null,
+            welcomeMessage: null,
+            customDomain: null,
             enabledFeaturesJson: JSON.stringify(DEFAULT_ORG_FEATURES),
             monthlyInterviewLimit: 50,
           },
@@ -192,7 +194,7 @@ async function resolveEdgeTenant(
     const orgRows = (await sql(
       `SELECT "id", "name", "slug", "plan", "organizationType", "status" AS "orgStatus",
               "displayName", "logoUrl", "primaryColor", "secondaryColor",
-              "aiInterviewerName", "enabledFeaturesJson", "monthlyInterviewLimit"
+              "aiInterviewerName", "welcomeMessage", "customDomain", "enabledFeaturesJson", "monthlyInterviewLimit"
        FROM "Organization" WHERE "id" = $1 LIMIT 1`,
       [targetOrgId]
     )) as Array<Record<string, any>>;
@@ -389,6 +391,8 @@ export async function handleOrgWorkspaceGet(
           primaryColor: resolved.org.primaryColor || "#D4AF37",
           secondaryColor: resolved.org.secondaryColor || "#4F46E5",
           aiInterviewerName: resolved.org.aiInterviewerName || "Elena Rostova",
+          welcomeMessage: resolved.org.welcomeMessage ?? null,
+          customDomain: resolved.org.customDomain ?? null,
           enabledFeatures: parseEnabledFeatures(resolved.org.enabledFeaturesJson),
           monthlyInterviewLimit: canViewUsage
             ? Number(resolved.org.monthlyInterviewLimit ?? 50)
@@ -597,9 +601,10 @@ export async function handleOrgBrandingPatch(
            "primaryColor" = $4,
            "secondaryColor" = $5,
            "aiInterviewerName" = $6,
+           "welcomeMessage" = $7,
            "updatedAt" = NOW()
        WHERE "id" = $1
-       RETURNING "id", "name", "displayName", "logoUrl", "primaryColor", "secondaryColor", "aiInterviewerName"`,
+       RETURNING "id", "name", "displayName", "logoUrl", "primaryColor", "secondaryColor", "aiInterviewerName", "welcomeMessage"`,
       [
         orgId,
         sanitized.brand.displayName,
@@ -607,6 +612,7 @@ export async function handleOrgBrandingPatch(
         sanitized.brand.primaryColor,
         sanitized.brand.secondaryColor,
         sanitized.brand.aiInterviewerName,
+        sanitized.brand.welcomeMessage,
       ]
     )) as Array<Record<string, any>>;
 
@@ -832,10 +838,18 @@ export async function handleAdminOrgRequestDecisionPost(
       ? parseEnabledFeatures(body.enabledFeatures)
       : parseEnabledFeatures(claimedReq.requestedFeaturesJson);
 
+    let parsedBrand: Record<string, any> = {};
+    try {
+      parsedBrand = JSON.parse(String(claimedReq.requestedBrandJson || "{}"));
+    } catch {
+      parsedBrand = {};
+    }
+    const safeBrand = sanitizeOrganizationBrandInput(parsedBrand);
+
     const orgRows = (await sql(
       `INSERT INTO "Organization"
-       ("id", "name", "slug", "plan", "organizationType", "status", "displayName", "enabledFeaturesJson", "monthlyInterviewLimit", "approvedByUserId", "approvedAt")
-       VALUES ($1, $2, $3, $4, $5, 'ACTIVE', $6, $7, $8, $9, NOW())
+       ("id", "name", "slug", "plan", "organizationType", "status", "displayName", "logoUrl", "primaryColor", "secondaryColor", "aiInterviewerName", "welcomeMessage", "enabledFeaturesJson", "monthlyInterviewLimit", "approvedByUserId", "approvedAt")
+       VALUES ($1, $2, $3, $4, $5, 'ACTIVE', $6, $7, $8, $9, $10, $11, $12, $13, $14, NOW())
        RETURNING *`,
       [
         orgId,
@@ -843,7 +857,12 @@ export async function handleAdminOrgRequestDecisionPost(
         finalSlug,
         body.plan || "PRO",
         normalizeOrganizationType(existingReq.organizationType),
-        existingReq.organizationName,
+        (safeBrand.ok ? safeBrand.brand.displayName : null) || existingReq.organizationName,
+        safeBrand.ok ? safeBrand.brand.logoUrl : null,
+        safeBrand.ok ? safeBrand.brand.primaryColor : null,
+        safeBrand.ok ? safeBrand.brand.secondaryColor : null,
+        safeBrand.ok ? safeBrand.brand.aiInterviewerName : null,
+        safeBrand.ok ? safeBrand.brand.welcomeMessage : null,
         JSON.stringify(features),
         body.monthlyInterviewLimit ?? 150,
         session.userId,
@@ -1101,5 +1120,338 @@ export async function canAccessEdgeInterviewStrict(
       return session.orgId === interview.orgId;
     }
     return false;
+  }
+}
+
+export async function handlePublicOrgPortalGet(
+  rawSlug: string,
+  env: EdgeEnv
+): Promise<Response> {
+  const cleanSlug = String(rawSlug || "")
+    .trim()
+    .toLowerCase();
+  if (!cleanSlug || !/^[a-z0-9-]{2,64}$/.test(cleanSlug)) {
+    return jsonResponse({ error: "Platform not found." }, 404, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  const sql = getSql(env);
+  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+
+  try {
+    const rows = (await sql(
+      `SELECT "id", "name", "slug", "organizationType", "status", "displayName",
+              "logoUrl", "primaryColor", "secondaryColor", "aiInterviewerName",
+              "welcomeMessage", "customDomain", "enabledFeaturesJson"
+       FROM "Organization"
+       WHERE "slug" = $1
+       LIMIT 1`,
+      [cleanSlug]
+    )) as Array<Record<string, any>>;
+
+    const org = rows[0];
+    if (!org) {
+      return jsonResponse({ error: "Platform not found." }, 404, PRIVATE_NO_STORE_HEADERS);
+    }
+
+    return jsonResponse(
+      {
+        organization: {
+          id: org.id,
+          slug: org.slug,
+          displayName: org.displayName || org.name,
+          logoUrl: org.logoUrl ?? null,
+          primaryColor: org.primaryColor || "#D4AF37",
+          secondaryColor: org.secondaryColor || "#4F46E5",
+          aiInterviewerName: org.aiInterviewerName || "Elena Rostova",
+          welcomeMessage: org.welcomeMessage ?? null,
+          customDomain: org.customDomain ?? null,
+          organizationType: normalizeOrganizationType(org.organizationType),
+          status: org.status || "ACTIVE",
+          enabledFeatures: parseEnabledFeatures(org.enabledFeaturesJson),
+        },
+      },
+      200,
+      {
+        "Cache-Control": "public, max-age=60, s-maxage=120, stale-while-revalidate=300",
+        Vary: "Accept-Encoding",
+      }
+    );
+  } catch (err) {
+    return handleSqlError(err, "public-org-portal-get");
+  }
+}
+
+export async function handleOrgRequestsPost(
+  req: Request,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext
+): Promise<Response> {
+  const session = await verifyEdgeSession(req, env, ctx);
+  if (!session) return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+  const sql = getSql(env);
+  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+
+  try {
+    const body = (await req.json()) as Record<string, any>;
+    const orgName = String(body.organizationName || "").trim();
+    if (orgName.length < 2 || orgName.length > 120) {
+      return jsonResponse(
+        { error: "Organisation name must be between 2 and 120 characters." },
+        400,
+        PRIVATE_NO_STORE_HEADERS
+      );
+    }
+    const normalizedType = normalizeOrganizationType(body.organizationType);
+    const slugCandidate = body.requestedSlug
+      ? getTenantSlug(String(body.requestedSlug))
+      : getTenantSlug(orgName);
+    const email = session.email.toLowerCase().trim();
+    const idempotencyKey = await sha256HexEdge(
+      `${email}:${slugCandidate || orgName.toLowerCase()}:${normalizedType}`
+    );
+
+    const existingRows = (await sql(
+      `SELECT * FROM "OrganizationRequest" WHERE "idempotencyKey" = $1 LIMIT 1`,
+      [idempotencyKey]
+    )) as Array<Record<string, any>>;
+
+    if (existingRows[0] && existingRows[0].status !== "REJECTED") {
+      return jsonResponse(
+        { success: true, deduplicated: true, request: existingRows[0] },
+        200,
+        PRIVATE_NO_STORE_HEADERS
+      );
+    }
+
+    const brandCheck =
+      body.requestedBrand && typeof body.requestedBrand === "object"
+        ? sanitizeOrganizationBrandInput(body.requestedBrand)
+        : ({ ok: true, brand: {} } as const);
+    if (!brandCheck.ok) {
+      return jsonResponse({ error: brandCheck.error }, 400, PRIVATE_NO_STORE_HEADERS);
+    }
+
+    const features = Array.isArray(body.requestedFeatures) && body.requestedFeatures.length > 0
+      ? parseEnabledFeatures(body.requestedFeatures)
+      : DEFAULT_ORG_FEATURES;
+
+    const inserted = (await sql(
+      `INSERT INTO "OrganizationRequest"
+       ("id", "idempotencyKey", "applicantUserId", "requesterName", "requesterEmail", "organizationName",
+        "organizationType", "teamSize", "message", "requestedSlug", "requestedBrandJson", "requestedFeaturesJson", "status")
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'PENDING')
+       RETURNING *`,
+      [
+        generateId("oreq"),
+        idempotencyKey,
+        session.userId,
+        session.name,
+        email,
+        orgName,
+        normalizedType,
+        typeof body.teamSize === "string" ? body.teamSize.trim().slice(0, 60) || null : null,
+        typeof body.message === "string" ? body.message.trim().slice(0, 2000) || null : null,
+        slugCandidate || null,
+        JSON.stringify(brandCheck.brand),
+        JSON.stringify(features),
+      ]
+    )) as Array<Record<string, any>>;
+
+    return jsonResponse(
+      { success: true, deduplicated: false, request: inserted[0] },
+      201,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  } catch (err) {
+    return handleSqlError(err, "org-requests-post");
+  }
+}
+
+export async function handleAdminOrganisationsGet(
+  req: Request,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext
+): Promise<Response> {
+  const session = await verifyEdgeSession(req, env, ctx);
+  if (!session) return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+  if (!isFounderActor(session)) {
+    return jsonResponse({ error: "Forbidden: Founder access required." }, 403, PRIVATE_NO_STORE_HEADERS);
+  }
+  const sql = getSql(env);
+  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+
+  try {
+    const monthKey = getCurrentMonthKey();
+    const orgs = (await sql(
+      `SELECT o.*,
+              COALESCE(u."interviewsCreated", 0) AS "monthInterviewsCreated",
+              COALESCE(u."interviewsCompleted", 0) AS "monthInterviewsCompleted",
+              COALESCE(u."voiceSeconds", 0) AS "monthVoiceSeconds",
+              (SELECT COUNT(*) FROM "OrganizationMember" m WHERE m."orgId" = o."id") AS "totalMembers",
+              (SELECT COUNT(*) FROM "Interview" i WHERE i."orgId" = o."id") AS "totalInterviews"
+       FROM "Organization" o
+       LEFT JOIN "OrganizationUsageMonthly" u ON u."orgId" = o."id" AND u."monthKey" = $1
+       ORDER BY o."createdAt" DESC
+       LIMIT 100`,
+      [monthKey]
+    )) as Array<Record<string, any>>;
+
+    const ownersRows = (await sql(
+      `SELECT m."orgId", usr."name", usr."email"
+       FROM "OrganizationMember" m
+       JOIN "User" usr ON usr."id" = m."userId"
+       WHERE m."status" = 'ACTIVE' AND m."orgRole" = 'ORG_OWNER'`
+    )) as Array<Record<string, any>>;
+
+    const agreements = (await sql(
+      `SELECT DISTINCT ON ("orgId") "orgId", "provider", "billingMode", "currency", "status", "notes"
+       FROM "BillingAgreement"
+       ORDER BY "orgId", "createdAt" DESC`
+    )) as Array<Record<string, any>>;
+
+    const recentAudit = (await sql(
+      `SELECT "id", "orgId", "action", "details", "timestamp"
+       FROM "AuditEvent"
+       WHERE "orgId" IS NOT NULL
+       ORDER BY "timestamp" DESC
+       LIMIT 40`
+    )) as Array<Record<string, any>>;
+
+    const ownersByOrg = new Map<string, Array<{ name: string; email: string }>>();
+    for (const r of ownersRows) {
+      const list = ownersByOrg.get(String(r.orgId)) || [];
+      list.push({ name: String(r.name || ""), email: String(r.email || "") });
+      ownersByOrg.set(String(r.orgId), list);
+    }
+
+    const agreementByOrg = new Map<string, Record<string, any>>();
+    for (const a of agreements) {
+      agreementByOrg.set(String(a.orgId), a);
+    }
+
+    return jsonResponse(
+      {
+        monthKey,
+        organizations: orgs.map((o) => {
+          const ag = agreementByOrg.get(String(o.id));
+          return {
+            id: o.id,
+            name: o.name,
+            slug: o.slug,
+            plan: o.plan,
+            organizationType: normalizeOrganizationType(o.organizationType),
+            status: o.status || "ACTIVE",
+            displayName: o.displayName || o.name,
+            logoUrl: o.logoUrl ?? null,
+            primaryColor: o.primaryColor || "#D4AF37",
+            secondaryColor: o.secondaryColor || "#4F46E5",
+            aiInterviewerName: o.aiInterviewerName || "Elena Rostova",
+            welcomeMessage: o.welcomeMessage ?? null,
+            customDomain: o.customDomain ?? null,
+            enabledFeatures: parseEnabledFeatures(o.enabledFeaturesJson),
+            monthlyInterviewLimit: Number(o.monthlyInterviewLimit ?? 50),
+            totalMembers: Number(o.totalMembers ?? 0),
+            totalInterviews: Number(o.totalInterviews ?? 0),
+            monthUsage: {
+              interviewsCreated: Number(o.monthInterviewsCreated ?? 0),
+              interviewsCompleted: Number(o.monthInterviewsCompleted ?? 0),
+              voiceSeconds: Number(o.monthVoiceSeconds ?? 0),
+            },
+            owners: ownersByOrg.get(String(o.id)) || [],
+            agreement: ag
+              ? {
+                  provider: ag.provider,
+                  billingMode: ag.billingMode,
+                  currency: ag.currency,
+                  status: ag.status,
+                  notes: ag.notes,
+                }
+              : null,
+            createdAt: o.createdAt,
+            updatedAt: o.updatedAt,
+          };
+        }),
+        recentAudit,
+      },
+      200,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  } catch (err) {
+    return handleSqlError(err, "admin-organisations-get");
+  }
+}
+
+export async function handleAdminOrganisationPatch(
+  req: Request,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext
+): Promise<Response> {
+  const session = await verifyEdgeSession(req, env, ctx);
+  if (!session) return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+  if (!isFounderActor(session)) {
+    return jsonResponse({ error: "Forbidden: Founder access required." }, 403, PRIVATE_NO_STORE_HEADERS);
+  }
+  const sql = getSql(env);
+  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+
+  try {
+    const body = (await req.json()) as {
+      orgId?: string;
+      status?: "ACTIVE" | "SUSPENDED";
+      plan?: string;
+      monthlyInterviewLimit?: number;
+      enabledFeatures?: string[];
+    };
+    const orgId = String(body.orgId || "").trim();
+    if (!orgId) return jsonResponse({ error: "orgId required" }, 400, PRIVATE_NO_STORE_HEADERS);
+
+    const existingRows = (await sql(
+      `SELECT * FROM "Organization" WHERE "id" = $1 LIMIT 1`,
+      [orgId]
+    )) as Array<Record<string, any>>;
+    const existing = existingRows[0];
+    if (!existing) {
+      return jsonResponse({ error: "Organisation not found." }, 404, PRIVATE_NO_STORE_HEADERS);
+    }
+
+    const nextStatus =
+      body.status === "ACTIVE" || body.status === "SUSPENDED" ? body.status : existing.status;
+    const nextPlan =
+      body.plan && ["FREE", "PRO", "ENTERPRISE"].includes(body.plan) ? body.plan : existing.plan;
+    const nextLimit =
+      typeof body.monthlyInterviewLimit === "number" && body.monthlyInterviewLimit >= 0
+        ? Math.min(100_000, Math.floor(body.monthlyInterviewLimit))
+        : Number(existing.monthlyInterviewLimit ?? 50);
+    const nextFeatures =
+      Array.isArray(body.enabledFeatures) && body.enabledFeatures.length > 0
+        ? JSON.stringify(parseEnabledFeatures(body.enabledFeatures))
+        : existing.enabledFeaturesJson;
+
+    const updated = (await sql(
+      `UPDATE "Organization"
+       SET "status" = $2,
+           "plan" = $3,
+           "monthlyInterviewLimit" = $4,
+           "enabledFeaturesJson" = $5,
+           "updatedAt" = NOW()
+       WHERE "id" = $1
+       RETURNING *`,
+      [orgId, nextStatus, nextPlan, nextLimit, nextFeatures]
+    )) as Array<Record<string, any>>;
+
+    await sql(
+      `INSERT INTO "AuditEvent" ("id", "userId", "orgId", "action", "details", "timestamp")
+       VALUES ($1, $2, $3, 'FOUNDER_ORG_CONTROL_UPDATED', $4, NOW())`,
+      [
+        generateId("aud"),
+        session.userId,
+        orgId,
+        JSON.stringify({ status: nextStatus, plan: nextPlan, monthlyInterviewLimit: nextLimit }),
+      ]
+    ).catch(() => null);
+
+    return jsonResponse({ success: true, organization: updated[0] }, 200, PRIVATE_NO_STORE_HEADERS);
+  } catch (err) {
+    return handleSqlError(err, "admin-organisations-patch");
   }
 }

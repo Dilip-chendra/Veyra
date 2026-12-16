@@ -137,9 +137,42 @@ export const InteractiveBrandingStudio: React.FC<InteractiveBrandingStudioProps>
     setLogoFileName(file.name);
   };
 
+  const emitStudioDraft = (overrides?: Partial<{
+    orgName: string;
+    orgType: string;
+    primaryColor: string;
+    secondaryColor: string;
+    activeFeatures: string[];
+  }>) => {
+    const nextOrgName = (overrides?.orgName ?? safeOrgName).trim() || "Apex College of Engineering";
+    const nextSlug = nextOrgName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/(^-|-$)/g, "")
+      .slice(0, 48);
+    const payload = {
+      orgName: nextOrgName,
+      orgType: overrides?.orgType ?? orgType,
+      slug: nextSlug || "your-organisation",
+      primaryColor: overrides?.primaryColor ?? primaryColor,
+      secondaryColor: overrides?.secondaryColor ?? secondaryColor,
+      activeFeatures: overrides?.activeFeatures ?? activeFeatures,
+    };
+    try {
+      sessionStorage.setItem("veyrai_studio_draft", JSON.stringify(payload));
+    } catch {
+      // ignore storage errors
+    }
+    window.dispatchEvent(new CustomEvent("veyrai:studio-draft", { detail: payload }));
+  };
+
   const handlePreviewMyPlatform = () => {
+    emitStudioDraft();
     setPreviewHighlighted(true);
     previewRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    import("@/lib/analytics")
+      .then((m) => m.trackAnalyticsEvent("brand_preview_completed", { org_type: orgType }))
+      .catch(() => null);
     setTimeout(() => setPreviewHighlighted(false), 1200);
   };
 
@@ -195,7 +228,7 @@ export const InteractiveBrandingStudio: React.FC<InteractiveBrandingStudioProps>
           {safeOrgName}
         </div>
         <div className="text-[11px] font-mono text-slate-400 truncate">
-          {safeSlug}.veyrai.world
+          veyrai.world/p/{safeSlug}
         </div>
       </div>
     </div>
@@ -266,7 +299,11 @@ export const InteractiveBrandingStudio: React.FC<InteractiveBrandingStudioProps>
                 type="text"
                 maxLength={48}
                 value={orgName}
-                onChange={(e) => setOrgName(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setOrgName(val);
+                  emitStudioDraft({ orgName: val });
+                }}
                 placeholder="Enter your organisation name"
                 className="w-full min-h-[44px] py-2.5 bg-transparent border-b border-white/25 focus:border-[#FFE57F] text-base font-bold text-white placeholder-slate-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FFE57F]/70 rounded-sm transition-colors"
               />
@@ -319,6 +356,7 @@ export const InteractiveBrandingStudio: React.FC<InteractiveBrandingStudioProps>
                       onClick={() => {
                         setPrimaryColor(preset.primary);
                         setSecondaryColor(preset.secondary);
+                        emitStudioDraft({ primaryColor: preset.primary, secondaryColor: preset.secondary });
                       }}
                       className={`w-9 h-9 rounded-full cursor-pointer transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFE57F] focus-visible:ring-offset-2 focus-visible:ring-offset-[#06070d] ${
                         active
@@ -373,7 +411,11 @@ export const InteractiveBrandingStudio: React.FC<InteractiveBrandingStudioProps>
               <select
                 id="wl-org-type"
                 value={orgType}
-                onChange={(e) => setOrgType(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setOrgType(val);
+                  emitStudioDraft({ orgType: val });
+                }}
                 className="w-full py-2.5 bg-[#06070d] border-b border-white/20 focus:border-[#FFE57F] text-sm font-medium text-white focus:outline-none"
               >
                 {ORGANIZATION_TYPES.map((type) => (
@@ -396,7 +438,12 @@ export const InteractiveBrandingStudio: React.FC<InteractiveBrandingStudioProps>
                     <button
                       key={feat.id}
                       type="button"
-                      onClick={() => toggleFeature(feat.id)}
+                      onClick={() => {
+                        toggleFeature(feat.id);
+                        import("@/lib/analytics")
+                          .then((m) => m.trackAnalyticsEvent("feature_selected", { feature_id: feat.id }))
+                          .catch(() => null);
+                      }}
                       aria-pressed={active}
                       className={`min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs transition-colors cursor-pointer border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFE57F] ${
                         active
@@ -433,8 +480,9 @@ export const InteractiveBrandingStudio: React.FC<InteractiveBrandingStudioProps>
               </button>
             </div>
 
-            <Link
-              href={demoHandoffHref}
+            <a
+              href="#studio-request-form"
+              onClick={() => emitStudioDraft()}
               className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-6 py-4 rounded-xl font-black uppercase tracking-wider text-xs text-white transition-transform hover:scale-[1.01] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFE57F] shadow-lg"
               style={{
                 background: `linear-gradient(135deg, ${primaryColor}, ${secondaryColor})`,
@@ -443,7 +491,7 @@ export const InteractiveBrandingStudio: React.FC<InteractiveBrandingStudioProps>
             >
               <span>I Want This Platform</span>
               <ArrowRight className="w-4 h-4" />
-            </Link>
+            </a>
           </div>
         </div>
 
@@ -487,7 +535,11 @@ export const InteractiveBrandingStudio: React.FC<InteractiveBrandingStudioProps>
                     </span>
                   </h4>
                   <p className="text-sm text-slate-300 leading-relaxed max-w-md">
-                    Students and candidates sign in directly on your branded portal to start practice interviews and skill assessments.
+                    {orgType.toLowerCase().includes("recruitment")
+                      ? "Candidates sign in on your dedicated screening portal to complete technical rounds and coding checks for your clients."
+                      : orgType.toLowerCase().includes("training")
+                        ? "Learners sign in on your academy portal to take daily mock interviews, live coding practice, and trainer-reviewed feedback."
+                        : "Students and candidates sign in directly on your branded portal to start practice interviews and skill assessments."}
                   </p>
                 </div>
 

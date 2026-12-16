@@ -99,6 +99,32 @@ export async function GET(
       } catch {}
     }
 
+    const orgRow = interview.orgId
+      ? await db.organization
+          .findUnique({
+            where: { id: interview.orgId },
+            select: {
+              name: true,
+              slug: true,
+              displayName: true,
+              logoUrl: true,
+              primaryColor: true,
+              secondaryColor: true,
+            },
+          })
+          .catch(() => null)
+      : null;
+
+    const organizationBrand = orgRow
+      ? {
+          displayName: orgRow.displayName || orgRow.name,
+          slug: orgRow.slug,
+          logoUrl: orgRow.logoUrl ?? null,
+          primaryColor: orgRow.primaryColor || "#D4AF37",
+          secondaryColor: orgRow.secondaryColor || "#4F46E5",
+        }
+      : null;
+
     return NextResponse.json({
       interview,
       report: interview.report
@@ -114,6 +140,7 @@ export async function GET(
         : null,
       trainingPlan: interview.trainingPlans[0] || null,
       viewerRole: session.role,
+      organizationBrand,
     });
   } catch (err: any) {
     return NextResponse.json({ error: err.message || "Failed to fetch report data" }, { status: 500 });

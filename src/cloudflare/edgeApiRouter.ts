@@ -54,6 +54,8 @@ import {
   handleRazorpayWebhookEdgePost,
 } from "./edgeWorkspace.ts";
 import {
+  handleAdminOrganisationPatch,
+  handleAdminOrganisationsGet,
   handleAdminOrgRequestDecisionPost,
   handleAdminOrgRequestsGet,
   handleOrgBrandingPatch,
@@ -61,7 +63,9 @@ import {
   handleOrgInvitationAcceptPost,
   handleOrgInvitationsDelete,
   handleOrgInvitationsPost,
+  handleOrgRequestsPost,
   handleOrgWorkspaceGet,
+  handlePublicOrgPortalGet,
 } from "./edgeTenant.ts";
 import {
   handleInterviewLiveShellGet,
@@ -215,22 +219,26 @@ async function handlePublicMetrics(env: EdgeEnv): Promise<Response> {
 
   const sql = getSql(env);
   if (!sql) {
-    return jsonResponse({ success: false, users: 1000, interviewsCompleted: 800, publishedJobs: 0 }, 500);
+    return jsonResponse({ success: false, users: null, interviewsTotal: null, interviewsCompleted: null, publishedJobs: 0 }, 500);
   }
 
   try {
     const rows = await sql(
       `SELECT
         (SELECT COUNT(*)::int FROM "User") AS "userCount",
+        (SELECT COUNT(*)::int FROM "Interview") AS "interviewTotalCount",
         (SELECT COUNT(*)::int FROM "Interview" WHERE "status" = 'COMPLETED') AS "interviewCount",
         (SELECT COUNT(*)::int FROM "Job" WHERE "status" = 'PUBLISHED') AS "jobCount"`
     );
     const row = rows[0] as Record<string, any>;
     const payload = {
       success: true,
-      users: Math.max(1000, Number(row?.userCount || 0)),
-      interviewsCompleted: Math.max(800, Number(row?.interviewCount || 0)),
+      users: Number(row?.userCount || 0),
+      interviewsTotal: Number(row?.interviewTotalCount || 0),
+      interviewsCompleted: Number(row?.interviewCount || 0),
       publishedJobs: Number(row?.jobCount || 0),
+      measurementDefinition: "Direct verified database row counts (unpadded)",
+      period: "all_time",
       timestamp: new Date().toISOString(),
     };
     cachedPublicMetrics = { expiresAt: nowMs + PUBLIC_METRICS_TTL_MS, payload };
@@ -239,7 +247,7 @@ async function handlePublicMetrics(env: EdgeEnv): Promise<Response> {
     });
   } catch (err) {
     console.error("[edge-api public-metrics] Failed:", err);
-    return jsonResponse({ success: false, users: 1000, interviewsCompleted: 800, publishedJobs: 0 }, 500);
+    return jsonResponse({ success: false, users: null, interviewsTotal: null, interviewsCompleted: null, publishedJobs: 0 }, 500);
   }
 }
 
@@ -689,6 +697,12 @@ export async function handleEdgeApi(
     if (pathname === "/api/student/jobs") return handleStudentJobsGet(request, env, ctx);
     if (pathname === "/api/org/workspace") return handleOrgWorkspaceGet(request, env, ctx);
     if (pathname === "/api/admin/org-requests") return handleAdminOrgRequestsGet(request, env, ctx);
+    if (pathname === "/api/admin/organisations") return handleAdminOrganisationsGet(request, env, ctx);
+
+    const publicOrgMatch = pathname.match(/^\/api\/org\/public\/([^/]+)$/);
+    if (publicOrgMatch) {
+      return handlePublicOrgPortalGet(decodeURIComponent(publicOrgMatch[1]), env);
+    }
 
     const liveDataMatch = pathname.match(/^\/api\/interviews\/([^/]+)\/live-data$/);
     if (liveDataMatch) {
@@ -738,6 +752,7 @@ export async function handleEdgeApi(
     if (pathname === "/api/auth/logout") return handleLogoutPost(request, env);
     if (pathname === "/api/org/invitations") return handleOrgInvitationsPost(request, env, ctx);
     if (pathname === "/api/org/invitations/accept") return handleOrgInvitationAcceptPost(request, env, ctx);
+    if (pathname === "/api/org/requests") return handleOrgRequestsPost(request, env, ctx);
     const orgReqDecisionMatch = pathname.match(/^\/api\/admin\/org-requests\/([^/]+)\/decision$/);
     if (orgReqDecisionMatch) {
       return handleAdminOrgRequestDecisionPost(
@@ -794,6 +809,7 @@ export async function handleEdgeApi(
   } else if (method === "PATCH") {
     if (pathname === "/api/org/branding") return handleOrgBrandingPatch(request, env, ctx);
     if (pathname === "/api/org/features") return handleOrgFeaturesPatch(request, env, ctx);
+    if (pathname === "/api/admin/organisations") return handleAdminOrganisationPatch(request, env, ctx);
   } else if (method === "DELETE") {
     if (pathname === "/api/auth/sessions") return handleSessionsDelete(request, env, ctx);
     if (pathname === "/api/org/invitations") return handleOrgInvitationsDelete(request, env, ctx);

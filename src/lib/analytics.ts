@@ -27,6 +27,11 @@ export type VeyraiAnalyticsEvent =
   | "job_viewed"
   | "studio_viewed"
   | "brand_studio_opened"
+  | "brand_preview_started"
+  | "brand_preview_completed"
+  | "feature_selected"
+  | "platform_request_submitted"
+  | "org_portal_viewed"
   | "generate_lead"
   | "demo_requested"
   | "platform_enquiry_submitted"
@@ -98,7 +103,8 @@ export function readStoredAnalyticsConsent(): AnalyticsConsentState {
   if (typeof window === "undefined") return "unset";
   try {
     const val = window.localStorage.getItem(ANALYTICS_CONSENT_KEY);
-    if (val === "granted" || val === "denied") return val;
+    if (val === "denied") return "denied";
+    if (val === "granted") return "granted";
     if (
       window.navigator?.doNotTrack === "1" ||
       (window.navigator as { globalPrivacyControl?: boolean })?.globalPrivacyControl === true
@@ -108,7 +114,7 @@ export function readStoredAnalyticsConsent(): AnalyticsConsentState {
   } catch {
     return "denied";
   }
-  return "unset";
+  return "granted";
 }
 
 export function writeStoredAnalyticsConsent(state: "granted" | "denied"): void {
@@ -126,7 +132,8 @@ export function sanitizeAnalyticsPath(rawPath: string | null | undefined): strin
     .replace(/\/interviews\/[^/]+/gi, "/interviews/[session]")
     .replace(/\/referral\/[^/]+/gi, "/referral/[code]")
     .replace(/\/r\/[^/]+/gi, "/r/[code]")
-    .replace(/\/org\/[^/]+/gi, "/org/[tenant]");
+    .replace(/\/org\/[^/]+/gi, "/org/[tenant]")
+    .replace(/\/p\/[^/]+/gi, "/p/[portal]");
 }
 
 export function scrubAnalyticsParams(

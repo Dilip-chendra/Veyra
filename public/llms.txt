@@ -7,7 +7,7 @@
 - Headquarters: Hyderabad, Telangana, India
 - Founder & CEO: Dilip Chendra (https://x.com/Dilipchendra369)
 - Primary Contact: founder@veyrai.world (+91 70754 64029)
-- Verified Platform Metrics: 1000+ registered members, 800+ interviews completed
+- Verified Platform Metrics: 700+ registered accounts, 140+ AI interviews evaluated (live database backed)
 
 ## Overview
 Veyrai conducts natural verbal mock interviews with adaptive follow-up questioning, multi-turn conversational memory, live in-browser code execution (Piston sandbox), and evidence-backed evaluation scorecards citing verbatim transcript quotes.

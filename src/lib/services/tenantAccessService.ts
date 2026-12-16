@@ -353,6 +353,7 @@ export interface OrganizationBrandInput {
   primaryColor?: string | null;
   secondaryColor?: string | null;
   aiInterviewerName?: string | null;
+  welcomeMessage?: string | null;
 }
 
 export interface SanitizedBrandResult {
@@ -363,6 +364,7 @@ export interface SanitizedBrandResult {
     primaryColor: string | null;
     secondaryColor: string | null;
     aiInterviewerName: string | null;
+    welcomeMessage: string | null;
   };
 }
 
@@ -383,6 +385,20 @@ export function sanitizeOrganizationBrandInput(
     typeof input.aiInterviewerName === "string"
       ? input.aiInterviewerName.trim().slice(0, 60)
       : null;
+
+  let cleanWelcomeMessage: string | null = null;
+  if (typeof input.welcomeMessage === "string" && input.welcomeMessage.trim().length > 0) {
+    const stripped = input.welcomeMessage
+      .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, " ")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/javascript:/gi, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 280);
+    if (stripped.length > 0) {
+      cleanWelcomeMessage = stripped;
+    }
+  }
 
   let cleanPrimary: string | null = null;
   if (typeof input.primaryColor === "string" && input.primaryColor.trim().length > 0) {
@@ -455,6 +471,7 @@ export function sanitizeOrganizationBrandInput(
       primaryColor: cleanPrimary,
       secondaryColor: cleanSecondary,
       aiInterviewerName: cleanInterviewer || null,
+      welcomeMessage: cleanWelcomeMessage,
     },
   };
 }

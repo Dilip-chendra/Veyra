@@ -238,6 +238,32 @@ export async function handleInterviewReportDataGet(
     trainingPlans: trainingPlan ? [trainingPlan] : [],
   };
 
+  let organizationBrand: {
+    displayName: string;
+    slug: string;
+    logoUrl: string | null;
+    primaryColor: string;
+    secondaryColor: string;
+  } | null = null;
+  if (interview.orgId) {
+    try {
+      const oRows = (await sql(
+        `SELECT "name", "slug", "displayName", "logoUrl", "primaryColor", "secondaryColor"
+         FROM "Organization" WHERE "id" = $1 LIMIT 1`,
+        [interview.orgId]
+      )) as Array<Record<string, any>>;
+      if (oRows[0]) {
+        organizationBrand = {
+          displayName: String(oRows[0].displayName || oRows[0].name),
+          slug: String(oRows[0].slug),
+          logoUrl: oRows[0].logoUrl ?? null,
+          primaryColor: oRows[0].primaryColor || "#D4AF37",
+          secondaryColor: oRows[0].secondaryColor || "#4F46E5",
+        };
+      }
+    } catch {}
+  }
+
   return jsonResponse(
     {
       interview: enrichedInterview,
@@ -254,6 +280,7 @@ export async function handleInterviewReportDataGet(
         : null,
       trainingPlan,
       viewerRole: session.role,
+      organizationBrand,
     },
     200,
     PRIVATE_NO_STORE_HEADERS

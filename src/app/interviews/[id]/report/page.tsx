@@ -42,6 +42,13 @@ export default function InterviewReportPage() {
   const [report, setReport] = useState<any>(null);
   const [interview, setInterview] = useState<any>(null);
   const [trainingPlan, setTrainingPlan] = useState<any>(null);
+  const [organizationBrand, setOrganizationBrand] = useState<{
+    displayName: string;
+    slug: string;
+    logoUrl: string | null;
+    primaryColor: string;
+    secondaryColor: string;
+  } | null>(null);
   const [selectedExercise, setSelectedExercise] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [evaluating, setEvaluating] = useState(false);
@@ -88,6 +95,7 @@ export default function InterviewReportPage() {
         setInterview(fresh.interview);
         setTrainingPlan(fresh.trainingPlan);
         setViewerRole(fresh.viewerRole || null);
+        setOrganizationBrand(fresh.organizationBrand || null);
       }
     } catch (err: any) {
       setEvalError(err?.message || "Failed to generate scorecard. Please retry.");
@@ -107,6 +115,7 @@ export default function InterviewReportPage() {
         setInterview(data.interview);
         setTrainingPlan(data.trainingPlan);
         setViewerRole(data.viewerRole || null);
+        setOrganizationBrand(data.organizationBrand || null);
 
         if (!data.report && data.interview?.status === "COMPLETED") {
           setLoading(false);
@@ -184,7 +193,13 @@ export default function InterviewReportPage() {
     const doc = new JsPdfCtor();
     doc.setFont("helvetica", "bold");
     doc.setFontSize(18);
-    doc.text(`Veyrai Evidence-Based Scorecard: ${interview.role}`, 14, 20);
+    doc.text(
+      organizationBrand
+        ? `${organizationBrand.displayName} Scorecard: ${interview.role}`
+        : `Veyrai Evidence-Based Scorecard: ${interview.role}`,
+      14,
+      20
+    );
 
     doc.setFont("helvetica", "normal");
     doc.setFontSize(10);
@@ -390,7 +405,20 @@ export default function InterviewReportPage() {
             </div>
           )}
 
-          <div className="flex flex-col sm:flex-row sm:items-baseline gap-2">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+            {organizationBrand && (
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-xl border border-white/15 bg-white/5 text-xs font-semibold text-white w-fit">
+                {organizationBrand.logoUrl && (
+                  <img
+                    src={organizationBrand.logoUrl}
+                    alt={organizationBrand.displayName}
+                    className="w-4 h-4 rounded object-contain"
+                  />
+                )}
+                <span>{organizationBrand.displayName}</span>
+                <span className="text-[10px] font-mono text-slate-400">· Powered by Veyrai</span>
+              </div>
+            )}
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
               {interview?.role} Scorecard
             </h1>

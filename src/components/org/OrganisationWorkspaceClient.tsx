@@ -54,6 +54,8 @@ interface WorkspaceResponse {
     primaryColor: string;
     secondaryColor: string;
     aiInterviewerName: string;
+    welcomeMessage?: string | null;
+    customDomain?: string | null;
     enabledFeatures: string[];
     monthlyInterviewLimit: number;
   } | null;
@@ -178,6 +180,7 @@ export function OrganisationWorkspaceClient() {
   const [brandPrimary, setBrandPrimary] = useState("#D4AF37");
   const [brandSecondary, setBrandSecondary] = useState("#4F46E5");
   const [brandInterviewer, setBrandInterviewer] = useState("Elena Rostova");
+  const [brandWelcomeMessage, setBrandWelcomeMessage] = useState("");
   const [brandLogoUrl, setBrandLogoUrl] = useState("");
   const [savingBrand, setSavingBrand] = useState(false);
 
@@ -213,6 +216,7 @@ export function OrganisationWorkspaceClient() {
         setBrandPrimary(data.organization.primaryColor || "#D4AF37");
         setBrandSecondary(data.organization.secondaryColor || "#4F46E5");
         setBrandInterviewer(data.organization.aiInterviewerName || "Elena Rostova");
+        setBrandWelcomeMessage(data.organization.welcomeMessage || "");
         setBrandLogoUrl(data.organization.logoUrl || "");
       }
     } catch {
@@ -323,6 +327,7 @@ export function OrganisationWorkspaceClient() {
           primaryColor: brandPrimary,
           secondaryColor: brandSecondary,
           aiInterviewerName: brandInterviewer,
+          welcomeMessage: brandWelcomeMessage,
           logoUrl: brandLogoUrl || null,
         }),
       });
@@ -518,6 +523,19 @@ export function OrganisationWorkspaceClient() {
                 ))}
               </select>
             )}
+            {org && (
+              <Link
+                href={`/p/${org.slug}`}
+                className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold text-white transition whitespace-nowrap shrink-0 shadow"
+                style={{
+                  background: `linear-gradient(135deg, ${org.primaryColor}, ${org.secondaryColor})`,
+                  textShadow: "0 1px 2px rgba(0,0,0,0.4)",
+                }}
+              >
+                <span>View My Platform</span>
+                <ArrowRight className="w-4 h-4" />
+              </Link>
+            )}
             <Link
               href="/dashboard"
               className="min-h-[44px] inline-flex items-center px-4 py-2 rounded-xl border border-white/15 text-sm text-slate-200 hover:border-white/30 transition whitespace-nowrap shrink-0"
@@ -661,10 +679,10 @@ export function OrganisationWorkspaceClient() {
               {(
                 [
                   { id: "overview", label: "Overview", icon: Building2, visible: true },
-                  { id: "members", label: "Members & Invites", icon: Users, visible: canViewMembers },
-                  { id: "branding", label: "Your Brand", icon: Palette, visible: canViewBranding },
+                  { id: "members", label: "Invite My Team & Candidates", icon: Users, visible: canViewMembers },
+                  { id: "branding", label: "Update My Brand", icon: Palette, visible: canViewBranding },
                   { id: "features", label: "Features & Usage", icon: Sliders, visible: canViewFeatures },
-                  { id: "interviews", label: "Interviews & Reports", icon: FileCheck2, visible: true },
+                  { id: "interviews", label: "View Interview Results", icon: FileCheck2, visible: true },
                   { id: "billing", label: "Your Billing", icon: CreditCard, visible: canViewBilling },
                 ] as const
               )
@@ -722,6 +740,48 @@ export function OrganisationWorkspaceClient() {
                       </p>
                     </div>
                   )}
+                </div>
+
+                <div className="rounded-2xl border border-white/10 bg-[#0b0d17] p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="text-xs font-mono uppercase tracking-wider text-[#FFE57F]">
+                      {isCandidateOnly ? "Your Progress & Recommended Next Action" : "Quick Organisation Actions"}
+                    </div>
+                    <h2 className="text-lg font-semibold text-white">
+                      {isCandidateOnly
+                        ? workspace.interviews.length === 0
+                          ? `Begin your first ${org.displayName} assessment with ${org.aiInterviewerName}`
+                          : `You have completed ${workspace.metrics?.completedInterviews ?? 0} of ${workspace.metrics?.totalInterviews ?? 0} organisation sessions`
+                        : `${org.displayName} Portal Live at /p/${org.slug}`}
+                    </h2>
+                    <p className="text-xs text-slate-400">
+                      {org.welcomeMessage ||
+                        (isCandidateOnly
+                          ? "Complete your scheduled sessions to generate evidence-backed feedback and PDF reports."
+                          : "Manage invitations, branding, active modules, and candidate reports from one control centre.")}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                    {org.enabledFeatures.includes("VOICE_INTERVIEWS") && (
+                      <Link
+                        href={`/interviews/new?orgId=${encodeURIComponent(org.id)}`}
+                        className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider text-white shadow"
+                        style={{
+                          background: `linear-gradient(135deg, ${org.primaryColor}, ${org.secondaryColor})`,
+                          textShadow: "0 1px 2px rgba(0,0,0,0.4)",
+                        }}
+                      >
+                        <span>Start Assessment</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </Link>
+                    )}
+                    <Link
+                      href={`/p/${org.slug}`}
+                      className="min-h-[42px] inline-flex items-center px-4 py-2 rounded-xl border border-white/15 text-xs font-mono text-slate-200 hover:border-[#FFE57F]"
+                    >
+                      /p/{org.slug}
+                    </Link>
+                  </div>
                 </div>
 
                 {workspace.interviews.length === 0 && (
@@ -917,6 +977,17 @@ export function OrganisationWorkspaceClient() {
                     />
                   </div>
                   <div>
+                    <label className="block text-xs text-slate-300 mb-1.5">Portal Welcome Message (shown at /p/{org.slug})</label>
+                    <input
+                      maxLength={280}
+                      value={brandWelcomeMessage}
+                      onChange={(e) => setBrandWelcomeMessage(e.target.value)}
+                      placeholder="Welcome candidates with a tailored introduction..."
+                      disabled={!canManageBranding || !org.enabledFeatures.includes("CUSTOM_BRANDING")}
+                      className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#06070d] border border-white/15 text-sm text-white disabled:opacity-50"
+                    />
+                  </div>
+                  <div>
                     <label className="block text-xs text-slate-300 mb-1.5">
                       Raster Logo URL (PNG, JPG, WebP — SVG blocked for XSS safety)
                     </label>
@@ -969,6 +1040,11 @@ export function OrganisationWorkspaceClient() {
                         Verified Portal
                       </span>
                     </div>
+                    {brandWelcomeMessage && (
+                      <p className="text-xs text-slate-300 border-t border-white/10 pt-2.5">
+                        {brandWelcomeMessage}
+                      </p>
+                    )}
                   </div>
                   <p className="text-xs text-slate-400">
                     Notice: Any edits here remain preview-only until saved and persisted to your organisation record.
@@ -1067,9 +1143,9 @@ export function OrganisationWorkspaceClient() {
             {tab === "billing" && canViewBilling && (
               <div className="rounded-2xl border border-white/10 bg-[#0b0d17] p-6 space-y-5">
                 <div>
-                  <h2 className="text-lg font-semibold">Your Billing</h2>
+                  <h2 className="text-lg font-semibold">Commercial Billing Agreements</h2>
                   <p className="text-xs text-slate-400 mt-1">
-                    Your platform runs on an approved setup agreement. Online card billing will open in a later release.
+                    Razorpay INR billing, Manual Founder Agreements, and Global Payment Provider slot readiness.
                   </p>
                 </div>
                 {workspace.billingAgreements.length === 0 ? (

@@ -85,6 +85,8 @@ model Organization {
   primaryColor          String?
   secondaryColor        String?
   aiInterviewerName     String?
+  welcomeMessage        String?
+  customDomain          String?   @unique
   enabledFeaturesJson   String    @default("[\"VOICE_INTERVIEWS\",\"LIVE_CODING\",\"SYSTEM_DESIGN\",\"SCORE_REPORTS\"]")
   monthlyInterviewLimit Int       @default(50)
   approvedByUserId      String?

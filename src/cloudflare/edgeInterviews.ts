@@ -320,6 +320,34 @@ export async function handleInterviewLiveDataGet(
     bp.proctoringConsent ?? effectivePolicy.monitorCameraAttention
   );
 
+  let orgBrand: {
+    displayName: string;
+    slug: string;
+    logoUrl: string | null;
+    primaryColor: string;
+    secondaryColor: string;
+    aiInterviewerName: string | null;
+  } | null = null;
+  if (interview.orgId) {
+    try {
+      const oRows = (await sql(
+        `SELECT "name", "slug", "displayName", "logoUrl", "primaryColor", "secondaryColor", "aiInterviewerName"
+         FROM "Organization" WHERE "id" = $1 LIMIT 1`,
+        [interview.orgId]
+      )) as Array<Record<string, any>>;
+      if (oRows[0]) {
+        orgBrand = {
+          displayName: String(oRows[0].displayName || oRows[0].name),
+          slug: String(oRows[0].slug),
+          logoUrl: oRows[0].logoUrl ?? null,
+          primaryColor: oRows[0].primaryColor || "#D4AF37",
+          secondaryColor: oRows[0].secondaryColor || "#4F46E5",
+          aiInterviewerName: oRows[0].aiInterviewerName ?? null,
+        };
+      }
+    } catch {}
+  }
+
   return jsonResponse(
     {
       interviewId: interview.id,
@@ -327,7 +355,7 @@ export async function handleInterviewLiveDataGet(
       durationMinutes: interview.durationMinutes,
       initialQuestion,
       interviewerGender,
-      interviewerName,
+      interviewerName: orgBrand?.aiInterviewerName || interviewerName,
       interviewerTitle,
       isEmployerReview,
       initialTranscript,
@@ -337,6 +365,7 @@ export async function handleInterviewLiveDataGet(
       candidateName: session.name || "Candidate",
       candidateEmail: session.email || undefined,
       policyTier: effectivePolicy.tier,
+      orgBrand,
     },
     200,
     PRIVATE_NO_STORE_HEADERS

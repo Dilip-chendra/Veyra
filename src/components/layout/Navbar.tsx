@@ -180,8 +180,14 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
     window.location.href = "/";
   };
 
-  // Do not render standard navbar inside the full-screen live interview room or its Edge shell
-  if (pathname.includes("/live") || pathname === "/edge-shell/interview-live") return null;
+  // Do not render standard navbar inside full-screen live interview rooms, Edge shells, or dedicated tenant portals
+  if (
+    pathname.includes("/live") ||
+    pathname === "/edge-shell/interview-live" ||
+    pathname.startsWith("/p/")
+  ) {
+    return null;
+  }
 
   const primaryLinks = [
     { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },

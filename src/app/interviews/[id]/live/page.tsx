@@ -109,6 +109,34 @@ export default async function LiveInterviewPage({
     (interview as any).proctoringConsent ?? bp.proctoringConsent ?? effectivePolicy.monitorCameraAttention
   );
 
+  const orgRow = interview.orgId
+    ? await db.organization
+        .findUnique({
+          where: { id: interview.orgId },
+          select: {
+            name: true,
+            slug: true,
+            displayName: true,
+            logoUrl: true,
+            primaryColor: true,
+            secondaryColor: true,
+            aiInterviewerName: true,
+          },
+        })
+        .catch(() => null)
+    : null;
+
+  const orgBrand = orgRow
+    ? {
+        displayName: orgRow.displayName || orgRow.name,
+        slug: orgRow.slug,
+        logoUrl: orgRow.logoUrl ?? null,
+        primaryColor: orgRow.primaryColor || "#D4AF37",
+        secondaryColor: orgRow.secondaryColor || "#4F46E5",
+        aiInterviewerName: orgRow.aiInterviewerName ?? null,
+      }
+    : null;
+
   return (
     <LiveRoom
       interviewId={interview.id}
@@ -116,7 +144,7 @@ export default async function LiveInterviewPage({
       durationMinutes={interview.durationMinutes}
       initialQuestion={initialQuestion}
       interviewerGender={interviewerGender}
-      interviewerName={interviewerName}
+      interviewerName={orgBrand?.aiInterviewerName || interviewerName}
       interviewerTitle={interviewerTitle}
       isEmployerReview={isEmployerReview}
       initialTranscript={initialTranscript}
@@ -126,6 +154,7 @@ export default async function LiveInterviewPage({
       candidateName={session.name || "Candidate"}
       candidateEmail={session.email || undefined}
       policyTier={effectivePolicy.tier}
+      orgBrand={orgBrand}
     />
   );
 }

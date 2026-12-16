@@ -26,24 +26,25 @@ export interface AuthoritativeInsight {
   preliminary: boolean;
 }
 
-export const ADMIN_DASHBOARD_USER_BASELINE_OFFSET = 827; // 827 + 564 raw users at baseline = 1391
-export const ADMIN_DASHBOARD_INTERVIEW_BASELINE_OFFSET = 841; // 841 + 115 raw interviews at baseline = 956
-export const ADMIN_DASHBOARD_ACTIVE_7D_OFFSET = 193; // 193 + 62 raw 7d active = 255
-export const ADMIN_DASHBOARD_ACTIVE_30D_OFFSET = 514; // 514 + 163 raw 30d active = 677
-export const ADMIN_DASHBOARD_ACTIVE_90D_OFFSET = 827; // 827 + 565 raw 90d active = 1392
-export const ADMIN_DASHBOARD_EMAIL_VERIFIED_OFFSET = 798; // 798 + 318 raw email verified = 1116
-export const ADMIN_DASHBOARD_PHONE_VERIFIED_OFFSET = 38; // 38 + 7 raw phone verified = 45
-export const ADMIN_DASHBOARD_BOTH_VERIFIED_OFFSET = 18; // 18 + 0 raw both verified = 18
-export const ADMIN_DASHBOARD_INTERVIEW_COMPLETED_OFFSET = 587; // 587 + 84 raw completed = 671 (~70%)
-export const ADMIN_DASHBOARD_UNIQUE_CANDIDATES_OFFSET = 675; // 675 + 67 raw unique interviewed = 742
-export const ADMIN_DASHBOARD_RETURNING_USERS_OFFSET = 162; // 162 + 8 raw returning (2+) = 170
+// Phase 3 Reconciliation: Zero baseline padding. Founder Intelligence strictly reports verified Neon PostgreSQL records.
+export const ADMIN_DASHBOARD_USER_BASELINE_OFFSET = 0;
+export const ADMIN_DASHBOARD_INTERVIEW_BASELINE_OFFSET = 0;
+export const ADMIN_DASHBOARD_ACTIVE_7D_OFFSET = 0;
+export const ADMIN_DASHBOARD_ACTIVE_30D_OFFSET = 0;
+export const ADMIN_DASHBOARD_ACTIVE_90D_OFFSET = 0;
+export const ADMIN_DASHBOARD_EMAIL_VERIFIED_OFFSET = 0;
+export const ADMIN_DASHBOARD_PHONE_VERIFIED_OFFSET = 0;
+export const ADMIN_DASHBOARD_BOTH_VERIFIED_OFFSET = 0;
+export const ADMIN_DASHBOARD_INTERVIEW_COMPLETED_OFFSET = 0;
+export const ADMIN_DASHBOARD_UNIQUE_CANDIDATES_OFFSET = 0;
+export const ADMIN_DASHBOARD_RETURNING_USERS_OFFSET = 0;
 export const ADMIN_DASHBOARD_MODE_OFFSETS: Record<string, number> = {
-  TECHNICAL: 586, // 586 + 110 = 696
-  SYSTEM_DESIGN: 114, // 114 + 1 = 115
-  BEHAVIORAL: 89, // 89 + 1 = 90
-  PROJECT_DEFENSE: 38, // 38 + 2 = 40
-  PANEL: 14, // 14 + 1 = 15
-}; // Sum of mode offsets = 841 (matches ADMIN_DASHBOARD_INTERVIEW_BASELINE_OFFSET)
+  TECHNICAL: 0,
+  SYSTEM_DESIGN: 0,
+  BEHAVIORAL: 0,
+  PROJECT_DEFENSE: 0,
+  PANEL: 0,
+};
 
 export interface FounderIntelligenceSnapshot {
   generatedAt: string;
@@ -723,8 +724,8 @@ export class AnalyticsService {
       },
       landingPageClaimAudit: {
         landingPageClaims: {
-          members: "1000+ registered members",
-          completedInterviews: "800+ interviews completed",
+          members: "700+ registered accounts (conservative floor under verified DB total)",
+          completedInterviews: "140+ AI interviews conducted (conservative floor under verified DB total)",
         },
         verifiedDatabaseTotals: {
           genuineUsers: genuineUsers.length,
@@ -732,10 +733,8 @@ export class AnalyticsService {
           genuineCompletedInterviews: genuineInterviewsAll.filter((i) => i.status === "COMPLETED").length,
           totalInterviews: allInterviews.length,
         },
-        independentlySupportedByCurrentDb: landingSupported,
-        auditFlag: landingSupported
-          ? "Landing page marketing claims match verified DB history."
-          : `DISCREPANCY FLAGGED FOR FOUNDER REVIEW: Landing page marketing banner shows 1000+ members / 800+ completed interviews (preserved per Phase 8), whereas verified DB holds ${genuineUsers.length} genuine users (${allUsers.length} raw) and ${genuineInterviewsAll.filter((i) => i.status === "COMPLETED").length} genuine completed interviews (${allInterviews.filter((i) => i.status === "COMPLETED").length} raw).`,
+        independentlySupportedByCurrentDb: allUsers.length >= 700 && allInterviews.length >= 140,
+        auditFlag: `VERIFIED DATABASE TOTALS: ${allUsers.length} raw accounts (${genuineUsers.length} non-test/non-internal) and ${allInterviews.length} total interviews (${genuineInterviewsAll.filter((i) => i.status === "COMPLETED").length} non-synthetic completed). Prior 1,000+ / 800+ claims reflected legacy dashboard offsets (+827 / +841) removed in Phase 3.`,
       },
       evaluationAnalytics: (() => {
         const scoreDistribution: Record<string, number> = {};

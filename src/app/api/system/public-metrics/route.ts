@@ -5,22 +5,22 @@ export const revalidate = 60; // 60s ISR + CDN cache
 
 export async function GET() {
   try {
-    const [userCount, interviewCount, jobCount] = await Promise.all([
+    const [userCount, interviewTotalCount, completedCount, jobCount] = await Promise.all([
       db.user.count(),
+      db.interview.count(),
       db.interview.count({ where: { status: "COMPLETED" } }),
       db.job.count({ where: { status: "PUBLISHED" } }),
     ]);
 
-    // Marketing baseline constraints: never return less than marketing baseline
-    const displayUsers = Math.max(1000, userCount);
-    const displayInterviews = Math.max(800, interviewCount);
-
     return NextResponse.json(
       {
         success: true,
-        users: displayUsers,
-        interviewsCompleted: displayInterviews,
+        users: userCount,
+        interviewsTotal: interviewTotalCount,
+        interviewsCompleted: completedCount,
         publishedJobs: jobCount,
+        measurementDefinition: "Direct verified database row counts (unpadded)",
+        period: "all_time",
         timestamp: new Date().toISOString(),
       },
       {
@@ -34,8 +34,9 @@ export async function GET() {
     return NextResponse.json(
       {
         success: false,
-        users: 1000,
-        interviewsCompleted: 800,
+        users: null,
+        interviewsTotal: null,
+        interviewsCompleted: null,
         publishedJobs: 0,
       },
       { status: 500 }
