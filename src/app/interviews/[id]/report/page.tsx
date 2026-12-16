@@ -209,10 +209,17 @@ export default function InterviewReportPage() {
 
     const toWinAnsiSafe = (str: string) =>
       str
-        .replace(/[—–]/g, "-")
+        .replace(/[\u2010-\u2015]/g, "-")
         .replace(/[•·]/g, "*")
         .replace(/[“”]/g, '"')
         .replace(/[‘’]/g, "'")
+        .replace(/\u2026/g, "...")
+        .replace(/\u2192/g, "->")
+        .replace(/\u2190/g, "<-")
+        .replace(/\u2264/g, "<=")
+        .replace(/\u2265/g, ">=")
+        .replace(/[\u200B-\u200D\uFEFF]/g, "")
+        .replace(/\u00A0/g, " ")
         .replace(/₹/g, "INR ");
 
     const ensureSpace = (neededMm: number) => {
