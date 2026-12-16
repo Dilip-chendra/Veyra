@@ -1,0 +1,60 @@
+import type { Metadata } from "next";
+import { CommercialPageLayout } from "@/components/marketing/CommercialPageLayout";
+
+export const dynamic = "force-static";
+
+export const metadata: Metadata = {
+  title: "Veyrai Enterprise — Custom AI Assessment & Talent Architecture",
+  description:
+    "Deploy custom AI interview rubrics, dedicated organisation workflows, and technical evaluation pipelines with Veyrai Enterprise.",
+  alternates: { canonical: "https://veyrai.world/solutions/enterprise" },
+};
+
+export default function EnterpriseSolutionPage() {
+  return (
+    <CommercialPageLayout
+      eyebrow="SOLUTIONS · ENTERPRISE"
+      headline="Dedicated AI Assessment Infrastructure Built for Scale"
+      subheadline="Align Veyrai's conversational voice AI, code inspection, and structured scoring rubrics with your internal hiring bar, skill leveling, and organizational governance standards."
+      primaryCta={{ label: "Request Enterprise Architecture Review", href: "/book-demo?type=Engineering%20Organization&category=ENTERPRISE" }}
+      secondaryCta={{ label: "Review Custom Brand Architecture", href: "/white-label" }}
+      capabilitiesTitle="Enterprise Capabilities & Governance Posture"
+      capabilitiesSubtitle="Engineered for fast response times, clear reporting, and separate organisation access."
+      capabilities={[
+        {
+          badge: "Low Latency",
+          title: "Sub-200ms Voice & Multi-Model Core",
+          description: "Backed by Cartesia speech pipelines and dynamic frontier reasoning selection across workflows.",
+        },
+        {
+          badge: "Security",
+          title: "Audit Events & Isolated Boundaries",
+          description: "Strict separation between public marketing shells, authenticated workspaces, and organizational access controls.",
+        },
+        {
+          badge: "Custom Rubrics",
+          title: "Organization-Tuned Scoring",
+          description: "Calibrate engineering leveling guides across SWE, DevOps, AI/ML, and architectural tracks.",
+        },
+      ]}
+      workflowsTitle="Enterprise Engagement Model"
+      workflows={[
+        {
+          step: "01",
+          title: "Architecture & Compliance Review",
+          detail: "Align with our team on organisation access separation, billing preferences, and interview workflows.",
+        },
+        {
+          step: "02",
+          title: "Guided Controlled Pilot",
+          detail: "Validate rubric alignment on a focused engineering track before broad rollout.",
+        },
+        {
+          step: "03",
+          title: "Dedicated Scale & Branding",
+          detail: "Expand across internal teams, campus hiring, or custom branded portals.",
+        },
+      ]}
+    />
+  );
+}

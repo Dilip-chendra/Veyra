@@ -25,6 +25,8 @@ const PUBLIC_STATIC_HTML_ALLOWLIST = new Set([
   "ai-mock-interview.html",
   "behavioral-ai-interview.html",
   "blog.html",
+  "book-demo.html",
+  "business.html",
   "careers.html",
   "careers/agentic-ai-engineer-intern.html",
   "careers/agentic-ai-engineer-intern/apply.html",
@@ -41,6 +43,7 @@ const PUBLIC_STATIC_HTML_ALLOWLIST = new Set([
   "interview-readiness-checklist.html",
   "login.html",
   "panel.html",
+  "partners.html",
   "practice.html",
   "pricing.html",
   "privacy.html",
@@ -49,6 +52,11 @@ const PUBLIC_STATIC_HTML_ALLOWLIST = new Set([
   "resume-based-interview-practice.html",
   "signup.html",
   "skills.html",
+  "solutions/education.html",
+  "solutions/enterprise.html",
+  "solutions/recruitment.html",
+  "solutions/training.html",
+  "students.html",
   "system-design.html",
   "system-design-interview.html",
   "technical-ai-interview.html",
@@ -60,6 +68,8 @@ const PUBLIC_STATIC_HTML_ALLOWLIST = new Set([
   "tools/online-javascript-compiler.html",
   "tools/online-python-compiler.html",
   "voice-ai-interviewer.html",
+  "white-label.html",
+  "white-label/demo.html",
 ]);
 
 const STATIC_ROUTE_BODY_MAP = {

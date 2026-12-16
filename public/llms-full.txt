@@ -1,7 +1,7 @@
 # Veyrai Comprehensive LLM & Machine Context Specification
 
 > Platform Domain: https://veyrai.world
-> Canonical Brand: Veyrai (Veyrai Technologies Inc.)
+> Canonical Brand: Veyrai (Veyrai Technologies)
 > Primary Category: Autonomous Voice AI Interviewer & Career Acceleration Platform
 > Founder & Leadership: Dilip Chendra, Founder & CEO
 > Headquarters: Hyderabad, Telangana, India

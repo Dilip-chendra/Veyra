@@ -142,7 +142,7 @@ export default function AboutPage() {
         <div className="p-8 rounded-3xl bg-slate-900 border border-slate-800 space-y-4">
           <h2 className="text-lg font-bold text-white">Company Information</h2>
           <p className="text-slate-300">
-            Veyrai Technologies Inc. is headquartered on the web at <a href="https://veyrai.world" className="text-indigo-400 underline underline-offset-4">Veyrai.world</a>. 
+            Veyrai Technologies operates on the web at <a href="https://veyrai.world" className="text-indigo-400 underline underline-offset-4">Veyrai.world</a>. 
             For inquiries, partnerships, or support, visit our <Link href="/contact" className="text-indigo-400 underline underline-offset-4">Contact page</Link> or email our leadership directly at <a href={`mailto:${CONTACT_CONFIG.primaryEmail}`} className="font-mono text-indigo-400 hover:underline">{CONTACT_CONFIG.primaryEmail}</a> (secondary: <a href={`mailto:${CONTACT_CONFIG.secondaryEmail}`} className="font-mono text-indigo-400 hover:underline">{CONTACT_CONFIG.secondaryEmail}</a>).
           </p>
           <div className="pt-2">

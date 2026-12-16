@@ -38,6 +38,9 @@ export const metadata: Metadata = {
 };
 import { HeroExperience } from "@/components/landing/HeroExperience";
 import { SocialProofSection } from "@/components/landing/SocialProofSection";
+import { AudiencePathwaysSection } from "@/components/landing/AudiencePathwaysSection";
+import { WhiteLabelShowcaseSection } from "@/components/landing/WhiteLabelShowcaseSection";
+import { LandingBrandingPreviewSection } from "@/components/whitelabel/LandingBrandingPreviewSection";
 import { TechnologyEcosystemSection } from "@/components/landing/TechnologyEcosystemSection";
 import { FoundingAccessLandingSection } from "@/components/promotions/FoundingAccessLandingSection";
 import { CompanyLogoSlider } from "@/components/landing/CompanyLogoSlider";
@@ -126,6 +129,9 @@ export default function LandingPage() {
       {/* 01b. Social Proof Trust Metrics: Members, Completed Interviews, Rating */}
       <SocialProofSection />
 
+      {/* 01b-2. Commercial Pathways: Individuals, Business, White Label */}
+      <AudiencePathwaysSection />
+
       {/* 01c. Technology Ecosystem: Powered by Leading AI Technologies (Cartesia & Sarvam AI) */}
       <TechnologyEcosystemSection />
 
@@ -166,6 +172,10 @@ export default function LandingPage() {
 
       {/* 12. Interactive Multi-Track Interview Explorer */}
       <InterviewTypeExplorer />
+
+      {/* 12b. White-Label Architecture & Interactive Studio Preview */}
+      <WhiteLabelShowcaseSection />
+      <LandingBrandingPreviewSection />
 
       {/* 13. High-Contrast Editorial Evaluation Dossier & 7-Day Growth Plan */}
       <ReportPreview />

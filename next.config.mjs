@@ -4,6 +4,9 @@ const nextConfig = {
   compress: true,
   serverExternalPackages: ["@prisma/client", ".prisma/client", "bcryptjs"],
   webpack: (config, { isServer }) => {
+    if (process.env.DISABLE_WEBPACK_CACHE === "1" || process.env.DISABLE_WEBPACK_CACHE === "true") {
+      config.cache = false;
+    }
     if (isServer) {
       config.resolve = config.resolve || {};
       config.resolve.alias = {

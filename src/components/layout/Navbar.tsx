@@ -42,9 +42,11 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [practiceOpen, setPracticeOpen] = useState<boolean>(false);
   const [adminMenuOpen, setAdminMenuOpen] = useState<boolean>(false);
+  const [publicMenuOpen, setPublicMenuOpen] = useState<"platform" | "solutions" | "careers" | null>(null);
   const [scrolled, setScrolled] = useState(false);
 
   const lastSessionCheckRef = React.useRef<number>(initialSession ? Date.now() : 0);
+  const navRootRef = React.useRef<HTMLDivElement>(null);
 
   // Hydration-safe initial session sync
   useEffect(() => {
@@ -71,8 +73,32 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
   }, []);
 
   useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setPublicMenuOpen(null);
+        setPracticeOpen(false);
+        setAdminMenuOpen(false);
+      }
+    };
+    const onPointerDown = (e: MouseEvent) => {
+      if (navRootRef.current && !navRootRef.current.contains(e.target as Node)) {
+        setPublicMenuOpen(null);
+        setPracticeOpen(false);
+        setAdminMenuOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    document.addEventListener("mousedown", onPointerDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("mousedown", onPointerDown);
+    };
+  }, []);
+
+  useEffect(() => {
     setPracticeOpen(false);
     setAdminMenuOpen(false);
+    setPublicMenuOpen(null);
     setMobileMenuOpen(false);
 
     // Avoid firing /api/auth/session on every public route change when unauthenticated or freshly verified
@@ -184,10 +210,11 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
   const hasLeadershipAccess = isAuthorizedFounder || isAuthorizedCoFounder;
 
   const showAnnouncement =
-    !session && (pathname === "/" || pathname === "/pricing" || pathname === "/about");
+    !session &&
+    (pathname === "/" || pathname === "/pricing" || pathname === "/about" || pathname === "/students");
 
   return (
-    <div className="fixed top-0 left-0 right-0 z-50">
+    <div ref={navRootRef} className="fixed top-0 left-0 right-0 z-50">
       {showAnnouncement && <FoundingAccessAnnouncementBar />}
       <nav
         className={`w-full transition-all duration-300 ${
@@ -389,44 +416,184 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
               )}
             </>
           ) : (
-            <div className="flex items-center gap-3 lg:gap-4 xl:gap-6 text-xs lg:text-[13px] font-medium text-slate-300">
+            <div
+              className="flex items-center gap-1 lg:gap-2 xl:gap-3 text-xs lg:text-[13px] font-medium text-slate-300"
+              onMouseLeave={() => setPublicMenuOpen(null)}
+            >
+              {/* Platform Dropdown */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setPublicMenuOpen(publicMenuOpen === "platform" ? null : "platform")}
+                  onMouseEnter={() => setPublicMenuOpen("platform")}
+                  aria-expanded={publicMenuOpen === "platform"}
+                  className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                    ["/students", "/ai-mock-interview", "/coding-interview", "/system-design-interview", "/tools"].includes(pathname)
+                      ? "text-white bg-slate-800/80"
+                      : "text-slate-300 hover:text-white hover:bg-slate-800/40"
+                  }`}
+                >
+                  <span>Platform</span>
+                  <ChevronDown className="w-3.5 h-3.5 opacity-70" />
+                </button>
+                {publicMenuOpen === "platform" && (
+                  <div className="absolute top-full left-0 mt-2 w-[500px] bg-[#070910]/95 backdrop-blur-2xl border border-white/15 rounded-2xl shadow-2xl shadow-black/80 p-6 z-50 grid grid-cols-12 gap-6">
+                    <div className="col-span-5 border-r border-white/10 pr-4 flex flex-col justify-between">
+                      <div className="space-y-2">
+                        <div className="text-[10px] font-mono uppercase tracking-[0.22em] text-indigo-400">
+                          CORE ENGINE
+                        </div>
+                        <div className="text-lg font-black uppercase tracking-tight leading-tight text-white">
+                          REAL-TIME VOICE &amp;{" "}
+                          <span className="font-serif italic font-normal text-[#FFE57F]">
+                            CODE DEPTH.
+                          </span>
+                        </div>
+                      </div>
+                      <Link
+                        href="/students"
+                        onClick={() => setPublicMenuOpen(null)}
+                        className="text-[11px] font-mono uppercase tracking-wider text-cyan-300 hover:text-white underline underline-offset-4"
+                      >
+                        For Candidates →
+                      </Link>
+                    </div>
+                    <div className="col-span-7 grid grid-cols-1 gap-3">
+                      <Link href="/students" onClick={() => setPublicMenuOpen(null)} className="group block py-1">
+                        <div className="text-xs font-bold text-white group-hover:text-[#FFE57F] transition-colors">01 · Individual Practice Hub</div>
+                        <div className="text-[11px] text-slate-400">Founding access &amp; structured mock loops</div>
+                      </Link>
+                      <Link href="/ai-mock-interview" onClick={() => setPublicMenuOpen(null)} className="group block py-1">
+                        <div className="text-xs font-bold text-white group-hover:text-[#FFE57F] transition-colors">02 · AI Voice Interviews</div>
+                        <div className="text-[11px] text-slate-400">Sub-200ms conversational interrogation</div>
+                      </Link>
+                      <Link href="/coding-interview" onClick={() => setPublicMenuOpen(null)} className="group block py-1">
+                        <div className="text-xs font-bold text-white group-hover:text-[#FFE57F] transition-colors">03 · Coding &amp; System Design</div>
+                        <div className="text-[11px] text-slate-400">Live execution &amp; architecture defense</div>
+                      </Link>
+                      <Link href="/tools" onClick={() => setPublicMenuOpen(null)} className="group block py-1">
+                        <div className="text-xs font-bold text-white group-hover:text-[#FFE57F] transition-colors">04 · Browser Compilers</div>
+                        <div className="text-[11px] text-slate-400">Java 22, Python 3, C, C++20, JavaScript</div>
+                      </Link>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Solutions Dropdown */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setPublicMenuOpen(publicMenuOpen === "solutions" ? null : "solutions")}
+                  onMouseEnter={() => setPublicMenuOpen("solutions")}
+                  aria-expanded={publicMenuOpen === "solutions"}
+                  className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                    pathname.startsWith("/business") || pathname.startsWith("/solutions") || pathname.startsWith("/partners")
+                      ? "text-white bg-slate-800/80"
+                      : "text-slate-300 hover:text-white hover:bg-slate-800/40"
+                  }`}
+                >
+                  <span>Solutions</span>
+                  <ChevronDown className="w-3.5 h-3.5 opacity-70" />
+                </button>
+                {publicMenuOpen === "solutions" && (
+                  <div className="absolute top-full left-0 mt-2 w-[560px] bg-[#070910]/95 backdrop-blur-2xl border border-white/15 rounded-2xl shadow-2xl shadow-black/80 p-6 z-50 grid grid-cols-12 gap-6">
+                    <div className="col-span-5 border-r border-white/10 pr-4 flex flex-col justify-between">
+                      <div className="space-y-2">
+                        <div className="text-[10px] font-mono uppercase tracking-[0.22em] text-emerald-300">
+                          FOR ORGANIZATIONS
+                        </div>
+                        <div className="text-lg font-black uppercase tracking-tight leading-tight text-white">
+                          SCREENING AT{" "}
+                          <span className="font-serif italic font-normal text-[#FFE57F]">
+                            ENGINEERING SCALE.
+                          </span>
+                        </div>
+                      </div>
+                      <Link
+                        href="/business"
+                        onClick={() => setPublicMenuOpen(null)}
+                        className="text-[11px] font-mono uppercase tracking-wider text-emerald-300 hover:text-white underline underline-offset-4"
+                      >
+                        Veyrai For Business →
+                      </Link>
+                    </div>
+                    <div className="col-span-7 grid grid-cols-1 gap-2.5">
+                      <Link href="/solutions/education" onClick={() => setPublicMenuOpen(null)} className="group block py-1">
+                        <div className="text-xs font-bold text-white group-hover:text-[#FFE57F] transition-colors">01 · Universities &amp; Colleges</div>
+                        <div className="text-[11px] text-slate-400">Batch placement prep &amp; scorecards</div>
+                      </Link>
+                      <Link href="/solutions/training" onClick={() => setPublicMenuOpen(null)} className="group block py-1">
+                        <div className="text-xs font-bold text-white group-hover:text-[#FFE57F] transition-colors">02 · Coaching &amp; Training Academies</div>
+                        <div className="text-[11px] text-slate-400">24/7 coding &amp; oral mock readiness</div>
+                      </Link>
+                      <Link href="/solutions/recruitment" onClick={() => setPublicMenuOpen(null)} className="group block py-1">
+                        <div className="text-xs font-bold text-white group-hover:text-[#FFE57F] transition-colors">03 · Recruitment &amp; Staffing</div>
+                        <div className="text-[11px] text-slate-400">Pre-vet applicants with verbatim proof</div>
+                      </Link>
+                      <Link href="/solutions/enterprise" onClick={() => setPublicMenuOpen(null)} className="group block py-1">
+                        <div className="text-xs font-bold text-white group-hover:text-[#FFE57F] transition-colors">04 · Enterprise Engineering</div>
+                        <div className="text-[11px] text-slate-400">Custom leveling &amp; dedicated organisation workspaces</div>
+                      </Link>
+                      <Link href="/partners" onClick={() => setPublicMenuOpen(null)} className="group block pt-2 border-t border-white/10">
+                        <div className="text-xs font-bold text-indigo-300 group-hover:text-[#FFE57F] transition-colors">05 · Partners &amp; Resellers →</div>
+                      </Link>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Own Brand / Custom Platform Link */}
               <Link
-                href="/jobs"
-                className="hover:text-white transition-colors flex items-center gap-1.5 text-emerald-400 font-semibold whitespace-nowrap"
+                href="/white-label"
+                className={`px-2.5 py-1.5 rounded-lg transition-colors whitespace-nowrap flex items-center gap-1.5 ${
+                  pathname.startsWith("/white-label")
+                    ? "text-[#FFE57F] bg-amber-500/15"
+                    : "text-amber-200 hover:text-white hover:bg-slate-800/40"
+                }`}
               >
-                <Briefcase className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Jobs & Internships</span>
-                <span className="px-1.5 py-0.5 text-[9px] bg-emerald-500/20 text-emerald-300 rounded font-mono font-bold tracking-wider">
-                  NEW
+                <span>Your Studio</span>
+                <span className="px-1.5 py-0.5 text-[9px] bg-amber-500/20 text-amber-200 rounded font-mono font-bold tracking-wider">
+                  STUDIO
                 </span>
               </Link>
-              <Link
-                href="/refer-and-earn"
-                className="hover:text-white transition-colors flex items-center gap-1.5 text-indigo-300 font-medium whitespace-nowrap"
-              >
-                <Gift className="w-3.5 h-3.5 text-indigo-400" />
-                <span>Refer & Earn</span>
-              </Link>
-              <Link href="/ai-mock-interview" className="hover:text-white transition-colors whitespace-nowrap hidden sm:inline-block">
-                AI Interviews
-              </Link>
-              <Link href="/technical-ai-interview" className="hover:text-white transition-colors whitespace-nowrap hidden xl:inline-block">
-                Technical
-              </Link>
-              <Link href="/coding-interview" className="hover:text-white transition-colors whitespace-nowrap hidden xl:inline-block">
-                Coding
-              </Link>
-              <Link href="/tools" className="hover:text-white transition-colors whitespace-nowrap hidden lg:inline-block">
-                Compilers
-              </Link>
-              <Link href="/system-design-interview" className="hover:text-white transition-colors whitespace-nowrap hidden 2xl:inline-block">
-                System Design
-              </Link>
-              <Link href="/pricing" className="hover:text-white transition-colors whitespace-nowrap">
+
+              {/* Careers & Jobs Dropdown */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setPublicMenuOpen(publicMenuOpen === "careers" ? null : "careers")}
+                  onMouseEnter={() => setPublicMenuOpen("careers")}
+                  aria-expanded={publicMenuOpen === "careers"}
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-emerald-300 hover:text-white hover:bg-slate-800/40 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <Briefcase className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Jobs &amp; Prep</span>
+                  <ChevronDown className="w-3.5 h-3.5 opacity-70" />
+                </button>
+                {publicMenuOpen === "careers" && (
+                  <div className="absolute top-full left-0 mt-1.5 w-64 bg-[#0b101d] border border-white/15 rounded-2xl shadow-2xl p-2 z-50">
+                    <Link href="/jobs" onClick={() => setPublicMenuOpen(null)} className="block px-3 py-2 rounded-xl hover:bg-white/5 transition-colors">
+                      <div className="text-xs font-bold text-emerald-300">Jobs &amp; Internships</div>
+                      <div className="text-[11px] text-slate-400">Verified hiring opportunities</div>
+                    </Link>
+                    <Link href="/refer-and-earn" onClick={() => setPublicMenuOpen(null)} className="block px-3 py-2 rounded-xl hover:bg-white/5 transition-colors">
+                      <div className="text-xs font-semibold text-indigo-300">Refer &amp; Earn</div>
+                      <div className="text-[11px] text-slate-400">Unlock free interview credits</div>
+                    </Link>
+                    <Link href="/blog" onClick={() => setPublicMenuOpen(null)} className="block px-3 py-2 rounded-xl hover:bg-white/5 transition-colors">
+                      <div className="text-xs font-semibold text-white">Engineering Blog &amp; FAQ</div>
+                      <div className="text-[11px] text-slate-400">Guides &amp; readiness checklists</div>
+                    </Link>
+                  </div>
+                )}
+              </div>
+
+              <Link href="/pricing" className="px-2 py-1.5 hover:text-white transition-colors whitespace-nowrap">
                 Pricing
               </Link>
-              <Link href="/blog" className="hover:text-white text-slate-400 transition-colors whitespace-nowrap hidden lg:inline-block">
-                Blog
+              <Link href="/about" className="px-2 py-1.5 hover:text-white transition-colors whitespace-nowrap hidden xl:inline-block">
+                Company
               </Link>
             </div>
           )}
@@ -469,18 +636,24 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
               </button>
             </div>
           ) : (
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 shrink-0">
               <Link
                 href="/login"
-                className="px-3.5 py-1.5 text-xs font-semibold text-slate-300 hover:text-white hover:bg-slate-900 rounded-lg transition-colors"
+                className="px-3 py-1.5 text-xs font-semibold text-slate-300 hover:text-white hover:bg-slate-900 rounded-lg transition-colors whitespace-nowrap"
               >
                 Sign In
               </Link>
               <Link
                 href="/signup"
-                className="px-3.5 py-1.5 text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg shadow-md shadow-indigo-600/20 transition-colors"
+                className="px-3 py-1.5 text-xs font-semibold text-white bg-white/10 hover:bg-white/15 border border-white/15 rounded-lg transition-colors whitespace-nowrap hidden xl:inline-block"
               >
-                Get Started
+                Free Practice
+              </Link>
+              <Link
+                href="/book-demo"
+                className="px-3.5 py-1.5 text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg shadow-md shadow-indigo-600/20 transition-colors whitespace-nowrap"
+              >
+                Request Demo
               </Link>
             </div>
           )}
@@ -500,7 +673,7 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
 
       {/* Mobile & Tablet Menu Dropdown */}
       {mobileMenuOpen && (
-        <div className="lg:hidden bg-slate-900 border-b border-slate-800 px-4 py-3 space-y-2 max-h-[85vh] overflow-y-auto">
+        <div className="lg:hidden bg-slate-900 border-b border-slate-800 px-4 py-3 space-y-2 max-h-[calc(100dvh-6rem)] overflow-y-auto">
           {session ? (
             <>
               <div className="space-y-1">
@@ -620,43 +793,66 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
               </div>
             </>
           ) : (
-            <div className="flex flex-col gap-2 pt-2">
-              <Link href="/jobs" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-emerald-300 font-bold hover:bg-slate-800 rounded-lg flex items-center justify-between">
-                <span>Jobs & Internships</span>
-                <span className="px-1.5 py-0.2 text-[9px] bg-emerald-500/20 text-emerald-300 rounded font-mono">NEW</span>
-              </Link>
-              <Link href="/refer-and-earn" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-indigo-300 font-semibold hover:bg-slate-800 rounded-lg">
-                Refer & Earn (Free Interviews)
-              </Link>
-              <Link href="/ai-mock-interview" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-200 font-semibold hover:bg-slate-800 rounded-lg">AI Mock Interview</Link>
-              <Link href="/ai-interview-practice" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-200 hover:bg-slate-800 rounded-lg">Interview Practice</Link>
-              <Link href="/technical-ai-interview" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-200 hover:bg-slate-800 rounded-lg">Technical Interview</Link>
-              <Link href="/coding-interview" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-200 hover:bg-slate-800 rounded-lg">Coding Interview</Link>
-              <Link href="/tools" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-cyan-300 font-medium hover:bg-slate-800 rounded-lg flex items-center justify-between">
-                <span>Online Compilers</span>
-                <span className="px-1.5 py-0.5 text-[9px] bg-cyan-500/20 text-cyan-300 rounded font-mono font-bold tracking-wider">NEW</span>
-              </Link>
-              <Link href="/system-design-interview" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-200 hover:bg-slate-800 rounded-lg">System Design Interview</Link>
-              <Link href="/pricing" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-200 hover:bg-slate-800 rounded-lg">Pricing</Link>
-              <Link href="/blog" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 rounded-lg">Blog</Link>
-              <Link href="/faq" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-400 hover:bg-slate-800 rounded-lg">FAQ</Link>
-              <Link href="/about" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-sm text-slate-400 hover:bg-slate-800 rounded-lg">About</Link>
-              <div className="pt-2 border-t border-slate-800 flex flex-col gap-2">
+            <div className="flex flex-col gap-1 pt-1">
+              <div className="pb-2 mb-1 border-b border-slate-800 flex flex-col gap-2">
                 <Link
-                  href="/login"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="w-full text-center py-2 text-sm text-slate-300 bg-slate-800 rounded-lg"
-                >
-                  Sign In
-                </Link>
-                <Link
-                  href="/signup"
+                  href="/book-demo"
                   onClick={() => setMobileMenuOpen(false)}
                   className="w-full text-center py-2 text-sm text-white bg-indigo-600 rounded-lg font-semibold"
                 >
-                  Get Started
+                  Request Demo
                 </Link>
+                <div className="grid grid-cols-2 gap-2">
+                  <Link
+                    href="/login"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="text-center py-2 text-sm text-slate-300 bg-slate-800 rounded-lg"
+                  >
+                    Sign In
+                  </Link>
+                  <Link
+                    href="/signup"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="text-center py-2 text-sm text-white bg-white/10 rounded-lg font-semibold"
+                  >
+                    Free Practice
+                  </Link>
+                </div>
               </div>
+
+              <div className="px-3 py-1 text-[10px] font-mono font-bold uppercase tracking-widest text-slate-400">
+                Business &amp; Your Brand
+              </div>
+              <Link href="/white-label" onClick={() => setMobileMenuOpen(false)} className="px-3 py-1.5 text-sm text-amber-200 font-bold hover:bg-slate-800 rounded-lg flex items-center justify-between">
+                <span>Your Own Branded Platform</span>
+                <span className="px-1.5 py-0.5 text-[9px] bg-amber-500/20 text-amber-200 rounded font-mono">NEW</span>
+              </Link>
+              <Link href="/white-label/demo" onClick={() => setMobileMenuOpen(false)} className="px-3 py-1.5 text-sm text-indigo-300 font-semibold hover:bg-slate-800 rounded-lg">
+                Interactive Brand Studio
+              </Link>
+              <Link href="/business" onClick={() => setMobileMenuOpen(false)} className="px-3 py-1.5 text-sm text-emerald-300 font-semibold hover:bg-slate-800 rounded-lg">
+                Veyrai for Business
+              </Link>
+              <Link href="/solutions/education" onClick={() => setMobileMenuOpen(false)} className="px-3 py-1.5 text-sm text-slate-200 hover:bg-slate-800 rounded-lg">Universities &amp; Colleges</Link>
+              <Link href="/solutions/recruitment" onClick={() => setMobileMenuOpen(false)} className="px-3 py-1.5 text-sm text-slate-200 hover:bg-slate-800 rounded-lg">Recruitment &amp; Enterprise</Link>
+              <Link href="/partners" onClick={() => setMobileMenuOpen(false)} className="px-3 py-1.5 text-sm text-slate-200 hover:bg-slate-800 rounded-lg">Partners &amp; Resellers</Link>
+
+              <div className="px-3 pt-2 pb-1 text-[10px] font-mono font-bold uppercase tracking-widest text-slate-400 border-t border-slate-800/80">
+                Individuals &amp; Practice
+              </div>
+              <Link href="/students" onClick={() => setMobileMenuOpen(false)} className="px-3 py-1.5 text-sm text-cyan-300 font-semibold hover:bg-slate-800 rounded-lg">For Students &amp; Engineers</Link>
+              <Link href="/jobs" onClick={() => setMobileMenuOpen(false)} className="px-3 py-1.5 text-sm text-emerald-300 font-bold hover:bg-slate-800 rounded-lg flex items-center justify-between">
+                <span>Jobs &amp; Internships</span>
+                <span className="px-1.5 py-0.5 text-[9px] bg-emerald-500/20 text-emerald-300 rounded font-mono">NEW</span>
+              </Link>
+              <Link href="/refer-and-earn" onClick={() => setMobileMenuOpen(false)} className="px-3 py-1.5 text-sm text-indigo-300 font-semibold hover:bg-slate-800 rounded-lg">
+                Refer &amp; Earn
+              </Link>
+              <Link href="/ai-mock-interview" onClick={() => setMobileMenuOpen(false)} className="px-3 py-1.5 text-sm text-slate-200 hover:bg-slate-800 rounded-lg">AI Mock Interview</Link>
+              <Link href="/tools" onClick={() => setMobileMenuOpen(false)} className="px-3 py-1.5 text-sm text-slate-200 hover:bg-slate-800 rounded-lg">Online Compilers</Link>
+              <Link href="/pricing" onClick={() => setMobileMenuOpen(false)} className="px-3 py-1.5 text-sm text-slate-200 hover:bg-slate-800 rounded-lg">Pricing</Link>
+              <Link href="/blog" onClick={() => setMobileMenuOpen(false)} className="px-3 py-1.5 text-sm text-slate-300 hover:bg-slate-800 rounded-lg">Blog</Link>
+              <Link href="/about" onClick={() => setMobileMenuOpen(false)} className="px-3 py-1.5 text-sm text-slate-300 hover:bg-slate-800 rounded-lg">About Veyrai</Link>
             </div>
           )}
         </div>

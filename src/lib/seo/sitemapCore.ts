@@ -49,6 +49,16 @@ export const STATIC_CORE_PAGES: Array<{
   { path: "/interview-readiness-checklist", changeFrequency: "weekly", priority: 0.9 },
   { path: "/jobs", changeFrequency: "daily", priority: 1.0 },
   { path: "/refer-and-earn", changeFrequency: "weekly", priority: 0.9 },
+  { path: "/students", changeFrequency: "weekly", priority: 0.9 },
+  { path: "/business", changeFrequency: "weekly", priority: 0.9 },
+  { path: "/white-label", changeFrequency: "weekly", priority: 0.9 },
+  { path: "/white-label/demo", changeFrequency: "weekly", priority: 0.8 },
+  { path: "/solutions/education", changeFrequency: "weekly", priority: 0.8 },
+  { path: "/solutions/training", changeFrequency: "weekly", priority: 0.8 },
+  { path: "/solutions/recruitment", changeFrequency: "weekly", priority: 0.8 },
+  { path: "/solutions/enterprise", changeFrequency: "weekly", priority: 0.8 },
+  { path: "/partners", changeFrequency: "weekly", priority: 0.8 },
+  { path: "/book-demo", changeFrequency: "monthly", priority: 0.7 },
 ];
 
 export const STATIC_TOOL_PAGES: Array<{
