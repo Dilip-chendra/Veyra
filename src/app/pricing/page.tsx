@@ -149,6 +149,38 @@ export default function PricingPage() {
           <RazorpayPricingCards />
         </div>
 
+        {/* Business, Institutional & Custom Brand Enquiries */}
+        <div className="border-t border-b border-white/10 py-10 px-4 sm:px-6 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div className="space-y-2 max-w-2xl">
+            <div className="text-[11px] font-mono uppercase tracking-[0.22em] text-amber-300">
+              BUSINESS &amp; CUSTOM BRAND PACKAGES
+            </div>
+            <h2 className="text-2xl sm:text-3xl font-black uppercase tracking-tight text-white">
+              Need Cohort Screening or{" "}
+              <span className="font-serif italic font-normal text-[#FFE57F]">
+                Your Own Branded Portal?
+              </span>
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+              Veyrai serves engineering colleges, training institutes, and hiring teams with custom cohort volume and branded platform deployments—without touching individual student pricing above.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
+            <a
+              href="/white-label/demo"
+              className="px-5 py-3 rounded-xl text-xs font-mono uppercase tracking-wider text-amber-200 border border-amber-400/30 hover:bg-amber-400/10 transition-colors"
+            >
+              Open Brand Studio
+            </a>
+            <a
+              href="/book-demo"
+              className="px-6 py-3 rounded-xl text-xs font-black uppercase tracking-wider text-[#06070d] bg-white hover:bg-[#FFE57F] transition-colors"
+            >
+              Book Session
+            </a>
+          </div>
+        </div>
+
         {/* Pricing FAQ Section */}
         <div className="max-w-4xl mx-auto pt-8 border-t border-slate-800/80 space-y-8 w-full">
           <div className="text-center space-y-1">

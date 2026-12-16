@@ -22,12 +22,19 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
-# local env files
+# local env & origin certs
 .env*.local
 .env
+.env.production
+infra/oracle/certs/*.key
+infra/oracle/certs/*.pem
 
-# vercel
+# vercel & cloudflare opennext
 .vercel
+/.open-next/
+/.wrangler/
+.dev.vars
+.dev.vars.*
 
 # typescript
 *.tsbuildinfo

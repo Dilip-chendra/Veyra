@@ -4,6 +4,8 @@ import { db } from "@/lib/db";
 import { CodeExecutionService } from "@/lib/services/codeExecutionService";
 import { RateLimitService } from "@/lib/services/rateLimitService";
 import { InfraMonitor } from "@/lib/observability/infraMonitor";
+import { AuthorizationError } from "@/lib/auth/authorization";
+import { enforceOrganizationExecutionAllowance } from "@/lib/services/organizationProvisioningService";
 
 export async function POST(req: NextRequest) {
   const startedAt = Date.now();
@@ -57,6 +59,25 @@ export async function POST(req: NextRequest) {
     const code = body.code || body.sourceCode || "";
     const stdin = body.stdin || "";
     const testCases = body.testCases || [];
+
+    if (session?.orgId) {
+      try {
+        const policy = await enforceOrganizationExecutionAllowance({
+          actor: session,
+          orgId: session.orgId,
+          requiredFeature: "LIVE_CODING",
+          consumeSlot: false,
+        });
+        if (!policy.allowed) {
+          return NextResponse.json({ error: policy.reason || "Organisation quota/feature restricted" }, { status: 403 });
+        }
+      } catch (policyErr: any) {
+        if (policyErr instanceof AuthorizationError) {
+          return NextResponse.json({ error: policyErr.message }, { status: policyErr.statusCode });
+        }
+        throw policyErr;
+      }
+    }
 
     if (!code || !code.trim()) {
       return NextResponse.json({ error: "Source code cannot be empty" }, { status: 400 });

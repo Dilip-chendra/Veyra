@@ -10,6 +10,7 @@ import { LoadingButton } from "@/components/ui/loading";
 import { FoundingAccessSignupReminder } from "@/components/promotions/FoundingAccessSignupReminder";
 import { AIProviderStack } from "@/components/ai/AIProviderStack";
 import { StartupProgramSupporters } from "@/components/trust/StartupProgramSupporters";
+import { trackAnalyticsEvent } from "@/lib/analytics";
 
 export default function SignupPage() {
   const router = useRouter();
@@ -111,6 +112,7 @@ export default function SignupPage() {
         } catch (e) {}
       }
 
+      trackAnalyticsEvent("sign_up", { method: "email", role_type: role.toLowerCase() }, data.user?.id || cleanEmail.length);
       const targetUrl = returnUrl ? returnUrl : "/onboarding";
       window.location.href = targetUrl;
     } catch (err: any) {

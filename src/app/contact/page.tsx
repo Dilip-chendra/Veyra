@@ -154,7 +154,7 @@ export default function ContactPage() {
           <h2 className="text-lg font-bold text-white">Veyrai Headquarters &amp; Operations</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs sm:text-sm text-slate-400 leading-relaxed">
             <div>
-              <p className="text-white font-medium">Veyrai Technologies Inc.</p>
+              <p className="text-white font-medium">Veyrai Technologies</p>
               <p>Autonomous AI Human Interview Intelligence</p>
               <p>Canonical Domain: https://veyrai.world</p>
               <p className="pt-2">Primary: <a href={`mailto:${CONTACT_CONFIG.primaryEmail}`} className="text-indigo-400 hover:underline">{CONTACT_CONFIG.primaryEmail}</a></p>

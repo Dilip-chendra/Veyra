@@ -97,6 +97,18 @@ export function SocialProofSection() {
             interviews completed
           </span>
         </div>
+
+        {/* Hairline Divider */}
+        <div
+          className="hidden lg:block w-px h-4.5 bg-gradient-to-b from-transparent via-white/25 to-transparent shrink-0"
+          aria-hidden="true"
+        />
+
+        {/* Architecture Note */}
+        <div className="flex items-center gap-2 shrink-0 text-slate-300">
+          <span className="w-2 h-2 rounded-full bg-emerald-400" aria-hidden="true" />
+          <span>Built for Candidates, Teams &amp; White-Label Partners</span>
+        </div>
       </div>
     </section>
   );

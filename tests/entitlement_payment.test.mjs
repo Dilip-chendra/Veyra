@@ -23,8 +23,8 @@ const ROOT = process.cwd();
 
 test("Interview Entitlements: Constants & Commercial Model Configuration", () => {
   assert.equal(INITIAL_FREE_CREDITS, 1, "New authenticated users must receive exactly 1 free lifetime interview");
-  assert.equal(PRICE_PER_INTERVIEW_PAISE, 9500, "1 additional interview must cost exactly 9500 paise (₹95.00 INR)");
-  assert.equal(PRICE_PER_INTERVIEW_INR, 95, "Display price must be exactly ₹95 INR");
+  assert.equal(PRICE_PER_INTERVIEW_PAISE, 10000, "1 additional interview must cost exactly 10000 paise (₹100.00 INR)");
+  assert.equal(PRICE_PER_INTERVIEW_INR, 100, "Display price must be exactly ₹100 INR");
   assert.equal(PAYMENT_CURRENCY, "INR", "Billing currency must be strictly INR");
 });
 
@@ -32,8 +32,8 @@ test("Interview Entitlements: PaymentRequiredError Structure & HTTP 402", () => 
   const error = new PaymentRequiredError("Your free lifetime interview calibration is complete.");
   assert.equal(error.statusCode, 402, "PaymentRequiredError must define HTTP status 402");
   assert.equal(error.code, "PAYMENT_REQUIRED", "Error code must be PAYMENT_REQUIRED");
-  assert.equal(error.pricePaise, 9500, "Price paise must be 9500");
-  assert.equal(error.priceInr, 95, "Price INR must be 95");
+  assert.equal(error.pricePaise, 10000, "Price paise must be 10000");
+  assert.equal(error.priceInr, 100, "Price INR must be 100");
   assert.equal(error.currency, "INR", "Currency must be INR");
 });
 
@@ -83,6 +83,7 @@ test("Interview Entitlements: Full Lifecycle (1 Free -> Blocked 2nd -> Purchase 
     const reserved1 = await EntitlementService.reserveCredit(testUserId);
     assert.equal(reserved1.source, "FREE", "First interview must consume FREE credit");
     await EntitlementService.consumeCredit(reserved1.id, interview1.id);
+    await db.interview.update({ where: { id: interview1.id }, data: { status: "COMPLETED" } });
 
     const balanceAfter1 = await EntitlementService.getEntitlements(testUserId);
     assert.equal(balanceAfter1.freeRemaining, 0, "Must have 0 free interviews left after first consumption");
@@ -103,10 +104,10 @@ test("Interview Entitlements: Full Lifecycle (1 Free -> Blocked 2nd -> Purchase 
       "2nd interview must fail with 402 PAYMENT_REQUIRED when 0 credits remain"
     );
 
-  // 6. Paid Access: Create Razorpay Order for ₹95
+  // 6. Paid Access: Create Razorpay Order for ₹100
   const orderResult = await EntitlementService.createOrderForInterview(testUserId);
   assert.ok(orderResult.orderId.startsWith("order_"), "Razorpay order ID must be returned");
-  assert.equal(orderResult.amount, 9500, "Order amount must be strictly 9500 paise (₹95.00)");
+  assert.equal(orderResult.amount, 10000, "Order amount must be strictly 10000 paise (₹100.00)");
   assert.equal(orderResult.currency, "INR", "Order currency must be INR");
 
   // 7. Generate valid signature for payment verification
@@ -152,6 +153,7 @@ test("Interview Entitlements: Full Lifecycle (1 Free -> Blocked 2nd -> Purchase 
   const reserved4 = await EntitlementService.reserveCredit(testUserId);
   assert.equal(reserved4.source, "PURCHASE", "Must consume the PURCHASE credit");
   await EntitlementService.consumeCredit(reserved4.id, interview4.id);
+  await db.interview.update({ where: { id: interview4.id }, data: { status: "COMPLETED" } });
 
   const balanceAfter4thConsumed = await EntitlementService.getEntitlements(testUserId);
   assert.equal(balanceAfter4thConsumed.totalRemaining, 0, "Balance must return to 0 after paid credit is consumed");
@@ -281,10 +283,11 @@ test("Interview Entitlements: UI Paywall & Pricing Components Exist", () => {
   assert.ok(fs.existsSync(paywallModalPath), "InterviewPaywallModal.tsx must exist");
 
   const paywallContent = fs.readFileSync(paywallModalPath, "utf-8");
+  const checkoutContent = fs.readFileSync(path.join(ROOT, "src/components/checkout/RazorpayCheckoutButton.tsx"), "utf-8");
   assert.ok(paywallContent.includes("Starter"), "Paywall must offer Starter tier");
   assert.ok(paywallContent.includes("Pro"), "Paywall must offer Pro tier");
-  assert.ok(paywallContent.includes("/api/billing/subscriptions/create"), "Paywall must call subscription create API");
-  assert.ok(paywallContent.includes("/api/billing/subscriptions/verify"), "Paywall must call subscription verify API");
+  assert.ok(checkoutContent.includes("/api/billing/subscriptions/create"), "Paywall checkout must call subscription create API");
+  assert.ok(checkoutContent.includes("/api/billing/subscriptions/verify"), "Paywall checkout must call subscription verify API");
 
   const newInterviewPath = path.join(ROOT, "src/app/interviews/new/page.tsx");
   const newInterviewContent = fs.readFileSync(newInterviewPath, "utf-8");

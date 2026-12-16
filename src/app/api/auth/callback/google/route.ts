@@ -5,11 +5,14 @@ import { SessionSecurityService } from "@/lib/services/sessionSecurityService";
 import { EntitlementService } from "@/lib/services/entitlementService";
 import { PartnerReferralService, REFERRAL_ATTRIBUTION_COOKIE, DEFAULT_ATTRIBUTION_WINDOW_DAYS } from "@/lib/services/partnerReferralService";
 import { OAuthStateService } from "@/lib/services/oauthStateService";
+import { resolveOAuthOrigin, validateAllowedOAuthOrigin, isSecureOrigin } from "@/lib/config/origin";
 
 export const runtime = "nodejs";
 
 export async function GET(req: NextRequest) {
-  const origin = req.nextUrl.origin || process.env.NEXT_PUBLIC_APP_URL || "https://veyrai.world";
+  const cookieOrigin = validateAllowedOAuthOrigin(req.cookies.get("veyra_oauth_google_origin")?.value);
+  const origin = cookieOrigin || resolveOAuthOrigin(req);
+  const secureCookie = isSecureOrigin(origin);
   const searchParams = req.nextUrl.searchParams;
   const code = searchParams.get("code");
   const state = searchParams.get("state");
@@ -36,8 +39,8 @@ export async function GET(req: NextRequest) {
 
   const safeReturnUrl = OAuthStateService.sanitizeReturnUrl(validation.returnUrl);
 
-  const clientId = process.env.GOOGLE_CLIENT_ID || "442727387583-39bkdoagtkkhhqmo23fmsrb0et65d2v5.apps.googleusercontent.com";
-  const clientSecret = process.env.GOOGLE_CLIENT_SECRET || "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";
+  const clientId = (process.env.GOOGLE_CLIENT_ID || "").trim();
+  const clientSecret = (process.env.GOOGLE_CLIENT_SECRET || "").trim();
   const redirectUri = `${origin}/api/auth/callback/google`;
 
   if (!clientId || !clientSecret) {
@@ -73,6 +76,9 @@ export async function GET(req: NextRequest) {
     if (!userRes.ok || !profile.email) {
       console.error("[Google OAuth Callback] Profile fetch failed:", profile);
       return NextResponse.redirect(new URL("/login?error=profile_fetch_failed", origin));
+    }
+    if (profile.email_verified !== true) {
+      return NextResponse.redirect(new URL("/login?error=email_not_verified", origin));
     }
 
     const email = normalizeEmail(profile.email);
@@ -217,9 +223,10 @@ export async function GET(req: NextRequest) {
     }).catch(() => {});
 
     const response = NextResponse.redirect(new URL(safeReturnUrl, origin));
-    const cookie = setSessionCookie(token);
+    const cookie = setSessionCookie(token, secureCookie);
     response.cookies.set(cookie.name, cookie.value, cookie);
     response.cookies.delete("veyra_oauth_google_state");
+    response.cookies.delete("veyra_oauth_google_origin");
 
     // Persist attribution cookie on response
     if (effectiveRef) {
@@ -229,14 +236,14 @@ export async function GET(req: NextRequest) {
         maxAge: maxAgeSeconds,
         httpOnly: false,
         sameSite: "lax",
-        secure: process.env.NODE_ENV === "production",
+        secure: secureCookie,
       });
       response.cookies.set("veyra_referral_attribution", effectiveRef, {
         path: "/",
         maxAge: maxAgeSeconds,
         httpOnly: false,
         sameSite: "lax",
-        secure: process.env.NODE_ENV === "production",
+        secure: secureCookie,
       });
     }
 

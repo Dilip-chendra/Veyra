@@ -1,8 +1,8 @@
 import React from "react";
 import type { Metadata } from "next";
-import { getSession } from "@/lib/auth";
-import { redirect } from "next/navigation";
 import { GlobalSpatialBackground } from "@/components/landing/GlobalSpatialBackground";
+
+export const dynamic = "force-static";
 
 export const metadata: Metadata = {
   title: "Veyrai — AI Technical Interview Preparation & Jobs",
@@ -38,6 +38,9 @@ export const metadata: Metadata = {
 };
 import { HeroExperience } from "@/components/landing/HeroExperience";
 import { SocialProofSection } from "@/components/landing/SocialProofSection";
+import { AudiencePathwaysSection } from "@/components/landing/AudiencePathwaysSection";
+import { WhiteLabelShowcaseSection } from "@/components/landing/WhiteLabelShowcaseSection";
+import { LandingBrandingPreviewSection } from "@/components/whitelabel/LandingBrandingPreviewSection";
 import { TechnologyEcosystemSection } from "@/components/landing/TechnologyEcosystemSection";
 import { FoundingAccessLandingSection } from "@/components/promotions/FoundingAccessLandingSection";
 import { CompanyLogoSlider } from "@/components/landing/CompanyLogoSlider";
@@ -114,12 +117,7 @@ const homeFaqSchema = {
   ],
 };
 
-export default async function LandingPage() {
-  const session = await getSession();
-  if (session) {
-    redirect("/dashboard");
-  }
-
+export default function LandingPage() {
   return (
     <main className="veyra-grain relative flex flex-col w-full overflow-x-hidden bg-[#06070d] text-white">
       {/* Global 3D Spatial Constellation & Particle Background Across Entire Page */}
@@ -130,6 +128,9 @@ export default async function LandingPage() {
 
       {/* 01b. Social Proof Trust Metrics: Members, Completed Interviews, Rating */}
       <SocialProofSection />
+
+      {/* 01b-2. Commercial Pathways: Individuals, Business, White Label */}
+      <AudiencePathwaysSection />
 
       {/* 01c. Technology Ecosystem: Powered by Leading AI Technologies (Cartesia & Sarvam AI) */}
       <TechnologyEcosystemSection />
@@ -171,6 +172,10 @@ export default async function LandingPage() {
 
       {/* 12. Interactive Multi-Track Interview Explorer */}
       <InterviewTypeExplorer />
+
+      {/* 12b. White-Label Architecture & Interactive Studio Preview */}
+      <WhiteLabelShowcaseSection />
+      <LandingBrandingPreviewSection />
 
       {/* 13. High-Contrast Editorial Evaluation Dossier & 7-Day Growth Plan */}
       <ReportPreview />

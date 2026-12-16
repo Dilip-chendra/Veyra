@@ -344,9 +344,13 @@ test("Scenario 16: API route /api/interviews/create returns HTTP 403 DEVICE_TRIA
     createRouteContent.includes("deviceTrialAlreadyUsed: true"),
     "Must return deviceTrialAlreadyUsed: true flag"
   );
+  const turnRouteContent = fs.readFileSync(
+    path.join(ROOT, "src/app/api/interviews/[id]/turn/route.ts"),
+    "utf-8"
+  );
   assert.ok(
-    createRouteContent.includes("recordTrialConsumption"),
-    "Must call recordTrialConsumption when free credit is consumed"
+    turnRouteContent.includes("recordTrialConsumption"),
+    "Must call recordTrialConsumption when candidate submits a real interview turn"
   );
   assert.ok(
     createRouteContent.includes("setDeviceCookies"),

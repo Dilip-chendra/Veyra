@@ -10,12 +10,12 @@ export const Footer: React.FC = () => {
   return (
     <footer className="border-t border-white/5 py-14 text-xs text-slate-400" style={{ background: "#06070d" }}>
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-8 mb-12">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-6 mb-12">
           {/* Brand Col */}
-          <div className="col-span-2 sm:col-span-3 lg:col-span-1 space-y-3.5">
+          <div className="lg:col-span-3 space-y-3.5">
             <BrandLogo size={28} />
             <p className="text-slate-400 max-w-sm leading-relaxed text-xs">
-              Veyrai is the intelligent voice-based AI interviewer and student career development ecosystem. Conducting natural spoken interviews with adaptive follow-ups, real-time code verification, and verified job opportunities.
+              Veyrai is the conversational AI interview and technical assessment platform serving individual engineers, employers, universities, and custom brand partners.
             </p>
 
             {/* Social Links */}
@@ -73,16 +73,18 @@ export const Footer: React.FC = () => {
               </span>
             </div>
 
-            <div className="flex items-center gap-3 pt-1 text-[11px] text-slate-500">
-              <span className="flex items-center gap-1.5 text-slate-400 font-medium">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" /> Multi-tenant Isolation
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 pt-1 text-[11px] text-slate-400">
+              <span className="inline-flex items-center gap-1.5 font-medium whitespace-nowrap">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" /> Dedicated Organisation Spaces
               </span>
-              <span>•</span>
-              <span className="flex items-center gap-1.5 text-slate-400 font-medium">
+              <span aria-hidden="true">•</span>
+              <span className="inline-flex items-center gap-1.5 font-medium whitespace-nowrap">
                 <span className="w-1.5 h-1.5 rounded-full bg-indigo-400" /> Cartesia Sonic-3.6 Voice
               </span>
             </div>
           </div>
+
+          <div className="lg:col-span-9 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-7">
 
           {/* AI Interview Hub */}
           <div className="space-y-3">
@@ -95,6 +97,20 @@ export const Footer: React.FC = () => {
               <li><Link href="/technical-ai-interview" className="hover:text-white transition-colors">Technical AI Interview</Link></li>
               <li><Link href="/resume-based-interview-practice" className="hover:text-white transition-colors">Resume-Based Practice</Link></li>
               <li><Link href="/ai-interview-feedback" className="hover:text-white transition-colors">Scorecards &amp; Feedback</Link></li>
+            </ul>
+          </div>
+
+          {/* Custom Brand & Business Solutions */}
+          <div className="space-y-3">
+            <div className="text-[11px] font-bold uppercase tracking-widest text-slate-300">Solutions &amp; Your Brand</div>
+            <ul className="space-y-2">
+              <li><Link href="/students" className="text-cyan-300 hover:text-white font-medium transition-colors">For Individuals</Link></li>
+              <li><Link href="/business" className="text-emerald-300 hover:text-white font-medium transition-colors">For Business</Link></li>
+              <li><Link href="/white-label" className="text-amber-300 hover:text-white font-medium transition-colors">Your Own Branded Platform</Link></li>
+              <li><Link href="/white-label/demo" className="hover:text-white transition-colors">Brand Studio Preview</Link></li>
+              <li><Link href="/solutions/education" className="hover:text-white transition-colors">Universities &amp; Colleges</Link></li>
+              <li><Link href="/solutions/recruitment" className="hover:text-white transition-colors">Recruitment Teams</Link></li>
+              <li><Link href="/partners" className="hover:text-white transition-colors">Resellers &amp; Partners</Link></li>
             </ul>
           </div>
 
@@ -145,6 +161,7 @@ export const Footer: React.FC = () => {
             <div className="text-[11px] font-bold uppercase tracking-widest text-slate-300">Company &amp; Trust</div>
             <ul className="space-y-2">
               <li><Link href="/about" className="hover:text-white transition-colors">About Veyrai</Link></li>
+              <li><Link href="/book-demo" className="text-indigo-300 hover:text-white font-medium transition-colors">Request Demo</Link></li>
               <li><Link href="/careers" className="hover:text-white transition-colors">Careers &amp; Internships</Link></li>
               <li><Link href="/pricing" className="hover:text-white transition-colors">Pricing Plans</Link></li>
               <li><Link href="/faq" className="hover:text-white transition-colors">FAQ</Link></li>
@@ -169,6 +186,7 @@ export const Footer: React.FC = () => {
               </div>
             </div>
           </div>
+          </div>
         </div>
 
         {/* Technology Ecosystem Credibility Strip, Startup Programs & Multi-Provider Strip */}
@@ -185,9 +203,9 @@ export const Footer: React.FC = () => {
         </div>
 
         <div className="pt-8 border-t border-white/5 flex flex-col sm:flex-row items-center justify-between gap-4 text-[11px] text-slate-500">
-          <div>© {new Date().getFullYear()} Veyrai (Veyrai Technologies Inc.). All rights reserved. Zero fake data policy.</div>
+          <div>© {new Date().getFullYear()} Veyrai (Veyrai Technologies). All rights reserved. Zero fake data policy.</div>
           <div className="flex items-center gap-4">
-            <span>Sub-200ms Voice Core</span>
+            <span>Sub-200ms AI Voice Interviews</span>
             <span>•</span>
             <span>Piston Code Sandbox</span>
             <span>•</span>

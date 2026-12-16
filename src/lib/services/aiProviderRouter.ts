@@ -430,7 +430,7 @@ export class AIProviderRouter {
         headers: {
           Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`,
           "Content-Type": "application/json",
-          "HTTP-Referer": process.env.NEXT_PUBLIC_APP_URL || "https://veyra-three-mu.vercel.app",
+          "HTTP-Referer": process.env.NEXT_PUBLIC_APP_URL || "https://veyrai.world",
           "X-Title": "Veyrai Interviewer",
         },
         body: JSON.stringify({

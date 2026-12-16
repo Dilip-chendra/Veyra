@@ -1,0 +1,49 @@
+{
+  # Global options for Cloudflare-proxied reverse proxy
+  servers {
+    # Trust only documented Cloudflare IPv4 & IPv6 edge ranges so X-Forwarded-* cannot be spoofed
+    trusted_proxies static \
+      173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 \
+      141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 \
+      197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 \
+      104.24.0.0/14 172.64.0.0/13 131.0.72.0/22 \
+      2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 \
+      2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32
+    trusted_proxies_strict
+  }
+}
+
+www.veyrai.world {
+  tls /etc/caddy/certs/cloudflare-origin.pem /etc/caddy/certs/cloudflare-origin.key
+  redir https://veyrai.world{uri} permanent
+}
+
+veyrai.world {
+  # Place Cloudflare Origin CA certificate and private key in infra/oracle/certs/
+  # and set Cloudflare SSL/TLS encryption mode to "Full (strict)".
+  tls /etc/caddy/certs/cloudflare-origin.pem /etc/caddy/certs/cloudflare-origin.key
+
+  encode zstd gzip
+
+  request_body {
+    max_size 25MB
+  }
+
+  log {
+    output file /data/access.log {
+      roll_size 10mb
+      roll_keep 5
+    }
+  }
+
+  # Caddy natively proxies HTTP and WebSocket Upgrade (/api/cartesia/stt-relay) connections
+  reverse_proxy veyra:8080 {
+    header_up X-Forwarded-Host {host}
+    header_up X-Forwarded-Proto https
+    header_up X-Real-IP {http.request.header.CF-Connecting-IP}
+    transport http {
+      read_timeout 60m
+      write_timeout 60m
+    }
+  }
+}

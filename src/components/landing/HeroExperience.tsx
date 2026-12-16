@@ -25,6 +25,27 @@ const TYPEWRITER_PHRASES = [
 export function HeroExperience() {
   const [selectedPersona] = useState<"marcus" | "elena">("marcus");
 
+  useEffect(() => {
+    try {
+      if (typeof window !== "undefined" && localStorage.getItem("veyra_user")) {
+        fetch("/api/auth/session")
+          .then((res) => (res.ok ? res.json() : null))
+          .then((data) => {
+            if (data?.user) {
+              if (data.user.role === "CANDIDATE" && !window.location.search.includes("preview")) {
+                window.location.replace("/dashboard");
+              }
+            } else {
+              try {
+                localStorage.removeItem("veyra_user");
+              } catch {}
+            }
+          })
+          .catch(() => {});
+      }
+    } catch {}
+  }, []);
+
   // Typewriter effect state for headline - initialized with first phrase to prevent CLS
   const [headlineIndex, setHeadlineIndex] = useState(0);
   const [headlineText, setHeadlineText] = useState(TYPEWRITER_PHRASES[0]);
@@ -128,11 +149,12 @@ export function HeroExperience() {
               </h1>
             </div>
 
-            {/* Subhead with strict product philosophy */}
-            <p className="mt-5 text-base sm:text-lg text-slate-300 font-light leading-relaxed max-w-2xl">
-              Veyrai doesn&apos;t just ask questions. Veyrai <strong className="text-white font-semibold underline decoration-indigo-500/50 underline-offset-4">interviews you</strong>. 
-              An autonomous engineering director that inspects your actual code, listens to your architectural choices, 
-              and interrogates edge cases in real time with sub-200ms voice turn latency.
+            {/* Subhead with commercial + individual positioning */}
+            <p className="mt-5 text-base sm:text-lg text-slate-200 font-medium leading-relaxed max-w-2xl">
+              AI that empowers talent. Technology that empowers businesses.
+            </p>
+            <p className="mt-2.5 text-sm sm:text-base text-slate-300 font-light leading-relaxed max-w-2xl">
+              One intelligent platform for career development, technical assessments, recruitment, and white-label AI experiences—powered by sub-200ms conversational voice and AST code inspection.
             </p>
 
             {/* Primary Ecosystem Showcase: Above the Fold */}
@@ -272,46 +294,53 @@ export function HeroExperience() {
               </div>
             </div>
 
-            {/* Primary Action Button Suite: Trending Luminous Shimmer CTA */}
-            <div className="mt-6 sm:mt-8 flex flex-col sm:flex-row items-stretch sm:items-center gap-3.5 w-full max-w-2xl">
+            {/* Primary Action Button Suite */}
+            <div className="mt-6 sm:mt-8 flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-3 w-full max-w-2xl">
               <Link
                 href="/signup"
-                className="group relative w-full sm:w-auto inline-flex items-center justify-center gap-3 px-8 py-4 rounded-2xl font-black text-sm sm:text-base text-white overflow-hidden transition-all duration-300 hover:scale-[1.02] active:scale-[0.98] shadow-[0_0_35px_rgba(99,102,241,0.45)] border border-white/20 bg-gradient-to-r from-indigo-600 via-indigo-500 to-purple-600 hover:from-indigo-500 hover:to-purple-500 cursor-pointer"
+                className="group relative w-full sm:w-auto inline-flex items-center justify-center gap-3 px-7 py-4 rounded-2xl font-black text-sm sm:text-base text-white overflow-hidden transition-all duration-300 hover:scale-[1.02] active:scale-[0.98] shadow-[0_0_35px_rgba(99,102,241,0.45)] border border-white/20 bg-gradient-to-r from-indigo-600 via-indigo-500 to-purple-600 hover:from-indigo-500 hover:to-purple-500 cursor-pointer"
               >
                 {/* Subtle shimmer effect */}
                 <div className="absolute inset-0 -translate-x-full group-hover:translate-x-full duration-1000 bg-gradient-to-r from-transparent via-white/20 to-transparent transition-transform pointer-events-none" />
 
                 <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0 shadow-[0_0_8px_rgba(52,211,153,0.8)]" />
                 <span className="font-extrabold tracking-tight">
-                  Launch Live Interview
+                  Start Free Practice
                 </span>
                 <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
               </Link>
 
               <Link
-                href="/pricing"
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-4 rounded-2xl font-bold text-xs sm:text-sm text-slate-300 hover:text-white bg-transparent hover:bg-white/[0.04] border border-white/10 transition-colors"
+                href="/business"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-4 rounded-2xl font-bold text-xs sm:text-sm text-white bg-white/[0.06] hover:bg-white/[0.12] border border-white/20 transition-colors"
               >
-                <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                <span>Free Trial Included</span>
+                <span>Explore Business Solutions</span>
+              </Link>
+
+              <Link
+                href="/white-label/demo"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-4 rounded-2xl font-serif italic text-sm text-amber-200 hover:text-white bg-transparent hover:bg-amber-400/10 border border-amber-400/25 transition-colors"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                <span>Put Your Brand On It</span>
               </Link>
             </div>
 
-            {/* High-Tech Spec Pills Bar: Ultra-Clean Responsive Glass Grid */}
-            <div className="mt-6 sm:mt-8 grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-4 text-[10px] sm:text-xs font-mono text-slate-400 pt-5 border-t border-white/10 w-full max-w-2xl">
-              <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/[0.03] border border-white/5">
+            {/* High-Tech Spec Pills Bar */}
+            <div className="mt-6 sm:mt-8 grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-4 text-[10px] sm:text-xs font-mono text-slate-300 pt-5 border-t border-white/10 w-full max-w-2xl">
+              <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/[0.03] border border-white/10">
                 <Cpu className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
                 <span className="truncate">Sonic-3.6 Neural Voice</span>
               </div>
-              <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/[0.03] border border-white/5">
+              <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/[0.03] border border-white/10">
                 <Shield className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span className="truncate">Zero Hallucination</span>
+                <span className="truncate">Evidence-Grounded Grading</span>
               </div>
-              <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/[0.03] border border-white/5">
+              <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/[0.03] border border-white/10">
                 <Zap className="w-3.5 h-3.5 text-purple-400 shrink-0" />
                 <span className="truncate">Sub-200ms Turn Latency</span>
               </div>
-              <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/[0.03] border border-white/5">
+              <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/[0.03] border border-white/10">
                 <Radio className="w-3.5 h-3.5 text-cyan-400 animate-pulse shrink-0" />
                 <span className="truncate">AST Code Scrutiny</span>
               </div>

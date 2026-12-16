@@ -2,7 +2,21 @@
 const nextConfig = {
   reactStrictMode: true,
   compress: true,
-  serverExternalPackages: ["@prisma/client", "bcryptjs"],
+  serverExternalPackages: ["@prisma/client", ".prisma/client", "bcryptjs"],
+  webpack: (config, { isServer }) => {
+    if (process.env.DISABLE_WEBPACK_CACHE === "1" || process.env.DISABLE_WEBPACK_CACHE === "true") {
+      config.cache = false;
+    }
+    if (isServer) {
+      config.resolve = config.resolve || {};
+      config.resolve.alias = {
+        ...config.resolve.alias,
+        jspdf: false,
+        three: false,
+      };
+    }
+    return config;
+  },
   experimental: {
     workerThreads: false,
     cpus: 1,
@@ -14,6 +28,15 @@ const nextConfig = {
       "node_modules/@esbuild",
       "node_modules/webpack",
       "node_modules/typescript",
+      "node_modules/puppeteer-core/**",
+      "node_modules/razorpay/**",
+      ...(process.env.BUILD_STANDALONE === "true"
+        ? []
+        : [
+            "node_modules/ws/**",
+            "node_modules/@prisma/engines/**",
+            "node_modules/.prisma/client/*.node",
+          ]),
       "tests/**",
       "docs/**",
       "assets/**",
@@ -23,6 +46,7 @@ const nextConfig = {
     ],
   },
   images: {
+    unoptimized: true,
     remotePatterns: [
       {
         protocol: "https",
@@ -126,6 +150,24 @@ const nextConfig = {
         ],
       },
       {
+        source: "/ecosystem/:path*",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=86400, stale-while-revalidate=604800",
+          },
+        ],
+      },
+      {
+        source: "/avatars/:path*",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=86400, stale-while-revalidate=604800",
+          },
+        ],
+      },
+      {
         source: "/(.*)",
         headers: [
           {
@@ -157,5 +199,11 @@ const nextConfig = {
     ];
   },
 };
+
+if (process.env.NODE_ENV === "development") {
+  import("@opennextjs/cloudflare")
+    .then((mod) => mod.initOpenNextCloudflareForDev())
+    .catch(() => {});
+}
 
 export default nextConfig;

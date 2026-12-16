@@ -7,7 +7,7 @@ import { ReferralTracker } from "@/components/referrals/ReferralTracker";
 import { GlobalClientErrorMonitoring } from "@/components/common/GlobalClientErrorMonitoring";
 import { RootClientErrorBoundary } from "@/components/common/RootClientErrorBoundary";
 import { GlobalLoadingProvider, ToastProvider, PageNavigationIndicator } from "@/components/ui/loading";
-import { getSession } from "@/lib/auth";
+import { GoogleAnalyticsConsent } from "@/components/analytics/GoogleAnalyticsConsent";
 
 const inter = Inter({ subsets: ["latin"], display: "swap" });
 
@@ -335,15 +335,13 @@ const jsonLdData = [
   }
 ];
 
-export default async function RootLayout({
+export default function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const session = await getSession();
-
   return (
-    <html lang="en" className="dark">
+    <html lang="en" className="dark" suppressHydrationWarning>
       <head>
         <link rel="icon" href="/favicon.ico" sizes="any" />
         <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -354,25 +352,11 @@ export default async function RootLayout({
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLdData) }}
         />
-        {/* Google Analytics 4 Tracking */}
-        <script
-          async
-          src={`https://www.googletagmanager.com/gtag/js?id=${process.env.NEXT_PUBLIC_GA_ID || "G-22M8L5B6QG"}`}
-        />
-        <script
-          dangerouslySetInnerHTML={{
-            __html: `
-              window.dataLayer = window.dataLayer || [];
-              function gtag(){dataLayer.push(arguments);}
-              gtag('js', new Date());
-              gtag('config', '${process.env.NEXT_PUBLIC_GA_ID || "G-22M8L5B6QG"}', {
-                page_path: window.location.pathname,
-              });
-            `,
-          }}
-        />
       </head>
-      <body className={`${inter.className} min-h-screen overflow-x-hidden text-slate-100 flex flex-col antialiased`}>
+      <body suppressHydrationWarning className={`${inter.className} min-h-screen overflow-x-hidden text-slate-100 flex flex-col antialiased`}>
+        <Suspense fallback={null}>
+          <GoogleAnalyticsConsent />
+        </Suspense>
         <GlobalClientErrorMonitoring />
         <GlobalLoadingProvider>
           <ToastProvider>
@@ -383,7 +367,7 @@ export default async function RootLayout({
               <Suspense fallback={null}>
                 <ReferralTracker />
               </Suspense>
-              <Navbar initialSession={session} />
+              <Navbar />
               <div className="flex-1 flex flex-col min-w-0">{children}</div>
             </RootClientErrorBoundary>
           </ToastProvider>

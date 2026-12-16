@@ -5,6 +5,7 @@ import { SessionSecurityService } from "@/lib/services/sessionSecurityService";
 import { RateLimitService } from "@/lib/services/rateLimitService";
 import { OAuthStateService } from "@/lib/services/oauthStateService";
 import { REFERRAL_ATTRIBUTION_COOKIE, DEFAULT_ATTRIBUTION_WINDOW_DAYS } from "@/lib/services/partnerReferralService";
+import { resolveOAuthOrigin, isSecureOrigin } from "@/lib/config/origin";
 
 export const runtime = "nodejs";
 
@@ -12,11 +13,12 @@ export const runtime = "nodejs";
  * Initiates the Google OAuth 2.0 Authorization Flow
  */
 export async function GET(req: NextRequest) {
-  const clientId = process.env.GOOGLE_CLIENT_ID || "442727387583-39bkdoagtkkhhqmo23fmsrb0et65d2v5.apps.googleusercontent.com";
-  const origin = req.nextUrl.origin || process.env.NEXT_PUBLIC_APP_URL || "https://veyrai.world";
+  const clientId = (process.env.GOOGLE_CLIENT_ID || "").trim();
+  const origin = resolveOAuthOrigin(req);
   const redirectUri = `${origin}/api/auth/callback/google`;
+  const secureCookie = isSecureOrigin(origin);
 
-  if (!clientId || clientId.trim() === "") {
+  if (!clientId) {
     return NextResponse.redirect(
       new URL("/login?error=oauth_config_missing&provider=Google", origin)
     );
@@ -48,13 +50,20 @@ export async function GET(req: NextRequest) {
 
   const response = NextResponse.redirect(authUrl.toString());
 
-  // Store CSRF nonce in HttpOnly secure cookie
+  // Store CSRF nonce and canonical OAuth origin in HttpOnly secure cookies
   response.cookies.set("veyra_oauth_google_state", nonce, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
+    secure: secureCookie,
     sameSite: "lax",
     path: "/",
     maxAge: 60 * 15, // 15 minutes window
+  });
+  response.cookies.set("veyra_oauth_google_origin", origin, {
+    httpOnly: true,
+    secure: secureCookie,
+    sameSite: "lax",
+    path: "/",
+    maxAge: 60 * 15,
   });
 
   // Preserve referral attribution across redirect
@@ -65,14 +74,14 @@ export async function GET(req: NextRequest) {
       maxAge: maxAgeSeconds,
       httpOnly: false,
       sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
+      secure: secureCookie,
     });
     response.cookies.set("veyra_referral_attribution", refParam.trim(), {
       path: "/",
       maxAge: maxAgeSeconds,
       httpOnly: false,
       sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
+      secure: secureCookie,
     });
   }
 

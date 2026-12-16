@@ -219,9 +219,12 @@ test("Free Trial: Dashboard and Interview Page Direct Experience Verification", 
 test("Auth Route Guards: Landing Page and Dashboard Layout Redirection Integrity", () => {
   const landingPagePath = path.join(ROOT, "src/app/page.tsx");
   const landingPageContent = fs.readFileSync(landingPagePath, "utf-8");
+  const heroExperiencePath = path.join(ROOT, "src/components/landing/HeroExperience.tsx");
+  const heroExperienceContent = fs.readFileSync(heroExperiencePath, "utf-8");
   assert.ok(
-    landingPageContent.includes("getSession") && landingPageContent.includes('redirect("/dashboard")'),
-    "Landing page must check session and redirect authenticated users directly to /dashboard"
+    landingPageContent.includes('dynamic = "force-static"') &&
+      heroExperienceContent.includes('window.location.replace("/dashboard")'),
+    "Landing page must remain static while HeroExperience redirects authenticated users to /dashboard"
   );
 
   const dashboardLayoutPath = path.join(ROOT, "src/app/dashboard/layout.tsx");
@@ -234,15 +237,17 @@ test("Auth Route Guards: Landing Page and Dashboard Layout Redirection Integrity
   const rootLayoutPath = path.join(ROOT, "src/app/layout.tsx");
   const rootLayoutContent = fs.readFileSync(rootLayoutPath, "utf-8");
   assert.ok(
-    rootLayoutContent.includes("getSession") && rootLayoutContent.includes("initialSession={session}"),
-    "RootLayout must retrieve server session and pass initialSession to Navbar for instant SSR auth state"
+    !rootLayoutContent.includes("await getSession()") && rootLayoutContent.includes("<Navbar"),
+    "RootLayout must avoid blocking static rendering with server getSession() and render Navbar for client hydration"
   );
 
   const navbarPath = path.join(ROOT, "src/components/layout/Navbar.tsx");
   const navbarContent = fs.readFileSync(navbarPath, "utf-8");
   assert.ok(
-    navbarContent.includes("initialSession") && navbarContent.includes('window.location.href = "/"'),
-    "Navbar must accept initialSession prop to avoid auth flash and execute full hard reload on logout"
+    navbarContent.includes("initialSession") &&
+      navbarContent.includes("/api/auth/session") &&
+      navbarContent.includes('window.location.href = "/"'),
+    "Navbar must hydrate client session cleanly and execute full hard reload on logout"
   );
 });
 

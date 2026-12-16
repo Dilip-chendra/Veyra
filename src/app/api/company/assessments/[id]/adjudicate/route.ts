@@ -40,8 +40,8 @@ export async function POST(
       return NextResponse.json({ error: "Assessment session not found" }, { status: 404 });
     }
 
-    // Strict Tenant Isolation
-    if (!AuthorizationService.canAccessInterview(session, interview)) {
+    // Strict Tenant Isolation & Active Membership Check
+    if (!(await AuthorizationService.canAccessInterviewStrict(session, interview as any))) {
       return NextResponse.json(
         { error: "Forbidden: You cannot review candidate assessments outside your organization" },
         { status: 403 }

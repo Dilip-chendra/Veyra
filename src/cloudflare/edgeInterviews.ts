@@ -1,0 +1,2420 @@
+import { verifyEdgeSession } from "./edgeAuth.ts";
+import { loadShellHtml } from "./edgeJobs.ts";
+import { enforceEdgeOrgExecutionPolicy } from "./edgeTenant.ts";
+import { getCurrentMonthKey } from "../lib/services/tenantAccessService.ts";
+import {
+  type EdgeEnv,
+  type EdgeExecutionContext,
+  PRIVATE_NO_STORE_HEADERS,
+  getSql,
+  getEnvVar,
+  jsonResponse,
+  generateId,
+} from "./edgeShared.ts";
+import { AssessmentPolicyService } from "../lib/services/assessmentPolicyService.ts";
+import { JobDescriptionService } from "../lib/services/jobDescriptionService.ts";
+import { EvidenceSufficiencyGate } from "../lib/services/evidenceSufficiencyGate.ts";
+import { QuestionAnswerMappingService } from "../lib/services/questionAnswerMappingService.ts";
+import { RubricBuilder, type RubricCriterion } from "../lib/ai/rubricBuilder.ts";
+import { TrainingEngine } from "../lib/services/trainingEngine.ts";
+import { AudioIsolationService } from "../lib/services/audioIsolationService.ts";
+import type { InterviewReportData, RubricDimensionResult, RubricScoresV2 } from "../types/index.ts";
+
+const EVALUATION_VERSION = "v4.0-ai-evidence-grounded";
+
+// Lightweight isolate rate limiter for interview mutations
+const interviewRateBuckets = new Map<string, { count: number; resetAt: number }>();
+// Lightweight isolate heartbeat tracker to avoid hitting DB on routine 60s heartbeats
+const activeHeartbeats = new Map<string, { sessionId: string; lastSeen: number }>();
+// In-flight evaluation coalescer prevents duplicate LLM charges & DB contention under concurrent requests
+const inFlightEvaluateJobs = new Map<string, Promise<any>>();
+
+function checkIsolateRateLimit(key: string, maxRequests: number, windowSec: number): boolean {
+  const now = Date.now();
+  const entry = interviewRateBuckets.get(key);
+  if (!entry || entry.resetAt <= now) {
+    interviewRateBuckets.set(key, { count: 1, resetAt: now + windowSec * 1000 });
+    return true;
+  }
+  if (entry.count >= maxRequests) return false;
+  entry.count += 1;
+  return true;
+}
+
+function canAccessInterviewRow(
+  session: { userId: string; role: string; orgId?: string | null },
+  interview: { userId: string; orgId?: string | null }
+): boolean {
+  if (session.role === "ADMIN" || session.role === "COFOUNDER") return true;
+  if (interview.userId === session.userId) return true;
+  if (session.role === "EMPLOYER" && session.orgId && session.orgId === interview.orgId) return true;
+  return false;
+}
+
+function sanitizeInput(text: string, maxLen = 6000): string {
+  return String(text || "")
+    .replace(/\u0000/g, "")
+    .trim()
+    .slice(0, maxLen);
+}
+
+interface EdgeLlmResult {
+  content: string;
+  provider: string;
+  model: string;
+}
+
+async function callEdgeLlmJson(
+  env: EdgeEnv,
+  systemPrompt: string,
+  userPrompt: string,
+  opts: { temperature?: number; maxTokens?: number; timeoutMs?: number } = {}
+): Promise<EdgeLlmResult | null> {
+  const temperature = opts.temperature ?? 0.2;
+  const maxTokens = opts.maxTokens ?? 1400;
+  const timeoutMs = opts.timeoutMs ?? 8000;
+
+  const groqKey = getEnvVar(env, "GROQ_API_KEY");
+  if (groqKey) {
+    for (const groqModel of ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]) {
+      try {
+        const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${groqKey}`,
+          },
+          body: JSON.stringify({
+            model: groqModel,
+            messages: [
+              { role: "system", content: systemPrompt },
+              { role: "user", content: userPrompt },
+            ],
+            temperature,
+            max_tokens: maxTokens,
+            response_format: { type: "json_object" },
+          }),
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        if (res.ok) {
+          const data: any = await res.json();
+          const content = data?.choices?.[0]?.message?.content;
+          if (typeof content === "string" && content.trim()) {
+            return { content, provider: "Groq", model: groqModel };
+          }
+        }
+      } catch {}
+    }
+  }
+
+  const openRouterKey = getEnvVar(env, "OPENROUTER_API_KEY");
+  if (openRouterKey) {
+    for (const includeResponseFormat of [true, false]) {
+      try {
+        const payload: Record<string, unknown> = {
+          model: "openrouter/free",
+          messages: [
+            { role: "system", content: systemPrompt },
+            { role: "user", content: userPrompt },
+          ],
+          temperature,
+          max_tokens: maxTokens,
+        };
+        if (includeResponseFormat) {
+          payload.response_format = { type: "json_object" };
+        }
+        const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${openRouterKey}`,
+          },
+          body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        if (res.ok) {
+          const data: any = await res.json();
+          const content = data?.choices?.[0]?.message?.content;
+          if (typeof content === "string" && content.trim()) {
+            return { content, provider: "OpenRouter", model: "openrouter/free" };
+          }
+        } else if (includeResponseFormat && res.status === 400) {
+          continue;
+        } else {
+          break;
+        }
+      } catch {}
+    }
+  }
+
+  const geminiKey = getEnvVar(env, "GEMINI_API_KEY");
+  if (geminiKey) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(geminiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            contents: [{ role: "user", parts: [{ text: userPrompt }] }],
+            generationConfig: {
+              temperature,
+              maxOutputTokens: maxTokens,
+              responseMimeType: "application/json",
+            },
+          }),
+          signal: AbortSignal.timeout(timeoutMs),
+        }
+      );
+      if (res.ok) {
+        const data: any = await res.json();
+        const content = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (typeof content === "string" && content.trim()) {
+          return { content, provider: "Google Gemini", model: "gemini-3.5-flash-lite" };
+        }
+      }
+    } catch {}
+  }
+
+  return null;
+}
+
+export async function handleInterviewLiveShellGet(
+  req: Request,
+  url: URL,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext
+): Promise<Response | null> {
+  const session = await verifyEdgeSession(req, env, ctx);
+  if (!session) {
+    const returnUrl = encodeURIComponent(`${url.pathname}${url.search}`);
+    return new Response(null, {
+      status: 307,
+      headers: { Location: `/login?returnUrl=${returnUrl}`, ...PRIVATE_NO_STORE_HEADERS },
+    });
+  }
+  const shellHtml = await loadShellHtml(env, req.url, "/_edge_shells/interview-live.html");
+  if (!shellHtml) return null;
+  return new Response(shellHtml, {
+    status: 200,
+    headers: { "Content-Type": "text/html; charset=utf-8", ...PRIVATE_NO_STORE_HEADERS },
+  });
+}
+
+export async function handleInterviewLiveDataGet(
+  interviewId: string,
+  req: Request,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext
+): Promise<Response> {
+  const session = await verifyEdgeSession(req, env, ctx);
+  if (!session) {
+    return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+  }
+  const sql = getSql(env);
+  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+
+  const [ivRows, turnRows] = await sql.transaction([
+    sql(
+      `SELECT "id", "userId", "orgId", "title", "role", "interviewType", "durationMinutes",
+              "difficulty", "interviewerStyle", "status", "blueprint", "startedAt", "completedAt"
+       FROM "Interview" WHERE "id" = $1 LIMIT 1`,
+      [interviewId]
+    ),
+    sql(
+      `SELECT "id", "sequence", "candidateTranscript", "assistantResponse"
+       FROM "ConversationTurn" WHERE "interviewId" = $1 ORDER BY "sequence" ASC`,
+      [interviewId]
+    ),
+  ]);
+
+  const interview = ivRows[0] as Record<string, any> | undefined;
+  if (!interview) {
+    return jsonResponse({ error: "Interview not found" }, 404, PRIVATE_NO_STORE_HEADERS);
+  }
+  if (!canAccessInterviewRow(session, interview as any)) {
+    return jsonResponse({ error: "Forbidden" }, 403, PRIVATE_NO_STORE_HEADERS);
+  }
+  if (interview.status === "COMPLETED") {
+    return jsonResponse(
+      { redirectTo: `/interviews/${interviewId}/report` },
+      200,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  let bp: Record<string, any> = {};
+  try {
+    bp = JSON.parse(interview.blueprint || "{}");
+  } catch {}
+
+  const initialQuestion =
+    bp.initialQuestion ||
+    `Welcome to our session for the ${interview.role} position. To start, give me a concise overview of your background and the most architecturally challenging project you've owned recently.`;
+
+  const isEmployerReview =
+    session.userId !== interview.userId &&
+    (session.role === "ADMIN" ||
+      session.role === "COFOUNDER" ||
+      (session.role === "EMPLOYER" && Boolean(session.orgId) && session.orgId === interview.orgId));
+
+  const interviewerGender: "female" | "male" =
+    bp.interviewerGender === "male" || String(interview.title || "").includes("Marcus")
+      ? "male"
+      : "female";
+  const interviewerName = interviewerGender === "male" ? "Marcus Vance" : "Elena Rostova";
+  const interviewerTitle =
+    interviewerGender === "male"
+      ? "Senior Engineering Director"
+      : "VP of Engineering & Principal Technical Architect";
+
+  const isSessionStarted =
+    interview.status === "ACTIVE_INTERVIEW" ||
+    interview.status === "IN_PROGRESS" ||
+    interview.status === "WAITING_FOR_INPUT" ||
+    turnRows.length > 0;
+
+  const initialTranscript: Array<{
+    id: string;
+    role: "interviewer" | "candidate";
+    speaker: string;
+    text: string;
+    timestampSeconds: number;
+  }> = [];
+
+  if (isSessionStarted) {
+    initialTranscript.push({
+      id: "init",
+      role: "interviewer",
+      speaker: interviewerName,
+      text: initialQuestion,
+      timestampSeconds: 0,
+    });
+    for (const t of turnRows as any[]) {
+      if (t.candidateTranscript) {
+        initialTranscript.push({
+          id: `turn_cand_${t.id}`,
+          role: "candidate",
+          speaker: "Candidate",
+          text: t.candidateTranscript,
+          timestampSeconds: Math.max(0, Number(t.sequence || 1) * 30),
+        });
+      }
+      if (t.assistantResponse) {
+        initialTranscript.push({
+          id: `turn_asst_${t.id}`,
+          role: "interviewer",
+          speaker: interviewerName,
+          text: t.assistantResponse,
+          timestampSeconds: Math.max(0, Number(t.sequence || 1) * 30 + 5),
+        });
+      }
+    }
+  }
+
+  const effectivePolicy = AssessmentPolicyService.resolveEffectivePolicy(interview as any);
+  const initialSecureMode =
+    Boolean(bp.secureAssessmentMode) || effectivePolicy.tier !== "STANDARD";
+  const initialProctoringConsent = Boolean(
+    bp.proctoringConsent ?? effectivePolicy.monitorCameraAttention
+  );
+
+  return jsonResponse(
+    {
+      interviewId: interview.id,
+      roleTitle: interview.role,
+      durationMinutes: interview.durationMinutes,
+      initialQuestion,
+      interviewerGender,
+      interviewerName,
+      interviewerTitle,
+      isEmployerReview,
+      initialTranscript,
+      initialSecureMode,
+      initialProctoringConsent,
+      isSessionStarted,
+      candidateName: session.name || "Candidate",
+      candidateEmail: session.email || undefined,
+      policyTier: effectivePolicy.tier,
+    },
+    200,
+    PRIVATE_NO_STORE_HEADERS
+  );
+}
+
+export async function handleInterviewCreatePost(
+  req: Request,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext,
+  sqlOverride?: any
+): Promise<Response> {
+  const session = await verifyEdgeSession(req, env, ctx, sqlOverride);
+  if (!session) {
+    return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+  }
+  if (!checkIsolateRateLimit(`iv_create:${session.userId}`, 8, 300)) {
+    return jsonResponse(
+      { error: "Too many interview sessions created in a short period. Please wait a few minutes." },
+      429,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  const sql = sqlOverride || getSql(env);
+  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+
+  const body: any = await req.json().catch(() => ({}));
+  const role = sanitizeInput(body.role || "Senior Full Stack Engineer", 120) || "Senior Full Stack Engineer";
+  const interviewType = sanitizeInput(body.interviewType || "TECHNICAL", 40) || "TECHNICAL";
+  const durationMinutes = Math.min(120, Math.max(10, Number(body.durationMinutes || 30)));
+  const difficulty = sanitizeInput(body.difficulty || "ADAPTIVE", 30) || "ADAPTIVE";
+  const interviewerStyle = sanitizeInput(body.interviewerStyle || "PROFESSIONAL", 30) || "PROFESSIONAL";
+  const interviewerNameInput = sanitizeInput(body.interviewerName || "", 80);
+  const genderInput = sanitizeInput(body.gender || "", 20);
+  const pastedResumeText = typeof body.pastedResumeText === "string" ? sanitizeInput(body.pastedResumeText, 12000) : "";
+  const manualProjectDescription =
+    typeof body.manualProjectDescription === "string" ? sanitizeInput(body.manualProjectDescription, 4000) : "";
+  const manualProjectName = sanitizeInput(body.manualProjectName || "Primary System Architecture", 150);
+
+  const founderEmail = (
+    (env as Record<string, string | undefined>).FOUNDER_ADMIN_EMAIL ||
+    (typeof process !== "undefined" ? process.env.FOUNDER_ADMIN_EMAIL : undefined) ||
+    "dilip.madagari@gmail.com"
+  )
+    .trim()
+    .toLowerCase();
+
+  // Load user, profile, recent scheduled session, and optional resume/project/jd in parallel
+  const [userRows, profileRows, existingSchedRows, availResumes, availProjects, availJds] =
+    await sql.transaction([
+      sql(`SELECT "id", "email", "role", "trustState", "orgId" FROM "User" WHERE "id" = $1 LIMIT 1`, [
+        session.userId,
+      ]),
+      sql(
+        `SELECT "targetRole", "experienceLevel", "technicalDomains", "interviewerStyle", "defaultDifficulty", "targetCompanies", "interviewGoals"
+         FROM "CandidateProfile" WHERE "userId" = $1 LIMIT 1`,
+        [session.userId]
+      ),
+      sql(
+        `SELECT i."id"
+         FROM "Interview" i
+         LEFT JOIN "ConversationTurn" t ON t."interviewId" = i."id"
+         WHERE i."userId" = $1 AND i."status" = 'SCHEDULED'
+           AND i."createdAt" >= NOW() - INTERVAL '24 hours'
+         GROUP BY i."id", i."createdAt"
+         HAVING COUNT(t."id") = 0
+         ORDER BY i."createdAt" DESC
+         LIMIT 1`,
+        [session.userId]
+      ),
+      sql(
+        `SELECT "id", "parsedData" FROM "Resume" WHERE "userId" = $1 ORDER BY "createdAt" DESC LIMIT 1`,
+        [session.userId]
+      ),
+      sql(
+        `SELECT "id", "name", "architectureSummary", "techStack", "claims" FROM "Project" WHERE "userId" = $1 ORDER BY "createdAt" DESC LIMIT 1`,
+        [session.userId]
+      ),
+      sql(
+        `SELECT "id", "rawText" FROM "JobDescription" WHERE "userId" = $1 ORDER BY "createdAt" DESC LIMIT 1`,
+        [session.userId]
+      ),
+    ]);
+
+  const user = userRows[0] as Record<string, any> | undefined;
+  if (!user) return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+
+  const userEmailNorm = String(user.email || session.email || "").trim().toLowerCase();
+  const isExemptLeader =
+    userEmailNorm === founderEmail ||
+    userEmailNorm === "sudhavalli.ommurali@gmail.com" ||
+    user.role === "COFOUNDER";
+
+  if (!isExemptLeader && (user.trustState === "RESTRICTED" || user.trustState === "SUSPENDED")) {
+    return jsonResponse(
+      { error: "Account is currently restricted.", code: "ACCESS_DENIED", requiresPayment: true },
+      403,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  let resolvedResumeId: string | null = body.resumeId || (availResumes[0] as any)?.id || null;
+  let resolvedProjectId: string | null =
+    body.selectedProjectId || body.projectId || (availProjects[0] as any)?.id || null;
+  const resolvedJobDescriptionId: string | null = body.jobDescriptionId || (availJds[0] as any)?.id || null;
+
+  // Verify explicit ID ownership if caller provided specific IDs
+  if (body.resumeId && body.resumeId !== (availResumes[0] as any)?.id) {
+    const owned = await sql(`SELECT "id" FROM "Resume" WHERE "id" = $1 AND "userId" = $2 LIMIT 1`, [
+      body.resumeId,
+      session.userId,
+    ]);
+    if (owned.length === 0) resolvedResumeId = null;
+  }
+  if ((body.selectedProjectId || body.projectId) && resolvedProjectId !== (availProjects[0] as any)?.id) {
+    const owned = await sql(`SELECT "id" FROM "Project" WHERE "id" = $1 AND "userId" = $2 LIMIT 1`, [
+      resolvedProjectId,
+      session.userId,
+    ]);
+    if (owned.length === 0) resolvedProjectId = null;
+  }
+
+  const profile = (profileRows[0] as Record<string, any>) || {};
+  const effectiveRole = role || profile.targetRole || "Senior Full Stack Engineer";
+  const effectiveStyle = interviewerStyle || profile.interviewerStyle || "PROFESSIONAL";
+  const effectiveDifficulty = difficulty || profile.defaultDifficulty || "ADAPTIVE";
+
+  const resolvedGender: "female" | "male" =
+    genderInput === "male" || interviewerNameInput.toLowerCase().includes("marcus") ? "male" : "female";
+  const resolvedName = resolvedGender === "male" ? "Marcus Vance" : "Elena Rostova";
+  const resolvedTitle =
+    resolvedGender === "male"
+      ? "Senior Engineering Director"
+      : "VP of Engineering & Principal Technical Architect";
+
+  const jdText =
+    (availJds[0] as any)?.rawText ||
+    `Role: ${effectiveRole}\nTarget seniority: ${profile.experienceLevel || "Senior"}\nFocus: Architecture, System Design, Scalability, and Code Execution`;
+
+  const parsedJD = JobDescriptionService.parseJobDescription(jdText, effectiveRole);
+  const blueprint = JobDescriptionService.generateBlueprint(
+    parsedJD,
+    durationMinutes,
+    effectiveStyle as any,
+    effectiveDifficulty as any
+  ) as any;
+
+  let topTechs: string[] = [];
+  let topProjectName = (availProjects[0] as any)?.name || "";
+  if ((availResumes[0] as any)?.parsedData) {
+    try {
+      const parsed = JSON.parse((availResumes[0] as any).parsedData);
+      if (Array.isArray(parsed.technologies)) topTechs = parsed.technologies.slice(0, 4);
+      if (!topProjectName && Array.isArray(parsed.projects) && parsed.projects[0]?.name) {
+        topProjectName = parsed.projects[0].name;
+      }
+    } catch {}
+  }
+  if (topTechs.length === 0 && profile.technicalDomains) {
+    try {
+      topTechs = JSON.parse(profile.technicalDomains);
+    } catch {}
+  }
+
+  let initialQuestionText = blueprint.initialQuestion;
+  if (topProjectName && topTechs.length > 0) {
+    initialQuestionText = `Welcome. I've reviewed your background for this ${effectiveRole} role, including your work with ${topTechs.slice(0, 2).join(" and ")} and your project ${topProjectName}. Walk me through the architecture of ${topProjectName}—specifically what technical trade-offs you made and how you designed it for scale in production.`;
+  } else if (topProjectName) {
+    initialQuestionText = `Welcome. I've reviewed your background for this ${effectiveRole} role and noticed your project ${topProjectName}. Walk me through the core architectural decisions you made while building ${topProjectName}—what technologies you selected, what bottlenecks you anticipated, and why.`;
+  } else if (topTechs.length > 0) {
+    initialQuestionText = `Welcome. I've reviewed your background for this ${effectiveRole} role, noting your experience in ${topTechs.slice(0, 3).join(", ")}. Walk me through the most technically demanding system you've built recently—what specific architectural decisions you made and how they held up in production.`;
+  } else if (manualProjectDescription) {
+    initialQuestionText = `Welcome. I've reviewed your work on ${manualProjectName}. Walk me through the architecture and key technical trade-offs you navigated.`;
+  }
+
+  blueprint.initialQuestion = initialQuestionText;
+  blueprint.interviewerGender = resolvedGender;
+  blueprint.interviewerName = resolvedName;
+  blueprint.interviewerTitle = resolvedTitle;
+  blueprint.secureAssessmentMode = true;
+  blueprint.policyTier = "PROCTORED";
+  blueprint.proctoringConsent = true;
+  blueprint.candidateContext = {
+    targetRole: effectiveRole,
+    experienceLevel: profile.experienceLevel || "Senior",
+    technicalDomains: topTechs,
+    targetCompanies: profile.targetCompanies || "",
+    interviewGoals: profile.interviewGoals || "",
+    projectName: topProjectName,
+    projectTechStack: (availProjects[0] as any)?.techStack || "[]",
+    projectArchitecture: (availProjects[0] as any)?.architectureSummary || manualProjectDescription || "",
+  };
+
+  // Reuse recent unstarted scheduled session (< 24h)
+  const existingScheduledId = (existingSchedRows[0] as any)?.id as string | undefined;
+  const effectiveOrgId = (user.orgId as string | null) || session.orgId || null;
+  const requiredOrgFeature =
+    interviewType === "CODING"
+      ? "LIVE_CODING"
+      : interviewType === "SYSTEM_DESIGN"
+        ? "SYSTEM_DESIGN"
+        : "VOICE_INTERVIEWS";
+
+  if (effectiveOrgId) {
+    const orgPolicy = await enforceEdgeOrgExecutionPolicy(
+      sql,
+      session,
+      effectiveOrgId,
+      requiredOrgFeature,
+      !existingScheduledId
+    );
+    if (!orgPolicy.ok) {
+      return orgPolicy.response;
+    }
+  }
+
+  if (existingScheduledId) {
+    await sql(
+      `UPDATE "Interview"
+       SET "title" = $1, "role" = $2, "durationMinutes" = $3, "difficulty" = $4,
+           "interviewerStyle" = $5, "blueprint" = $6, "jobDescriptionId" = $7,
+           "resumeId" = $8, "projectId" = $9
+       WHERE "id" = $10`,
+      [
+        `${effectiveRole} Interview with ${resolvedName}`,
+        effectiveRole,
+        durationMinutes,
+        effectiveDifficulty,
+        effectiveStyle,
+        JSON.stringify(blueprint),
+        resolvedJobDescriptionId,
+        resolvedResumeId,
+        resolvedProjectId,
+        existingScheduledId,
+      ]
+    );
+    return jsonResponse(
+      { success: true, interviewId: existingScheduledId, blueprint },
+      200,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  // Verify interview entitlement or founding 8M grant when not exempt leader
+  let entitlementIdToAttach: string | null = null;
+  const strictFree = getEnvVar(env, "STRICT_FREE_MODE") !== "false";
+
+  if (!isExemptLeader) {
+    // Check active Founding Access Grant first
+    let foundingAllowed = false;
+    try {
+      const grantRows = await sql(
+        `SELECT "id", "status", "expiresAt", "monthlyFairUseCap", "totalInterviewsUsed"
+         FROM "FoundingAccessGrant"
+         WHERE "userId" = $1 AND "status" = 'ACTIVE' AND "expiresAt" > NOW()
+         LIMIT 1`,
+        [session.userId]
+      );
+      const grant = grantRows[0] as Record<string, any> | undefined;
+      if (grant) {
+        const cap = Number(grant.monthlyFairUseCap || 20);
+        const recentCountRows = await sql(
+          `SELECT COUNT(*)::int AS "cnt" FROM "Interview"
+           WHERE "userId" = $1 AND "createdAt" >= NOW() - INTERVAL '30 days'`,
+          [session.userId]
+        );
+        const used30d = Number((recentCountRows[0] as any)?.cnt || 0);
+        if (used30d < cap) {
+          foundingAllowed = true;
+          await sql(
+            `UPDATE "FoundingAccessGrant" SET "totalInterviewsUsed" = "totalInterviewsUsed" + 1, "updatedAt" = NOW() WHERE "id" = $1`,
+            [grant.id]
+          ).catch(() => {});
+        }
+      }
+    } catch {}
+
+    if (!foundingAllowed) {
+      const entRows = await sql(
+        `SELECT "id" FROM "InterviewEntitlement"
+         WHERE "userId" = $1 AND "status" = 'AVAILABLE'
+         ORDER BY CASE WHEN "source" = 'PURCHASE' THEN 0 ELSE 1 END, "createdAt" ASC
+         LIMIT 1`,
+        [session.userId]
+      );
+      if (entRows[0]) {
+        entitlementIdToAttach = (entRows[0] as any).id;
+      } else if (!strictFree) {
+        return jsonResponse(
+          {
+            error: "You've already used your free interview. Choose a subscription plan or credit pack to continue.",
+            code: "FREE_TRIAL_EXHAUSTED",
+            statusCode: "FREE_TRIAL_EXHAUSTED",
+            requiresPayment: true,
+          },
+          402,
+          PRIVATE_NO_STORE_HEADERS
+        );
+      }
+    }
+  }
+
+  const interviewId = generateId("iv");
+  const stages = Array.isArray(blueprint.stages) && blueprint.stages.length > 0
+    ? blueprint.stages
+    : [{ name: "Introduction & Technical Background", targetMinutes: 5 }];
+  const firstStageId = generateId("stg");
+  const firstQuestionId = generateId("q");
+
+  const txQueries: any[] = [
+    sql(
+      `INSERT INTO "Interview"
+       ("id", "userId", "orgId", "jobDescriptionId", "resumeId", "projectId", "title", "role",
+        "interviewType", "durationMinutes", "difficulty", "interviewerStyle", "status", "blueprint")
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'SCHEDULED', $13)`,
+      [
+        interviewId,
+        session.userId,
+        session.orgId || null,
+        resolvedJobDescriptionId,
+        resolvedResumeId,
+        resolvedProjectId,
+        `${effectiveRole} Interview with ${resolvedName}`,
+        effectiveRole,
+        interviewType,
+        durationMinutes,
+        effectiveDifficulty,
+        effectiveStyle,
+        JSON.stringify(blueprint),
+      ]
+    ),
+  ];
+
+  stages.forEach((stage: any, idx: number) => {
+    const stgId = idx === 0 ? firstStageId : generateId("stg");
+    txQueries.push(
+      sql(
+        `INSERT INTO "InterviewStage" ("id", "interviewId", "name", "order", "targetMinutes", "status")
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [stgId, interviewId, String(stage.name || `Stage ${idx + 1}`), idx + 1, Number(stage.targetMinutes || 5), idx === 0 ? "ACTIVE" : "PENDING"]
+      )
+    );
+  });
+
+  txQueries.push(
+    sql(
+      `INSERT INTO "InterviewQuestion"
+       ("id", "interviewId", "stageId", "objective", "questionText", "difficulty", "followUpReason", "expectedEvidence", "order")
+       VALUES ($1, $2, $3, 'initial_introduction_and_background', $4, 'EASY',
+               'Personalized initial question anchored in candidate profile and target role',
+               '["Technical introduction","Background overview","Project context"]', 1)`,
+      [firstQuestionId, interviewId, firstStageId, initialQuestionText]
+    )
+  );
+
+  txQueries.push(
+    sql(
+      `INSERT INTO "InterviewEvent" ("id", "interviewId", "eventType", "payload")
+       VALUES ($1, $2, 'INTERVIEW_SCHEDULED', $3)`,
+      [
+        generateId("evt"),
+        interviewId,
+        JSON.stringify({
+          role: effectiveRole,
+          interviewerName: resolvedName,
+          gender: resolvedGender,
+          durationMinutes,
+          stagesCount: stages.length,
+        }),
+      ]
+    )
+  );
+
+  if (entitlementIdToAttach) {
+    txQueries.push(
+      sql(
+        `UPDATE "InterviewEntitlement"
+         SET "status" = 'RESERVED', "reservedAt" = NOW(), "interviewSessionId" = $1
+         WHERE "id" = $2`,
+        [interviewId, entitlementIdToAttach]
+      )
+    );
+  }
+
+  if (pastedResumeText.length >= 15) {
+    txQueries.push(
+      sql(
+        `INSERT INTO "CandidateClaim" ("id", "userId", "interviewId", "claimText", "domain", "source", "status", "evidenceNotes")
+         VALUES ($1, $2, $3, $4, 'RESUME_EXPERIENCE', 'RESUME', 'UNTESTED', 'Candidate submitted background')`,
+        [generateId("clm"), session.userId, interviewId, pastedResumeText.slice(0, 480)]
+      )
+    );
+  }
+
+  await sql.transaction(txQueries);
+
+  return jsonResponse(
+    {
+      success: true,
+      interviewId,
+      blueprint: {
+        role: effectiveRole,
+        interviewerName: resolvedName,
+        interviewerTitle: resolvedTitle,
+        interviewerGender: resolvedGender,
+        durationMinutes,
+        difficulty: effectiveDifficulty,
+        interviewerStyle: effectiveStyle,
+        initialQuestion: initialQuestionText,
+      },
+    },
+    200,
+    PRIVATE_NO_STORE_HEADERS
+  );
+}
+
+export async function handleInterviewStartPost(
+  interviewId: string,
+  req: Request,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext,
+  sqlOverride?: any
+): Promise<Response> {
+  const session = await verifyEdgeSession(req, env, ctx, sqlOverride);
+  if (!session) {
+    return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+  }
+  const sql = sqlOverride || getSql(env);
+  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+
+  const [ivRows, stageRows, qRows] = await sql.transaction([
+    sql(`SELECT * FROM "Interview" WHERE "id" = $1 LIMIT 1`, [interviewId]),
+    sql(`SELECT * FROM "InterviewStage" WHERE "interviewId" = $1 ORDER BY "order" ASC LIMIT 1`, [interviewId]),
+    sql(`SELECT * FROM "InterviewQuestion" WHERE "interviewId" = $1 ORDER BY "order" ASC LIMIT 1`, [interviewId]),
+  ]);
+
+  const interview = ivRows[0] as Record<string, any> | undefined;
+  if (!interview) return jsonResponse({ error: "Interview not found" }, 404, PRIVATE_NO_STORE_HEADERS);
+  if (!canAccessInterviewRow(session, interview as any)) {
+    return jsonResponse({ error: "Forbidden" }, 403, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  if (
+    interview.status === "COMPLETED" ||
+    interview.status === "ABANDONED" ||
+    interview.status === "ABORTED"
+  ) {
+    return jsonResponse(
+      { error: `Assessment cannot be started: session is in terminal state '${interview.status}'.` },
+      400,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  const body: any = await req.json().catch(() => ({}));
+  const startOperationId = typeof body.startOperationId === "string" ? body.startOperationId : undefined;
+  const mode = typeof body.mode === "string" ? body.mode : "CONTROLLED";
+  const consents = body.consents || {};
+
+  let parsedBp: Record<string, any> = {};
+  try {
+    parsedBp = JSON.parse(interview.blueprint || "{}");
+  } catch {}
+
+  const interviewerGender: "female" | "male" =
+    parsedBp.interviewerGender === "male" || String(interview.title || "").includes("Marcus") ? "male" : "female";
+  const interviewerName = interviewerGender === "male" ? "Marcus Vance" : "Elena Rostova";
+
+  const defaultInitialQuestion =
+    parsedBp.initialQuestion ||
+    `Welcome. I've reviewed your background for the ${interview.role} role. To kick off our session, walk me through the most technically challenging project you've led recently and what specific trade-offs you made.`;
+
+  const existingQuestion = qRows[0] as Record<string, any> | undefined;
+  const isAlreadyActive =
+    interview.status === "ACTIVE_INTERVIEW" ||
+    interview.status === "IN_PROGRESS" ||
+    (parsedBp.startOperationId && startOperationId && parsedBp.startOperationId === startOperationId);
+
+  if (isAlreadyActive && interview.startedAt) {
+    return jsonResponse(
+      {
+        success: true,
+        alreadyStarted: true,
+        status: "ACTIVE_INTERVIEW",
+        startedAt: new Date(interview.startedAt).toISOString(),
+        questionId: existingQuestion ? existingQuestion.id : "init_q1",
+        questionText: existingQuestion ? existingQuestion.questionText : defaultInitialQuestion,
+        interviewerGender,
+        interviewerName,
+        mode: parsedBp.assessmentMode || mode,
+      },
+      200,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  if (!consents.identityCertified || !consents.rulesAcknowledged) {
+    return jsonResponse(
+      {
+        error:
+          "Mandatory examination verification required: Candidate identity certification and integrity rules acknowledgment must both be confirmed prior to entering the secure assessment.",
+      },
+      400,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  const effectiveMode = mode === "STANDARD" ? "CONTROLLED" : mode || "CONTROLLED";
+  const nowIso = new Date().toISOString();
+  const opId = startOperationId || generateId("start_op");
+
+  const updatedBlueprint = {
+    ...parsedBp,
+    startOperationId: opId,
+    assessmentMode: effectiveMode,
+    policyTier: parsedBp.policyTier === "STANDARD" ? "CONTROLLED" : parsedBp.policyTier || "PROCTORED",
+    secureAssessmentMode: true,
+    consentStatus: {
+      identityCertified: Boolean(consents.identityCertified),
+      rulesAcknowledged: Boolean(consents.rulesAcknowledged),
+      cameraConsent: Boolean(consents.cameraConsent),
+      micConsent: Boolean(consents.micConsent),
+    },
+    consentTimestamp: nowIso,
+    actualStartTimestamp: nowIso,
+    monitoringInitialized: true,
+  };
+
+  let stageId = (stageRows[0] as any)?.id as string | undefined;
+  const firstQuestionId = existingQuestion?.id || generateId("q");
+  const firstQuestionText = existingQuestion?.questionText || defaultInitialQuestion;
+
+  const tx: any[] = [];
+  if (!stageId) {
+    stageId = generateId("stg");
+    tx.push(
+      sql(
+        `INSERT INTO "InterviewStage" ("id", "interviewId", "name", "order", "targetMinutes", "status", "summary")
+         VALUES ($1, $2, 'Introduction & Technical Background', 1, 5, 'ACTIVE', 'Initial technical project dive and architectural trade-off discussion.')`,
+        [stageId, interviewId]
+      )
+    );
+  }
+  if (!existingQuestion) {
+    tx.push(
+      sql(
+        `INSERT INTO "InterviewQuestion"
+         ("id", "interviewId", "stageId", "objective", "questionText", "difficulty", "expectedEvidence", "order")
+         VALUES ($1, $2, $3, 'Assess background ownership, architectural clarity, and engineering decision trade-offs.',
+                 $4, 'MEDIUM', '["System architecture description","Technical trade-offs and rationale","Individual contribution scope"]', 1)`,
+        [firstQuestionId, interviewId, stageId, firstQuestionText]
+      )
+    );
+  }
+  tx.push(
+    sql(
+      `UPDATE "Interview"
+       SET "status" = 'ACTIVE_INTERVIEW',
+           "startedAt" = COALESCE("startedAt", NOW()),
+           "blueprint" = $1
+       WHERE "id" = $2`,
+      [JSON.stringify(updatedBlueprint), interviewId]
+    )
+  );
+  tx.push(
+    sql(
+      `INSERT INTO "InterviewEvent" ("id", "interviewId", "eventType", "payload")
+       VALUES ($1, $2, 'ASSESSMENT_STARTED', $3)`,
+      [
+        generateId("evt"),
+        interviewId,
+        JSON.stringify({
+          operationId: opId,
+          mode: effectiveMode,
+          consents: updatedBlueprint.consentStatus,
+          timestamp: nowIso,
+          firstQuestionId,
+        }),
+      ]
+    )
+  );
+
+  await sql.transaction(tx);
+
+  return jsonResponse(
+    {
+      success: true,
+      status: "ACTIVE_INTERVIEW",
+      startedAt: interview.startedAt ? new Date(interview.startedAt).toISOString() : nowIso,
+      questionId: firstQuestionId,
+      questionText: firstQuestionText,
+      interviewerGender,
+      interviewerName,
+      mode: effectiveMode,
+    },
+    200,
+    PRIVATE_NO_STORE_HEADERS
+  );
+}
+
+export async function handleInterviewIntegrityEventPost(
+  interviewId: string,
+  req: Request,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext
+): Promise<Response> {
+  const session = await verifyEdgeSession(req, env, ctx);
+  if (!session) return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+
+  const body: any = await req.json().catch(() => ({}));
+  const eventType = sanitizeInput(body.eventType || "", 64);
+  if (!eventType) return jsonResponse({ error: "Missing eventType" }, 400, PRIVATE_NO_STORE_HEADERS);
+
+  const sessionId = typeof body.sessionId === "string" ? body.sessionId : undefined;
+  let concurrentDetected = false;
+  if (sessionId) {
+    const trackKey = `${interviewId}:${session.userId}`;
+    const prev = activeHeartbeats.get(trackKey);
+    const now = Date.now();
+    if (prev && prev.sessionId !== sessionId && now - prev.lastSeen < 120_000) {
+      concurrentDetected = true;
+    }
+    activeHeartbeats.set(trackKey, { sessionId, lastSeen: now });
+  }
+
+  // Fast-path routine HEARTBEAT when no concurrency conflict occurred (zero DB write!)
+  if (eventType === "HEARTBEAT" && !concurrentDetected) {
+    return jsonResponse(
+      { success: true, concurrentSession: false, lightweightHeartbeat: true },
+      200,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  const sql = getSql(env);
+  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+
+  const ivRows = await sql(
+    `SELECT "id", "userId", "orgId", "status", "blueprint" FROM "Interview" WHERE "id" = $1 LIMIT 1`,
+    [interviewId]
+  );
+  const interview = ivRows[0] as Record<string, any> | undefined;
+  if (!interview) return jsonResponse({ error: "Interview not found" }, 404, PRIVATE_NO_STORE_HEADERS);
+  if (!canAccessInterviewRow(session, interview as any)) {
+    return jsonResponse({ error: "Forbidden" }, 403, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  const durationMs = Number(body.durationMs || 0);
+  const context = sanitizeInput(body.context || "", 500);
+  const severity = sanitizeInput(body.severity || "LOW", 20);
+  const timestamp = Number(body.timestamp || Date.now());
+
+  await sql(
+    `INSERT INTO "InterviewEvent" ("id", "interviewId", "eventType", "payload")
+     VALUES ($1, $2, $3, $4)`,
+    [
+      generateId("evt"),
+      interviewId,
+      `INTEGRITY_${eventType}`,
+      JSON.stringify({ eventType, timestamp, durationMs, context, severity, concurrentDetected }),
+    ]
+  );
+
+  return jsonResponse(
+    { success: true, concurrentSession: concurrentDetected },
+    200,
+    PRIVATE_NO_STORE_HEADERS
+  );
+}
+
+export async function handleInterviewSwitchInterviewerPost(
+  interviewId: string,
+  req: Request,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext
+): Promise<Response> {
+  const session = await verifyEdgeSession(req, env, ctx);
+  if (!session) return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+
+  const sql = getSql(env);
+  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+
+  const ivRows = await sql(
+    `SELECT "id", "userId", "orgId", "status", "blueprint" FROM "Interview" WHERE "id" = $1 LIMIT 1`,
+    [interviewId]
+  );
+  const interview = ivRows[0] as Record<string, any> | undefined;
+  if (!interview) return jsonResponse({ error: "Interview not found" }, 404, PRIVATE_NO_STORE_HEADERS);
+  if (!canAccessInterviewRow(session, interview as any)) {
+    return jsonResponse({ error: "Forbidden" }, 403, PRIVATE_NO_STORE_HEADERS);
+  }
+  if (interview.status === "COMPLETED") {
+    return jsonResponse({ error: "Cannot switch interviewer on completed interview" }, 400, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  const body: any = await req.json().catch(() => ({}));
+  const isMale = body.targetPersona === "marcus" || body.gender === "male";
+  const persona = isMale
+    ? {
+        interviewerId: "marcus",
+        gender: "male",
+        displayName: "Marcus Vance",
+        professionalTitle: "Senior Engineering Director",
+      }
+    : {
+        interviewerId: "elena",
+        gender: "female",
+        displayName: "Elena Rostova",
+        professionalTitle: "VP of Engineering & Principal Technical Architect",
+      };
+
+  let bp: Record<string, any> = {};
+  try {
+    bp = JSON.parse(interview.blueprint || "{}");
+  } catch {}
+  const previousInterviewer = bp.interviewerName || "Elena Rostova";
+  bp.interviewerGender = persona.gender;
+  bp.interviewerName = persona.displayName;
+  bp.interviewerTitle = persona.professionalTitle;
+  bp.interviewerId = persona.interviewerId;
+
+  await sql.transaction([
+    sql(`UPDATE "Interview" SET "blueprint" = $1 WHERE "id" = $2`, [JSON.stringify(bp), interviewId]),
+    sql(
+      `INSERT INTO "InterviewEvent" ("id", "interviewId", "eventType", "payload")
+       VALUES ($1, $2, 'INTERVIEWER_SWITCHED', $3)`,
+      [
+        generateId("evt"),
+        interviewId,
+        JSON.stringify({
+          fromInterviewer: previousInterviewer,
+          toInterviewer: persona.displayName,
+          gender: persona.gender,
+          personaId: persona.interviewerId,
+          timestamp: new Date().toISOString(),
+        }),
+      ]
+    ),
+  ]);
+
+  return jsonResponse(
+    {
+      success: true,
+      persona,
+      message: `Switched interviewer to ${persona.displayName}`,
+    },
+    200,
+    PRIVATE_NO_STORE_HEADERS
+  );
+}
+
+export async function handleInterviewTurnPost(
+  interviewId: string,
+  req: Request,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext,
+  sqlOverride?: any
+): Promise<Response> {
+  const session = await verifyEdgeSession(req, env, ctx);
+  if (!session) return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+
+  if (!checkIsolateRateLimit(`iv_turn:${session.userId}`, 45, 60)) {
+    return jsonResponse({ error: "Turn rate limit exceeded. Please pause briefly." }, 429, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  const sql = sqlOverride || getSql(env);
+  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+
+  const body: any = await req.json().catch(() => ({}));
+  const candidateAnswer = sanitizeInput(body.candidateAnswer || "", 6000);
+  if (!candidateAnswer) {
+    return jsonResponse({ error: "Candidate answer cannot be empty" }, 400, PRIVATE_NO_STORE_HEADERS);
+  }
+  const elapsedSeconds = Math.max(0, Number(body.elapsedSeconds || 0));
+  const codeState = body.codeState || null;
+  const whiteboardState = body.whiteboardState || null;
+  const pasteIntegrity = body.pasteIntegrity || null;
+
+  const [ivRows, qRows, turnRows, stageRows] = await sql.transaction([
+    sql(`SELECT * FROM "Interview" WHERE "id" = $1 LIMIT 1`, [interviewId]),
+    sql(`SELECT * FROM "InterviewQuestion" WHERE "interviewId" = $1 ORDER BY "order" ASC`, [interviewId]),
+    sql(`SELECT * FROM "ConversationTurn" WHERE "interviewId" = $1 ORDER BY "sequence" ASC`, [interviewId]),
+    sql(`SELECT * FROM "InterviewStage" WHERE "interviewId" = $1 ORDER BY "order" ASC LIMIT 1`, [interviewId]),
+  ]);
+
+  const interview = ivRows[0] as Record<string, any> | undefined;
+  if (!interview) return jsonResponse({ error: "Interview not found" }, 404, PRIVATE_NO_STORE_HEADERS);
+  if (!canAccessInterviewRow(session, interview as any)) {
+    return jsonResponse({ error: "Forbidden" }, 403, PRIVATE_NO_STORE_HEADERS);
+  }
+  if (interview.status === "COMPLETED") {
+    return jsonResponse({ error: "Interview already completed" }, 400, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  let bp: Record<string, any> = {};
+  try {
+    bp = JSON.parse(interview.blueprint || "{}");
+  } catch {}
+
+  const interviewerGender: "female" | "male" =
+    body.interviewerGender === "male" || bp.interviewerGender === "male" ? "male" : "female";
+  const interviewerName = interviewerGender === "male" ? "Marcus Vance" : "Elena Rostova";
+  const lastQuestion = (qRows[qRows.length - 1] as any) || null;
+  const priorQuestionText = lastQuestion?.questionText || bp.initialQuestion || "";
+
+  if (AudioIsolationService.isAcousticEcho(candidateAnswer, [priorQuestionText])) {
+    return jsonResponse({ error: "Ignored acoustic feedback echo", ignored: true }, 200, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  const remainingSeconds = Math.max(0, Number(interview.durationMinutes || 30) * 60 - elapsedSeconds);
+  const recentHistoryText = (turnRows as any[])
+    .slice(-5)
+    .map((t) => `Candidate: ${t.candidateTranscript}\n${interviewerName}: ${t.assistantResponse}`)
+    .join("\n\n");
+
+  const systemPrompt = `You are ${interviewerName}, conducting a realistic technical interview for the ${interview.role} (${interview.interviewType}) role.
+Return STRICT JSON ONLY with this exact schema:
+{
+  "intent": "technical_explanation" | "clarification" | "knowledge_gap" | "off_topic" | "disagreement",
+  "answerCompleteness": "complete" | "partial" | "none",
+  "spokenResponse": "concise natural spoken follow-up question or clarification (2-3 sentences max, never JSON)",
+  "shouldAdvanceQuestion": true | false,
+  "behaviorState": "QUESTIONING" | "CLARIFYING" | "CHALLENGING" | "ENCOURAGING" | "LISTENING",
+  "emotion": "attentive" | "thoughtful" | "warm" | "analytical"
+}`;
+
+  const userPrompt = `Role: ${interview.role} | Difficulty: ${interview.difficulty} | Elapsed: ${elapsedSeconds}s | Remaining: ${remainingSeconds}s
+Current Question: ${priorQuestionText}
+${recentHistoryText ? `Recent Dialogue:\n${recentHistoryText}\n` : ""}
+Candidate Response: "${candidateAnswer}"
+${codeState?.code ? `\nCandidate Code (${codeState.language || "unknown"}):\n${String(codeState.code).slice(0, 1500)}\nOutput: ${String(codeState.testResults || "").slice(0, 400)}` : ""}
+${whiteboardState?.nodes?.length ? `\nSystem Design Whiteboard nodes: ${whiteboardState.nodes.length}, edges: ${whiteboardState.edges?.length || 0}` : ""}
+
+Respond naturally as ${interviewerName}. If the candidate gave specifics, probe architectural trade-offs, bottlenecks, failure modes, or edge cases. Keep it spoken and focused.`;
+
+  const llmRes = await callEdgeLlmJson(env, systemPrompt, userPrompt, {
+    temperature: 0.35,
+    maxTokens: 450,
+    timeoutMs: 6500,
+  });
+
+  let parsedAi: any = null;
+  if (llmRes?.content) {
+    try {
+      parsedAi = JSON.parse(llmRes.content);
+    } catch {}
+  }
+
+  const intent = String(parsedAi?.intent || "technical_explanation");
+  const answerCompleteness = String(parsedAi?.answerCompleteness || "partial");
+  const shouldAdvanceQuestion = Boolean(parsedAi?.shouldAdvanceQuestion ?? true);
+  let spokenResponse =
+    typeof parsedAi?.spokenResponse === "string" && parsedAi.spokenResponse.trim()
+      ? parsedAi.spokenResponse.trim()
+      : "";
+
+  if (!spokenResponse) {
+    spokenResponse =
+      candidateAnswer.split(/\s+/).length < 6
+        ? "Could you elaborate further on the specific architecture decisions, constraints, and failure handling you used there?"
+        : `Thank you for walking through that. Digging deeper into the ${interview.role} domain, what specific failure modes or scaling bottlenecks did that approach expose, and how would you measure its impact in production?`;
+  }
+
+  const nextSequence = turnRows.length + 1;
+  const answerId = generateId("ans");
+  const newQuestionId = shouldAdvanceQuestion ? generateId("q") : lastQuestion?.id || generateId("q");
+
+  const tx: any[] = [];
+  if (lastQuestion?.id) {
+    tx.push(
+      sql(
+        `INSERT INTO "InterviewAnswer" ("id", "interviewId", "questionId", "transcriptText", "durationSeconds")
+         VALUES ($1, $2, $3, $4, $5)`,
+        [answerId, interviewId, lastQuestion.id, candidateAnswer, elapsedSeconds]
+      )
+    );
+  }
+  if (shouldAdvanceQuestion) {
+    tx.push(
+      sql(
+        `INSERT INTO "InterviewQuestion"
+         ("id", "interviewId", "stageId", "objective", "questionText", "difficulty", "order")
+         VALUES ($1, $2, $3, $4, $5, 'MEDIUM', $6)`,
+        [
+          newQuestionId,
+          interviewId,
+          (stageRows[0] as any)?.id || null,
+          intent,
+          spokenResponse,
+          qRows.length + 1,
+        ]
+      )
+    );
+  }
+
+  tx.push(
+    sql(
+      `INSERT INTO "ConversationTurn"
+       ("id", "interviewId", "sequence", "candidateTranscript", "intent", "answerCompleteness",
+        "confidence", "strategy", "assistantResponse", "activeQuestionId", "shouldAdvanceQuestion",
+        "shouldAdvanceStage", "latencies", "providerUsed")
+       VALUES ($1, $2, $3, $4, $5, $6, 0.9, 'FOLLOW_UP_PROBE', $7, $8, $9, false, $10, $11)`,
+      [
+        generateId("turn"),
+        interviewId,
+        nextSequence,
+        candidateAnswer,
+        intent,
+        answerCompleteness,
+        spokenResponse,
+        lastQuestion?.id || null,
+        shouldAdvanceQuestion,
+        JSON.stringify({ turnElapsedSeconds: elapsedSeconds }),
+        llmRes ? `${llmRes.provider}/${llmRes.model}` : "edge-deterministic-fallback",
+      ]
+    )
+  );
+
+  tx.push(
+    sql(
+      `INSERT INTO "InterviewEvent" ("id", "interviewId", "eventType", "payload")
+       VALUES ($1, $2, 'CANDIDATE_FINISHED_SPEAKING', $3)`,
+      [
+        generateId("evt"),
+        interviewId,
+        JSON.stringify({
+          answerLength: candidateAnswer.split(/\s+/).filter(Boolean).length,
+          timestamp: elapsedSeconds,
+          intent,
+        }),
+      ]
+    )
+  );
+
+  if (codeState?.code) {
+    tx.push(
+      sql(
+        `INSERT INTO "InterviewEvent" ("id", "interviewId", "eventType", "payload")
+         VALUES ($1, $2, 'CODE_EXECUTED', $3)`,
+        [generateId("evt"), interviewId, JSON.stringify(codeState)]
+      )
+    );
+  }
+
+  if (pasteIntegrity?.detected) {
+    tx.push(
+      sql(
+        `INSERT INTO "InterviewEvent" ("id", "interviewId", "eventType", "payload")
+         VALUES ($1, $2, 'INTEGRITY_FLAG', $3)`,
+        [
+          generateId("evt"),
+          interviewId,
+          JSON.stringify({
+            reason: "EXTERNAL_CLIPBOARD_PASTE",
+            charCount: pasteIntegrity.charCount || candidateAnswer.length,
+            wordCount: pasteIntegrity.wordCount || candidateAnswer.split(/\s+/).length,
+            sequence: nextSequence,
+            timestamp: elapsedSeconds,
+          }),
+        ]
+      )
+    );
+  }
+
+  if (whiteboardState?.nodes) {
+    bp.whiteboardState = whiteboardState;
+    tx.push(
+      sql(
+        `UPDATE "Interview" SET "status" = 'WAITING_FOR_INPUT', "blueprint" = $1 WHERE "id" = $2`,
+        [JSON.stringify(bp), interviewId]
+      )
+    );
+  } else {
+    tx.push(sql(`UPDATE "Interview" SET "status" = 'WAITING_FOR_INPUT' WHERE "id" = $1`, [interviewId]));
+  }
+
+  // Turn 1 entitlement finalization for non-leadership accounts (conditional WHERE status = 'RESERVED' prevents duplicate consumption)
+  if (turnRows.length === 0) {
+    const founderEmail = (
+      (env as Record<string, string | undefined>).FOUNDER_ADMIN_EMAIL ||
+      (typeof process !== "undefined" ? process.env.FOUNDER_ADMIN_EMAIL : undefined) ||
+      "dilip.madagari@gmail.com"
+    )
+      .trim()
+      .toLowerCase();
+    const sessionEmailNorm = (session.email || "").trim().toLowerCase();
+    const isLeadershipSession =
+      sessionEmailNorm === founderEmail ||
+      sessionEmailNorm === "sudhavalli.ommurali@gmail.com" ||
+      session.role === "COFOUNDER";
+    if (!isLeadershipSession) {
+      tx.push(
+        sql(
+          `UPDATE "InterviewEntitlement"
+           SET "status" = 'CONSUMED', "consumedAt" = COALESCE("consumedAt", NOW())
+           WHERE "interviewSessionId" = $1 AND "status" = 'RESERVED'`,
+          [interviewId]
+        )
+      );
+    }
+  }
+
+  await sql.transaction(tx);
+
+  return jsonResponse(
+    {
+      speaker: interviewerName,
+      question: spokenResponse,
+      objective: intent,
+      difficulty: interview.difficulty === "ADAPTIVE" ? "MEDIUM" : interview.difficulty || "MEDIUM",
+      followUpReason: "Adaptive technical follow-up",
+      expectedEvidence: [],
+      behavior: {
+        state: parsedAi?.behaviorState || "QUESTIONING",
+        emotion: parsedAi?.emotion || "attentive",
+        gaze: "CANDIDATE",
+        gesture: "open_hand",
+      },
+      isStageTransition: false,
+      isComplete: false,
+      timeRemainingSeconds: remainingSeconds,
+      turnEvaluation: {
+        correctness: answerCompleteness === "complete" ? "clearly_correct" : "incomplete",
+        depth: answerCompleteness === "complete" ? "adequate" : "shallow",
+        clarificationDetected: intent === "clarification",
+        alternativeDesignArgued: intent === "disagreement",
+        claimsDetected: [],
+        evidenceExtracted: [],
+        unresolvedGaps: intent === "knowledge_gap" ? ["Candidate identified knowledge gap"] : [],
+      },
+    },
+    200,
+    PRIVATE_NO_STORE_HEADERS
+  );
+}
+
+/**
+ * STAGE 1 OF INTERVIEW COMPLETION (< 4 ms CPU, 0 LLM calls, idempotent):
+ * Authoritatively persists session completion and any unsaved client transcript/whiteboard fallback,
+ * then returns immediately so Cloudflare Worker CPU/memory limits are never breached (fixes Error 1102).
+ */
+export async function handleInterviewCompletePost(
+  interviewId: string,
+  req: Request,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext,
+  sqlOverride?: any
+): Promise<Response> {
+  const session = await verifyEdgeSession(req, env, ctx, sqlOverride);
+  if (!session) {
+    return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+  }
+  const sql = sqlOverride || getSql(env);
+  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+
+  const [ivRows, reportRows, turnCountRows, qRows] = await sql.transaction([
+    sql(
+      `SELECT "id", "userId", "orgId", "status", "blueprint" FROM "Interview" WHERE "id" = $1 LIMIT 1`,
+      [interviewId]
+    ),
+    sql(`SELECT "id" FROM "InterviewReport" WHERE "interviewId" = $1 LIMIT 1`, [interviewId]),
+    sql(`SELECT COUNT(*)::int AS "cnt" FROM "ConversationTurn" WHERE "interviewId" = $1`, [interviewId]),
+    sql(`SELECT "id" FROM "InterviewQuestion" WHERE "interviewId" = $1 ORDER BY "order" ASC LIMIT 1`, [interviewId]),
+  ]);
+
+  const interview = ivRows[0] as Record<string, any> | undefined;
+  if (!interview) {
+    return jsonResponse({ error: "Interview not found" }, 404, PRIVATE_NO_STORE_HEADERS);
+  }
+  if (!canAccessInterviewRow(session, interview as any)) {
+    return jsonResponse(
+      { error: "Forbidden: You cannot complete another candidate's interview session" },
+      403,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  const body: any = await req.json().catch(() => ({}));
+  const clientTranscript = Array.isArray(body.clientTranscript) ? body.clientTranscript : [];
+  const whiteboardState = body.whiteboardState || null;
+
+  let bp: Record<string, any> = {};
+  try {
+    bp = JSON.parse(interview.blueprint || "{}");
+  } catch {}
+
+  const tx: any[] = [];
+  const wasAlreadyCompleted = interview.status === "COMPLETED";
+  if (whiteboardState && Array.isArray(whiteboardState.nodes)) {
+    bp.whiteboardState = whiteboardState;
+    tx.push(
+      sql(
+        `UPDATE "Interview"
+         SET "status" = 'COMPLETED', "completedAt" = COALESCE("completedAt", NOW()), "blueprint" = $1
+         WHERE "id" = $2`,
+        [JSON.stringify(bp), interviewId]
+      )
+    );
+  } else {
+    tx.push(
+      sql(
+        `UPDATE "Interview"
+         SET "status" = 'COMPLETED', "completedAt" = COALESCE("completedAt", NOW())
+         WHERE "id" = $1`,
+        [interviewId]
+      )
+    );
+  }
+  if (!wasAlreadyCompleted && interview.orgId) {
+    const monthKey = getCurrentMonthKey();
+    tx.push(
+      sql(
+        `INSERT INTO "OrganizationUsageMonthly" ("id", "orgId", "monthKey", "interviewsCreated", "interviewsCompleted", "voiceSeconds")
+         VALUES ($1, $2, $3, 0, 1, 0)
+         ON CONFLICT ("orgId", "monthKey") DO UPDATE
+         SET "interviewsCompleted" = "OrganizationUsageMonthly"."interviewsCompleted" + 1, "updatedAt" = NOW()`,
+        [generateId("usg"), interview.orgId, monthKey]
+      )
+    );
+  }
+
+  // Fallback transcript persistence if DB has 0 turns and client passed unsynced entries
+  const dbTurnCount = Number((turnCountRows[0] as any)?.cnt || 0);
+  const firstQuestionId = (qRows[0] as any)?.id as string | undefined;
+  if (dbTurnCount === 0 && clientTranscript.length > 0) {
+    let seq = 1;
+    for (const item of clientTranscript.slice(0, 30)) {
+      if (item?.role === "candidate" && typeof item.text === "string" && item.text.trim()) {
+        const cleanText = sanitizeInput(item.text, 4000);
+        tx.push(
+          sql(
+            `INSERT INTO "ConversationTurn"
+             ("id", "interviewId", "sequence", "candidateTranscript", "intent", "answerCompleteness",
+              "confidence", "strategy", "assistantResponse", "activeQuestionId", "providerUsed")
+             VALUES ($1, $2, $3, $4, 'technical_explanation', 'partial', 0.85, 'CLIENT_FALLBACK', '', $5, 'client-sync')`,
+            [generateId("turn"), interviewId, seq, cleanText, firstQuestionId || null]
+          )
+        );
+        if (firstQuestionId) {
+          tx.push(
+            sql(
+              `INSERT INTO "InterviewAnswer" ("id", "interviewId", "questionId", "transcriptText", "durationSeconds")
+               VALUES ($1, $2, $3, $4, $5)`,
+              [generateId("ans"), interviewId, firstQuestionId, cleanText, Number(item.timestampSeconds || 0)]
+            )
+          );
+        }
+        seq += 1;
+      }
+    }
+  }
+
+  // Record completion audit event once
+  if (interview.status !== "COMPLETED") {
+    tx.push(
+      sql(
+        `INSERT INTO "InterviewEvent" ("id", "interviewId", "eventType", "payload")
+         VALUES ($1, $2, 'INTERVIEW_COMPLETED', $3)`,
+        [
+          generateId("evt"),
+          interviewId,
+          JSON.stringify({ completedAt: new Date().toISOString(), completedBy: session.userId }),
+        ]
+      )
+    );
+  }
+
+  // Finalize any RESERVED entitlement for this interview
+  tx.push(
+    sql(
+      `UPDATE "InterviewEntitlement"
+       SET "status" = 'CONSUMED', "consumedAt" = COALESCE("consumedAt", NOW())
+       WHERE "interviewSessionId" = $1 AND "status" = 'RESERVED'`,
+      [interviewId]
+    )
+  );
+
+  await sql.transaction(tx);
+
+  const existingReportId = (reportRows[0] as any)?.id || null;
+
+  return jsonResponse(
+    {
+      success: true,
+      interviewId,
+      status: "COMPLETED",
+      evaluationStatus: existingReportId ? "READY" : "PENDING",
+      reportId: existingReportId,
+      reportUrl: `/interviews/${interviewId}/report`,
+    },
+    200,
+    PRIVATE_NO_STORE_HEADERS
+  );
+}
+
+function buildEdgeReportPayload(params: {
+  interview: Record<string, any>;
+  history: Array<{ questionId?: string; responseId?: string; role: "interviewer" | "candidate"; speaker: string; text: string; timestampSeconds: number }>;
+  questionsFormatted: Array<{ questionId: string; order: number; questionText: string; answers: Array<{ responseId: string; transcriptText: string; durationSeconds: number }> }>;
+  codeArtifacts: Array<{ code: string; language: string; testResults?: any[] }>;
+  integrityFlagsCount: number;
+  rubricCategory: string;
+  criteria: RubricCriterion[];
+  aiJson: any | null;
+  aiMeta: { provider: string; model: string } | null;
+}): InterviewReportData {
+  const {
+    interview,
+    history,
+    questionsFormatted,
+    codeArtifacts,
+    integrityFlagsCount,
+    rubricCategory,
+    criteria,
+    aiJson,
+    aiMeta,
+  } = params;
+
+  const mappings = QuestionAnswerMappingService.mapInterviewQuestionsAndAnswers(
+    interview.id,
+    questionsFormatted.map((q) => ({
+      id: q.questionId,
+      questionText: q.questionText,
+      order: q.order,
+      answers: q.answers.map((a) => ({
+        id: a.responseId,
+        transcriptText: a.transcriptText,
+        durationSeconds: a.durationSeconds,
+      })),
+    })),
+    codeArtifacts
+  );
+  const sufficiency = EvidenceSufficiencyGate.evaluateSufficiency(mappings, codeArtifacts, {
+    interviewType: interview.interviewType,
+  });
+
+  // Collect valid lowercase searchable corpus of candidate text & code for anti-hallucination quote verification
+  const validCorpus = [
+    ...history.filter((h) => h.role === "candidate").map((h) => h.text.toLowerCase()),
+    ...codeArtifacts.map((c) => c.code.toLowerCase()),
+  ].join("\n");
+
+  const emptyDim = (name: string, status: RubricDimensionResult["status"], rationale: string): RubricDimensionResult => ({
+    dimension: name,
+    score: null,
+    status,
+    evidenceQuotes: [],
+    rationale,
+  });
+
+  // Case A: Incomplete / Intro-Only / Zero Technical Evidence (Strict No-Fake-76 Guard)
+  if (sufficiency.gateStatus === "INSUFFICIENT_EVIDENCE") {
+    const competenciesDetailed = criteria.map((c) => ({
+      id: c.id,
+      name: c.name,
+      status: "NOT_ASSESSED" as const,
+      rating: null,
+      scoreOutOf100: null,
+      confidence: "LOW" as const,
+      supportingQuestions: [],
+      evidence: [],
+      reasoning: "Insufficient technical evidence captured before the session ended.",
+      knowledgeGaps: ["Technical depth was not demonstrated during this session."],
+      improvementRecommendations: ["Complete technical follow-up questions with concrete architectural details."],
+    }));
+
+    const unassessed = emptyDim(
+      "Assessment Evidence",
+      "NOT_ASSESSED",
+      "Insufficient technical responses captured to score this competency."
+    );
+
+    const gaps = [
+      {
+        area: "Session Completeness",
+        reason:
+          sufficiency.reason ||
+          "The session concluded before sufficient technical evidence was provided to evaluate role competencies.",
+        impact: "A composite score cannot be awarded without verifiable technical answers or code submissions.",
+      },
+    ];
+
+    const report: any = {
+      overallScore: null,
+      overallSummary:
+        sufficiency.reason ||
+        `This ${interview.role} session concluded early with insufficient technical evidence (${sufficiency.metrics.substantiveTechnicalResponses} substantive technical answers). No composite score was assigned.`,
+      confidenceScore: 0.2,
+      scoreConfidence: "LOW",
+      assessmentStatus: "INCOMPLETE_INSUFFICIENT_EVIDENCE",
+      evidenceSufficiency: sufficiency,
+      rubricVersion: EVALUATION_VERSION,
+      evaluationVersion: EVALUATION_VERSION,
+      evaluationSource: "AI_PRIMARY",
+      fallbackActivated: false,
+      evaluationProvider: "EvidenceSufficiencyGate",
+      evaluationModel: "deterministic-insufficiency-gate",
+      evaluationTimestamp: new Date().toISOString(),
+      assessmentCoverage: sufficiency.metrics.evidenceCoveragePercentage,
+      rubricCategory,
+      questionsAskedCount: questionsFormatted.length,
+      questionsAnsweredCount: sufficiency.metrics.questionsAnswered,
+      technicalTasksCompleted: codeArtifacts.length,
+      competenciesDetailed,
+      strengths: [],
+      validationIssues: [],
+      technicalEvidence: [],
+      gaps,
+      recommendations: [
+        {
+          title: "Complete a Full Technical Walkthrough",
+          priority: "HIGH",
+          description:
+            "Provide concrete system architecture details, bottleneck analysis, and working code to unlock evidence-grounded scoring.",
+        },
+      ],
+      communication: {
+        clarity: "Not assessed due to early session completion.",
+        pacing: `${history.filter((h) => h.role === "candidate").length} candidate response(s) recorded.`,
+        integrityFlags: integrityFlagsCount,
+      },
+      problemSolving: { approach: "Insufficient evidence captured." },
+      projectDepth: { summary: "Not assessed." },
+      behavioral: { ownership: "Not assessed." },
+      questionBreakdown: questionsFormatted.map((q) => ({
+        questionText: q.questionText,
+        candidateSummary: q.answers.map((a) => a.transcriptText).join(" ") || "No answer recorded.",
+        assessment: q.answers.length > 0 ? "Introductory or incomplete response." : "Not answered.",
+      })),
+      methodology: `Evidence Sufficiency Gate (${EVALUATION_VERSION}) — refuses unearned default scores on incomplete sessions.`,
+      limitations: "Session ended before sufficient technical evidence was gathered.",
+      rubricScores: {
+        technicalCorrectness: { ...unassessed, dimension: "Technical Correctness" },
+        problemDecomposition: { ...unassessed, dimension: "Problem Decomposition" },
+        edgeCaseHandling: { ...unassessed, dimension: "Edge-Case Handling" },
+        algorithmicEfficiency: { ...unassessed, dimension: "Algorithmic & Runtime Efficiency" },
+        architecturalTradeoffs: { ...unassessed, dimension: "Architectural Trade-Offs" },
+        reliabilityAndSecurity: { ...unassessed, dimension: "Reliability & Security" },
+        communicationClarity: { ...unassessed, dimension: "Communication Clarity" },
+        overallScore: null,
+      },
+    };
+    return report as InterviewReportData;
+  }
+
+  // Case B: Verified AI Evaluation JSON
+  if (aiJson && Array.isArray(aiJson.competencies) && aiMeta) {
+    const validationIssues: string[] = [];
+    const verifiedCompetencies = aiJson.competencies.map((raw: any) => {
+      const rawEvidence = Array.isArray(raw.evidence) ? raw.evidence : [];
+      const checkedEvidence = rawEvidence.filter((ev: any) => {
+        const quote = String(ev?.quote || "").trim().replace(/^["']|["']$/g, "");
+        if (quote.length < 4) return false;
+        const normalized = quote.toLowerCase().slice(0, 40);
+        const isGrounded = validCorpus.includes(normalized);
+        if (!isGrounded) {
+          validationIssues.push(`Removed unverified quote for ${raw.name}: "${quote.slice(0, 50)}"`);
+        }
+        return isGrounded;
+      });
+
+      const ratingNum = typeof raw.rating === "number" ? Math.min(5, Math.max(0, raw.rating)) : null;
+      const hasEvidence = checkedEvidence.length > 0;
+      const status =
+        raw.status === "ASSESSED" && hasEvidence && ratingNum !== null
+          ? "ASSESSED"
+          : hasEvidence && ratingNum !== null
+          ? "PARTIAL_EVIDENCE"
+          : "NOT_ASSESSED";
+
+      return {
+        id: String(raw.id || raw.name || "comp").toLowerCase().replace(/\W+/g, "_"),
+        name: String(raw.name || "Technical Competency"),
+        status,
+        rating: status === "NOT_ASSESSED" ? null : ratingNum,
+        scoreOutOf100: status === "NOT_ASSESSED" || ratingNum === null ? null : Math.round((ratingNum / 5) * 100),
+        confidence: checkedEvidence.length >= 2 ? "HIGH" : checkedEvidence.length === 1 ? "MEDIUM" : "LOW",
+        supportingQuestions: Array.isArray(raw.supportingQuestions) ? raw.supportingQuestions : [],
+        evidence: checkedEvidence,
+        reasoning: String(raw.reasoning || ""),
+        knowledgeGaps: Array.isArray(raw.knowledgeGaps) ? raw.knowledgeGaps : [],
+        improvementRecommendations: Array.isArray(raw.improvementRecommendations) ? raw.improvementRecommendations : [],
+      };
+    });
+
+    const scored = verifiedCompetencies.filter((c: any) => typeof c.scoreOutOf100 === "number");
+    const overallScore =
+      scored.length > 0
+        ? Math.round(scored.reduce((sum: number, c: any) => sum + c.scoreOutOf100, 0) / scored.length)
+        : null;
+    const coverage = Math.round((scored.length / Math.max(1, verifiedCompetencies.length)) * 100);
+
+    const findComp = (pattern: RegExp, dimName: string): RubricDimensionResult => {
+      const m = verifiedCompetencies.find((c: any) => pattern.test(c.name) || pattern.test(c.id));
+      if (!m || m.scoreOutOf100 === null) {
+        return emptyDim(dimName, "NOT_ASSESSED", "Criterion not probed during this session.");
+      }
+      return {
+        dimension: m.name,
+        score: m.scoreOutOf100,
+        status: m.rating >= 3 ? "DEMONSTRATED" : "PARTIALLY_DEMONSTRATED",
+        evidenceQuotes: m.evidence.map((e: any) => ({ quote: `"${e.quote}"`, timestampSeconds: 0 })),
+        rationale: m.reasoning,
+      };
+    };
+
+    const rubricScores: RubricScoresV2 = {
+      technicalCorrectness: findComp(/correctness|fundamental|math|programming|specification|coding/i, "Technical Correctness"),
+      problemDecomposition: findComp(/decomposition|problem|design|modelling|decision/i, "Problem Decomposition"),
+      edgeCaseHandling: findComp(/edge|debug|error|test|fault|conflict/i, "Edge-Case Handling"),
+      algorithmicEfficiency: findComp(/algorithm|efficiency|optimization|rag|caching|data/i, "Algorithmic Efficiency"),
+      architecturalTradeoffs: findComp(/trade|scalability|architecture|ownership/i, "Architectural Trade-Offs"),
+      reliabilityAndSecurity: findComp(/security|reliability|monitoring|deployment/i, "Reliability & Security"),
+      communicationClarity: findComp(/communication|explanation|clarity/i, "Communication Clarity"),
+      overallScore,
+    };
+
+    const technicalEvidence = verifiedCompetencies
+      .filter((c: any) => c.evidence.length > 0)
+      .map((c: any) => ({
+        competency: c.name,
+        evidenceQuote: `"${c.evidence[0].quote}"`,
+        context: c.supportingQuestions[0]
+          ? `Question: ${String(c.supportingQuestions[0]).slice(0, 90)}`
+          : `Verified AI Evidence (${c.rating}/5)`,
+      }));
+
+    const gaps = (Array.isArray(aiJson.knowledgeGaps) ? aiJson.knowledgeGaps : []).map((g: any, idx: number) => ({
+      area: verifiedCompetencies[idx]?.name || "Technical Competency Gap",
+      reason: String(g),
+      impact: "Requires targeted practice grounded in the evaluated session transcript.",
+    }));
+
+    const recommendations = (Array.isArray(aiJson.recommendations) ? aiJson.recommendations : []).map(
+      (r: any) =>
+        typeof r === "string"
+          ? { title: r.slice(0, 70), priority: "MEDIUM", description: r }
+          : { title: r.title || "Practice Area", priority: r.priority || "MEDIUM", description: r.description || "" }
+    );
+
+    const statusStr =
+      overallScore === null
+        ? "INCOMPLETE_INSUFFICIENT_EVIDENCE"
+        : coverage >= 50
+        ? "COMPLETED_SUFFICIENT_EVIDENCE"
+        : "PARTIALLY_COMPLETED_LIMITED_EVIDENCE";
+
+    const report: any = {
+      overallScore,
+      overallSummary:
+        typeof aiJson.executiveSummary === "string" && aiJson.executiveSummary.trim()
+          ? aiJson.executiveSummary.trim()
+          : `Evidence-grounded evaluation across ${scored.length} assessed competencies for ${interview.role}.`,
+      confidenceScore: coverage >= 60 ? 0.88 : 0.65,
+      scoreConfidence: coverage >= 60 ? "HIGH" : "MEDIUM",
+      assessmentStatus: statusStr,
+      evidenceSufficiency: {
+        ...sufficiency,
+        gateStatus: overallScore === null ? "INSUFFICIENT_EVIDENCE" : "SUFFICIENT_EVIDENCE",
+        assessmentStatus: statusStr,
+        allowCompositeScore: overallScore !== null,
+      },
+      rubricVersion: EVALUATION_VERSION,
+      evaluationVersion: EVALUATION_VERSION,
+      evaluationSource: "AI_PRIMARY",
+      fallbackActivated: false,
+      evaluationProvider: aiMeta.provider,
+      evaluationModel: aiMeta.model,
+      evaluationTimestamp: new Date().toISOString(),
+      assessmentCoverage: coverage,
+      rubricCategory,
+      questionsAskedCount: questionsFormatted.length,
+      questionsAnsweredCount: sufficiency.metrics.questionsAnswered,
+      technicalTasksCompleted: codeArtifacts.length,
+      competenciesDetailed: verifiedCompetencies,
+      strengths: Array.isArray(aiJson.strengths) ? aiJson.strengths : [],
+      validationIssues,
+      technicalEvidence,
+      gaps:
+        gaps.length > 0
+          ? gaps
+          : [{ area: "Continuous Growth", reason: "Continue deepening edge-case & scale testing.", impact: "Incremental refinement." }],
+      recommendations:
+        recommendations.length > 0
+          ? recommendations
+          : [{ title: "Deepen Production Trade-Off Analysis", priority: "MEDIUM", description: "Quantify tail-latency & failure modes explicitly." }],
+      communication: {
+        clarity: "Evaluated directly from recorded session responses.",
+        pacing: `${questionsFormatted.length} questions covered.`,
+        integrityFlags: integrityFlagsCount,
+        ...(integrityFlagsCount > 0
+          ? {
+              integrityObservation: `External clipboard pasting detected on ${integrityFlagsCount} response(s). Candidate responses were audited for authentic conversational reasoning.`,
+            }
+          : {}),
+      },
+      problemSolving: { approach: "Grounded in recorded problem-solving walkthroughs." },
+      projectDepth: { summary: "Assessed via technical ownership explanations." },
+      behavioral: { ownership: "Derived from interview dialogue." },
+      questionBreakdown: questionsFormatted.map((q) => ({
+        questionText: q.questionText,
+        candidateSummary: q.answers.map((a) => a.transcriptText).join(" ") || "No answer recorded.",
+        assessment: q.answers.length > 0 ? "Evaluated against recorded response." : "Unanswered.",
+      })),
+      methodology: `AI-Driven Evidence Assessment (${aiMeta.provider} / ${aiMeta.model}) with Edge verbatim quote verification (${EVALUATION_VERSION}).`,
+      limitations: "Evaluated strictly against recorded transcripts and code artifacts.",
+      rubricScores,
+    };
+    return report as InterviewReportData;
+  }
+
+  // Case C: Transparent Deterministic Fallback when ALL AI models are unavailable
+  const candidateTurns = history.filter((h) => h.role === "candidate");
+  const totalWords = candidateTurns.reduce((sum, t) => sum + t.text.split(/\s+/).filter(Boolean).length, 0);
+  const dynamicRating = Math.min(4.2, Math.max(2.0, 2.0 + Math.min(2.2, totalWords / 110)));
+  const fallbackScore = Math.round((dynamicRating / 5) * 100);
+  const firstQuote = candidateTurns[0]?.text?.slice(0, 140) || "";
+
+  const fallbackDim = (name: string): RubricDimensionResult => ({
+    dimension: name,
+    score: fallbackScore,
+    status: "PARTIALLY_DEMONSTRATED",
+    evidenceQuotes: firstQuote ? [{ quote: `"${firstQuote}"`, timestampSeconds: 0 }] : [],
+    rationale: "Rule-Based Evaluation — AI Evaluation Unavailable; scored dynamically from recorded transcript evidence.",
+  });
+
+  const report: any = {
+    overallScore: fallbackScore,
+    overallSummary: `Rule-based fallback evaluation generated for ${interview.role} (${candidateTurns.length} candidate response(s), ${totalWords} words captured) while primary AI models were unavailable.`,
+    confidenceScore: 0.55,
+    scoreConfidence: "MEDIUM",
+    assessmentStatus: "COMPLETED_SUFFICIENT_EVIDENCE",
+    evidenceSufficiency: sufficiency,
+    rubricVersion: EVALUATION_VERSION,
+    evaluationVersion: EVALUATION_VERSION,
+    evaluationSource: "RULE_BASED_FALLBACK",
+    fallbackActivated: true,
+    fallbackLabel: "Rule-Based Evaluation — AI Evaluation Unavailable",
+    evaluationProvider: "RuleBasedFallbackEngine",
+    evaluationModel: "Rubric-v4-Deterministic-Fallback",
+    evaluationTimestamp: new Date().toISOString(),
+    assessmentCoverage: Math.min(100, Math.max(25, candidateTurns.length * 25)),
+    rubricCategory,
+    questionsAskedCount: questionsFormatted.length,
+    questionsAnsweredCount: sufficiency.metrics.questionsAnswered,
+    technicalTasksCompleted: codeArtifacts.length,
+    competenciesDetailed: [],
+    strengths: [],
+    validationIssues: [],
+    technicalEvidence: firstQuote
+      ? [{ competency: "Technical Communication", evidenceQuote: `"${firstQuote}"`, context: "Recorded transcript turn" }]
+      : [],
+    gaps: [
+      {
+        area: "AI Deep Reasoning Review",
+        reason: "External LLM providers did not return a structured JSON assessment during generation.",
+        impact: "Use the Regenerate Scorecard action once providers recover for deeper reasoning feedback.",
+      },
+    ],
+    recommendations: [
+      {
+        title: "Review Detailed Transcript",
+        priority: "MEDIUM",
+        description: "Inspect each response and code submission for edge-case completeness and quantifiable trade-offs.",
+      },
+    ],
+    communication: { clarity: "Assessed via rule-based fallback.", integrityFlags: integrityFlagsCount },
+    problemSolving: { approach: "Assessed via recorded session artifacts." },
+    projectDepth: { summary: "Assessed via recorded session artifacts." },
+    behavioral: { ownership: "Assessed via recorded session artifacts." },
+    questionBreakdown: questionsFormatted.map((q) => ({
+      questionText: q.questionText,
+      candidateSummary: q.answers.map((a) => a.transcriptText).join(" ") || "No answer recorded.",
+      assessment: "Rule-based fallback review.",
+    })),
+    methodology: "Deterministic Rule-Based Fallback Engine (AI Evaluation Unavailable).",
+    limitations: "AI reasoning models were unavailable at evaluation time.",
+    rubricScores: {
+      technicalCorrectness: fallbackDim("Technical Correctness"),
+      problemDecomposition: fallbackDim("Problem Decomposition"),
+      edgeCaseHandling: fallbackDim("Edge-Case Handling"),
+      algorithmicEfficiency: fallbackDim("Algorithmic Efficiency"),
+      architecturalTradeoffs: fallbackDim("Architectural Trade-Offs"),
+      reliabilityAndSecurity: fallbackDim("Reliability & Security"),
+      communicationClarity: fallbackDim("Communication Clarity"),
+      overallScore: fallbackScore,
+    },
+  };
+  return report as InterviewReportData;
+}
+
+/**
+ * STAGE 2 OF INTERVIEW COMPLETION (Decoupled, Idempotent AI-First Evaluation):
+ * Generates or returns the InterviewReport + TrainingPlan without crashing or exceeding Worker limits.
+ */
+export async function handleInterviewEvaluatePost(
+  interviewId: string,
+  req: Request,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext,
+  sqlOverride?: any
+): Promise<Response> {
+  const session = await verifyEdgeSession(req, env, ctx, sqlOverride);
+  if (!session) return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+
+  const sql = sqlOverride || getSql(env);
+  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+
+  const url = new URL(req.url);
+  const forceRegenerate = url.searchParams.get("force") === "true";
+
+  // Pre-auth & ownership + cached report check before coalescing
+  const [preIvRows, preReportRows] = await sql.transaction([
+    sql(`SELECT "id", "userId", "orgId" FROM "Interview" WHERE "id" = $1 LIMIT 1`, [interviewId]),
+    sql(`SELECT "id" FROM "InterviewReport" WHERE "interviewId" = $1 LIMIT 1`, [interviewId]),
+  ]);
+  const preIv = preIvRows[0] as Record<string, any> | undefined;
+  if (!preIv) return jsonResponse({ error: "Interview not found" }, 404, PRIVATE_NO_STORE_HEADERS);
+  if (!canAccessInterviewRow(session, preIv as any)) {
+    return jsonResponse({ error: "Forbidden" }, 403, PRIVATE_NO_STORE_HEADERS);
+  }
+  const existingRepId = (preReportRows[0] as any)?.id as string | undefined;
+  if (existingRepId && !forceRegenerate) {
+    return jsonResponse(
+      { success: true, evaluationStatus: "READY", reportId: existingRepId, cached: true },
+      200,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  let evalPromise = inFlightEvaluateJobs.get(interviewId);
+  if (!evalPromise) {
+    evalPromise = runEdgeEvaluationJob(interviewId, session, env, sql, forceRegenerate).finally(() => {
+      inFlightEvaluateJobs.delete(interviewId);
+    });
+    inFlightEvaluateJobs.set(interviewId, evalPromise);
+  }
+  const payload = await evalPromise;
+  return jsonResponse(payload, 200, PRIVATE_NO_STORE_HEADERS);
+}
+
+async function runEdgeEvaluationJob(
+  interviewId: string,
+  session: { userId: string; role: string; orgId?: string | null },
+  env: EdgeEnv,
+  sql: any,
+  forceRegenerate: boolean
+): Promise<Record<string, any>> {
+  const lockKey = `eval_lock:${interviewId}`;
+  const lockToken = generateId("ltok");
+  let acquiredDistributedLock = false;
+
+  if (!forceRegenerate) {
+    try {
+      const lockRows = (await sql(
+        `INSERT INTO "RateLimitBucket" ("id", "key", "tokens", "maxTokens", "refillRatePerSec", "lastRefillAt", "expiresAt")
+         VALUES ($1, $2, 1, 1, 0, NOW(), NOW() + INTERVAL '120 seconds')
+         ON CONFLICT ("key") DO UPDATE SET "id" = $1, "lastRefillAt" = NOW(), "expiresAt" = NOW() + INTERVAL '120 seconds'
+         WHERE "RateLimitBucket"."expiresAt" <= NOW()
+         RETURNING "id"`,
+        [lockToken, lockKey]
+      )) as any[];
+      acquiredDistributedLock = lockRows[0]?.id === lockToken;
+
+      if (!acquiredDistributedLock) {
+        // Another Worker isolate is currently evaluating this interview; wait briefly for its report
+        for (let attempt = 0; attempt < 15; attempt++) {
+          await new Promise((resolve) => setTimeout(resolve, 400));
+          const repRows = (await sql(
+            `SELECT "id" FROM "InterviewReport" WHERE "interviewId" = $1 LIMIT 1`,
+            [interviewId]
+          ).catch(() => [])) as any[];
+          if (repRows[0]?.id) {
+            return {
+              success: true,
+              evaluationStatus: "READY",
+              reportId: repRows[0].id,
+              cached: true,
+            };
+          }
+        }
+      }
+    } catch {}
+  }
+
+  try {
+    return await executeEdgeEvaluationJob(interviewId, session, env, sql, forceRegenerate);
+  } finally {
+    if (acquiredDistributedLock) {
+      // Owner-scoped release: an isolate whose 120s lease expired will never delete a newer isolate's lock
+      await sql(`DELETE FROM "RateLimitBucket" WHERE "key" = $1 AND "id" = $2`, [lockKey, lockToken]).catch(() => {});
+    }
+  }
+}
+
+async function executeEdgeEvaluationJob(
+  interviewId: string,
+  session: { userId: string; role: string; orgId?: string | null },
+  env: EdgeEnv,
+  sql: any,
+  forceRegenerate: boolean
+): Promise<Record<string, any>> {
+
+  const [ivRows, existingReportRows, qRows, ansRows, turnRows, codeEventRows, flagRows, planRows] =
+    await sql.transaction([
+      sql(
+        `SELECT i.*, row_to_json(p.*) AS "project"
+         FROM "Interview" i
+         LEFT JOIN "Project" p ON p."id" = i."projectId"
+         WHERE i."id" = $1 LIMIT 1`,
+        [interviewId]
+      ),
+      sql(`SELECT "id" FROM "InterviewReport" WHERE "interviewId" = $1 LIMIT 1`, [interviewId]),
+      sql(
+        `SELECT "id", "questionText", "order" FROM "InterviewQuestion" WHERE "interviewId" = $1 ORDER BY "order" ASC`,
+        [interviewId]
+      ),
+      sql(
+        `SELECT "id", "questionId", "transcriptText", "durationSeconds", "createdAt"
+         FROM "InterviewAnswer" WHERE "interviewId" = $1 ORDER BY "createdAt" ASC`,
+        [interviewId]
+      ),
+      sql(
+        `SELECT "id", "sequence", "candidateTranscript", "assistantResponse"
+         FROM "ConversationTurn" WHERE "interviewId" = $1 ORDER BY "sequence" ASC`,
+        [interviewId]
+      ),
+      sql(
+        `SELECT "payload" FROM "InterviewEvent" WHERE "interviewId" = $1 AND "eventType" = 'CODE_EXECUTED' ORDER BY "timestamp" DESC LIMIT 10`,
+        [interviewId]
+      ),
+      sql(
+        `SELECT "id" FROM "InterviewEvent" WHERE "interviewId" = $1 AND "eventType" = 'INTEGRITY_FLAG'`,
+        [interviewId]
+      ),
+      sql(
+        `SELECT "id" FROM "TrainingPlan" WHERE "interviewId" = $1 ORDER BY "createdAt" ASC LIMIT 1`,
+        [interviewId]
+      ),
+    ]);
+
+  const interview = ivRows[0] as Record<string, any>;
+  if (!interview) {
+    throw new Error("Interview not found");
+  }
+  const existingReportId = (existingReportRows[0] as any)?.id as string | undefined;
+  if (existingReportId && !forceRegenerate) {
+    return {
+      success: true,
+      evaluationStatus: "READY",
+      reportId: existingReportId,
+      trainingPlanId: (planRows[0] as any)?.id || null,
+      cached: true,
+    };
+  }
+
+  // Reconstruct formatted questions + answers + conversation turn fallback
+  const answersByQ = new Map<string, Array<{ responseId: string; transcriptText: string; durationSeconds: number }>>();
+  for (const a of ansRows as any[]) {
+    const list = answersByQ.get(a.questionId) || [];
+    list.push({
+      responseId: a.id,
+      transcriptText: a.transcriptText,
+      durationSeconds: Number(a.durationSeconds || 0),
+    });
+    answersByQ.set(a.questionId, list);
+  }
+
+  const questionsFormatted: Array<{
+    questionId: string;
+    order: number;
+    questionText: string;
+    answers: Array<{ responseId: string; transcriptText: string; durationSeconds: number }>;
+  }> = (qRows as any[]).map((q, idx) => ({
+    questionId: q.id,
+    order: Number(q.order || idx + 1),
+    questionText: q.questionText,
+    answers: answersByQ.get(q.id) || [],
+  }));
+
+  const history: Array<{
+    questionId?: string;
+    responseId?: string;
+    role: "interviewer" | "candidate";
+    speaker: string;
+    text: string;
+    timestampSeconds: number;
+  }> = [];
+
+  for (const q of questionsFormatted) {
+    history.push({
+      questionId: q.questionId,
+      role: "interviewer",
+      speaker: "Interviewer",
+      text: q.questionText,
+      timestampSeconds: 0,
+    });
+    for (const a of q.answers) {
+      history.push({
+        responseId: a.responseId,
+        role: "candidate",
+        speaker: "Candidate",
+        text: a.transcriptText,
+        timestampSeconds: a.durationSeconds,
+      });
+    }
+  }
+
+  // If InterviewAnswer rows are empty, pull directly from ConversationTurn so answers are never ignored
+  if (ansRows.length === 0 && turnRows.length > 0) {
+    const fallbackAnswers: Array<{ responseId: string; transcriptText: string; durationSeconds: number }> = [];
+    for (const t of turnRows as any[]) {
+      if (t.candidateTranscript) {
+        fallbackAnswers.push({
+          responseId: t.id,
+          transcriptText: t.candidateTranscript,
+          durationSeconds: Number(t.sequence || 1) * 30,
+        });
+        history.push({
+          responseId: t.id,
+          role: "candidate",
+          speaker: "Candidate",
+          text: t.candidateTranscript,
+          timestampSeconds: Number(t.sequence || 1) * 30,
+        });
+      }
+    }
+    if (questionsFormatted.length > 0 && fallbackAnswers.length > 0) {
+      questionsFormatted[0].answers = fallbackAnswers;
+    } else if (fallbackAnswers.length > 0) {
+      questionsFormatted.push({
+        questionId: "q_session",
+        order: 1,
+        questionText: "Technical Discussion",
+        answers: fallbackAnswers,
+      });
+    }
+  }
+
+  const codeArtifacts = (codeEventRows as any[])
+    .map((ev) => {
+      try {
+        const p = JSON.parse(ev.payload || "{}");
+        return { code: p.code || "", language: p.language || "python", testResults: p.testResults || [] };
+      } catch {
+        return null;
+      }
+    })
+    .filter(Boolean) as Array<{ code: string; language: string; testResults?: any[] }>;
+
+  const hasCodingTask = codeArtifacts.some((c) => Boolean(c.code?.trim()));
+  let bp: Record<string, any> = {};
+  try {
+    bp = JSON.parse(interview.blueprint || "{}");
+  } catch {}
+  const hasWhiteboardTask = Boolean(bp?.whiteboardState?.nodes?.length);
+
+  const { category, criteria } = RubricBuilder.buildRubric({
+    role: interview.role,
+    interviewType: interview.interviewType,
+    hasCodingTask,
+    hasWhiteboardTask,
+  });
+
+  const sufficiencyPreCheck = EvidenceSufficiencyGate.evaluateSufficiency(
+    QuestionAnswerMappingService.mapInterviewQuestionsAndAnswers(
+      interviewId,
+      questionsFormatted.map((q) => ({
+        id: q.questionId,
+        questionText: q.questionText,
+        order: q.order,
+        answers: q.answers.map((a) => ({
+          id: a.responseId,
+          transcriptText: a.transcriptText,
+          durationSeconds: a.durationSeconds,
+        })),
+      })),
+      codeArtifacts
+    ),
+    codeArtifacts,
+    { interviewType: interview.interviewType }
+  );
+
+  let aiJson: any = null;
+  let aiMeta: { provider: string; model: string } | null = null;
+
+  if (sufficiencyPreCheck.gateStatus !== "INSUFFICIENT_EVIDENCE") {
+    const evalSys = `You are a Principal Engineering Assessor evaluating a candidate interview for ${interview.role} (${interview.interviewType}).
+STRICT RULES:
+- Cite ONLY exact verbatim substrings that appear word-for-word inside the candidate's transcript or submitted code.
+- If a competency was not probed or has no evidence, set status="NOT_ASSESSED", rating=null, evidence=[].
+- Otherwise rating must be an integer 1 to 5.
+- Return STRICT JSON ONLY (no markdown fences) matching this valid JSON structure:
+{
+  "executiveSummary": "2-3 sentence evidence-grounded overview",
+  "strengths": ["Concrete verified strength"],
+  "knowledgeGaps": ["Concrete technical gap or unprobed area"],
+  "recommendations": [{ "title": "Focused recommendation", "priority": "HIGH", "description": "Actionable next step" }],
+  "competencies": [
+    {
+      "id": "competency_id",
+      "name": "Competency Name",
+      "status": "ASSESSED",
+      "rating": 4,
+      "supportingQuestions": ["question text"],
+      "evidence": [{ "questionId": "q_id", "responseId": "r_id", "quote": "exact verbatim quote" }],
+      "reasoning": "Concise technical rationale"
+    }
+  ]
+}`;
+
+    const evalUser = `Rubric Criteria: ${criteria.map((c) => `${c.id}: ${c.name} (${c.description})`).join(" | ")}
+Transcript Evidence:\n${questionsFormatted
+      .map(
+        (q) =>
+          `Q[${q.questionId}]: ${q.questionText}\n${q.answers
+            .map((a) => `A[${a.responseId}]: ${a.transcriptText}`)
+            .join("\n")}`
+      )
+      .join("\n---\n")
+      .slice(0, 9000)}
+${codeArtifacts.length > 0 ? `\nCode Submissions:\n${codeArtifacts.map((c) => c.code.slice(0, 1500)).join("\n")}` : ""}
+${hasWhiteboardTask ? `\nSystem Design Whiteboard Components (${bp.whiteboardState.nodes.length} nodes, ${bp.whiteboardState.edges?.length || 0} connections): ${JSON.stringify(bp.whiteboardState).slice(0, 1500)}` : ""}`;
+
+    const llmRes = await callEdgeLlmJson(env, evalSys, evalUser, {
+      temperature: 0.15,
+      maxTokens: 1600,
+      timeoutMs: 9500,
+    });
+    if (llmRes?.content) {
+      try {
+        const cleaned = llmRes.content
+          .trim()
+          .replace(/^```(?:json)?\s*/i, "")
+          .replace(/\s*```$/i, "");
+        const firstBrace = cleaned.indexOf("{");
+        const lastBrace = cleaned.lastIndexOf("}");
+        const jsonSlice =
+          firstBrace !== -1 && lastBrace > firstBrace
+            ? cleaned.slice(firstBrace, lastBrace + 1)
+            : cleaned;
+        aiJson = JSON.parse(jsonSlice);
+        aiMeta = { provider: llmRes.provider, model: llmRes.model };
+      } catch {}
+    }
+  }
+
+  const reportData: any = buildEdgeReportPayload({
+    interview,
+    history,
+    questionsFormatted,
+    codeArtifacts,
+    integrityFlagsCount: flagRows.length,
+    rubricCategory: category,
+    criteria,
+    aiJson,
+    aiMeta,
+  });
+
+  const reportId = existingReportId || generateId("rep");
+  const commJson = JSON.stringify({
+    ...reportData.communication,
+    integrityAudit: reportData.integrityAudit,
+    evidenceSufficiency: reportData.evidenceSufficiency,
+    assessmentStatus: reportData.assessmentStatus,
+    rubricVersion: reportData.rubricVersion,
+    evaluationSource: reportData.evaluationSource,
+    evaluationProvider: reportData.evaluationProvider,
+    evaluationModel: reportData.evaluationModel,
+    evaluationTimestamp: reportData.evaluationTimestamp,
+    fallbackActivated: reportData.fallbackActivated,
+    fallbackLabel: reportData.fallbackLabel,
+  });
+
+  const probJson = JSON.stringify({
+    ...reportData.problemSolving,
+    rubricScores: reportData.rubricScores,
+    evidenceSufficiency: reportData.evidenceSufficiency,
+    assessmentStatus: reportData.assessmentStatus,
+    competenciesDetailed: reportData.competenciesDetailed,
+    strengths: reportData.strengths,
+    scoreConfidence: reportData.scoreConfidence,
+    assessmentCoverage: reportData.assessmentCoverage,
+    rubricCategory: reportData.rubricCategory,
+    questionsAskedCount: reportData.questionsAskedCount,
+    questionsAnsweredCount: reportData.questionsAnsweredCount,
+    technicalTasksCompleted: reportData.technicalTasksCompleted,
+    validationIssues: reportData.validationIssues,
+  });
+
+  const tx: any[] = [
+    sql(
+      `INSERT INTO "InterviewReport"
+       ("id", "interviewId", "overallSummary", "technicalEvidence", "gaps",
+        "communicationObservations", "problemSolvingObservations", "projectDepthObservations",
+        "behavioralObservations", "questionBreakdown", "recommendations", "methodology", "limitations")
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+       ON CONFLICT ("interviewId") DO UPDATE SET
+         "overallSummary" = EXCLUDED."overallSummary",
+         "technicalEvidence" = EXCLUDED."technicalEvidence",
+         "gaps" = EXCLUDED."gaps",
+         "communicationObservations" = EXCLUDED."communicationObservations",
+         "problemSolvingObservations" = EXCLUDED."problemSolvingObservations",
+         "projectDepthObservations" = EXCLUDED."projectDepthObservations",
+         "behavioralObservations" = EXCLUDED."behavioralObservations",
+         "questionBreakdown" = EXCLUDED."questionBreakdown",
+         "recommendations" = EXCLUDED."recommendations",
+         "methodology" = EXCLUDED."methodology",
+         "limitations" = EXCLUDED."limitations"`,
+      [
+        reportId,
+        interviewId,
+        reportData.overallSummary,
+        JSON.stringify(reportData.technicalEvidence || []),
+        JSON.stringify(reportData.gaps || []),
+        commJson,
+        probJson,
+        JSON.stringify({ ...reportData.projectDepth, projectEvaluation: reportData.projectEvaluation }),
+        JSON.stringify(reportData.behavioral || {}),
+        JSON.stringify(reportData.questionBreakdown || []),
+        JSON.stringify(reportData.recommendations || []),
+        reportData.methodology || "",
+        reportData.limitations || "",
+      ]
+    ),
+    sql(
+      `UPDATE "Interview" SET "status" = 'COMPLETED', "completedAt" = COALESCE("completedAt", NOW()) WHERE "id" = $1`,
+      [interviewId]
+    ),
+  ];
+
+  let trainingPlanId: string | null = (planRows[0] as any)?.id || null;
+  if (!trainingPlanId) {
+    trainingPlanId = generateId("plan");
+    const trainingData = TrainingEngine.generateTrainingPlan(interview.role, reportData.gaps || []);
+    tx.push(
+      sql(
+        `INSERT INTO "TrainingPlan" ("id", "userId", "interviewId", "title", "summary", "targetGaps", "status")
+         SELECT $1::text, $2::text, $3::text, $4::text, $5::text, $6::text, 'ACTIVE'
+         WHERE NOT EXISTS (SELECT 1 FROM "TrainingPlan" WHERE "interviewId" = $3::text)`,
+        [
+          trainingPlanId,
+          interview.userId || session.userId,
+          interviewId,
+          trainingData.title,
+          trainingData.summary,
+          JSON.stringify(trainingData.targetGaps || []),
+        ]
+      )
+    );
+    for (const ex of trainingData.exercises || []) {
+      tx.push(
+        sql(
+          `INSERT INTO "TrainingExercise" ("id", "trainingPlanId", "title", "exerciseType", "content")
+           SELECT $1::text, $2::text, $3::text, $4::text, $5::text
+           WHERE EXISTS (SELECT 1 FROM "TrainingPlan" WHERE "id" = $2::text)`,
+          [generateId("ex"), trainingPlanId, ex.title, ex.exerciseType || "CONCEPT_LESSON", ex.content]
+        )
+      );
+    }
+  }
+
+  tx.push(
+    sql(
+      `INSERT INTO "InterviewEvent" ("id", "interviewId", "eventType", "payload")
+       VALUES ($1, $2, 'REPORT_GENERATED', $3)`,
+      [generateId("evt"), interviewId, JSON.stringify({ reportId, trainingPlanId, source: reportData.evaluationSource })]
+    )
+  );
+
+  await sql.transaction(tx);
+
+  return {
+    success: true,
+    evaluationStatus: "READY",
+    reportId,
+    trainingPlanId,
+    report: reportData,
+  };
+}

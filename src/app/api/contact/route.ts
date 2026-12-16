@@ -3,7 +3,12 @@ import fs from "fs";
 import path from "path";
 import crypto from "crypto";
 import { db } from "../../../lib/db.ts";
+import { getSessionFromRequest } from "../../../lib/auth.ts";
 import { CONTACT_CONFIG } from "../../../lib/config/contactConfig.ts";
+import {
+  isSchemaNotMigratedError,
+  submitOrganizationRequest,
+} from "../../../lib/services/organizationProvisioningService.ts";
 
 export const runtime = "nodejs";
 
@@ -14,10 +19,31 @@ const contactSchema = z.object({
   name: z.string().trim().min(2, "Please provide your full name (minimum 2 characters)"),
   email: z.string().trim().email("Please provide a valid email address").toLowerCase(),
   category: z
-    .enum(["INTERNSHIP_APPLICATION", "CANDIDATE_SUPPORT", "ENTERPRISE", "GENERAL"])
+    .enum([
+      "INTERNSHIP_APPLICATION",
+      "CANDIDATE_SUPPORT",
+      "ENTERPRISE",
+      "BUSINESS_DEMO",
+      "WHITE_LABEL_ENQUIRY",
+      "PARTNER_PROGRAM",
+      "GENERAL",
+    ])
     .default("GENERAL"),
   subject: z.string().trim().min(3, "Please enter a subject (minimum 3 characters)"),
   message: z.string().trim().min(10, "Please provide message details (minimum 10 characters)"),
+  honeypot: z.string().max(120).optional(),
+  metadata: z
+    .object({
+      organizationName: z.string().trim().max(120).optional(),
+      organizationType: z.string().trim().max(80).optional(),
+      country: z.string().trim().max(64).optional(),
+      website: z.string().trim().max(200).optional(),
+      estimatedUsers: z.string().trim().max(80).optional(),
+      requiredProducts: z.array(z.string().trim().max(60)).max(10).optional(),
+      whiteLabelInterest: z.boolean().optional(),
+      studioSource: z.string().trim().max(64).optional(),
+    })
+    .optional(),
 });
 
 function generateTicketId(): string {
@@ -59,7 +85,19 @@ export async function POST(req: Request) {
       return Response.json({ error: firstError }, { status: 400 });
     }
 
-    const { name, email, category, subject, message } = parseResult.data;
+    const { name, email, category, subject, message, honeypot, metadata } = parseResult.data;
+
+    if (honeypot && honeypot.trim().length > 0) {
+      return Response.json(
+        {
+          success: true,
+          ticketId: "SUP-FILTERED",
+          message: "Your enquiry has been received.",
+        },
+        { status: 200 }
+      );
+    }
+
     const ticketId = generateTicketId();
     const timestamp = new Date().toISOString();
 
@@ -71,6 +109,7 @@ export async function POST(req: Request) {
       category,
       subject,
       message,
+      metadata: metadata || null,
       ip,
       userAgent,
       status: "OPEN",
@@ -110,11 +149,49 @@ export async function POST(req: Request) {
             category,
             subject,
             messageLength: message.length,
+            metadata: metadata || undefined,
           }),
         },
       });
     } catch (dbErr: any) {
       console.warn("[ContactAPI] Non-fatal DB audit log warning:", dbErr.message);
+    }
+
+    // 4b. Enqueue OrganizationRequest when submitting commercial / studio onboarding enquiries
+    let onboardingRequestId: string | null = null;
+    if (
+      category === "BUSINESS_DEMO" ||
+      category === "WHITE_LABEL_ENQUIRY" ||
+      category === "PARTNER_PROGRAM" ||
+      category === "ENTERPRISE"
+    ) {
+      try {
+        const session = await getSessionFromRequest(req as any).catch(() => null);
+        const orgName = metadata?.organizationName?.trim() || `${name} Organisation`;
+        const enqueued = await submitOrganizationRequest({
+          applicantUserId: session?.userId ?? null,
+          requesterName: name,
+          requesterEmail: email,
+          organizationName: orgName,
+          organizationType: metadata?.organizationType ?? null,
+          teamSize: metadata?.estimatedUsers ?? null,
+          message,
+          requestedFeatures: metadata?.whiteLabelInterest
+            ? [
+                "VOICE_INTERVIEWS",
+                "LIVE_CODING",
+                "SYSTEM_DESIGN",
+                "SCORE_REPORTS",
+                "CUSTOM_BRANDING",
+              ]
+            : undefined,
+        });
+        onboardingRequestId = enqueued.request.id;
+      } catch (reqErr: any) {
+        if (!isSchemaNotMigratedError(reqErr)) {
+          console.warn("[ContactAPI] Non-fatal OrganizationRequest intake warning:", reqErr.message);
+        }
+      }
     }
 
     // 5. Transactional Email Notification via Resend (dispatches to both approved addresses)
@@ -140,7 +217,29 @@ export async function POST(req: Request) {
                 from: fromAddress,
                 to: [recipient],
                 subject: `[Veyrai Support Ticket ${ticketId}] ${subject}`,
-                text: `Support Request Received:\n\nTicket ID: ${ticketId}\nFrom: ${name} <${email}>\nCategory: ${category}\nSubject: ${subject}\n\nMessage:\n${message}\n\nTimestamp: ${timestamp}`,
+                text: [
+                  "Support / Commercial Request Received:",
+                  "",
+                  `Ticket ID: ${ticketId}`,
+                  `From: ${name} <${email}>`,
+                  `Category: ${category}`,
+                  `Subject: ${subject}`,
+                  metadata?.organizationName ? `Organization: ${metadata.organizationName}` : "",
+                  metadata?.organizationType ? `Organization Type: ${metadata.organizationType}` : "",
+                  metadata?.country ? `Country: ${metadata.country}` : "",
+                  metadata?.website ? `Website: ${metadata.website}` : "",
+                  metadata?.estimatedUsers ? `Estimated Volume: ${metadata.estimatedUsers}` : "",
+                  typeof metadata?.whiteLabelInterest === "boolean"
+                    ? `White-Label Interest: ${metadata.whiteLabelInterest ? "Yes" : "No"}`
+                    : "",
+                  "",
+                  "Message:",
+                  message,
+                  "",
+                  `Timestamp: ${timestamp}`,
+                ]
+                  .filter(Boolean)
+                  .join("\n"),
               }),
             });
 
@@ -163,6 +262,7 @@ export async function POST(req: Request) {
     return Response.json({
       success: true,
       ticketId,
+      onboardingRequestId,
       message: `Your message has been received and logged under ticket reference ${ticketId}. Our engineering & support team will review it promptly.`,
     });
   } catch (err: any) {

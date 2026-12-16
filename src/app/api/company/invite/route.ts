@@ -1,7 +1,8 @@
 import { getSessionFromRequest } from "../../../../lib/auth.ts";
-import { db } from "../../../../lib/db.ts";
 import { OrganizationService } from "../../../../lib/services/organizationService.ts";
 import { AuthorizationError } from "../../../../lib/auth/authorization.ts";
+import { resolveTenantContext } from "../../../../lib/services/organizationProvisioningService.ts";
+import { hasOrgPermission } from "../../../../lib/services/tenantAccessService.ts";
 
 export async function POST(req: Request) {
   const session = await getSessionFromRequest(req);
@@ -10,21 +11,20 @@ export async function POST(req: Request) {
   }
 
   try {
-    let orgId = session.orgId;
-    if (!orgId) {
-      const dbUser = await db.user.findUnique({
-        where: { id: session.userId },
-        select: { orgId: true },
-      });
-      orgId = dbUser?.orgId || null;
-    }
-
-    if (!orgId) {
+    const resolved = await resolveTenantContext(session, null);
+    if (!resolved.organization || !resolved.membership) {
       return Response.json(
         { error: "Forbidden: You must belong to an organization to invite candidates." },
         { status: 403 }
       );
     }
+    if (!hasOrgPermission(resolved.membership.orgRole, "org:invite_candidates")) {
+      return Response.json(
+        { error: "Forbidden: Candidate invitation requires Trainer, Admin, or Owner permission." },
+        { status: 403 }
+      );
+    }
+    const orgId = resolved.organization.id;
 
     const body = await req.json().catch(() => ({}));
     const candidateEmail = typeof body.candidateEmail === "string" ? body.candidateEmail.trim() : "";

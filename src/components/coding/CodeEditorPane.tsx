@@ -789,19 +789,29 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
           {/* Right: Actions */}
           <div className="flex items-center gap-1">
             {outputResult && (
-              <button
-                type="button"
-                onClick={handleCopyOutput}
-                className="p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-slate-200 transition-colors flex items-center gap-1 text-[10px] cursor-pointer"
-                title="Copy output"
-              >
-                {isCopied ? (
-                  <Check className="w-3 h-3 text-emerald-400" />
-                ) : (
-                  <Copy className="w-3 h-3" />
-                )}
-                <span className="hidden sm:inline">{isCopied ? "Copied" : "Copy"}</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={handleCopyOutput}
+                  className="p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-slate-200 transition-colors flex items-center gap-1 text-[10px] cursor-pointer"
+                  title="Copy output"
+                >
+                  {isCopied ? (
+                    <Check className="w-3 h-3 text-emerald-400" />
+                  ) : (
+                    <Copy className="w-3 h-3" />
+                  )}
+                  <span className="hidden sm:inline">{isCopied ? "Copied" : "Copy"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOutputResult(null)}
+                  className="px-1.5 py-1 rounded hover:bg-slate-800 text-slate-400 hover:text-slate-200 transition-colors text-[10px] cursor-pointer"
+                  title="Clear output"
+                >
+                  Clear
+                </button>
+              </>
             )}
 
             {/* Desktop Expand / Collapse Toggles */}
@@ -827,7 +837,7 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
         </div>
 
         {/* Console Content */}
-        <div className="flex-1 p-3 overflow-auto font-mono text-xs leading-relaxed min-h-0 bg-slate-950/60 select-text">
+        <div className="flex-1 p-3 overflow-y-auto overflow-x-auto font-mono text-xs leading-relaxed min-h-0 bg-slate-950/60 select-text">
           {isRunning ? (
             <div className="flex items-center gap-2 text-indigo-400 animate-pulse py-2">
               <Loader2 className="w-4 h-4 animate-spin" />

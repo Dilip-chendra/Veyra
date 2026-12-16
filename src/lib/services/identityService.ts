@@ -308,7 +308,15 @@ export class IdentityService {
         });
 
         // Grant initial free interview credits if eligible according to phone and cluster policies
-        await EntitlementService.ensureInitialEntitlements(params.userId, tx);
+        try {
+          const { IdentityClusterService } = await import("./identityClusterService.ts");
+          await IdentityClusterService.resolveCluster({
+            userId: params.userId,
+            phoneNumber: normalizedPhone,
+            installationId: params.installationId,
+          });
+        } catch {}
+        await EntitlementService.ensureInitialEntitlements(params.userId, tx, params.installationId);
 
         // Check whether free entitlements were actually granted
         const freeCount = await tx.interviewEntitlement.count({

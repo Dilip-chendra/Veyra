@@ -1,0 +1,188 @@
+import { neon } from "@neondatabase/serverless";
+
+export interface AssetsFetcher {
+  fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
+}
+
+export interface EdgeEnv {
+  ASSETS?: AssetsFetcher;
+  DATABASE_URL?: string;
+  AUTH_SECRET?: string;
+  JWT_SECRET?: string;
+  FOUNDER_ADMIN_EMAIL?: string;
+  RESEND_API_KEY?: string;
+  EMAIL_FROM?: string;
+  CARTESIA_API_KEY?: string;
+  CARTESIA_MARCUS_VOICE_ID?: string;
+  CARTESIA_ELENA_VOICE_ID?: string;
+  CARTESIA_WEBHOOK_SECRET?: string;
+  CARTESIA_MANAGED_AGENTS_ENABLED?: string;
+  CARTESIA_AGENT_RECORDING_REDACT_ON_COMPLETE?: string;
+  CARTESIA_ELENA_AGENT_ID?: string;
+  CARTESIA_MARCUS_AGENT_ID?: string;
+  PISTON_API_URL?: string;
+  GROQ_API_KEY?: string;
+  OPENROUTER_API_KEY?: string;
+  GEMINI_API_KEY?: string;
+  RAZORPAY_KEY_ID?: string;
+  NEXT_PUBLIC_RAZORPAY_KEY_ID?: string;
+  RAZORPAY_KEY_SECRET?: string;
+  RAZORPAY_WEBHOOK_SECRET?: string;
+  R2_ACCOUNT_ID?: string;
+  NEXT_PUBLIC_CLOUDFLARE_WS_URL?: string;
+  NEXT_PUBLIC_APP_URL?: string;
+  APP_URL?: string;
+  STRICT_FREE_MODE?: string;
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+  MICROSOFT_CLIENT_ID?: string;
+  MICROSOFT_CLIENT_SECRET?: string;
+  NODE_ENV?: string;
+}
+
+export interface EdgeExecutionContext {
+  waitUntil(promise: Promise<unknown>): void;
+}
+
+export const SESSION_COOKIE = "veyra_session";
+
+export const PRIVATE_NO_STORE_HEADERS: Record<string, string> = {
+  "Cache-Control": "private, no-store, no-cache, must-revalidate, max-age=0",
+  "CDN-Cache-Control": "no-store",
+};
+
+export function getSql(env: EdgeEnv) {
+  const url =
+    env.DATABASE_URL ||
+    (typeof process !== "undefined" ? process.env.DATABASE_URL : undefined);
+  if (!url) return null;
+  return neon(url);
+}
+
+export function getEnvVar(env: EdgeEnv, key: keyof EdgeEnv): string | undefined {
+  const fromEnv = env[key];
+  if (typeof fromEnv === "string" && fromEnv.length > 0) return fromEnv;
+  if (typeof process !== "undefined") {
+    const fromProc = process.env[key as string];
+    if (typeof fromProc === "string" && fromProc.length > 0) return fromProc;
+  }
+  return undefined;
+}
+
+export function getAuthSecret(env: EdgeEnv): string | null {
+  return (
+    getEnvVar(env, "AUTH_SECRET") ||
+    (typeof process !== "undefined" ? process.env.JWT_SECRET : undefined) ||
+    null
+  );
+}
+
+export function getCookie(req: Request, name: string): string | null {
+  const raw = req.headers.get("cookie");
+  if (!raw) return null;
+  for (const part of raw.split(";")) {
+    const eq = part.indexOf("=");
+    if (eq === -1) continue;
+    if (part.slice(0, eq).trim() === name) {
+      return decodeURIComponent(part.slice(eq + 1).trim());
+    }
+  }
+  return null;
+}
+
+export function formatCookie(
+  name: string,
+  value: string,
+  opts: {
+    maxAge: number;
+    secure: boolean;
+    httpOnly?: boolean;
+    sameSite?: "lax" | "strict" | "none";
+  }
+): string {
+  const parts = [
+    `${name}=${encodeURIComponent(value)}`,
+    "Path=/",
+    `Max-Age=${opts.maxAge}`,
+    `SameSite=${opts.sameSite === "strict" ? "Strict" : opts.sameSite === "none" ? "None" : "Lax"}`,
+  ];
+  if (opts.httpOnly !== false) parts.push("HttpOnly");
+  if (opts.secure) parts.push("Secure");
+  return parts.join("; ");
+}
+
+export async function sha256Hex(value: string): Promise<string> {
+  const bytes = new TextEncoder().encode(value.trim());
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+export async function hmacSha256Hex(secret: string, message: string): Promise<string> {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const sig = await crypto.subtle.sign("HMAC", key, enc.encode(message));
+  return Array.from(new Uint8Array(sig))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+export function constantTimeEqualHex(a: string, b: string): boolean {
+  if (a.length !== b.length || a.length === 0) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+export function getClientIp(req: Request): string {
+  const cf = req.headers.get("cf-connecting-ip");
+  if (cf) return cf.split(",")[0].trim();
+  const xff = req.headers.get("x-forwarded-for");
+  if (xff) return xff.split(",")[0].trim();
+  return req.headers.get("x-real-ip")?.trim() || "127.0.0.1";
+}
+
+export function jsonResponse(
+  body: unknown,
+  status = 200,
+  headers: Record<string, string> = {}
+): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      ...headers,
+    },
+  });
+}
+
+export function escapeHtml(str: string): string {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+export function safeJsonForScriptTag(obj: unknown): string {
+  return JSON.stringify(obj)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+}
+
+export function generateId(prefix = "edge"): string {
+  return `${prefix}_${crypto.randomUUID().replace(/-/g, "")}`;
+}

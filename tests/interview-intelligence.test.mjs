@@ -95,12 +95,12 @@ test('ProjectDefenseService generates repo-grounded defense plan', () => {
     ['FastAPI', 'Redis']
   );
 
-  assert.strictEqual(plan.length, 6);
-  assert.ok(plan.some(p => p.topic === 'framework_choice' && p.question.includes('FastAPI')));
-  assert.ok(plan.some(p => p.topic === 'authentication'));
-  assert.ok(plan.some(p => p.topic === 'failure_handling'));
-  assert.ok(plan.some(p => p.topic === 'ownership'));
-  assert.ok(plan.some(p => p.topic === 'scale_concurrency'));
+  assert.strictEqual(plan.length, 7);
+  assert.ok(plan.some(p => p.topic === 'project_understanding'));
+  assert.ok(plan.some(p => p.topic === 'technical_implementation' && p.question.includes('FastAPI')));
+  assert.ok(plan.some(p => p.topic === 'engineering_depth'));
+  assert.ok(plan.some(p => p.topic === 'innovation_differentiation'));
+  assert.ok(plan.some(p => p.topic === 'ownership_and_defense'));
 });
 
 test('InterviewMemory detects contradictions across conversational turns', () => {

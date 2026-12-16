@@ -1,0 +1,6 @@
+import { handleEmailOtpVerify } from "@/cloudflare/edgeAuth";
+import { createPrismaSqlAdapter } from "@/lib/dbPrismaEdgeAdapter";
+
+export async function POST(req: Request) {
+  return handleEmailOtpVerify(req, {}, createPrismaSqlAdapter());
+}

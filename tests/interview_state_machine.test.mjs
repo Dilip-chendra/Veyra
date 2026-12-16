@@ -6,8 +6,10 @@ import { db } from "../src/lib/db.ts";
 test("InterviewStateMachine: Transition Graph Validation", () => {
   // Permitted transitions
   assert.equal(InterviewStateMachine.canTransition("SCHEDULED", "READY"), true);
-  assert.equal(InterviewStateMachine.canTransition("SCHEDULED", "IN_PROGRESS"), true);
-  assert.equal(InterviewStateMachine.canTransition("SCHEDULED", "PROCESSING_INPUT"), true);
+  assert.equal(InterviewStateMachine.canTransition("SCHEDULED", "STARTING_ASSESSMENT"), true);
+  assert.equal(InterviewStateMachine.canTransition("SCHEDULED", "PROCESSING_INPUT"), false);
+  assert.equal(InterviewStateMachine.canTransition("STARTING_ASSESSMENT", "ACTIVE_INTERVIEW"), true);
+  assert.equal(InterviewStateMachine.canTransition("ACTIVE_INTERVIEW", "PROCESSING_INPUT"), true);
   assert.equal(InterviewStateMachine.canTransition("READY", "WAITING_FOR_INPUT"), true);
   assert.equal(InterviewStateMachine.canTransition("WAITING_FOR_INPUT", "PROCESSING_INPUT"), true);
   assert.equal(InterviewStateMachine.canTransition("PROCESSING_INPUT", "WAITING_FOR_INPUT"), true);
@@ -70,7 +72,11 @@ test("InterviewStateMachine: Live DB Concurrency, Stale Auto-Recovery & Terminal
   }
 
   try {
-    // 2. Initial state and atomic startedAt assignment
+    // 2. Initial state transitions through STARTING_ASSESSMENT -> ACTIVE_INTERVIEW -> atomic startedAt assignment
+    const prepRes = await InterviewStateMachine.transition(testInterview.id, "STARTING_ASSESSMENT");
+    assert.equal(prepRes.success, true);
+    const activeRes = await InterviewStateMachine.transition(testInterview.id, "ACTIVE_INTERVIEW");
+    assert.equal(activeRes.success, true);
     const startRes = await InterviewStateMachine.transition(testInterview.id, "PROCESSING_INPUT");
     assert.equal(startRes.success, true);
     assert.equal(startRes.currentState, "PROCESSING_INPUT");

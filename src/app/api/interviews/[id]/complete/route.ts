@@ -7,6 +7,10 @@ import { TrainingEngine } from "@/lib/services/trainingEngine";
 import { AIProviderRouter } from "@/lib/services/aiProviderRouter";
 import { CandidateIntelligenceService } from "@/lib/services/candidateIntelligenceService";
 import { InterviewStateMachine } from "@/lib/services/interviewStateMachine";
+import {
+  checkOrgQuotaAndRecordInterview,
+  isSchemaNotMigratedError,
+} from "@/lib/services/organizationProvisioningService";
 
 export async function POST(
   req: NextRequest,
@@ -268,10 +272,24 @@ export async function POST(
     }
 
     // Update interview status to COMPLETED via server-authoritative state machine
+    const wasAlreadyCompleted = interview.status === "COMPLETED";
     await InterviewStateMachine.transition(interview.id, "COMPLETED", {
       completedBy: session.userId,
       trigger: "EXPLICIT_COMPLETION",
     });
+
+    if (!wasAlreadyCompleted && interview.orgId) {
+      try {
+        await checkOrgQuotaAndRecordInterview({
+          orgId: interview.orgId,
+          stage: "COMPLETED",
+        });
+      } catch (orgUsageErr: any) {
+        if (!isSchemaNotMigratedError(orgUsageErr)) {
+          console.warn("[Interview Complete] Non-fatal org usage tracking warning:", orgUsageErr?.message);
+        }
+      }
+    }
 
     // Record outcome in Candidate Intelligence graph (weaknesses, strengths, readiness scores, micro-drills)
     try {

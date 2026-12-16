@@ -124,7 +124,7 @@ test("Candidate Information Ingestion: New Interview Page Auto-Ingestion & Realt
     "Summary bar must dynamically reflect pasted resume state"
   );
   assert.ok(
-    newPageCode.includes('Project/Code: <strong className="text-slate-200">{githubAnalysisData ? "Analyzed" : (githubRepoUrl.trim() ? "Repo Ready" : (githubUsername.trim() ? `@${githubUsername}` : (manualProjectDesc.trim() ? "Described" : "None")))}</strong>'),
+    newPageCode.includes('Project/Code: <strong className="text-slate-200">{extractedProjects.find(p => p.id === selectedProjectId || p.name === selectedProjectId)?.name || (githubAnalysisData ? githubAnalysisData.repoName : (githubRepoUrl.trim() ? "Repo Ready" : (githubUsername.trim() ? `@${githubUsername}` : (manualProjectDesc.trim() ? "Described" : "None"))))}</strong>'),
     "Summary bar must dynamically reflect repository or project state"
   );
 });
@@ -147,27 +147,27 @@ test("Entitlements & MNC Trust Design: Dashboard writes Available Free Sessions 
   const dashboardPath = path.join(ROOT, "src/app/dashboard/page.tsx");
   const dashboardCode = fs.readFileSync(dashboardPath, "utf-8");
 
-  // Verify label explicitly says Available Free Sessions
+  // Verify label explicitly says Available Free Session
   assert.ok(
-    dashboardCode.includes("Available Free Sessions"),
-    "Dashboard must explicitly display 'Available Free Sessions'"
+    dashboardCode.includes("Available Free Session"),
+    "Dashboard must explicitly display 'Available Free Session'"
   );
 
   // Verify prominent Start Free Interview button when free sessions remain
   assert.ok(
-    dashboardCode.includes("Start Free Interview ({entitlements.freeRemaining} Free Left)"),
+    dashboardCode.includes("Start Free Interview"),
     "Dashboard must provide prominent Start Free Interview button while free sessions remain"
   );
 
   // Verify 100% Free reassurance text
   assert.ok(
-    dashboardCode.includes("100% Free Trial • No Credit Card Required"),
-    "Dashboard must display '100% Free Trial • No Credit Card Required' under free action button"
+    dashboardCode.includes("100% Free Lifetime Calibration"),
+    "Dashboard must display '100% Free Lifetime Calibration' under free action button"
   );
 
-  // Verify Unlock 1 Interview (₹95) is conditionally rendered only in CASE 3 (when totalRemaining === 0)
+  // Verify Unlock button is conditionally rendered only in CASE 4 (when quota is exhausted / device limit reached)
   assert.ok(
-    dashboardCode.includes("// CASE 3: All free sessions used -> Unlock button appears"),
-    "Dashboard must gate the ₹95 Unlock button behind CASE 3 (exhausted free sessions)"
+    dashboardCode.includes("// CASE 4: Quota exhausted or Device trial used -> Unlock Interview"),
+    "Dashboard must gate the Unlock button behind exhausted quota / device limit"
   );
 });

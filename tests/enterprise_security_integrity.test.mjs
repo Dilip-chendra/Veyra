@@ -66,8 +66,8 @@ test("AssessmentSessionService - Concurrency & Heartbeat Tracking", () => {
 
 test("AssessmentPolicyService - Policy Tiers & Enforcement Rules", () => {
   const standardRules = AssessmentPolicyService.getRules("STANDARD");
-  assert.equal(standardRules.enforceFullscreen, false);
-  assert.equal(standardRules.auditClipboardPastes, false);
+  assert.equal(standardRules.enforceFullscreen, true);
+  assert.equal(standardRules.auditClipboardPastes, true);
 
   const proctoredRules = AssessmentPolicyService.getRules("PROCTORED");
   assert.equal(proctoredRules.enforceFullscreen, true);

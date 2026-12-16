@@ -10,8 +10,8 @@ import {
   isFounderEmail,
   isCoFounderEmail,
   isFounderOrCoFounderEmail,
-  PlatformPermission,
 } from "./rbac.ts";
+import type { PlatformPermission } from "./rbac.ts";
 
 export {
   FOUNDER_EMAIL,

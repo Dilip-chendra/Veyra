@@ -16,6 +16,7 @@ export interface ProfessionalHumanInterviewerProps {
   isAiSpeaking?: boolean;
   currentQuestionText?: string | null;
   subtitleRole?: "interviewer" | "candidate";
+  hideOverlaySubtitle?: boolean;
   className?: string;
   onPersonaToggle?: () => void;
   onReplayAudio?: () => void;
@@ -42,6 +43,7 @@ export const ProfessionalHumanInterviewer: React.FC<ProfessionalHumanInterviewer
   isAiSpeaking = false,
   currentQuestionText = null,
   subtitleRole = "interviewer",
+  hideOverlaySubtitle = false,
   className = "",
   onPersonaToggle,
   onReplayAudio,
@@ -226,8 +228,8 @@ export const ProfessionalHumanInterviewer: React.FC<ProfessionalHumanInterviewer
         </div>
       </div>
 
-      {/* 5. Active Live Subtitle Banner (z-40: Strictly in foreground, distinguishes Interviewer Question vs Candidate Answer) */}
-      {currentQuestionText && (
+      {/* 5. Active Live Subtitle Banner (Rendered inside video frame only when not docked in dedicated external panel) */}
+      {!hideOverlaySubtitle && currentQuestionText && (
         <div className="absolute bottom-3 sm:bottom-5 left-2.5 sm:left-4 right-2.5 sm:right-4 z-40 flex justify-center pointer-events-none">
           {isSubtitleVisible ? (
             <div

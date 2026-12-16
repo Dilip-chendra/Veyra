@@ -9,11 +9,16 @@ import { OAuthButtons } from "@/components/auth/OAuthButtons";
 import { LoadingButton } from "@/components/ui/loading";
 import { AIProviderStack } from "@/components/ai/AIProviderStack";
 import { StartupProgramSupporters } from "@/components/trust/StartupProgramSupporters";
+import { trackAnalyticsEvent } from "@/lib/analytics";
 
 export default function LoginPage() {
   const router = useRouter();
+  const [authMode, setAuthMode] = useState<"otp" | "password">("password");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [otpCode, setOtpCode] = useState("");
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpNotice, setOtpNotice] = useState<string | null>(null);
   const [rememberEmail, setRememberEmail] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [oauthNotice, setOauthNotice] = useState<string | null>(null);
@@ -80,10 +85,50 @@ export default function LoginPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setOtpNotice(null);
     setLoading(true);
 
     try {
       const cleanEmail = email.trim().toLowerCase();
+
+      if (authMode === "otp") {
+        if (!otpSent) {
+          const res = await fetch("/api/auth/email-otp/request", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ email: cleanEmail }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            throw new Error(data.error || "Unable to send verification code");
+          }
+          setOtpSent(true);
+          setOtpNotice(data.message || "Check your email for the 6-digit verification code.");
+          return;
+        }
+
+        const res = await fetch("/api/auth/email-otp/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: cleanEmail, code: otpCode.trim() }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || "Invalid or expired verification code");
+        }
+        if (typeof window !== "undefined") {
+          try {
+            if (data.user) localStorage.setItem("veyra_user", JSON.stringify(data.user));
+            if (rememberEmail) localStorage.setItem("veyra_remembered_email", cleanEmail);
+            else localStorage.removeItem("veyra_remembered_email");
+            window.dispatchEvent(new Event("veyra_auth_change"));
+          } catch {}
+        }
+        trackAnalyticsEvent("login", { method: "email_otp" }, `otp_${data.user?.id || Date.now()}`);
+        window.location.href = getSafeReturnUrl();
+        return;
+      }
+
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -109,6 +154,7 @@ export default function LoginPage() {
         } catch (e) {}
       }
 
+      trackAnalyticsEvent("login", { method: "password" }, `pw_${data.user?.id || Date.now()}`);
       window.location.href = getSafeReturnUrl();
     } catch (err: any) {
       setError(err.message);
@@ -168,6 +214,30 @@ export default function LoginPage() {
         {/* Social Authentication */}
         <OAuthButtons mode="login" />
 
+        <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-950 border border-slate-800/90 text-[11px] font-semibold">
+          <button
+            type="button"
+            onClick={() => { setAuthMode("password"); setError(null); setOtpNotice(null); }}
+            className={`py-1.5 rounded-lg transition-colors ${authMode === "password" ? "bg-slate-800 text-white" : "text-slate-400 hover:text-slate-200"}`}
+          >
+            Password
+          </button>
+          <button
+            type="button"
+            onClick={() => { setAuthMode("otp"); setError(null); }}
+            className={`py-1.5 rounded-lg transition-colors ${authMode === "otp" ? "bg-indigo-600/20 text-indigo-300 border border-indigo-500/30" : "text-slate-400 hover:text-slate-200"}`}
+          >
+            Email Code (Fast)
+          </button>
+        </div>
+
+        {otpNotice && (
+          <div className="flex items-start gap-2 p-3 bg-indigo-950/60 border border-indigo-700/60 rounded-xl text-xs text-indigo-200">
+            <Check className="w-4 h-4 shrink-0 text-indigo-400 mt-0.5" />
+            <span>{otpNotice}</span>
+          </div>
+        )}
+
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-1.5">
             <label htmlFor="login-email" className="text-xs font-semibold text-slate-300">Email Address</label>
@@ -189,31 +259,59 @@ export default function LoginPage() {
             </div>
           </div>
 
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <label htmlFor="login-password" className="text-xs font-semibold text-slate-300">Password</label>
-              <Link
-                href={`/forgot-password${email ? `?email=${encodeURIComponent(email)}` : ""}`}
-                className="text-[11px] font-medium text-indigo-400 hover:text-indigo-300 transition-colors"
-              >
-                Forgot password?
-              </Link>
+          {authMode === "password" ? (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label htmlFor="login-password" className="text-xs font-semibold text-slate-300">Password</label>
+                <Link
+                  href={`/forgot-password${email ? `?email=${encodeURIComponent(email)}` : ""}`}
+                  className="text-[11px] font-medium text-indigo-400 hover:text-indigo-300 transition-colors"
+                >
+                  Forgot password?
+                </Link>
+              </div>
+              <div className="relative">
+                <Lock className="w-4 h-4 absolute left-3.5 top-3 text-slate-500" />
+                <input
+                  id="login-password"
+                  name="password"
+                  type="password"
+                  autoComplete="current-password"
+                  required
+                  placeholder="••••••••••••"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-700/80 rounded-xl pl-10 pr-4 py-2 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                />
+              </div>
             </div>
-            <div className="relative">
-              <Lock className="w-4 h-4 absolute left-3.5 top-3 text-slate-500" />
+          ) : otpSent ? (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label htmlFor="login-otp" className="text-xs font-semibold text-slate-300">6-Digit Email Code</label>
+                <button
+                  type="button"
+                  onClick={() => { setOtpSent(false); setOtpCode(""); setOtpNotice(null); }}
+                  className="text-[11px] font-medium text-indigo-400 hover:text-indigo-300 transition-colors"
+                >
+                  Resend / change email
+                </button>
+              </div>
               <input
-                id="login-password"
-                name="password"
-                type="password"
-                autoComplete="current-password"
+                id="login-otp"
+                name="otp"
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]{6}"
+                maxLength={6}
                 required
-                placeholder="••••••••••••"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-700/80 rounded-xl pl-10 pr-4 py-2 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                placeholder="123456"
+                value={otpCode}
+                onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                className="w-full bg-slate-950 border border-slate-700/80 rounded-xl px-4 py-2 text-sm font-mono tracking-[0.35em] text-center text-slate-100 placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-indigo-500"
               />
             </div>
-          </div>
+          ) : null}
 
           <div className="flex items-center justify-between text-xs pt-1">
             <label className="flex items-center gap-2 cursor-pointer select-none text-slate-400 hover:text-slate-200">
@@ -230,14 +328,14 @@ export default function LoginPage() {
           <LoadingButton
             type="submit"
             isLoading={loading}
-            loadingText="Signing in..."
+            loadingText={authMode === "otp" ? (otpSent ? "Verifying code..." : "Sending code...") : "Signing in..."}
             variant="primary"
             fullWidth
             icon={ArrowRight}
             iconPosition="right"
             className="py-2.5 text-xs font-bold shadow-lg shadow-indigo-600/20"
           >
-            Sign In to Account
+            {authMode === "otp" ? (otpSent ? "Verify & Sign In" : "Send 6-Digit Sign-In Code") : "Sign In to Account"}
           </LoadingButton>
         </form>
 
