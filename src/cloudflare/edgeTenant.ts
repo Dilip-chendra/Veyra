@@ -846,28 +846,37 @@ export async function handleAdminOrgRequestDecisionPost(
     }
     const safeBrand = sanitizeOrganizationBrandInput(parsedBrand);
 
-    const orgRows = (await sql(
-      `INSERT INTO "Organization"
-       ("id", "name", "slug", "plan", "organizationType", "status", "displayName", "logoUrl", "primaryColor", "secondaryColor", "aiInterviewerName", "welcomeMessage", "enabledFeaturesJson", "monthlyInterviewLimit", "approvedByUserId", "approvedAt")
-       VALUES ($1, $2, $3, $4, $5, 'ACTIVE', $6, $7, $8, $9, $10, $11, $12, $13, $14, NOW())
-       RETURNING *`,
-      [
-        orgId,
-        existingReq.organizationName,
-        finalSlug,
-        body.plan || "PRO",
-        normalizeOrganizationType(existingReq.organizationType),
-        (safeBrand.ok ? safeBrand.brand.displayName : null) || existingReq.organizationName,
-        safeBrand.ok ? safeBrand.brand.logoUrl : null,
-        safeBrand.ok ? safeBrand.brand.primaryColor : null,
-        safeBrand.ok ? safeBrand.brand.secondaryColor : null,
-        safeBrand.ok ? safeBrand.brand.aiInterviewerName : null,
-        safeBrand.ok ? safeBrand.brand.welcomeMessage : null,
-        JSON.stringify(features),
-        body.monthlyInterviewLimit ?? 150,
-        session.userId,
-      ]
-    )) as Array<Record<string, any>>;
+    let orgRows: Array<Record<string, any>>;
+    try {
+      orgRows = (await sql(
+        `INSERT INTO "Organization"
+         ("id", "name", "slug", "plan", "organizationType", "status", "displayName", "logoUrl", "primaryColor", "secondaryColor", "aiInterviewerName", "welcomeMessage", "enabledFeaturesJson", "monthlyInterviewLimit", "approvedByUserId", "approvedAt", "updatedAt")
+         VALUES ($1, $2, $3, $4, $5, 'ACTIVE', $6, $7, $8, $9, $10, $11, $12, $13, $14, NOW(), NOW())
+         RETURNING *`,
+        [
+          orgId,
+          existingReq.organizationName,
+          finalSlug,
+          body.plan || "PRO",
+          normalizeOrganizationType(existingReq.organizationType),
+          (safeBrand.ok ? safeBrand.brand.displayName : null) || existingReq.organizationName,
+          safeBrand.ok ? safeBrand.brand.logoUrl : null,
+          safeBrand.ok ? safeBrand.brand.primaryColor : null,
+          safeBrand.ok ? safeBrand.brand.secondaryColor : null,
+          safeBrand.ok ? safeBrand.brand.aiInterviewerName : null,
+          safeBrand.ok ? safeBrand.brand.welcomeMessage : null,
+          JSON.stringify(features),
+          body.monthlyInterviewLimit ?? 150,
+          session.userId,
+        ]
+      )) as Array<Record<string, any>>;
+    } catch (insertErr) {
+      await sql(
+        `UPDATE "OrganizationRequest" SET "status" = 'PENDING', "updatedAt" = NOW() WHERE "id" = $1 AND "provisionedOrgId" IS NULL`,
+        [requestId]
+      ).catch(() => null);
+      throw insertErr;
+    }
 
     const ownerUsers = (await sql(
       `SELECT "id", "orgId" FROM "User" WHERE "id" = $1 OR LOWER("email") = LOWER($2) LIMIT 1`,
