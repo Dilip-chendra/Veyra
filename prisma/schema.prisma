@@ -1637,6 +1637,37 @@ model CommercialLead {
   @@index([stage, followUpDate])
 }
 
+model GlobalCheckoutSession {
+  id                String    @id @default(cuid())
+  provider          String    @default("DODO_PAYMENTS")
+  mode              String    @default("TEST") // Strictly TEST until merchant eligibility & Founder approval
+  userId            String?
+  orgId             String?
+  planCode          String
+  currency          String    @default("USD")
+  amountMinor       Int
+  status            String    @default("CREATED") // CREATED, PENDING, COMPLETED_TEST, FAILED, REFUNDED_TEST
+  externalSessionId String?   @unique
+  externalPaymentId String?   @unique
+  checkoutUrl       String?
+  metadataJson      String    @default("{}")
+  webhookVerifiedAt DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @default(now()) @updatedAt
+
+  @@index([userId, status])
+  @@index([orgId, status])
+}
+
+model GlobalWebhookReceipt {
+  id              String   @id @default(cuid())
+  provider        String
+  externalEventId String   @unique
+  eventType       String
+  payloadHash     String
+  receivedAt      DateTime @default(now())
+}
+
 
 
 

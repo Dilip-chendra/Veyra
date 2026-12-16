@@ -278,6 +278,7 @@ export const BrandedPortalEntryClient: React.FC<Props> = ({ organization }) => {
               <img
                 src={organization.logoUrl}
                 alt={`${organization.displayName} logo`}
+                referrerPolicy="no-referrer"
                 className="w-9 h-9 rounded-lg object-contain bg-white/10 p-1 shrink-0"
               />
             ) : (

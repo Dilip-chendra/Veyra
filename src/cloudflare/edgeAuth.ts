@@ -16,6 +16,7 @@ import {
   getClientIp,
   jsonResponse,
   generateId,
+  recordEdgeServerMilestone,
 } from "./edgeShared.ts";
 
 export interface VerifiedEdgeSession {
@@ -587,6 +588,7 @@ export async function handleOAuthCallback(
          WHERE NOT EXISTS (SELECT 1 FROM "InterviewEntitlement" WHERE "userId" = $2)`,
         [generateId("ent"), user.id]
       ).catch(() => {});
+      await recordEdgeServerMilestone(sql, "sign_up", _ctx);
     }
 
     const normalized = normalizeUserRole(String(user.email), String(user.role), user.emailVerified);

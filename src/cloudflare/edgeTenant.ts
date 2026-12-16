@@ -5,9 +5,12 @@ import {
   type EdgeEnv,
   type EdgeExecutionContext,
   PRIVATE_NO_STORE_HEADERS,
+  escapeHtml,
   generateId,
   getSql,
   jsonResponse,
+  recordEdgeServerMilestone,
+  safeJsonForScriptTag,
 } from "./edgeShared.ts";
 import {
   DEFAULT_ORG_FEATURES,
@@ -1009,6 +1012,7 @@ export async function handleAdminOrgRequestDecisionPost(
       [requestId, orgId]
     )) as Array<Record<string, any>>;
 
+    await recordEdgeServerMilestone(sql, "organisation_approved", ctx);
     return jsonResponse(
       {
         success: true,
@@ -1366,6 +1370,7 @@ export async function handleOrgRequestsPost(
       ]
     )) as Array<Record<string, any>>;
 
+    await recordEdgeServerMilestone(sql, "platform_request_submitted", ctx);
     return jsonResponse(
       { success: true, deduplicated: false, request: inserted[0] },
       201,
@@ -1871,6 +1876,7 @@ export async function handleAdminDemosPost(req: Request, env: EdgeEnv, ctx: Edge
       ]
     )) as Array<Record<string, any>>;
 
+    await recordEdgeServerMilestone(sql, "demo_created", ctx);
     const origin = new URL(req.url).origin;
     return jsonResponse(
       { success: true, demo: rows[0], shareUrl: `${origin}/demo/${rawToken}`, demoPath: `/demo/${rawToken}` },
@@ -1939,7 +1945,7 @@ export async function handlePublicDemoTokenGet(rawToken: string, env: EdgeEnv): 
         },
       },
       200,
-      { "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow" }
+      { "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "no-referrer" }
     );
   } catch (err) {
     return handleSqlError(err, "public-demo-get");
@@ -2033,5 +2039,198 @@ export async function handleAdminPipelinePatch(req: Request, env: EdgeEnv, ctx: 
     return jsonResponse({ success: true, lead: rows[0] }, 200, PRIVATE_NO_STORE_HEADERS);
   } catch (err) {
     return handleSqlError(err, "admin-pipeline-patch");
+  }
+}
+
+function injectShellDocument(
+  shellHtml: string,
+  opts: {
+    title: string;
+    description: string;
+    initVarName: string;
+    initPayload: unknown;
+    extraVarName?: string;
+    extraPayload?: unknown;
+  }
+): string {
+  let html = shellHtml
+    .replace(/<title>[\s\S]*?<\/title>/i, "")
+    .replace(/<meta\s+name="description"[^>]*>/gi, "")
+    .replace(/<meta\s+name="robots"[^>]*>/gi, "");
+
+  const extraScript = opts.extraVarName
+    ? `window.${opts.extraVarName}=${safeJsonForScriptTag(opts.extraPayload)};`
+    : "";
+  const headInjection = `<title>${escapeHtml(opts.title)}</title><meta name="description" content="${escapeHtml(opts.description)}" /><meta name="robots" content="noindex, nofollow" /><meta name="referrer" content="no-referrer" /><script>window.${opts.initVarName}=${safeJsonForScriptTag(opts.initPayload)};${extraScript}</script>`;
+  const headIdx = html.indexOf("</head>");
+  if (headIdx >= 0) {
+    html = html.slice(0, headIdx) + headInjection + html.slice(headIdx);
+  }
+  return html;
+}
+
+export async function handlePublicOrgPortalHtmlGet(
+  rawSlug: string,
+  env: EdgeEnv
+): Promise<Response | null> {
+  const shellHtml = (globalThis as any).__VEYRAI_EDGE_SHELLS__?.["/_edge_shells/org-portal.html"];
+  if (typeof shellHtml !== "string" || shellHtml.length === 0) return null;
+
+  const cleanSlug = String(rawSlug || "").trim().toLowerCase();
+  if (!cleanSlug || !/^[a-z0-9-]{2,64}$/.test(cleanSlug)) {
+    return new Response("Not Found", {
+      status: 404,
+      headers: { "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "no-referrer" },
+    });
+  }
+  const sql = getSql(env);
+  if (!sql) return null;
+
+  try {
+    const rows = (await sql(
+      `SELECT "id", "name", "slug", "organizationType", "status", "displayName",
+              "logoUrl", "primaryColor", "secondaryColor", "aiInterviewerName",
+              "welcomeMessage", "customDomain", "enabledFeaturesJson"
+       FROM "Organization" WHERE "slug" = $1 LIMIT 1`,
+      [cleanSlug]
+    )) as Array<Record<string, any>>;
+    const org = rows[0];
+    if (!org) {
+      return new Response("Platform Not Found", {
+        status: 404,
+        headers: { "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "no-referrer", "X-Veyra-Edge": "1" },
+      });
+    }
+
+    const payload = {
+      id: org.id,
+      slug: org.slug,
+      displayName: org.displayName || org.name,
+      logoUrl: org.logoUrl ?? null,
+      primaryColor: org.primaryColor || "#D4AF37",
+      secondaryColor: org.secondaryColor || "#4F46E5",
+      aiInterviewerName: org.aiInterviewerName || "Elena Rostova",
+      welcomeMessage: org.welcomeMessage ?? null,
+      customDomain: org.customDomain ?? null,
+      organizationType: normalizeOrganizationType(org.organizationType),
+      status: org.status || "ACTIVE",
+      enabledFeatures: parseEnabledFeatures(org.enabledFeaturesJson),
+    };
+    const rendered = injectShellDocument(shellHtml, {
+      title: `${payload.displayName} — AI Interview & Assessment Platform | Powered by Veyrai`,
+      description:
+        payload.welcomeMessage ||
+        `${payload.displayName} interview, coding evaluation, and career development portal powered by Veyrai.`,
+      initVarName: "__VEYRAI_INITIAL_PORTAL__",
+      initPayload: payload,
+    });
+    return new Response(rendered, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "private, no-store, no-cache, must-revalidate, max-age=0",
+        "X-Robots-Tag": "noindex, nofollow",
+        "Referrer-Policy": "no-referrer",
+        "X-Veyra-Edge": "1",
+      },
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function handlePublicDemoHtmlGet(
+  rawToken: string,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext
+): Promise<Response | null> {
+  const shellHtml = (globalThis as any).__VEYRAI_EDGE_SHELLS__?.["/_edge_shells/demo-preview.html"];
+  if (typeof shellHtml !== "string" || shellHtml.length === 0) return null;
+
+  const clean = String(rawToken || "").trim();
+  if (!clean || !/^[a-f0-9]{16,128}$/i.test(clean)) {
+    return new Response("Demonstration Not Found", {
+      status: 404,
+      headers: { "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "no-referrer", "X-Veyra-Edge": "1" },
+    });
+  }
+  const sql = getSql(env);
+  if (!sql) return null;
+
+  try {
+    const tokenHash = await sha256HexEdge(clean);
+    const rows = (await sql(
+      `SELECT * FROM "CustomerDemoPreview" WHERE "tokenHash" = $1 LIMIT 1`,
+      [tokenHash]
+    )) as Array<Record<string, any>>;
+    const demo = rows[0];
+    if (!demo) {
+      return new Response("Demonstration Not Found", {
+        status: 404,
+        headers: { "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "no-referrer", "X-Veyra-Edge": "1" },
+      });
+    }
+
+    const isRevoked = demo.status === "REVOKED";
+    const isExpired = new Date(demo.expiresAt).getTime() <= Date.now();
+    if (isRevoked || isExpired) {
+      const renderedUnavailable = injectShellDocument(shellHtml, {
+        title: "Personalised Platform Preview | Veyrai",
+        description: "Personalised Veyrai Studio demonstration notice.",
+        initVarName: "__VEYRAI_INITIAL_DEMO__",
+        initPayload: null,
+        extraVarName: "__VEYRAI_DEMO_UNAVAILABLE__",
+        extraPayload: isRevoked ? "REVOKED" : "EXPIRED",
+      });
+      return new Response(renderedUnavailable, {
+        status: 410,
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+          "X-Robots-Tag": "noindex, nofollow",
+          "Referrer-Policy": "no-referrer",
+          "X-Veyra-Edge": "1",
+        },
+      });
+    }
+
+    ctx.waitUntil(
+      sql(
+        `UPDATE "CustomerDemoPreview" SET "viewCount" = COALESCE("viewCount",0)+1, "lastViewedAt" = NOW() WHERE "id" = $1`,
+        [demo.id]
+      ).catch(() => null)
+    );
+    await recordEdgeServerMilestone(sql, "demo_viewed", ctx);
+
+    const payload = {
+      organizationName: demo.organizationName,
+      organizationType: normalizeOrganizationType(demo.organizationType),
+      logoUrl: demo.logoUrl,
+      primaryColor: demo.primaryColor,
+      secondaryColor: demo.secondaryColor,
+      aiInterviewerName: demo.aiInterviewerName,
+      welcomeMessage: demo.welcomeMessage,
+      enabledFeatures: parseEnabledFeatures(demo.enabledFeaturesJson),
+      expiresAt: demo.expiresAt,
+      isSampleDemo: true,
+    };
+    const rendered = injectShellDocument(shellHtml, {
+      title: `${demo.organizationName} · Personalised Platform Preview | Veyrai`,
+      description: `Sample demonstration prepared for ${demo.organizationName}.`,
+      initVarName: "__VEYRAI_INITIAL_DEMO__",
+      initPayload: payload,
+    });
+    return new Response(rendered, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+        "X-Robots-Tag": "noindex, nofollow",
+        "Referrer-Policy": "no-referrer",
+        "X-Veyra-Edge": "1",
+      },
+    });
+  } catch {
+    return null;
   }
 }

@@ -10,6 +10,7 @@ import {
   getEnvVar,
   jsonResponse,
   generateId,
+  recordEdgeServerMilestone,
 } from "./edgeShared.ts";
 import { AssessmentPolicyService } from "../lib/services/assessmentPolicyService.ts";
 import { JobDescriptionService } from "../lib/services/jobDescriptionService.ts";
@@ -950,6 +951,9 @@ export async function handleInterviewStartPost(
   );
 
   await sql.transaction(tx);
+  if (interview.status !== "COMPLETED") {
+    await recordEdgeServerMilestone(sql, "interview_completed", ctx);
+  }
 
   return jsonResponse(
     {
@@ -1370,6 +1374,9 @@ Respond naturally as ${interviewerName}. If the candidate gave specifics, probe 
   }
 
   await sql.transaction(tx);
+  if (interview.status !== "COMPLETED") {
+    await recordEdgeServerMilestone(sql, "interview_completed", ctx);
+  }
 
   return jsonResponse(
     {
@@ -1545,6 +1552,9 @@ export async function handleInterviewCompletePost(
   );
 
   await sql.transaction(tx);
+  if (interview.status !== "COMPLETED") {
+    await recordEdgeServerMilestone(sql, "interview_completed", ctx);
+  }
 
   const existingReportId = (reportRows[0] as any)?.id || null;
 
@@ -2438,6 +2448,9 @@ ${hasWhiteboardTask ? `\nSystem Design Whiteboard Components (${bp.whiteboardSta
   );
 
   await sql.transaction(tx);
+  if (interview.status !== "COMPLETED") {
+    await recordEdgeServerMilestone(sql, "interview_completed");
+  }
 
   return {
     success: true,

@@ -74,6 +74,7 @@ export const CustomerDemoPreviewClient: React.FC<{ demo: DemoData }> = ({ demo }
               <img
                 src={demo.logoUrl}
                 alt={`${demo.organizationName} logo preview`}
+                referrerPolicy="no-referrer"
                 className="w-9 h-9 rounded-lg object-contain bg-white/10 p-1 shrink-0"
               />
             ) : (

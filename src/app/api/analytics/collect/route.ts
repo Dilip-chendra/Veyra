@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { recordAggregateMetric } from "../../../../lib/services/siteAnalyticsService.ts";
+import { sanitizeClientBeaconDimension } from "../../../../lib/services/siteAnalyticsHelpers.ts";
 
 export const runtime = "nodejs";
 
@@ -37,9 +38,11 @@ export async function POST(req: NextRequest) {
         item.metricType === "EVENT" ||
         item.metricType === "SOURCE"
       ) {
+        const cleanDim = sanitizeClientBeaconDimension(item.metricType, String(item.dimensionKey || ""));
+        if (!cleanDim) continue;
         const ok = await recordAggregateMetric({
           metricType: item.metricType,
-          dimensionKey: String(item.dimensionKey || ""),
+          dimensionKey: cleanDim,
         });
         if (ok) recorded++;
       }

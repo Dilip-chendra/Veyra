@@ -104,12 +104,16 @@ test("Phase 3: getPublicOrganizationPortalBySlug strictly scopes public data, su
   assert.equal(await getPublicOrganizationPortalBySlug("../bad/slug", store), null);
 });
 
-test("Phase 3: GA4 defaults to granted on entry, respects opt-out, excludes staging/localhost, and scrubs /p/[portal] & inviteToken", () => {
+test("Phase 3: GA4 respects conservative jurisdiction default, opt-out, excludes staging/localhost, and scrubs /p/[portal] & inviteToken", () => {
   const prevWindow = globalThis.window;
   const prevNavigator = globalThis.navigator;
+  const origDTF = Intl.DateTimeFormat;
 
   try {
-    // No opt-out -> default granted on entry
+    Intl.DateTimeFormat = function MockNonEuIntl() {
+      return { resolvedOptions: () => ({ timeZone: "America/New_York" }) };
+    };
+    // Without confirmed opt-out geo policy -> conservative default "unset"
     Object.defineProperty(globalThis, "window", {
       value: {
         localStorage: { getItem: () => null },
@@ -120,7 +124,8 @@ test("Phase 3: GA4 defaults to granted on entry, respects opt-out, excludes stag
       value: { doNotTrack: "0", globalPrivacyControl: false, webdriver: false },
       configurable: true,
     });
-    assert.equal(readStoredAnalyticsConsent(), "granted");
+    assert.equal(readStoredAnalyticsConsent(), "unset");
+    assert.equal(readStoredAnalyticsConsent({ optInRequired: false, country: "US" }), "granted");
 
     // Explicit opt-out -> denied
     Object.defineProperty(globalThis, "window", {
@@ -147,6 +152,7 @@ test("Phase 3: GA4 defaults to granted on entry, respects opt-out, excludes stag
     });
     assert.deepEqual(scrubbed, { org_type: "TRAINING_INSTITUTE", module_count: 4 });
   } finally {
+    Intl.DateTimeFormat = origDTF;
     Object.defineProperty(globalThis, "window", { value: prevWindow, configurable: true });
     Object.defineProperty(globalThis, "navigator", { value: prevNavigator, configurable: true });
   }

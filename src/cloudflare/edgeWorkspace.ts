@@ -14,6 +14,7 @@ import {
   constantTimeEqualHex,
   jsonResponse,
   generateId,
+  recordEdgeServerMilestone,
 } from "./edgeShared.ts";
 
 const AUTH_SHELL_ROUTES: Readonly<Record<string, string>> = {
@@ -836,6 +837,7 @@ export async function handleVerifyPaymentEdgePost(
     )
   );
   await sql.transaction(mintTx);
+  await recordEdgeServerMilestone(sql, "purchase", ctx);
 
   return jsonResponse(
     {
@@ -1516,6 +1518,7 @@ export async function handleRazorpayWebhookEdgePost(
           );
           await sql.transaction(tx);
         }
+        await recordEdgeServerMilestone(sql, "purchase");
       }
     }
   } else if (eventType === "payment.failed") {

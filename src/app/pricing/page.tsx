@@ -5,6 +5,7 @@ import { Footer } from "@/components/layout/Footer";
 import { RazorpayPricingCards } from "@/components/checkout/RazorpayPricingCards";
 import { OneTimeInterviewCards } from "@/components/checkout/OneTimeInterviewCards";
 import { FoundingAccessBanner } from "@/components/promotions/FoundingAccessBanner";
+import { GlobalMonetisationPreviewSection } from "@/components/checkout/GlobalMonetisationPreviewSection";
 import { JsonLd } from "@/components/seo/JsonLd";
 
 export const dynamic = "force-static";
@@ -148,6 +149,9 @@ export default function PricingPage() {
           </div>
           <RazorpayPricingCards />
         </div>
+
+        {/* Phase 5: Global Monetisation Engine Preview (Dodo Payments Test-Mode Only) */}
+        <GlobalMonetisationPreviewSection />
 
         {/* Business, Institutional & Custom Brand Enquiries */}
         <div className="border-t border-b border-white/10 py-10 px-4 sm:px-6 flex flex-col lg:flex-row lg:items-center justify-between gap-6">

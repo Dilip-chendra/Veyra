@@ -13,11 +13,20 @@ import {
 export function PrivacyPreferencesControl() {
   const [open, setOpen] = useState(false);
   const [state, setState] = useState<AnalyticsConsentState>("unset");
-  const [optInRegion, setOptInRegion] = useState(false);
+  const [optInRegion, setOptInRegion] = useState(true);
+  const [geoPolicy, setGeoPolicy] = useState<{ optInRequired?: boolean; country?: string | null } | null>(null);
 
   useEffect(() => {
-    setOptInRegion(isOptInConsentJurisdiction());
-    setState(readStoredAnalyticsConsent());
+    setState(readStoredAnalyticsConsent(null));
+    fetch("/api/analytics/policy", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((pol) => {
+        if (!pol) return;
+        setGeoPolicy(pol);
+        setOptInRegion(isOptInConsentJurisdiction(pol));
+        setState(readStoredAnalyticsConsent(pol));
+      })
+      .catch(() => null);
   }, []);
 
   const handleSetChoice = (choice: "granted" | "denied") => {
@@ -33,7 +42,7 @@ export function PrivacyPreferencesControl() {
     try {
       window.localStorage.removeItem(ANALYTICS_CONSENT_KEY);
     } catch {}
-    const next = readStoredAnalyticsConsent();
+    const next = readStoredAnalyticsConsent(geoPolicy);
     setState(next);
     if (typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent("veyrai:consent-updated", { detail: next }));

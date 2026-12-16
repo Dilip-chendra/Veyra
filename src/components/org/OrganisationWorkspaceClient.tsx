@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { OrgActivationWizardAndSuccess } from "./OrgActivationWizardAndSuccess";
 import { BulkInviteCsvPanel } from "./BulkInviteCsvPanel";
+import { GlobalMonetisationPreviewSection } from "../checkout/GlobalMonetisationPreviewSection";
 
 type WorkspaceTab =
   | "overview"
@@ -1208,6 +1209,8 @@ export function OrganisationWorkspaceClient() {
                     ))}
                   </div>
                 )}
+
+                <GlobalMonetisationPreviewSection orgId={workspace.organization?.id ?? null} compact />
               </div>
             )}
 
@@ -1246,6 +1249,8 @@ export function OrganisationWorkspaceClient() {
                     ))}
                   </div>
                 )}
+
+                <GlobalMonetisationPreviewSection orgId={workspace.organization?.id ?? null} compact />
               </div>
             )}
           </>

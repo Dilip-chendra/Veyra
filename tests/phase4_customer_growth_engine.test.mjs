@@ -4,7 +4,12 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { parseCsvInviteLines, MAX_BULK_INVITE_BATCH } from "../src/lib/services/bulkInvitationService.ts";
-import { normalizeTrafficSource, sanitizeAggregateDimension } from "../src/lib/services/siteAnalyticsService.ts";
+import {
+  normalizeTrafficSource,
+  sanitizeAggregateDimension,
+  sanitizeClientBeaconDimension,
+  resolveAnalyticsGeoPolicy,
+} from "../src/lib/services/siteAnalyticsHelpers.ts";
 import {
   isAnalyticsProductionHost,
   readStoredAnalyticsConsent,
@@ -40,6 +45,15 @@ test("Phase 4 Analytics Privacy: sanitizes paths & traffic sources cleanly witho
   assert.equal(sanitizeAnalyticsPath("/demo/abcdef1234567890?utm=1"), "/demo/[token]");
   assert.equal(sanitizeAggregateDimension("PAGE_VIEW", "/p/code-academy?inviteToken=secret"), "/p/[portal]");
   assert.equal(sanitizeAggregateDimension("EVENT", "demo_created"), "demo_created");
+  assert.equal(sanitizeClientBeaconDimension("EVENT", "demo_created"), null);
+  assert.equal(sanitizeClientBeaconDimension("EVENT", "purchase"), null);
+  assert.equal(sanitizeClientBeaconDimension("EVENT", "sign_up"), null);
+  assert.equal(sanitizeClientBeaconDimension("EVENT", "studio_viewed"), "studio_viewed");
+  assert.equal(resolveAnalyticsGeoPolicy(null).optInRequired, true);
+  assert.equal(resolveAnalyticsGeoPolicy("XX").optInRequired, true);
+  assert.equal(resolveAnalyticsGeoPolicy("DE").optInRequired, true);
+  assert.equal(resolveAnalyticsGeoPolicy("US", "CA").optInRequired, true);
+  assert.equal(resolveAnalyticsGeoPolicy("US", "NY").optInRequired, false);
   assert.equal(sanitizeAggregateDimension("EVENT", "unlisted_custom_event"), null);
   assert.equal(normalizeTrafficSource("https://www.google.com/search?q=veyrai+private+query"), "google");
   assert.equal(normalizeTrafficSource("https://www.linkedin.com/feed/"), "linkedin");
@@ -74,11 +88,20 @@ test("Phase 4 Jurisdiction-Aware Consent: respects EEA opt-in default unset, DNT
     });
     assert.equal(readStoredAnalyticsConsent(), "unset");
 
-    // 2. Non-EEA timezone with unset choice -> eligible auto-enable ("granted")
-    Intl.DateTimeFormat = function MockIndiaIntl() {
-      return { resolvedOptions: () => ({ timeZone: "Asia/Kolkata" }) };
+    // 2. Missing server policy MUST NOT auto-enable GA4 from browser timezone alone ("unset")
+    Intl.DateTimeFormat = function MockNonEuIntl() {
+      return { resolvedOptions: () => ({ timeZone: "America/New_York" }) };
     };
-    assert.equal(readStoredAnalyticsConsent(), "granted");
+    assert.equal(readStoredAnalyticsConsent(null), "unset");
+
+    // 2b. Confirmed non-opt-in server policy + matching timezone -> "granted"
+    assert.equal(readStoredAnalyticsConsent({ optInRequired: false, country: "US" }), "granted");
+
+    // 2c. Europe timezone with server opt-in false -> still blocked conservatively ("unset")
+    Intl.DateTimeFormat = function MockEuropeMismatch() {
+      return { resolvedOptions: () => ({ timeZone: "Europe/Berlin" }) };
+    };
+    assert.equal(readStoredAnalyticsConsent({ optInRequired: false, country: "US" }), "unset");
 
     // 3. Global Privacy Control active -> "denied" everywhere
     Object.defineProperty(globalThis, "navigator", {

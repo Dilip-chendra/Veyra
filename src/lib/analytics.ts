@@ -107,12 +107,28 @@ export function isAnalyticsProductionHost(
   return true;
 }
 
-export function isOptInConsentJurisdiction(): boolean {
+export interface ClientAnalyticsGeoPolicy {
+  optInRequired?: boolean;
+  country?: string | null;
+}
+
+export function isOptInConsentJurisdiction(serverPolicy?: ClientAnalyticsGeoPolicy | null): boolean {
+  // Never determine consent permissiveness purely from client browser timezone.
+  // Conservative default: if authoritative server geo policy is unavailable or flags opt-in, require consent.
+  if (!serverPolicy || serverPolicy.optInRequired !== false) {
+    return true;
+  }
   try {
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
-    if (tz.startsWith("Europe/")) return true;
+    if (!tz || tz === "UTC" || tz.startsWith("Etc/") || tz.startsWith("Europe/")) {
+      return true;
+    }
+    const langs = Array.isArray(navigator?.languages) ? navigator.languages.join(",").toLowerCase() : "";
+    if (/(en-gb|de|fr|es|it|nl|pl|pt|sv|fi|da|nb|nn)/.test(langs) && tz.startsWith("America/") === false) {
+      return true;
+    }
   } catch {
-    // Ignore Intl errors
+    return true;
   }
   return false;
 }
@@ -132,7 +148,9 @@ export function isPrivacySignalActive(): boolean {
   return false;
 }
 
-export function readStoredAnalyticsConsent(): AnalyticsConsentState {
+export function readStoredAnalyticsConsent(
+  serverPolicy?: ClientAnalyticsGeoPolicy | null
+): AnalyticsConsentState {
   if (typeof window === "undefined") return "unset";
   try {
     const nav = typeof navigator !== "undefined" ? navigator : window.navigator;
@@ -145,9 +163,8 @@ export function readStoredAnalyticsConsent(): AnalyticsConsentState {
     const val = window.localStorage.getItem(ANALYTICS_CONSENT_KEY);
     if (val === "denied") return "denied";
     if (val === "granted") return "granted";
-    // Section 5.2: Where opt-in consent is legally required and not yet granted, keep GA4 disabled
-    // without blocking the website with a consent popup.
-    if (isOptInConsentJurisdiction()) {
+    // Conservative default whenever jurisdiction requires opt-in OR server geo policy is uncertain
+    if (isOptInConsentJurisdiction(serverPolicy)) {
       return "unset";
     }
   } catch {
@@ -176,22 +193,11 @@ export function sanitizeAnalyticsPath(rawPath: string | null | undefined): strin
     .replace(/\/demo\/[^/]+/gi, "/demo/[token]");
 }
 
+// Only safe non-conversion telemetry may emit from client beacons; business conversions are server-only
 const FIRST_PARTY_ALLOWED_EVENTS = new Set([
   "website_visit",
-  "sign_up",
-  "interview_completed",
   "studio_viewed",
-  "demo_created",
   "demo_viewed",
-  "demo_requested",
-  "organisation_approved",
-  "organisation_setup_completed",
-  "first_candidate_invited",
-  "first_assessment_created",
-  "first_assessment_completed",
-  "organisation_activated",
-  "platform_request_submitted",
-  "purchase",
 ]);
 
 export function sendFirstPartyAggregatePing(

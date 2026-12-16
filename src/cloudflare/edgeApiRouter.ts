@@ -1,5 +1,9 @@
 import { AIProviderRegistry } from "../lib/ai/providerRegistry.ts";
-import { sanitizeAggregateDimension, getUtcDateKey } from "../lib/services/siteAnalyticsHelpers.ts";
+import {
+  sanitizeClientBeaconDimension,
+  resolveAnalyticsGeoPolicy,
+  getUtcDateKey,
+} from "../lib/services/siteAnalyticsHelpers.ts";
 import {
   SITE_BASE_URL,
   STATIC_CONTENT_LASTMOD,
@@ -76,8 +80,10 @@ import {
   handleOrgOnboardingPatch,
   handleOrgRequestsPost,
   handleOrgWorkspaceGet,
+  handlePublicDemoHtmlGet,
   handlePublicDemoTokenGet,
   handlePublicOrgPortalGet,
+  handlePublicOrgPortalHtmlGet,
 } from "./edgeTenant.ts";
 import {
   handleInterviewLiveShellGet,
@@ -99,6 +105,11 @@ import {
   handleCartesiaHealthGet,
   handleCodeExecutePost,
 } from "./edgeVoice.ts";
+import {
+  handleBillingProvidersGet,
+  handleDodoCheckoutEdgePost,
+  handleDodoWebhookEdgePost,
+} from "./edgeDodo.ts";
 
 export type { EdgeEnv, EdgeExecutionContext };
 
@@ -268,64 +279,110 @@ async function handleFoundingAccessGet(
   env: EdgeEnv,
   ctx: EdgeExecutionContext
 ): Promise<Response | null> {
-  if (getCookie(req, SESSION_COOKIE)) {
-    const session = await verifyEdgeSession(req, env, ctx);
-    if (session) return null;
-  }
+  const session = getCookie(req, SESSION_COOKIE) ? await verifyEdgeSession(req, env, ctx) : null;
 
   const nowMs = Date.now();
-  if (cachedFoundingOffer && cachedFoundingOffer.expiresAt > nowMs) {
-    return jsonResponse(cachedFoundingOffer.payload, 200, PRIVATE_NO_STORE_HEADERS);
-  }
-
+  let offerPayload =
+    cachedFoundingOffer && cachedFoundingOffer.expiresAt > nowMs ? cachedFoundingOffer.payload : null;
   const sql = getSql(env);
-  if (!sql) return null;
 
-  try {
-    const [cfgRows, countRows] = await sql.transaction([
-      sql(
-        `SELECT "offerName", "status", "freeMonthsDuration", "maxFoundingAccounts",
-                "candidateFairUseMonthlyCap", "employerPilotCap", "offerStartsAt", "offerClosesAt"
-         FROM "FoundingAccessConfig" WHERE "id" = 'FOUNDING_ACCESS_8M' LIMIT 1`
-      ),
-      sql(
-        `SELECT COUNT(*)::int AS cnt FROM "FoundingAccessGrant" fg
-         LEFT JOIN "AccountClassificationRecord" acr ON acr."userId" = fg."userId"
-         WHERE COALESCE(acr."excludedFromAnalytics", false) = false`
-      ),
-    ]);
+  if (!offerPayload) {
+    let cfg: Record<string, any> = {};
+    let activatedGenuineAccounts = 0;
 
-    const cfg = (cfgRows[0] as Record<string, any>) || {};
+    if (sql) {
+      try {
+        const cfgRows = (await sql(
+          `SELECT "offerName", "status", "freeMonthsDuration", "maxFoundingAccounts",
+                  "candidateFairUseMonthlyCap", "employerPilotCap", "offerStartsAt", "offerClosesAt"
+           FROM "FoundingAccessConfig" WHERE "id" = 'FOUNDING_ACCESS_8M' LIMIT 1`
+        )) as Array<Record<string, any>>;
+        if (cfgRows[0]) cfg = cfgRows[0];
+      } catch {}
+
+      try {
+        const countRows = (await sql(
+          `SELECT COUNT(*)::int AS cnt FROM "FoundingAccessGrant"`
+        )) as Array<Record<string, any>>;
+        activatedGenuineAccounts = Number(countRows[0]?.cnt || 0);
+      } catch {}
+    }
+
     const status = String(cfg.status || "ACTIVE");
     const maxFoundingAccounts = Number(cfg.maxFoundingAccounts) || 500;
-    const activatedGenuineAccounts = Number((countRows[0] as Record<string, any>)?.cnt || 0);
     const remainingCapacity = Math.max(0, maxFoundingAccounts - activatedGenuineAccounts);
     const now = new Date();
     const startsOk = !cfg.offerStartsAt || now >= new Date(cfg.offerStartsAt);
     const closesOk = !cfg.offerClosesAt || now <= new Date(cfg.offerClosesAt);
 
-    const payload = {
-      success: true,
-      authenticated: false,
-      offer: {
-        offerName: cfg.offerName || "VEYRAI FOUNDING ACCESS — 8 MONTHS FREE",
-        status,
-        freeMonthsDuration: Number(cfg.freeMonthsDuration) || 8,
-        candidateFairUseMonthlyCap: Number(cfg.candidateFairUseMonthlyCap) || 12,
-        employerPilotCap: Number(cfg.employerPilotCap) || 25,
-        maxFoundingAccounts,
-        activatedGenuineAccounts,
-        remainingCapacity,
-        offerCurrentlyOpen: status === "ACTIVE" && startsOk && closesOk && remainingCapacity > 0,
-        paymentCardRequired: false,
-        autoRenew: false,
-      },
+    offerPayload = {
+      offerName: cfg.offerName || "VEYRAI FOUNDING ACCESS — 8 MONTHS FREE",
+      status,
+      freeMonthsDuration: Number(cfg.freeMonthsDuration) || 8,
+      candidateFairUseMonthlyCap: Number(cfg.candidateFairUseMonthlyCap) || 12,
+      employerPilotCap: Number(cfg.employerPilotCap) || 25,
+      maxFoundingAccounts,
+      activatedGenuineAccounts,
+      remainingCapacity,
+      offerCurrentlyOpen: status === "ACTIVE" && startsOk && closesOk && remainingCapacity > 0,
+      paymentCardRequired: false,
+      autoRenew: false,
     };
-    cachedFoundingOffer = { expiresAt: nowMs + FOUNDING_OFFER_TTL_MS, payload };
-    return jsonResponse(payload, 200, PRIVATE_NO_STORE_HEADERS);
-  } catch {
-    return null;
+    cachedFoundingOffer = { expiresAt: nowMs + FOUNDING_OFFER_TTL_MS, payload: offerPayload };
   }
+
+  if (!session) {
+    return jsonResponse(
+      { success: true, authenticated: false, offer: offerPayload },
+      200,
+      { "Cache-Control": "public, s-maxage=15, stale-while-revalidate=30", "X-Veyra-Edge": "1" }
+    );
+  }
+
+  let grantRow: Record<string, any> | null = null;
+  let usedCycle = 0;
+  if (sql) {
+    try {
+      const [gRows, uRows] = await Promise.all([
+        sql(`SELECT * FROM "FoundingAccessGrant" WHERE "userId" = $1 LIMIT 1`, [session.userId]),
+        sql(
+          `SELECT COUNT(*)::int AS cnt FROM "Interview"
+           WHERE "userId" = $1 AND "createdAt" >= NOW() - INTERVAL '30 days'`,
+          [session.userId]
+        ),
+      ]);
+      grantRow = (gRows[0] as Record<string, any>) || null;
+      usedCycle = Number((uRows[0] as Record<string, any>)?.cnt || 0);
+    } catch {}
+  }
+
+  const cap = Number(grantRow?.monthlyFairUseCap || offerPayload.candidateFairUseMonthlyCap || 12);
+  const expMs = grantRow?.expiresAt ? new Date(grantRow.expiresAt).getTime() : 0;
+  const isActive = Boolean(grantRow && grantRow.status === "ACTIVE" && expMs > nowMs);
+  const daysRemaining = isActive ? Math.max(0, Math.ceil((expMs - nowMs) / 86400_000)) : 0;
+
+  return jsonResponse(
+    {
+      success: true,
+      authenticated: true,
+      offer: offerPayload,
+      userStatus: {
+        hasGrant: Boolean(grantRow),
+        isActive,
+        isExpired: Boolean(grantRow && (!isActive || grantRow.status === "EXPIRED")),
+        fairUseCapReached: usedCycle >= cap,
+        grant: grantRow,
+        config: offerPayload,
+        usedThis30DayCycle: usedCycle,
+        remainingThis30DayCycle: Math.max(0, cap - usedCycle),
+        daysRemaining,
+        needsExpiryNotification: isActive && daysRemaining <= 14,
+        estimatedAiCostUsd: 0,
+      },
+    },
+    200,
+    { ...PRIVATE_NO_STORE_HEADERS, "X-Veyra-Edge": "1" }
+  );
 }
 
 function matchesCategorySlug(job: Record<string, any>, jobCategorySlug: string, targetSlug: string): boolean {
@@ -671,6 +728,29 @@ export async function handleEdgeApi(
       return handleJobDetailHtmlGet(jobDetailPageMatch[1], request, env, ctx);
     }
 
+    // Dynamic public org portal & demo preview shells (Edge fast-path < 6ms CPU)
+    const portalPageMatch = pathname.match(/^\/p\/([^/]+)$/);
+    if (portalPageMatch) {
+      const portalRes = await handlePublicOrgPortalHtmlGet(decodeURIComponent(portalPageMatch[1]), env);
+      if (portalRes) return portalRes;
+    }
+    const demoPageMatch = pathname.match(/^\/demo\/([^/]+)$/);
+    if (demoPageMatch) {
+      const demoRes = await handlePublicDemoHtmlGet(decodeURIComponent(demoPageMatch[1]), env, ctx);
+      if (demoRes) return demoRes;
+    }
+
+    // Analytics Geo Jurisdiction Policy (zero DB, < 1ms)
+    if (pathname === "/api/analytics/policy") {
+      const cf = (request as any).cf;
+      const country = cf?.country || request.headers.get("cf-ipcountry") || null;
+      const region = cf?.regionCode || request.headers.get("cf-region-code") || null;
+      return jsonResponse(resolveAnalyticsGeoPolicy(country, region), 200, {
+        ...PRIVATE_NO_STORE_HEADERS,
+        "X-Veyra-Edge": "1",
+      });
+    }
+
     // Authenticated workspace shells & interview live/report shells (session-gated)
     const authShellRes = await handleAuthenticatedShellGet(pathname, url, request, env, ctx);
     if (authShellRes) return authShellRes;
@@ -702,6 +782,9 @@ export async function handleEdgeApi(
     if (pathname === "/api/profile") return handleProfileGet(request, env, ctx);
     if (pathname === "/api/billing/entitlements" || pathname === "/api/entitlements") {
       return handleBillingEntitlementsGet(request, env, ctx);
+    }
+    if (pathname === "/api/billing/providers") {
+      return handleBillingProvidersGet(env);
     }
     if (pathname === "/api/payments/history") return handlePaymentsHistoryGet(request, env, ctx);
     if (pathname === "/api/referrals/student") return handleReferralsStudentGet(request, env, ctx);
@@ -802,6 +885,12 @@ export async function handleEdgeApi(
     if (pathname === "/api/webhooks/razorpay") {
       return handleRazorpayWebhookEdgePost(request, env);
     }
+    if (pathname === "/api/billing/dodo/checkout") {
+      return handleDodoCheckoutEdgePost(request, env, ctx);
+    }
+    if (pathname === "/api/webhooks/dodo") {
+      return handleDodoWebhookEdgePost(request, env, ctx);
+    }
 
     const saveMatch = pathname.match(/^\/api\/jobs\/([^/]+)\/save$/);
     if (saveMatch) return handleJobSavePost(saveMatch[1], request, env, ctx);
@@ -878,7 +967,7 @@ async function handleEdgeAnalyticsCollectPost(request: Request, env: EdgeEnv): P
       ) {
         continue;
       }
-      const dim = sanitizeAggregateDimension(item.metricType, String(item.dimensionKey || ""));
+      const dim = sanitizeClientBeaconDimension(item.metricType, String(item.dimensionKey || ""));
       if (!dim) continue;
       await sql(
         `INSERT INTO "SiteAnalyticsDaily" ("id", "dateKey", "metricType", "dimensionKey", "count", "updatedAt")

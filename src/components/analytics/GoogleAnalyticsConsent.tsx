@@ -24,9 +24,21 @@ export function GoogleAnalyticsConsent() {
     if (typeof window === "undefined") return;
     const isProd = isAnalyticsProductionHost(window.location.hostname, window.navigator);
     setEligibleProdHost(isProd);
-    setConsent(readStoredAnalyticsConsent());
+    let latestPolicy: { optInRequired?: boolean; country?: string | null } | null = null;
+    // Start conservative ("unset" or explicit user choice) until authoritative Edge Geo policy confirms
+    setConsent(readStoredAnalyticsConsent(null));
 
-    const handleUpdate = () => setConsent(readStoredAnalyticsConsent());
+    if (isProd) {
+      fetch("/api/analytics/policy", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((pol) => {
+          latestPolicy = pol;
+          setConsent(readStoredAnalyticsConsent(pol));
+        })
+        .catch(() => null);
+    }
+
+    const handleUpdate = () => setConsent(readStoredAnalyticsConsent(latestPolicy));
     window.addEventListener("veyrai:consent-updated", handleUpdate);
     return () => window.removeEventListener("veyrai:consent-updated", handleUpdate);
   }, []);

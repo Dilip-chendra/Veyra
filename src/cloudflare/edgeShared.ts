@@ -20,6 +20,10 @@ export interface EdgeEnv {
   CARTESIA_AGENT_RECORDING_REDACT_ON_COMPLETE?: string;
   CARTESIA_ELENA_AGENT_ID?: string;
   CARTESIA_MARCUS_AGENT_ID?: string;
+  DODO_PAYMENTS_API_KEY?: string;
+  DODO_PAYMENTS_WEBHOOK_SECRET?: string;
+  DODO_PAYMENTS_TEST_MODE?: string;
+  ALLOW_LIVE_DODO_PAYMENTS?: string;
   PISTON_API_URL?: string;
   GROQ_API_KEY?: string;
   OPENROUTER_API_KEY?: string;
@@ -185,4 +189,26 @@ export function safeJsonForScriptTag(obj: unknown): string {
 
 export function generateId(prefix = "edge"): string {
   return `${prefix}_${crypto.randomUUID().replace(/-/g, "")}`;
+}
+
+export async function recordEdgeServerMilestone(
+  sql: NonNullable<ReturnType<typeof getSql>>,
+  eventName: string,
+  ctx?: EdgeExecutionContext
+): Promise<void> {
+  const clean = String(eventName || "").trim().toLowerCase();
+  if (!clean) return;
+  const dateKey = new Date().toISOString().slice(0, 10);
+  const work = sql(
+    `INSERT INTO "SiteAnalyticsDaily" ("id", "dateKey", "metricType", "dimensionKey", "count", "updatedAt")
+     VALUES ($1, $2, 'EVENT', $3, 1, NOW())
+     ON CONFLICT ("dateKey", "metricType", "dimensionKey")
+     DO UPDATE SET "count" = "SiteAnalyticsDaily"."count" + 1, "updatedAt" = NOW()`,
+    [generateId("ana"), dateKey, clean]
+  ).catch(() => null);
+  if (ctx?.waitUntil) {
+    ctx.waitUntil(work);
+  } else {
+    await work;
+  }
 }
