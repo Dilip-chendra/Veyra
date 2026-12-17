@@ -106,7 +106,7 @@ export async function POST(req: Request) {
     const parsed = createLeadSchema.safeParse(body);
     if (!parsed.success) {
       return tenantJsonResponse(
-        { error: parsed.error.errors[0]?.message || "Invalid lead payload" },
+        { error: parsed.error.issues[0]?.message || "Invalid lead payload" },
         400
       );
     }

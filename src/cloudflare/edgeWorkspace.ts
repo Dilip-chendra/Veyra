@@ -220,6 +220,9 @@ export async function handleInterviewReportDataGet(
       if (comm.evaluationTimestamp) evalMeta.evaluationTimestamp = comm.evaluationTimestamp;
       if (comm.fallbackActivated !== undefined) evalMeta.fallbackActivated = comm.fallbackActivated;
       if (comm.fallbackLabel) evalMeta.fallbackLabel = comm.fallbackLabel;
+      if (comm.wasRegenerated !== undefined) evalMeta.wasRegenerated = comm.wasRegenerated;
+      if (comm.lastRegeneratedAt) evalMeta.lastRegeneratedAt = comm.lastRegeneratedAt;
+      if (Array.isArray(comm.regenerationHistory)) evalMeta.regenerationHistory = comm.regenerationHistory;
     } catch {}
   }
 

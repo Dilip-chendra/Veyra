@@ -87,7 +87,7 @@ export async function POST(req: Request) {
     const parsed = createDemoSchema.safeParse(body);
     if (!parsed.success) {
       return tenantJsonResponse(
-        { error: parsed.error.errors[0]?.message || "Invalid demo payload" },
+        { error: parsed.error.issues[0]?.message || "Invalid demo payload" },
         400
       );
     }

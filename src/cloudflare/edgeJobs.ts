@@ -816,6 +816,29 @@ function renderJobsListSsrSection(
   </main>`;
 }
 
+const VIRTUAL_JOB_CATEGORIES: Record<string, { name: string; description: string }> = {
+  "fresher-jobs": {
+    name: "Fresher Tech Jobs",
+    description: "Entry-level software engineering, fresher developer jobs, and graduate technical openings across startups and enterprise teams.",
+  },
+  "internships": {
+    name: "Student Internships",
+    description: "Verified engineering, product, and data science internships for students and recent graduates.",
+  },
+  "software-engineering": {
+    name: "Software Engineering",
+    description: "Full-stack, backend, frontend, and systems engineering positions with verified technical interview prep.",
+  },
+  "remote-jobs": {
+    name: "Remote Opportunities",
+    description: "Verified remote engineering and technical positions open for distributed applicants.",
+  },
+  "ai-ml-jobs": {
+    name: "AI & Machine Learning Jobs",
+    description: "Applied AI, LLM engineering, machine learning, and data science roles.",
+  },
+};
+
 export async function handleJobsPortalHtmlGet(
   url: URL,
   req: Request,
@@ -834,11 +857,21 @@ export async function handleJobsPortalHtmlGet(
   let companyInfo: Record<string, any> | null = null;
 
   if (routeContext.type === "category") {
+    const cleanCatSlug = routeContext.slug.toLowerCase().trim();
     const rows = (await sql(
       `SELECT "id", "name", "slug", "description" FROM "JobCategory" WHERE "slug" = $1 LIMIT 1`,
-      [routeContext.slug]
+      [cleanCatSlug]
     )) as any[];
-    if (rows.length === 0) {
+    if (rows.length > 0) {
+      categoryInfo = rows[0];
+    } else if (VIRTUAL_JOB_CATEGORIES[cleanCatSlug]) {
+      categoryInfo = {
+        id: cleanCatSlug,
+        slug: cleanCatSlug,
+        name: VIRTUAL_JOB_CATEGORIES[cleanCatSlug].name,
+        description: VIRTUAL_JOB_CATEGORIES[cleanCatSlug].description,
+      };
+    } else {
       return new Response(
         buildNotFoundHtml(
           "Job Category Not Found | Veyrai Jobs",
@@ -848,7 +881,6 @@ export async function handleJobsPortalHtmlGet(
         { status: 404, headers: { "Content-Type": "text/html; charset=utf-8", ...NO_STORE_CACHE_HEADERS } }
       );
     }
-    categoryInfo = rows[0];
   } else if (routeContext.type === "company") {
     const rows = (await sql(
       `SELECT "id", "name", "slug", "verified" FROM "Company" WHERE "slug" = $1 LIMIT 1`,

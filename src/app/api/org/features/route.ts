@@ -23,7 +23,7 @@ export async function PATCH(req: Request) {
     const parsed = featuresSchema.safeParse(body);
     if (!parsed.success) {
       return tenantJsonResponse(
-        { error: parsed.error.errors[0]?.message || "Invalid feature configuration payload" },
+        { error: parsed.error.issues[0]?.message || "Invalid feature configuration payload" },
         400
       );
     }

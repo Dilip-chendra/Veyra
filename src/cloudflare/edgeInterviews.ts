@@ -1,7 +1,7 @@
 import { verifyEdgeSession } from "./edgeAuth.ts";
 import { loadShellHtml } from "./edgeJobs.ts";
 import { canAccessEdgeInterviewStrict, enforceEdgeOrgExecutionPolicy } from "./edgeTenant.ts";
-import { getCurrentMonthKey } from "../lib/services/tenantAccessService.ts";
+import { getCurrentMonthKey, isFounderActor } from "../lib/services/tenantAccessService.ts";
 import {
   type EdgeEnv,
   type EdgeExecutionContext,
@@ -67,6 +67,7 @@ async function callEdgeLlmJson(
     timeoutMs?: number;
     maxTotalBudgetMs?: number;
     fastTurn?: boolean;
+    seed?: number;
   } = {}
 ): Promise<EdgeLlmResult | null> {
   const temperature = opts.temperature ?? 0.2;
@@ -108,6 +109,7 @@ async function callEdgeLlmJson(
             temperature,
             max_tokens: maxTokens,
             response_format: { type: "json_object" },
+            ...(typeof opts.seed === "number" ? { seed: opts.seed } : {}),
           }),
           signal: AbortSignal.timeout(attemptTimeout),
         });
@@ -2048,20 +2050,40 @@ export async function handleInterviewEvaluatePost(
   // Pre-auth & ownership + cached report check before coalescing
   const [preIvRows, preReportRows] = await sql.transaction([
     sql(`SELECT "id", "userId", "orgId", "blueprint" FROM "Interview" WHERE "id" = $1 LIMIT 1`, [interviewId]),
-    sql(`SELECT "id" FROM "InterviewReport" WHERE "interviewId" = $1 LIMIT 1`, [interviewId]),
+    sql(`SELECT "id", "communicationObservations", "problemSolvingObservations" FROM "InterviewReport" WHERE "interviewId" = $1 LIMIT 1`, [interviewId]),
   ]);
   const preIv = preIvRows[0] as Record<string, any> | undefined;
   if (!preIv) return jsonResponse({ error: "Interview not found" }, 404, PRIVATE_NO_STORE_HEADERS);
   if (!(await canAccessEdgeInterviewStrict(sql, session, preIv as any))) {
     return jsonResponse({ error: "Forbidden" }, 403, PRIVATE_NO_STORE_HEADERS);
   }
-  const existingRepId = (preReportRows[0] as any)?.id as string | undefined;
-  if (existingRepId && !forceRegenerate) {
-    return jsonResponse(
-      { success: true, evaluationStatus: "READY", reportId: existingRepId, cached: true },
-      200,
-      PRIVATE_NO_STORE_HEADERS
-    );
+  const preRep = preReportRows[0] as Record<string, any> | undefined;
+  const existingRepId = preRep?.id as string | undefined;
+  if (existingRepId) {
+    let preComm: Record<string, any> = {};
+    let preProb: Record<string, any> = {};
+    try { preComm = JSON.parse(preRep?.communicationObservations || "{}"); } catch {}
+    try { preProb = JSON.parse(preRep?.problemSolvingObservations || "{}"); } catch {}
+    const isPending =
+      preComm?.assessmentStatus === "ASSESSMENT_PENDING_REVIEW" ||
+      Boolean(preComm?.fallbackActivated) ||
+      preProb?.rubricScores?.overallScore === null;
+    const isReviewerOrAdmin =
+      session.role === "ADMIN" || session.role === "EMPLOYER" || isFounderActor(session);
+
+    if (!forceRegenerate || (!isPending && !isReviewerOrAdmin)) {
+      return jsonResponse(
+        {
+          success: true,
+          evaluationStatus: "READY",
+          reportId: existingRepId,
+          cached: true,
+          lockedFinalized: !isPending,
+        },
+        200,
+        PRIVATE_NO_STORE_HEADERS
+      );
+    }
   }
 
   let evalPromise = inFlightEvaluateJobs.get(interviewId);
@@ -2146,7 +2168,7 @@ async function executeEdgeEvaluationJob(
          WHERE i."id" = $1 LIMIT 1`,
         [interviewId]
       ),
-      sql(`SELECT "id" FROM "InterviewReport" WHERE "interviewId" = $1 LIMIT 1`, [interviewId]),
+      sql(`SELECT "id", "communicationObservations", "problemSolvingObservations", "createdAt" FROM "InterviewReport" WHERE "interviewId" = $1 LIMIT 1`, [interviewId]),
       sql(
         `SELECT "id", "questionText", "order" FROM "InterviewQuestion" WHERE "interviewId" = $1 ORDER BY "order" ASC`,
         [interviewId]
@@ -2325,7 +2347,12 @@ async function executeEdgeEvaluationJob(
 STRICT RULES:
 - Cite ONLY exact verbatim substrings that appear word-for-word inside the candidate's transcript or submitted code.
 - If a competency was not probed or has no evidence, set status="NOT_ASSESSED", rating=null, evidence=[].
-- Otherwise rating must be an integer 1 to 5.
+- Otherwise rating must be an integer 1 to 5 following calibrated anchors to avoid score variance:
+  1 = Missing or technically incorrect mechanism
+  2 = High-level keywords only without concrete implementation mechanism
+  3 = Valid foundational mechanism without failure-mode or scale depth
+  4 = Solid production-ready mechanism + clear complexity/edge-case awareness
+  5 = Comprehensive engineering depth with explicit failure recovery, bounds, AND operational trade-offs
 - Return STRICT JSON ONLY (no markdown fences) matching this valid JSON structure:
 {
   "executiveSummary": "2-3 sentence evidence-grounded overview",
@@ -2379,7 +2406,8 @@ ${hasWhiteboardTask ? `\nSystem Design Whiteboard Components (${bp.whiteboardSta
     };
 
     const llmRes = await callEdgeLlmJson(env, evalSys, evalUser, {
-      temperature: 0.12,
+      temperature: 0,
+      seed: 42,
       maxTokens: 1800,
       timeoutMs: 9500,
       maxTotalBudgetMs: 16500,
@@ -2398,7 +2426,8 @@ ${hasWhiteboardTask ? `\nSystem Design Whiteboard Components (${bp.whiteboardSta
         `${evalSys}\nCRITICAL: Output ONLY valid minified JSON with an array field named "competencies".`,
         evalUser,
         {
-          temperature: 0.05,
+          temperature: 0,
+          seed: 42,
           maxTokens: 1600,
           timeoutMs: 7500,
           maxTotalBudgetMs: 11000,
@@ -2426,6 +2455,28 @@ ${hasWhiteboardTask ? `\nSystem Design Whiteboard Components (${bp.whiteboardSta
     aiMeta,
   });
 
+  const existingRepRow = existingReportRows[0] as Record<string, any> | undefined;
+  let regenerationHistory: Array<Record<string, any>> = [];
+  if (existingRepRow) {
+    try {
+      const prevComm = JSON.parse(existingRepRow.communicationObservations || "{}");
+      const prevProb = JSON.parse(existingRepRow.problemSolvingObservations || "{}");
+      const priorList = Array.isArray(prevComm.regenerationHistory) ? prevComm.regenerationHistory : [];
+      regenerationHistory = [
+        ...priorList.slice(-9),
+        {
+          previousScore: prevProb?.rubricScores?.overallScore ?? null,
+          previousStatus: prevComm?.assessmentStatus ?? null,
+          previousSource: prevComm?.evaluationSource ?? null,
+          previousProvider: prevComm?.evaluationProvider ?? null,
+          previousTimestamp: prevComm?.evaluationTimestamp ?? null,
+          regeneratedAt: new Date().toISOString(),
+          regeneratedByUserId: session.userId,
+        },
+      ];
+    } catch {}
+  }
+
   const reportId = existingReportId || generateId("rep");
   const commJson = JSON.stringify({
     ...reportData.communication,
@@ -2439,6 +2490,13 @@ ${hasWhiteboardTask ? `\nSystem Design Whiteboard Components (${bp.whiteboardSta
     evaluationTimestamp: reportData.evaluationTimestamp,
     fallbackActivated: reportData.fallbackActivated,
     fallbackLabel: reportData.fallbackLabel,
+    ...(regenerationHistory.length > 0
+      ? {
+          wasRegenerated: true,
+          lastRegeneratedAt: regenerationHistory[regenerationHistory.length - 1]?.regeneratedAt,
+          regenerationHistory,
+        }
+      : {}),
   });
 
   const probJson = JSON.stringify({
@@ -2532,8 +2590,19 @@ ${hasWhiteboardTask ? `\nSystem Design Whiteboard Components (${bp.whiteboardSta
   tx.push(
     sql(
       `INSERT INTO "InterviewEvent" ("id", "interviewId", "eventType", "payload")
-       VALUES ($1, $2, 'REPORT_GENERATED', $3)`,
-      [generateId("evt"), interviewId, JSON.stringify({ reportId, trainingPlanId, source: reportData.evaluationSource })]
+       VALUES ($1, $2, $3, $4)`,
+      [
+        generateId("evt"),
+        interviewId,
+        regenerationHistory.length > 0 ? "REPORT_REGENERATED" : "REPORT_GENERATED",
+        JSON.stringify({
+          reportId,
+          trainingPlanId,
+          source: reportData.evaluationSource,
+          regenerated: regenerationHistory.length > 0,
+          previousScore: regenerationHistory[regenerationHistory.length - 1]?.previousScore ?? null,
+        }),
+      ]
     )
   );
 

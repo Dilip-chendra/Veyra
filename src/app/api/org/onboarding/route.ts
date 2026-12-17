@@ -38,7 +38,7 @@ export async function PATCH(req: Request) {
     const parsed = onboardingSchema.safeParse(body);
     if (!parsed.success) {
       return tenantJsonResponse(
-        { error: parsed.error.errors[0]?.message || "Invalid onboarding payload" },
+        { error: parsed.error.issues[0]?.message || "Invalid onboarding payload" },
         400
       );
     }

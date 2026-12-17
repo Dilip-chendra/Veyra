@@ -10,6 +10,7 @@ on:
       - feat/phase5-4-commercial-launch-readiness
       - feat/phase6-commercial-launch
       - feat/phase6-1-production-activation
+      - feat/final-release-closure
   pull_request:
     branches:
       - main
@@ -40,7 +41,7 @@ jobs:
         run: npx prisma generate
 
       - name: TypeScript Validation
-        run: npx tsc --noEmit
+        run: NODE_OPTIONS="--max-old-space-size=4096" npx tsc --noEmit
 
       - name: Run Offline Contract & Security Tests
         env:
@@ -83,7 +84,8 @@ jobs:
             tests/subscriptions_and_oauth.test.mjs \
             tests/phase5_4_commercial_launch.test.mjs \
             tests/phase6_commercial_launch.test.mjs \
-            tests/phase6_1_production_activation.test.mjs
+            tests/phase6_1_production_activation.test.mjs \
+            tests/final_release_closure.test.mjs
 
       - name: Build OpenNext Cloudflare Worker Bundle
         env:

@@ -81,7 +81,7 @@ export async function POST(req: Request) {
     const parseResult = contactSchema.safeParse(body);
 
     if (!parseResult.success) {
-      const firstError = parseResult.error.errors[0]?.message || "Invalid contact payload";
+      const firstError = parseResult.error.issues[0]?.message || "Invalid contact payload";
       return Response.json({ error: firstError }, { status: 400 });
     }
 

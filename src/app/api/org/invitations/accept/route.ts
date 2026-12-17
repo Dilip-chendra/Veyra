@@ -22,7 +22,7 @@ export async function POST(req: Request) {
     const parsed = acceptSchema.safeParse(body);
     if (!parsed.success) {
       return tenantJsonResponse(
-        { error: parsed.error.errors[0]?.message || "Invalid invitation acceptance request" },
+        { error: parsed.error.issues[0]?.message || "Invalid invitation acceptance request" },
         400
       );
     }

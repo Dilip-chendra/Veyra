@@ -50,7 +50,7 @@ export async function POST(req: Request) {
     const parsed = bulkInviteSchema.safeParse(body);
     if (!parsed.success) {
       return tenantJsonResponse(
-        { error: parsed.error.errors[0]?.message || "Invalid bulk invitation payload" },
+        { error: parsed.error.issues[0]?.message || "Invalid bulk invitation payload" },
         400
       );
     }

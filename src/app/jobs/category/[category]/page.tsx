@@ -10,9 +10,44 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 export const fetchCache = "force-no-store";
 
-const getCategoryCached = cache(async (slug: string) =>
-  db.jobCategory.findUnique({ where: { slug } }).catch(() => null)
-);
+const VIRTUAL_CATEGORY_FALLBACKS: Record<string, { id: string; slug: string; name: string; description: string }> = {
+  "fresher-jobs": {
+    id: "fresher-jobs",
+    slug: "fresher-jobs",
+    name: "Fresher Tech Jobs",
+    description: "Entry-level software engineering, fresher developer jobs, and graduate technical openings across startups and enterprise teams.",
+  },
+  "internships": {
+    id: "internships",
+    slug: "internships",
+    name: "Student Internships",
+    description: "Verified engineering, product, and data science internships for students and recent graduates.",
+  },
+  "software-engineering": {
+    id: "software-engineering",
+    slug: "software-engineering",
+    name: "Software Engineering",
+    description: "Full-stack, backend, frontend, and systems engineering positions with verified technical interview prep.",
+  },
+  "remote-jobs": {
+    id: "remote-jobs",
+    slug: "remote-jobs",
+    name: "Remote Opportunities",
+    description: "Verified remote engineering and technical positions open for distributed applicants.",
+  },
+  "ai-ml-jobs": {
+    id: "ai-ml-jobs",
+    slug: "ai-ml-jobs",
+    name: "AI & Machine Learning Jobs",
+    description: "Applied AI, LLM engineering, machine learning, and data science roles.",
+  },
+};
+
+const getCategoryCached = cache(async (slug: string) => {
+  const clean = slug.toLowerCase().trim();
+  const dbCat = await db.jobCategory.findUnique({ where: { slug: clean } }).catch(() => null);
+  return dbCat || VIRTUAL_CATEGORY_FALLBACKS[clean] || null;
+});
 
 export async function generateMetadata(props: { params: Promise<{ category: string }> }): Promise<Metadata> {
   const { category: categorySlug } = await props.params;

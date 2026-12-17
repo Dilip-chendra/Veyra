@@ -184,6 +184,8 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
   // Do not render standard navbar inside full-screen live interview rooms, Edge shells, dedicated tenant portals, or demo previews
   if (
     pathname.includes("/live") || pathname === "/edge-shell/interview-live" ||
+    pathname === "/edge-shell/org-portal" ||
+    pathname === "/edge-shell/demo-preview" ||
     pathname.startsWith("/p/") ||
     pathname.startsWith("/demo/")
   ) {

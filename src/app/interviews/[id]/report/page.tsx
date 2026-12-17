@@ -760,6 +760,19 @@ export default function InterviewReportPage() {
             </div>
           )}
 
+          {report.wasRegenerated && Array.isArray(report.regenerationHistory) && report.regenerationHistory.length > 0 && (
+            <div className="mt-2 px-3 py-2 rounded-xl bg-indigo-950/50 border border-indigo-700/50 text-indigo-200 text-[11px] flex flex-wrap items-center gap-2">
+              <span className="font-mono font-bold uppercase tracking-wider text-indigo-300">Deliberately Regenerated</span>
+              <span>
+                ({report.regenerationHistory.length} prior evaluation record{report.regenerationHistory.length === 1 ? "" : "s"} preserved; latest prior score:{" "}
+                <strong className="text-white">
+                  {report.regenerationHistory[report.regenerationHistory.length - 1]?.previousScore ?? "Pending"}
+                </strong>
+                )
+              </span>
+            </div>
+          )}
+
           <p className="text-xs text-slate-400 pt-1">
             Session ID: <strong className="text-slate-200">{id}</strong> • Mode: <strong className="text-slate-200">{interview?.interviewType}</strong> • Proctoring Integrity Independent of Competency Score
           </p>

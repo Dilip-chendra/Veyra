@@ -757,26 +757,30 @@ export async function handleEdgeApi(
     }
 
     // Dynamic public job HTML pages with full server-rendered SEO metadata, JSON-LD & shell hydration
-    if (pathname === "/jobs") {
-      return handleJobsPortalHtmlGet(url, request, env, ctx, { type: "all" });
-    }
-    const jobCatMatch = pathname.match(/^\/jobs\/category\/([^/]+)$/);
-    if (jobCatMatch) {
-      return handleJobsPortalHtmlGet(url, request, env, ctx, {
-        type: "category",
-        slug: decodeURIComponent(jobCatMatch[1]),
-      });
-    }
-    const jobCompMatch = pathname.match(/^\/jobs\/company\/([^/]+)$/);
-    if (jobCompMatch) {
-      return handleJobsPortalHtmlGet(url, request, env, ctx, {
-        type: "company",
-        slug: decodeURIComponent(jobCompMatch[1]),
-      });
-    }
-    const jobDetailPageMatch = pathname.match(/^\/jobs\/([^/]+)$/);
-    if (jobDetailPageMatch) {
-      return handleJobDetailHtmlGet(jobDetailPageMatch[1], request, env, ctx);
+    // Bypass HTML shell injection when Next.js requests an App Router RSC payload (`?_rsc=` / `RSC: 1`).
+    const isRscRequest = url.searchParams.has("_rsc") || request.headers.get("RSC") === "1";
+    if (!isRscRequest) {
+      if (pathname === "/jobs") {
+        return handleJobsPortalHtmlGet(url, request, env, ctx, { type: "all" });
+      }
+      const jobCatMatch = pathname.match(/^\/jobs\/category\/([^/]+)$/);
+      if (jobCatMatch) {
+        return handleJobsPortalHtmlGet(url, request, env, ctx, {
+          type: "category",
+          slug: decodeURIComponent(jobCatMatch[1]),
+        });
+      }
+      const jobCompMatch = pathname.match(/^\/jobs\/company\/([^/]+)$/);
+      if (jobCompMatch) {
+        return handleJobsPortalHtmlGet(url, request, env, ctx, {
+          type: "company",
+          slug: decodeURIComponent(jobCompMatch[1]),
+        });
+      }
+      const jobDetailPageMatch = pathname.match(/^\/jobs\/([^/]+)$/);
+      if (jobDetailPageMatch) {
+        return handleJobDetailHtmlGet(jobDetailPageMatch[1], request, env, ctx);
+      }
     }
 
     // Dynamic public org portal & demo preview shells (Edge fast-path < 6ms CPU)

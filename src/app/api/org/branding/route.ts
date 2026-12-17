@@ -24,7 +24,7 @@ export async function PATCH(req: Request) {
     const parsed = brandingSchema.safeParse(body);
     if (!parsed.success) {
       return tenantJsonResponse(
-        { error: parsed.error.errors[0]?.message || "Invalid branding payload" },
+        { error: parsed.error.issues[0]?.message || "Invalid branding payload" },
         400
       );
     }

@@ -1360,7 +1360,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
       )}
 
       {/* Universal Enterprise Responsive Header */}
-      <header className="bg-slate-900/95 border-b border-slate-800 z-20 shrink-0 backdrop-blur-md">
+      <header className="relative bg-slate-900/95 border-b border-slate-800 z-40 shrink-0 backdrop-blur-md">
         {/* Tier 1: Primary Session Identity, Timer, and Controls */}
         <div className="flex items-center justify-between gap-2 px-3 sm:px-5 py-2 max-w-[1600px] mx-auto w-full">
           {/* Left: Connection Status, Brand, Readable Role Title & Compact AI Stack Badge */}
