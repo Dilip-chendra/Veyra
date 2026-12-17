@@ -5,6 +5,7 @@ import { Footer } from "@/components/layout/Footer";
 import { RazorpayPricingCards } from "@/components/checkout/RazorpayPricingCards";
 import { OneTimeInterviewCards } from "@/components/checkout/OneTimeInterviewCards";
 import { FoundingAccessBanner } from "@/components/promotions/FoundingAccessBanner";
+import { PaymentMethodsVisibilitySection } from "@/components/checkout/PaymentMethodsVisibilitySection";
 import { GlobalMonetisationPreviewSection } from "@/components/checkout/GlobalMonetisationPreviewSection";
 import { resolveFeatureControls } from "@/lib/config/featureControls";
 import { JsonLd } from "@/components/seo/JsonLd";
@@ -151,6 +152,9 @@ export default function PricingPage() {
           </div>
           <RazorpayPricingCards />
         </div>
+
+        {/* Domestic (Razorpay INR) & International (Dodo Payments Coming Soon) Payment Visibility */}
+        <PaymentMethodsVisibilitySection />
 
         {/* Phase 5: Global Monetisation Preview — ONLY rendered in staging / authorized preview builds */}
         {featureControls.unapprovedInternationalPricing && <GlobalMonetisationPreviewSection />}

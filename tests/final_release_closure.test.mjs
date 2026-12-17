@@ -58,3 +58,27 @@ test("Release Closure Assessment Reliability: Deterministic calibration, candida
   const reportSrc = fs.readFileSync(path.join(ROOT, "src/app/interviews/[id]/report/page.tsx"), "utf8");
   assert.match(reportSrc, /Deliberately Regenerated/);
 });
+
+test("Production Launch Override: Pricing & Org Billing display Domestic + Coming-Soon International visibility safely", () => {
+  const panelSrc = fs.readFileSync(
+    path.join(ROOT, "src/components/checkout/PaymentMethodsVisibilitySection.tsx"),
+    "utf8"
+  );
+  assert.match(panelSrc, /Domestic Payments/);
+  assert.match(panelSrc, /Razorpay\s*·\s*INR/);
+  assert.match(panelSrc, /Available/);
+  assert.match(panelSrc, /International Payments/);
+  assert.match(panelSrc, /Powered by Dodo Payments, pending activation/);
+  assert.match(panelSrc, /Coming soon/);
+  assert.match(panelSrc, /International billing is being prepared\. Contact our team to discuss global and institutional access\./);
+  assert.match(panelSrc, /Contact our team/);
+  assert.equal(panelSrc.includes("/api/billing/dodo/checkout"), false, "Visibility panel must never invoke Dodo checkout");
+  assert.equal(panelSrc.includes("<input"), false, "Visibility panel must never collect card details");
+
+  const pricingSrc = fs.readFileSync(path.join(ROOT, "src/app/pricing/page.tsx"), "utf8");
+  assert.match(pricingSrc, /PaymentMethodsVisibilitySection/);
+  assert.match(pricingSrc, /featureControls\.unapprovedInternationalPricing/);
+
+  const orgSrc = fs.readFileSync(path.join(ROOT, "src/components/org/OrganisationWorkspaceClient.tsx"), "utf8");
+  assert.match(orgSrc, /PaymentMethodsVisibilitySection/);
+});

@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { OrgActivationWizardAndSuccess } from "./OrgActivationWizardAndSuccess";
 import { BulkInviteCsvPanel } from "./BulkInviteCsvPanel";
+import { PaymentMethodsVisibilitySection } from "../checkout/PaymentMethodsVisibilitySection";
 import { GlobalMonetisationPreviewSection } from "../checkout/GlobalMonetisationPreviewSection";
 import { resolveFeatureControls } from "@/lib/config/featureControls";
 
@@ -1248,6 +1249,8 @@ export function OrganisationWorkspaceClient() {
                     ))}
                   </div>
                 )}
+
+                <PaymentMethodsVisibilitySection compact />
 
                 {resolveFeatureControls({
                   hostname: typeof window !== "undefined" ? window.location.hostname : "",
