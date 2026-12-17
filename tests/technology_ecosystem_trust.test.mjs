@@ -303,5 +303,6 @@ test("SUPPORTED BY CENTERING & LANDING MILESTONE PROTECTION: Immutable traction 
   assert.ok(heroSrc.includes('flex justify-center w-full') && heroSrc.includes("StartupProgramSupporters"), "HeroExperience Supported by section must be centered");
 
   const suppSrc = fs.readFileSync(path.join(ROOT, "src/components/trust/StartupProgramSupporters.tsx"), "utf-8");
-  assert.ok(suppSrc.includes("flex-col items-center justify-center text-center"), "Horizontal Supported by bar must be centered");
+  assert.ok(suppSrc.includes("veyrai-supporters-container") && suppSrc.includes("flex flex-col items-center justify-center"), "Supporter cards must center logo above name in responsive container grid");
+  assert.equal(suppSrc.includes("Technology &amp; Startup Support Programs"), false, "Must display only the 'Supported by' heading without redundant descriptions");
 });
