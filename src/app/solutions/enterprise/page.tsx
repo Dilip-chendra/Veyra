@@ -16,14 +16,20 @@ export default function EnterpriseSolutionPage() {
       eyebrow="SOLUTIONS · ENTERPRISE"
       headline="Dedicated AI Assessment Infrastructure Built for Scale"
       subheadline="Align Veyrai's conversational voice AI, code inspection, and structured scoring rubrics with your internal hiring bar, skill leveling, and organizational governance standards."
+      heroVisual={{
+        src: "/images/solutions/enterprise-engineering.webp",
+        alt: "Conceptual illustration of an enterprise engineering team reviewing system design architecture and role-level interview rubrics",
+        width: 1024,
+        height: 768,
+      }}
       primaryCta={{ label: "Request Enterprise Architecture Review", href: "/book-demo?type=Engineering%20Organization&category=ENTERPRISE" }}
       secondaryCta={{ label: "Review Custom Brand Architecture", href: "/white-label" }}
       capabilitiesTitle="Enterprise Capabilities & Governance Posture"
       capabilitiesSubtitle="Engineered for fast response times, clear reporting, and separate organisation access."
       capabilities={[
         {
-          badge: "Low Latency",
-          title: "Sub-200ms Voice & Multi-Model Core",
+          badge: "Streaming Voice",
+          title: "Streaming Voice & Multi-Model Core",
           description: "Backed by Cartesia speech pipelines and dynamic frontier reasoning selection across workflows.",
         },
         {

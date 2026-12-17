@@ -276,7 +276,7 @@ export function StartupProgramSupporters({
         className={`p-5 sm:p-6 rounded-3xl border shadow-lg space-y-4 ${t.container} ${className}`}
       >
         {showHeading && (
-          <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex flex-col items-center justify-center text-center gap-1">
             <h3 className={`text-[11px] sm:text-xs font-bold uppercase tracking-[0.18em] ${t.heading}`}>
               Supported by
             </h3>
@@ -339,15 +339,15 @@ export function StartupProgramSupporters({
     );
   }
 
-  // variant === "horizontal"
+  // variant === "horizontal" — centered heading and centered balanced row of supporter badges
   return (
     <div
       data-testid="startup-program-supporters"
       data-variant="horizontal"
-      className={`w-full rounded-2xl border px-4 py-4 sm:px-6 sm:py-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 ${t.container} ${className}`}
+      className={`w-full rounded-2xl border px-4 py-4 sm:px-6 sm:py-5 flex flex-col items-center justify-center text-center gap-3.5 ${t.container} ${className}`}
     >
       {showHeading && (
-        <div className="space-y-0.5 text-center lg:text-left shrink-0">
+        <div className="space-y-0.5 text-center">
           <p className={`text-[11px] sm:text-xs font-bold uppercase tracking-[0.18em] ${t.heading}`}>
             Supported by
           </p>
@@ -355,7 +355,7 @@ export function StartupProgramSupporters({
         </div>
       )}
 
-      <div className="grid grid-cols-2 max-[340px]:grid-cols-1 sm:flex sm:flex-wrap items-center justify-center lg:justify-end gap-2.5 sm:gap-3">
+      <div className="grid grid-cols-2 max-[340px]:grid-cols-1 sm:flex sm:flex-wrap items-center justify-center gap-2.5 sm:gap-3 w-full">
         {STARTUP_PROGRAM_SUPPORTERS.map((supporter) => {
           const isWide = supporter.surfaceMode === "wide_wordmark";
           const badgeBody = (
@@ -369,7 +369,7 @@ export function StartupProgramSupporters({
                 onError={() => markErrored(supporter.id)}
               />
               <div className="min-w-0 text-left">
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1.5">
                   {isWide && !erroredIds[supporter.id] ? (
                     <span className="sr-only">{supporter.name}</span>
                   ) : (

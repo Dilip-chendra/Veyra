@@ -16,6 +16,12 @@ export default function TrainingSolutionPage() {
       eyebrow="SOLUTIONS · TRAINING & COACHING"
       headline="Turn Course Completion Into Verified Interview Confidence"
       subheadline="Move beyond static quizzes. Give learners hands-on technical interviews with voice follow-ups, code execution inspection, and clear readiness evidence under your training methodology."
+      heroVisual={{
+        src: "/images/solutions/coaching-academies.webp",
+        alt: "Conceptual illustration of a training academy learner with headphones and microphone practicing live coding, mock interviews, and receiving personal feedback",
+        width: 1024,
+        height: 768,
+      }}
       primaryCta={{ label: "Book Training Academy Session", href: "/book-demo?type=Training%20Academy" }}
       secondaryCta={{ label: "Open Brand Studio", href: "/white-label/demo" }}
       capabilitiesTitle="Designed for Coding Bootcamps & Placement Academies"

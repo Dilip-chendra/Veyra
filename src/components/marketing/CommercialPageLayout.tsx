@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { ArrowRight, Check, ChevronDown, Mic } from "lucide-react";
 import { Footer } from "@/components/layout/Footer";
 import { JsonLd } from "@/components/seo/JsonLd";
@@ -19,6 +20,12 @@ export interface CommercialPageProps {
   headline: string;
   italicWord?: string;
   subheadline: string;
+  heroVisual?: {
+    src: string;
+    alt: string;
+    width?: number;
+    height?: number;
+  };
   primaryCta: { label: string; href: string };
   secondaryCta?: { label: string; href: string };
   statusNotice?: string;
@@ -37,6 +44,7 @@ export const CommercialPageLayout: React.FC<CommercialPageProps> = ({
   headline,
   italicWord,
   subheadline,
+  heroVisual,
   primaryCta,
   secondaryCta,
   statusNotice,
@@ -74,75 +82,181 @@ export const CommercialPageLayout: React.FC<CommercialPageProps> = ({
       />
 
       {/* Asymmetric Monolithic Editorial Hero */}
-      <section className="relative z-10 pt-32 sm:pt-40 pb-20 sm:pb-28 px-4 sm:px-6 lg:px-10 border-b border-white/[0.06]">
-        <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-12 items-end">
-          <div className="lg:col-span-8 space-y-6">
-            <div className="text-[11px] font-mono uppercase tracking-[0.25em] text-indigo-400">
-              {eyebrow}
+      <section className="relative z-10 pt-28 sm:pt-36 lg:pt-40 pb-16 sm:pb-24 px-4 sm:px-6 lg:px-10 border-b border-white/[0.06]">
+        {heroVisual ? (
+          <div className="max-w-7xl mx-auto space-y-10 lg:space-y-12">
+            <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.18fr)_minmax(0,1fr)] gap-10 xl:gap-14 items-center">
+              <div className="space-y-5 sm:space-y-6 min-w-0">
+                <div className="text-[11px] font-mono uppercase tracking-[0.25em] text-indigo-400">
+                  {eyebrow}
+                </div>
+
+                <h1 className="text-3xl sm:text-5xl xl:text-[3.4rem] 2xl:text-[4rem] font-black uppercase tracking-[-0.035em] leading-[0.96] text-white break-words">
+                  {leadHeadline}{" "}
+                  <span className="font-serif italic font-normal text-transparent bg-clip-text bg-gradient-to-r from-[#FFE57F] via-amber-300 to-amber-100">
+                    {accentHeadline}
+                  </span>
+                </h1>
+
+                <p className="text-base sm:text-lg lg:text-xl text-slate-300 font-light leading-relaxed max-w-2xl">
+                  {subheadline}
+                </p>
+
+                {statusNotice && (
+                  <div className="pt-1 text-xs font-mono text-amber-200/90 border-l-2 border-amber-300/70 pl-4 max-w-2xl">
+                    {statusNotice}
+                  </div>
+                )}
+
+                <div className="pt-2 flex flex-wrap items-center gap-4">
+                  <Link
+                    href={primaryCta.href}
+                    className="group inline-flex items-center gap-2.5 px-6 sm:px-7 py-3.5 sm:py-4 rounded-xl font-black uppercase tracking-wider text-xs bg-white text-[#06070d] hover:bg-[#FFE57F] transition-colors"
+                  >
+                    <span>{primaryCta.label}</span>
+                    <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
+                  </Link>
+                  {secondaryCta && (
+                    <Link
+                      href={secondaryCta.href}
+                      className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-slate-300 hover:text-white underline underline-offset-8 decoration-white/25 hover:decoration-amber-300 py-3 transition-colors"
+                    >
+                      {secondaryCta.label}
+                    </Link>
+                  )}
+                </div>
+              </div>
+
+              {/* Right Category-Specific Visual Stage (4:3 preserved proportions) */}
+              <div className="relative w-full animate-fadeUp motion-reduce:animate-none">
+                {/* Subtle Emerald Ambient Glow behind frame */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -inset-4 rounded-[2rem] bg-radial from-emerald-500/[0.12] via-emerald-500/[0.03] to-transparent blur-2xl opacity-85"
+                />
+                <div className="group relative aspect-[4/3] w-full overflow-hidden rounded-2xl sm:rounded-3xl border border-white/[0.12] bg-[#0a0f18] shadow-2xl shadow-black/75 transition-all duration-500 ease-out lg:hover:-translate-y-0.5 lg:hover:border-emerald-400/25 motion-reduce:transition-none motion-reduce:transform-none">
+                  <Image
+                    src={heroVisual.src}
+                    alt={heroVisual.alt}
+                    width={heroVisual.width ?? 1024}
+                    height={heroVisual.height ?? 768}
+                    priority
+                    loading="eager"
+                    unoptimized
+                    sizes="(max-width: 1023px) 100vw, 45vw"
+                    className="w-full h-full object-cover transition-transform duration-700 ease-out lg:group-hover:scale-[1.015] motion-reduce:transition-none motion-reduce:transform-none"
+                  />
+                  {/* Gentle Edge Blending Gradients */}
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#06070d]/45 via-transparent to-[#06070d]/15"
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 rounded-2xl sm:rounded-3xl ring-1 ring-inset ring-white/[0.06]"
+                  />
+                </div>
+              </div>
             </div>
 
-            <h1 className="text-4xl sm:text-6xl lg:text-7xl font-black uppercase tracking-[-0.035em] leading-[0.94] text-white">
-              {leadHeadline}{" "}
-              <span className="font-serif italic font-normal text-transparent bg-clip-text bg-gradient-to-r from-[#FFE57F] via-amber-300 to-amber-100">
-                {accentHeadline}
-              </span>
-            </h1>
-
-            <p className="text-base sm:text-xl text-slate-300 font-light leading-relaxed max-w-2xl">
-              {subheadline}
-            </p>
-
-            {statusNotice && (
-              <div className="pt-1 text-xs font-mono text-amber-200/90 border-l-2 border-amber-300/70 pl-4 max-w-2xl">
-                {statusNotice}
+            {/* Compact Editorial Architecture Specs Strip */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 pt-7 border-t border-white/[0.07]">
+              <div className="space-y-1">
+                <div className="text-[10px] font-mono uppercase tracking-[0.22em] text-slate-500">
+                  VOICE INFRASTRUCTURE
+                </div>
+                <div className="text-base sm:text-lg font-bold text-white tracking-tight">
+                  Cartesia Streaming Voice Core
+                </div>
               </div>
-            )}
+              <div className="space-y-1 sm:border-l sm:border-white/10 sm:pl-6">
+                <div className="text-[10px] font-mono uppercase tracking-[0.22em] text-slate-500">
+                  CODE VERIFICATION
+                </div>
+                <div className="text-base sm:text-lg font-serif italic text-amber-200">
+                  5 Languages · Live Coding Tests
+                </div>
+              </div>
+              <div className="space-y-1 sm:border-l sm:border-white/10 sm:pl-6">
+                <div className="text-[10px] font-mono uppercase tracking-[0.22em] text-slate-500">
+                  GRADING STANDARD
+                </div>
+                <div className="text-sm text-slate-300">
+                  Verbatim transcript citations &amp; structured rubrics
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-12 items-end">
+            <div className="lg:col-span-8 space-y-6">
+              <div className="text-[11px] font-mono uppercase tracking-[0.25em] text-indigo-400">
+                {eyebrow}
+              </div>
 
-            <div className="pt-3 flex flex-wrap items-center gap-4">
-              <Link
-                href={primaryCta.href}
-                className="group inline-flex items-center gap-2.5 px-7 py-4 rounded-xl font-black uppercase tracking-wider text-xs bg-white text-[#06070d] hover:bg-[#FFE57F] transition-colors"
-              >
-                <span>{primaryCta.label}</span>
-                <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
-              </Link>
-              {secondaryCta && (
-                <Link
-                  href={secondaryCta.href}
-                  className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-slate-300 hover:text-white underline underline-offset-8 decoration-white/25 hover:decoration-amber-300 py-3 transition-colors"
-                >
-                  {secondaryCta.label}
-                </Link>
+              <h1 className="text-4xl sm:text-6xl lg:text-7xl font-black uppercase tracking-[-0.035em] leading-[0.94] text-white">
+                {leadHeadline}{" "}
+                <span className="font-serif italic font-normal text-transparent bg-clip-text bg-gradient-to-r from-[#FFE57F] via-amber-300 to-amber-100">
+                  {accentHeadline}
+                </span>
+              </h1>
+
+              <p className="text-base sm:text-xl text-slate-300 font-light leading-relaxed max-w-2xl">
+                {subheadline}
+              </p>
+
+              {statusNotice && (
+                <div className="pt-1 text-xs font-mono text-amber-200/90 border-l-2 border-amber-300/70 pl-4 max-w-2xl">
+                  {statusNotice}
+                </div>
               )}
-            </div>
-          </div>
 
-          {/* Right Editorial Metadata Rail */}
-          <div className="lg:col-span-4 border-t lg:border-t-0 lg:border-l border-white/10 pt-6 lg:pt-0 lg:pl-8 space-y-5">
-            <div className="space-y-1">
-              <div className="text-[10px] font-mono uppercase tracking-[0.22em] text-slate-500">
-                VOICE LATENCY ENGINE
+              <div className="pt-3 flex flex-wrap items-center gap-4">
+                <Link
+                  href={primaryCta.href}
+                  className="group inline-flex items-center gap-2.5 px-7 py-4 rounded-xl font-black uppercase tracking-wider text-xs bg-white text-[#06070d] hover:bg-[#FFE57F] transition-colors"
+                >
+                  <span>{primaryCta.label}</span>
+                  <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
+                </Link>
+                {secondaryCta && (
+                  <Link
+                    href={secondaryCta.href}
+                    className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-slate-300 hover:text-white underline underline-offset-8 decoration-white/25 hover:decoration-amber-300 py-3 transition-colors"
+                  >
+                    {secondaryCta.label}
+                  </Link>
+                )}
               </div>
-              <div className="text-2xl font-black text-white tracking-tight">Sub-200ms Turn Response</div>
             </div>
-            <div className="space-y-1">
-              <div className="text-[10px] font-mono uppercase tracking-[0.22em] text-slate-500">
-                CODE VERIFICATION
+
+            {/* Right Editorial Metadata Rail */}
+            <div className="lg:col-span-4 border-t lg:border-t-0 lg:border-l border-white/10 pt-6 lg:pt-0 lg:pl-8 space-y-5">
+              <div className="space-y-1">
+                <div className="text-[10px] font-mono uppercase tracking-[0.22em] text-slate-500">
+                  VOICE INFRASTRUCTURE
+                </div>
+                <div className="text-2xl font-black text-white tracking-tight">Cartesia Streaming Voice</div>
               </div>
-              <div className="text-lg font-serif italic text-amber-200">
-                5 Languages · Live Coding Tests
+              <div className="space-y-1">
+                <div className="text-[10px] font-mono uppercase tracking-[0.22em] text-slate-500">
+                  CODE VERIFICATION
+                </div>
+                <div className="text-lg font-serif italic text-amber-200">
+                  5 Languages · Live Coding Tests
+                </div>
               </div>
-            </div>
-            <div className="space-y-1">
-              <div className="text-[10px] font-mono uppercase tracking-[0.22em] text-slate-500">
-                GRADING STANDARD
-              </div>
-              <div className="text-sm text-slate-300">
-                Verbatim transcript citations &amp; structured rubrics
+              <div className="space-y-1">
+                <div className="text-[10px] font-mono uppercase tracking-[0.22em] text-slate-500">
+                  GRADING STANDARD
+                </div>
+                <div className="text-sm text-slate-300">
+                  Verbatim transcript citations &amp; structured rubrics
+                </div>
               </div>
             </div>
           </div>
-        </div>
+        )}
       </section>
 
       {/* Interactive Split Capability Stage — ZERO Identical Box Card Grids */}

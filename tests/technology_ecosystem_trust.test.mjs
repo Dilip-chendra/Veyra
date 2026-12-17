@@ -269,3 +269,39 @@ test("INTERVIEW FOCUS PRESERVATION: LiveRoom does not contain provider marketing
     "LiveRoom must NOT display Sarvam AI marketing logo"
   );
 });
+
+test("SOLUTION HERO ASSETS: Four optimized WebP visuals map cleanly to the four solution routes", () => {
+  const routes = [
+    ["src/app/solutions/education/page.tsx", "public/images/solutions/universities.webp", "/images/solutions/universities.webp"],
+    ["src/app/solutions/training/page.tsx", "public/images/solutions/coaching-academies.webp", "/images/solutions/coaching-academies.webp"],
+    ["src/app/solutions/recruitment/page.tsx", "public/images/solutions/recruitment-staffing.webp", "/images/solutions/recruitment-staffing.webp"],
+    ["src/app/solutions/enterprise/page.tsx", "public/images/solutions/enterprise-engineering.webp", "/images/solutions/enterprise-engineering.webp"],
+  ];
+  for (const [pageRel, imgRel, publicUrl] of routes) {
+    assert.ok(fs.existsSync(path.join(ROOT, imgRel)), `${imgRel} must exist`);
+    const src = fs.readFileSync(path.join(ROOT, pageRel), "utf-8");
+    assert.ok(src.includes(publicUrl), `${pageRel} must reference ${publicUrl}`);
+  }
+  const layoutSrc = fs.readFileSync(path.join(ROOT, "src/components/marketing/CommercialPageLayout.tsx"), "utf-8");
+  assert.ok(layoutSrc.includes("heroVisual"), "CommercialPageLayout must support heroVisual");
+  assert.ok(layoutSrc.includes("motion-reduce:"), "Hero visual animation must support prefers-reduced-motion");
+  assert.equal(layoutSrc.includes("Sub-200ms Turn Response"), false, "CommercialPageLayout must not present unverified Sub-200ms Turn Response SLA");
+});
+
+test("SUPPORTED BY CENTERING & LANDING MILESTONE PROTECTION: Immutable traction config and centered placement", () => {
+  const configPath = path.join(ROOT, "src/lib/config/publicTractionMilestones.ts");
+  assert.ok(fs.existsSync(configPath), "publicTractionMilestones.ts must exist");
+  const cfg = fs.readFileSync(configPath, "utf-8");
+  assert.ok(cfg.includes('display: "700+"') && cfg.includes('display: "140+"'), "Must preserve verified DB floor milestones");
+  assert.ok(cfg.includes('registrations: "1,000+"') && cfg.includes('interviews: "800+"'), "Must configure unverified figures strictly as growth targets");
+
+  const socialSrc = fs.readFileSync(path.join(ROOT, "src/components/landing/SocialProofSection.tsx"), "utf-8");
+  assert.ok(socialSrc.includes("PUBLIC_TRACTION_MILESTONES"), "SocialProofSection must read from immutable PUBLIC_TRACTION_MILESTONES");
+  assert.equal(/fetch\(["']\/api/.test(socialSrc), false, "SocialProofSection must never overwrite milestones from live DB API queries");
+
+  const heroSrc = fs.readFileSync(path.join(ROOT, "src/components/landing/HeroExperience.tsx"), "utf-8");
+  assert.ok(heroSrc.includes('flex justify-center w-full') && heroSrc.includes("StartupProgramSupporters"), "HeroExperience Supported by section must be centered");
+
+  const suppSrc = fs.readFileSync(path.join(ROOT, "src/components/trust/StartupProgramSupporters.tsx"), "utf-8");
+  assert.ok(suppSrc.includes("flex-col items-center justify-center text-center"), "Horizontal Supported by bar must be centered");
+});

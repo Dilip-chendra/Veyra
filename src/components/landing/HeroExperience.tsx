@@ -346,10 +346,6 @@ export function HeroExperience() {
               </div>
             </div>
 
-            <div className="mt-4 w-full max-w-2xl">
-              <StartupProgramSupporters variant="compact" theme="dark" />
-            </div>
-
           </div>
 
           {/* Right Column: Static Focal Interviewer Stage + Founding Access 8 Months Free Offer */}
@@ -426,6 +422,15 @@ export function HeroExperience() {
 
           </div>
 
+        </div>
+
+        {/* Centered Supported By Ecosystem Strip */}
+        <div className="mt-8 sm:mt-10 flex justify-center w-full">
+          <StartupProgramSupporters
+            variant="compact"
+            theme="dark"
+            className="w-fit max-w-full px-5 sm:px-7 py-3 mx-auto"
+          />
         </div>
       </div>
     </section>

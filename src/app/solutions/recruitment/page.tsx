@@ -16,6 +16,12 @@ export default function RecruitmentSolutionPage() {
       eyebrow="SOLUTIONS · RECRUITMENT & STAFFING"
       headline="Evaluate Real Engineering Depth Before Scheduling Senior Panels"
       subheadline="Screen applicants systematically with spoken technical probing and verified coding sandboxes—delivering comparable shortlists without exhausting core engineering interviewers."
+      heroVisual={{
+        src: "/images/solutions/recruitment-staffing.webp",
+        alt: "Conceptual illustration of a recruitment specialist reviewing structured candidate assessments, interview evidence, and a hiring shortlist",
+        width: 1024,
+        height: 768,
+      }}
       primaryCta={{ label: "Schedule Recruitment Walkthrough", href: "/book-demo?type=Recruitment%20Agency" }}
       secondaryCta={{ label: "Explore Employer Hub", href: "/company" }}
       statusNotice="Veyrai Employer Portal (/company) is active for listing roles and reviewing structured workflows."

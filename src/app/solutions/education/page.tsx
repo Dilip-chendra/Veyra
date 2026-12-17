@@ -16,6 +16,12 @@ export default function EducationSolutionPage() {
       eyebrow="SOLUTIONS · HIGHER EDUCATION"
       headline="Scale Placement Cell Readiness Across Every Graduating Batch"
       subheadline="Give computer science, engineering, and MCA students unlimited realistic interview conditioning—combining spoken technical probing, compiler evaluation, and campus readiness tracking."
+      heroVisual={{
+        src: "/images/solutions/universities.webp",
+        alt: "Conceptual illustration showing engineering students in a university lab completing placement readiness and batch AI interview assessments",
+        width: 1024,
+        height: 768,
+      }}
       primaryCta={{ label: "Request Campus Pilot", href: "/book-demo?type=University%20%2F%20College" }}
       secondaryCta={{ label: "Preview University Brand Portal", href: "/white-label/demo" }}
       capabilitiesTitle="Campus Placement Capabilities"

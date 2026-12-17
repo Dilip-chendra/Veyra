@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import Image from "next/image";
+import { PUBLIC_TRACTION_MILESTONES } from "@/lib/config/publicTractionMilestones";
 
 interface MemberAvatar {
   src: string;
@@ -47,11 +48,11 @@ export function SocialProofSection() {
     >
       {/* Trendy Modern Social Proof Strip: Avatars + Uniform Cohesive Baseline */}
       <div
-        className={`flex flex-wrap md:flex-nowrap items-center justify-center gap-y-3.5 gap-x-5 sm:gap-x-7 md:gap-x-8 lg:gap-x-10 text-xs sm:text-[13px] md:text-sm font-mono tracking-tight transition-all duration-700 ease-out ${
+        className={`flex flex-wrap lg:flex-nowrap items-center justify-center gap-y-3.5 gap-x-5 sm:gap-x-7 lg:gap-x-8 text-xs sm:text-[13px] md:text-sm font-mono tracking-tight transition-all duration-700 ease-out ${
           isVisible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-3"
         }`}
       >
-        {/* Metric 1: Avatar Stack + Real Registered Members */}
+        {/* Metric 1: Verified Cumulative Registrations Floor */}
         <div className="flex items-center gap-3 shrink-0">
           {/* Overlapping User Avatars Cluster */}
           <div className="flex -space-x-2.5 sm:-space-x-3 overflow-hidden shrink-0 py-0.5">
@@ -66,6 +67,7 @@ export function SocialProofSection() {
                   alt={avatar.alt}
                   width={36}
                   height={36}
+                  loading="eager"
                   className="w-7 h-7 sm:w-8 sm:h-8 md:w-9 md:h-9 rounded-full object-cover ring-2 ring-[#06070d] shadow-sm"
                   priority={idx < 3}
                 />
@@ -76,9 +78,9 @@ export function SocialProofSection() {
           <span className="text-slate-400">
             Trusted by{" "}
             <span className="font-bold text-white tracking-normal">
-              700+
+              {PUBLIC_TRACTION_MILESTONES.verified.registrations.display}
             </span>{" "}
-            registered accounts
+            {PUBLIC_TRACTION_MILESTONES.verified.registrations.label}
           </span>
         </div>
 
@@ -88,13 +90,13 @@ export function SocialProofSection() {
           aria-hidden="true"
         />
 
-        {/* Metric 2: Real AI Interviews Conducted */}
+        {/* Metric 2: Verified Cumulative AI Interviews Floor */}
         <div className="flex items-center gap-1.5 shrink-0 text-slate-400">
           <span>
             <span className="font-bold text-white tracking-normal">
-              140+
+              {PUBLIC_TRACTION_MILESTONES.verified.interviews.display}
             </span>{" "}
-            AI interviews evaluated
+            {PUBLIC_TRACTION_MILESTONES.verified.interviews.label}
           </span>
         </div>
 
@@ -104,10 +106,10 @@ export function SocialProofSection() {
           aria-hidden="true"
         />
 
-        {/* Architecture Note */}
+        {/* Growth Target Milestone (Clearly Labeled Target — Separate from Achieved Totals) */}
         <div className="flex items-center gap-2 shrink-0 text-slate-300">
           <span className="w-2 h-2 rounded-full bg-emerald-400" aria-hidden="true" />
-          <span>Built for Candidates, Teams &amp; White-Label Partners</span>
+          <span>{PUBLIC_TRACTION_MILESTONES.targets.description}</span>
         </div>
       </div>
     </section>
