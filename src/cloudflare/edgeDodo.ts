@@ -151,10 +151,20 @@ export async function handleDodoCheckoutEdgePost(
     if (body.orgId) {
       const cleanOrgId = String(body.orgId).trim();
       const mRows = (await sql(
-        `SELECT m."orgRole", m."status" FROM "OrganizationMember" m
-         WHERE m."orgId" = $1 AND m."userId" = $2 AND m."status" = 'ACTIVE' LIMIT 1`,
+        `SELECT m."orgRole", m."status", o."status" AS "orgStatus"
+         FROM "OrganizationMember" m
+         JOIN "Organization" o ON o."id" = m."orgId"
+         WHERE m."orgId" = $1 AND m."userId" = $2 AND m."status" = 'ACTIVE'
+         LIMIT 1`,
         [cleanOrgId, session.userId]
       )) as Array<Record<string, any>>;
+      if (mRows[0]?.orgStatus === "SUSPENDED" && !isFounderActor(session)) {
+        return jsonResponse(
+          { error: "Forbidden: Organisation is currently suspended." },
+          403,
+          PRIVATE_NO_STORE_HEADERS
+        );
+      }
       const role = mRows[0] ? normalizeOrgRole(mRows[0].orgRole) : null;
       if (!role || !hasOrgPermission(role, "org:manage_billing")) {
         return jsonResponse(
@@ -168,12 +178,9 @@ export async function handleDodoCheckoutEdgePost(
 
     const policy = resolveDodoRuntimePolicy(envRecord);
     const productId = resolveConfiguredDodoProductId(plan.code, envRecord);
-    const prerequisites = checkDodoSandboxPrerequisites(envRecord);
 
     if (policy.hasTestApiKey && productId) {
-      const refBytes = new Uint8Array(6);
-      crypto.getRandomValues(refBytes);
-      const veyraRef = `veyra_dodo_${Array.from(refBytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;
+      const veyraRef = `veyra_dodo_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
       const origin = new URL(req.url).origin;
       const returnUrl = body.returnUrl || `${origin}/pricing?dodoReturn=1&ref=${encodeURIComponent(veyraRef)}`;
 
@@ -231,6 +238,7 @@ export async function handleDodoCheckoutEdgePost(
     }
 
     if (body.simulateLocalPreview !== true) {
+      const prerequisites = checkDodoSandboxPrerequisites(envRecord);
       return jsonResponse(
         {
           error:
@@ -245,11 +253,7 @@ export async function handleDodoCheckoutEdgePost(
       );
     }
 
-    const bytes = new Uint8Array(8);
-    crypto.getRandomValues(bytes);
-    let hex = "";
-    for (let i = 0; i < 8; i++) hex += bytes[i].toString(16).padStart(2, "0");
-    const extSessId = `dodo_sim_preview_${hex}`;
+    const extSessId = `dodo_sim_preview_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
     const id = generateId("gcs");
     const origin = new URL(req.url).origin;
     const checkoutUrl = `${origin}/pricing?dodoSimPreview=${encodeURIComponent(extSessId)}&plan=${encodeURIComponent(plan.code)}&mode=TEST`;

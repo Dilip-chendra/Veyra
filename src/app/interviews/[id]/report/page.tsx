@@ -341,15 +341,21 @@ export default function InterviewReportPage() {
 
     const rScores = report.rubricScores || {};
     const finalDisplayScore = report.overallScore ?? rScores.overallScore ?? rScores.overallComposite ?? null;
+    const isPendingReview =
+      report.assessmentStatus === "ASSESSMENT_PENDING_REVIEW" ||
+      (Boolean(report.fallbackActivated) && (finalDisplayScore === null || finalDisplayScore === undefined));
     const isInsufficient =
-      report.assessmentStatus === "INSUFFICIENT_EVIDENCE" ||
-      report.assessmentStatus === "INCOMPLETE_INSUFFICIENT_EVIDENCE" ||
-      finalDisplayScore === null ||
-      finalDisplayScore === undefined;
+      !isPendingReview &&
+      (report.assessmentStatus === "INSUFFICIENT_EVIDENCE" ||
+        report.assessmentStatus === "INCOMPLETE_INSUFFICIENT_EVIDENCE" ||
+        finalDisplayScore === null ||
+        finalDisplayScore === undefined);
 
     writeHeading("Overall & Dimensional Scores (Zero Unexplained Scores Policy)");
     writeWrapped(
-      isInsufficient
+      isPendingReview
+        ? "Composite Rubric Score: PENDING AI / HUMAN REVIEW (All recorded responses preserved — regenerate scorecard or review transcript before decision)"
+        : isInsufficient
         ? "Composite Rubric Score: NOT AVAILABLE (Insufficient Technical Evidence - No invented or default score)"
         : `Composite Rubric Score: ${finalDisplayScore}/100 (Coverage: ${report.assessmentCoverage ?? 0}% | Confidence: ${report.scoreConfidence || "MEDIUM"})`,
       { size: 10.5, style: "bold", gapAfter: 2.5 }
@@ -631,18 +637,23 @@ export default function InterviewReportPage() {
   const technicalTasksCompleted = report.technicalTasksCompleted ?? prob.technicalTasksCompleted ?? evidenceSufficiency?.metrics?.codingSubmissionsReceived ?? 0;
   const rubricCategory = report.rubricCategory || prob.rubricCategory || interview?.interviewType || "TECHNICAL";
 
+  const finalScoreValue = report.overallScore ?? rubricScores?.overallScore ?? null;
+  const isPendingReview =
+    assessmentStatus === "ASSESSMENT_PENDING_REVIEW" ||
+    (fallbackActivated && (finalScoreValue === null || finalScoreValue === undefined));
+
   const isInsufficientEvidence =
-    evidenceSufficiency?.gateStatus === "INSUFFICIENT_EVIDENCE" ||
-    assessmentStatus === "INCOMPLETE_INSUFFICIENT_EVIDENCE" ||
-    rubricScores?.overallScore === null ||
-    report.overallScore === null;
+    !isPendingReview &&
+    (evidenceSufficiency?.gateStatus === "INSUFFICIENT_EVIDENCE" ||
+      assessmentStatus === "INCOMPLETE_INSUFFICIENT_EVIDENCE" ||
+      rubricScores?.overallScore === null ||
+      report.overallScore === null);
 
   const isLimitedEvidence =
+    !isPendingReview &&
     !isInsufficientEvidence &&
     (evidenceSufficiency?.gateStatus === "LIMITED_EVIDENCE" ||
       assessmentStatus === "PARTIALLY_COMPLETED_LIMITED_EVIDENCE");
-
-  const finalScoreValue = report.overallScore ?? rubricScores?.overallScore ?? null;
 
   const rubricDimensions = rubricScores ? [
     { key: "technicalCorrectness", name: "Technical Correctness & Foundations", data: rubricScores.technicalCorrectness },
@@ -659,7 +670,12 @@ export default function InterviewReportPage() {
       {/* Top Banner */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-xl">
         <div className="space-y-2">
-          {isInsufficientEvidence ? (
+          {isPendingReview ? (
+            <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-amber-950/90 border border-amber-700 text-[11px] font-mono text-amber-200">
+              <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
+              <span>Assessment Pending AI / Human Review — Recorded Responses Preserved</span>
+            </div>
+          ) : isInsufficientEvidence ? (
             <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-rose-950/90 border border-rose-800 text-[11px] font-mono text-rose-300">
               <AlertTriangle className="w-3.5 h-3.5 text-rose-400" />
               <span>Assessment Incomplete — Insufficient Technical Evidence</span>
@@ -699,7 +715,9 @@ export default function InterviewReportPage() {
             <span className="text-xs font-mono px-3 py-1 rounded-xl bg-slate-950 border border-slate-800 text-slate-300 flex items-center gap-1.5">
               <Award className="w-3.5 h-3.5 text-indigo-400" />
               <span>Overall Competency Score:</span>
-              {finalScoreValue !== null && finalScoreValue !== undefined && !isInsufficientEvidence ? (
+              {isPendingReview ? (
+                <strong className="text-amber-300 font-bold">PENDING AI / HUMAN REVIEW</strong>
+              ) : finalScoreValue !== null && finalScoreValue !== undefined && !isInsufficientEvidence ? (
                 <strong className="text-emerald-400 font-bold">{finalScoreValue}/100</strong>
               ) : (
                 <strong className="text-amber-400 font-bold">NOT AVAILABLE (INSUFFICIENT EVIDENCE)</strong>
@@ -747,7 +765,17 @@ export default function InterviewReportPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          {isPendingReview && (
+            <button
+              onClick={() => triggerEvaluation(true)}
+              disabled={evaluating}
+              className="flex items-center gap-1.5 px-4 py-2 bg-amber-600 hover:bg-amber-500 text-slate-950 rounded-xl text-xs font-semibold shadow-lg transition-all disabled:opacity-50"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>{evaluating ? "Regenerating..." : "Regenerate Scorecard"}</span>
+            </button>
+          )}
           <button
             onClick={handleExportPDF}
             className="flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-lg shadow-indigo-600/20 transition-all"

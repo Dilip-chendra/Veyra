@@ -88,7 +88,7 @@ async function callEdgeLlmJson(
   if (groqKey) {
     const groqModels = fastTurn
       ? ["openai/gpt-oss-120b"]
-      : ["openai/gpt-oss-120b", "openai/gpt-oss-20b"];
+      : ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "llama-3.3-70b-versatile"];
     for (const groqModel of groqModels) {
       const attemptTimeout = remainingTimeout();
       if (!attemptTimeout) break;
@@ -1593,7 +1593,7 @@ export async function handleInterviewCompletePost(
   );
 }
 
-function buildEdgeReportPayload(params: {
+export function buildEdgeReportPayload(params: {
   interview: Record<string, any>;
   history: Array<{ questionId?: string; responseId?: string; role: "interviewer" | "candidate"; speaker: string; text: string; timestampSeconds: number }>;
   questionsFormatted: Array<{ questionId: string; order: number; questionText: string; answers: Array<{ responseId: string; transcriptText: string; durationSeconds: number }> }>;
@@ -1909,62 +1909,48 @@ function buildEdgeReportPayload(params: {
     return report as InterviewReportData;
   }
 
-  // Case C: Transparent Deterministic Fallback when ALL AI models are unavailable
+  // Case C: Pending Review Fallback when ALL AI models are unavailable.
+  // Never synthesize a numeric score from word count (e.g., 61/100) when AI reasoning fails.
   const candidateTurns = history.filter((h) => h.role === "candidate");
   const totalWords = candidateTurns.reduce((sum, t) => sum + t.text.split(/\s+/).filter(Boolean).length, 0);
-  const dynamicRating = Math.min(4.2, Math.max(2.0, 2.0 + Math.min(2.2, totalWords / 110)));
-  const fallbackScore = Math.round((dynamicRating / 5) * 100);
   const firstQuote = candidateTurns[0]?.text?.slice(0, 140) || "";
-  const fallbackConfidence = totalWords >= 120 && candidateTurns.length >= 2 ? "MEDIUM" : "LOW";
-  const fallbackCoverage = Math.min(
-    85,
-    Math.max(15, sufficiency.metrics.evidenceCoveragePercentage || candidateTurns.length * 20)
-  );
 
   const fallbackCompetencies = criteria.map((c) => {
     const isCodeReq = Boolean(c.requiresCodingTask && codeArtifacts.length === 0);
-    if (isCodeReq) {
-      return {
-        id: c.id,
-        name: c.name,
-        status: "NOT_ASSESSED" as const,
-        rating: null,
-        scoreOutOf100: null,
-        weight: c.weight,
-        confidence: "LOW" as const,
-        supportingQuestions: [],
-        evidence: [],
-        reasoning: "No coding artifact submitted during this session.",
-        knowledgeGaps: ["Submit and test executable code for automated complexity review."],
-        improvementRecommendations: [],
-      };
-    }
     return {
       id: c.id,
       name: c.name,
-      status: "PARTIAL_EVIDENCE" as const,
-      rating: Number(dynamicRating.toFixed(1)),
-      scoreOutOf100: fallbackScore,
+      status: (isCodeReq ? "NOT_ASSESSED" : "ASSESSMENT_PENDING_REVIEW") as any,
+      rating: null,
+      scoreOutOf100: null,
       weight: c.weight,
-      confidence: fallbackConfidence as "LOW" | "MEDIUM",
-      supportingQuestions: questionsFormatted[0] ? [questionsFormatted[0].questionText.slice(0, 80)] : [],
-      evidence: firstQuote
-        ? [{ questionId: questionsFormatted[0]?.questionId || "q_1", responseId: "r_1", quote: firstQuote }]
-        : [],
-      reasoning: "Rule-Based Fallback Evaluation - AI model unavailable; conservatively scored from recorded transcript.",
-      knowledgeGaps: ["Deep AI reasoning verification recommended once provider connectivity resumes."],
-      improvementRecommendations: ["Regenerate scorecard when primary AI evaluation is available."],
+      confidence: "LOW" as const,
+      supportingQuestions: !isCodeReq && questionsFormatted[0] ? [questionsFormatted[0].questionText.slice(0, 80)] : [],
+      evidence:
+        !isCodeReq && firstQuote
+          ? [{ questionId: questionsFormatted[0]?.questionId || "q_1", responseId: "r_1", quote: firstQuote }]
+          : [],
+      reasoning: isCodeReq
+        ? "No coding artifact submitted during this session."
+        : "Primary AI evaluators did not return a validated assessment JSON. Recorded responses are preserved and queued for AI/human review without assigning heuristic scores.",
+      knowledgeGaps: [
+        isCodeReq
+          ? "Submit and test executable code for automated complexity review."
+          : "Primary AI evaluation pending — use Regenerate Scorecard or reviewer inspection.",
+      ],
+      improvementRecommendations: ["Regenerate scorecard once AI provider connectivity recovers, or complete reviewer inspection."],
     };
   });
 
-  const fallbackDim = (name: string, applicable = true): RubricDimensionResult =>
+  const pendingDim = (name: string, applicable = true): RubricDimensionResult =>
     applicable
       ? {
           dimension: name,
-          score: fallbackScore,
-          status: "PARTIALLY_DEMONSTRATED",
+          score: null,
+          status: "ASSESSMENT_PENDING_REVIEW",
           evidenceQuotes: firstQuote ? [{ quote: `"${firstQuote}"`, timestampSeconds: 0 }] : [],
-          rationale: "Rule-Based Evaluation - AI Evaluation Unavailable; conservatively scored from recorded transcript.",
+          rationale:
+            "Assessment Pending AI/Human Review — Primary AI evaluation unavailable; recorded transcript responses preserved without heuristic scoring.",
         }
       : emptyDim(name, "NOT_ASSESSED", "No coding or system-design task artifact captured for this dimension.");
 
@@ -1972,65 +1958,68 @@ function buildEdgeReportPayload(params: {
   const hasSdDim = rubricCategory === "SYSTEM_DESIGN" || criteria.some((c) => c.requiresSystemDesign);
 
   const report: any = {
-    overallScore: fallbackScore,
-    overallSummary: `Rule-based fallback evaluation generated for ${interview.role} (${candidateTurns.length} candidate response(s), ${totalWords} words captured) while primary AI models were unavailable.`,
-    confidenceScore: fallbackConfidence === "MEDIUM" ? 0.55 : 0.35,
-    scoreConfidence: fallbackConfidence,
-    assessmentStatus: "PARTIALLY_COMPLETED_LIMITED_EVIDENCE",
-    evidenceSufficiency: sufficiency,
+    overallScore: null,
+    overallSummary: `Assessment Pending AI/Human Review for ${interview.role}: ${candidateTurns.length} candidate response(s) (${totalWords} words) are preserved on transcript, while primary AI evaluators were unavailable. No heuristic numeric score was assigned.`,
+    confidenceScore: 0,
+    scoreConfidence: "LOW",
+    assessmentStatus: "ASSESSMENT_PENDING_REVIEW",
+    evidenceSufficiency: {
+      ...sufficiency,
+      assessmentStatus: "ASSESSMENT_PENDING_REVIEW",
+    },
     rubricVersion: EVALUATION_VERSION,
     evaluationVersion: EVALUATION_VERSION,
     evaluationSource: "RULE_BASED_FALLBACK",
     fallbackActivated: true,
-    fallbackLabel: "Rule-Based Evaluation - AI Evaluation Unavailable",
+    fallbackLabel: "Assessment Pending AI/Human Review — Primary AI Evaluation Unavailable",
     evaluationProvider: "RuleBasedFallbackEngine",
-    evaluationModel: "Rubric-v4-Deterministic-Fallback",
+    evaluationModel: "Rubric-v4-Pending-Review-Guard",
     evaluationTimestamp: new Date().toISOString(),
-    assessmentCoverage: fallbackCoverage,
+    assessmentCoverage: sufficiency.metrics.evidenceCoveragePercentage,
     rubricCategory,
     questionsAskedCount: questionsFormatted.length,
     questionsAnsweredCount: sufficiency.metrics.questionsAnswered,
     technicalTasksCompleted: codeArtifacts.length,
     competenciesDetailed: fallbackCompetencies,
-    strengths: firstQuote ? [`Recorded technical explanation (${totalWords} words) captured on transcript.`] : [],
-    validationIssues: [],
+    strengths: [],
+    validationIssues: ["Primary AI evaluation models unavailable during scorecard synthesis; assigned ASSESSMENT_PENDING_REVIEW without heuristic score."],
     technicalEvidence: firstQuote
-      ? [{ competency: "Technical Communication", evidenceQuote: `"${firstQuote}"`, context: "Recorded transcript turn" }]
+      ? [{ competency: "Recorded Transcript", evidenceQuote: `"${firstQuote}"`, context: "Preserved for AI/Human review" }]
       : [],
     gaps: [
       {
-        area: "AI Deep Reasoning Review",
-        reason: "External LLM providers did not return a structured JSON assessment during generation.",
-        impact: "Use the Regenerate Scorecard action once providers recover for deeper reasoning feedback.",
+        area: "AI Deep Reasoning Review Pending",
+        reason: "External LLM providers did not return a structured JSON assessment during evaluation.",
+        impact: "Click Regenerate Scorecard when providers recover or review the recorded transcript directly.",
       },
     ],
     recommendations: [
       {
-        title: "Review Detailed Transcript",
-        priority: "MEDIUM",
-        description: "Inspect each response and code submission for edge-case completeness and quantifiable trade-offs.",
+        title: "Regenerate AI Scorecard or Review Transcript",
+        priority: "HIGH",
+        description: "Recorded responses and code submissions remain intact; retry evaluation rather than relying on heuristic scoring.",
       },
     ],
-    communication: { clarity: "Assessed via rule-based fallback.", integrityFlags: integrityFlagsCount },
-    problemSolving: { approach: "Assessed via recorded session artifacts." },
-    projectDepth: { summary: "Assessed via recorded session artifacts." },
-    behavioral: { ownership: "Assessed via recorded session artifacts." },
+    communication: { clarity: "Recorded transcript preserved; AI scoring pending review.", integrityFlags: integrityFlagsCount },
+    problemSolving: { approach: "Recorded session artifacts preserved for review." },
+    projectDepth: { summary: "Recorded session artifacts preserved for review." },
+    behavioral: { ownership: "Recorded session artifacts preserved for review." },
     questionBreakdown: questionsFormatted.map((q) => ({
       questionText: q.questionText,
       candidateSummary: q.answers.map((a) => a.transcriptText).join(" ") || "No answer recorded.",
-      assessment: "Rule-based fallback review.",
+      assessment: "Recorded response preserved; AI evaluation pending review.",
     })),
-    methodology: "Deterministic Rule-Based Fallback Engine (AI Evaluation Unavailable).",
-    limitations: "AI reasoning models were unavailable at evaluation time.",
+    methodology: `Zero-Fabrication Pending-Review Guard (${EVALUATION_VERSION}) — AI Evaluation Unavailable; no word-count score invented.`,
+    limitations: "Primary AI reasoning models were unavailable at evaluation time.",
     rubricScores: {
-      technicalCorrectness: fallbackDim("Technical Correctness", true),
-      problemDecomposition: fallbackDim("Problem Decomposition", true),
-      edgeCaseHandling: fallbackDim("Edge-Case Handling", true),
-      algorithmicEfficiency: fallbackDim("Algorithmic Efficiency", hasCodeDim),
-      architecturalTradeoffs: fallbackDim("Architectural Trade-Offs", hasSdDim || candidateTurns.length >= 2),
-      reliabilityAndSecurity: fallbackDim("Reliability & Security", candidateTurns.length >= 2),
-      communicationClarity: fallbackDim("Communication Clarity", true),
-      overallScore: fallbackScore,
+      technicalCorrectness: pendingDim("Technical Correctness", true),
+      problemDecomposition: pendingDim("Problem Decomposition", true),
+      edgeCaseHandling: pendingDim("Edge-Case Handling", true),
+      algorithmicEfficiency: pendingDim("Algorithmic Efficiency", hasCodeDim),
+      architecturalTradeoffs: pendingDim("Architectural Trade-Offs", hasSdDim || candidateTurns.length >= 2),
+      reliabilityAndSecurity: pendingDim("Reliability & Security", candidateTurns.length >= 2),
+      communicationClarity: pendingDim("Communication Clarity", true),
+      overallScore: null,
     },
   };
   return report as InterviewReportData;
@@ -2369,14 +2358,9 @@ Transcript Evidence:\n${questionsFormatted
 ${codeArtifacts.length > 0 ? `\nCode Submissions:\n${codeArtifacts.map((c) => c.code.slice(0, 1500)).join("\n")}` : ""}
 ${hasWhiteboardTask ? `\nSystem Design Whiteboard Components (${bp.whiteboardState.nodes.length} nodes, ${bp.whiteboardState.edges?.length || 0} connections): ${JSON.stringify(bp.whiteboardState).slice(0, 1500)}` : ""}`;
 
-    const llmRes = await callEdgeLlmJson(env, evalSys, evalUser, {
-      temperature: 0.15,
-      maxTokens: 1600,
-      timeoutMs: 9500,
-    });
-    if (llmRes?.content) {
+    const tryParseEvalJson = (rawContent: string): any | null => {
       try {
-        const cleaned = llmRes.content
+        const cleaned = rawContent
           .trim()
           .replace(/^```(?:json)?\s*/i, "")
           .replace(/\s*```$/i, "");
@@ -2386,9 +2370,47 @@ ${hasWhiteboardTask ? `\nSystem Design Whiteboard Components (${bp.whiteboardSta
           firstBrace !== -1 && lastBrace > firstBrace
             ? cleaned.slice(firstBrace, lastBrace + 1)
             : cleaned;
-        aiJson = JSON.parse(jsonSlice);
-        aiMeta = { provider: llmRes.provider, model: llmRes.model };
+        const parsed = JSON.parse(jsonSlice);
+        if (parsed && Array.isArray(parsed.competencies) && parsed.competencies.length > 0) {
+          return parsed;
+        }
       } catch {}
+      return null;
+    };
+
+    const llmRes = await callEdgeLlmJson(env, evalSys, evalUser, {
+      temperature: 0.12,
+      maxTokens: 1800,
+      timeoutMs: 9500,
+      maxTotalBudgetMs: 16500,
+    });
+    if (llmRes?.content) {
+      const parsed = tryParseEvalJson(llmRes.content);
+      if (parsed) {
+        aiJson = parsed;
+        aiMeta = { provider: llmRes.provider, model: llmRes.model };
+      }
+    }
+
+    if (!aiJson) {
+      const retryRes = await callEdgeLlmJson(
+        env,
+        `${evalSys}\nCRITICAL: Output ONLY valid minified JSON with an array field named "competencies".`,
+        evalUser,
+        {
+          temperature: 0.05,
+          maxTokens: 1600,
+          timeoutMs: 7500,
+          maxTotalBudgetMs: 11000,
+        }
+      );
+      if (retryRes?.content) {
+        const parsed = tryParseEvalJson(retryRes.content);
+        if (parsed) {
+          aiJson = parsed;
+          aiMeta = { provider: retryRes.provider, model: retryRes.model };
+        }
+      }
     }
   }
 

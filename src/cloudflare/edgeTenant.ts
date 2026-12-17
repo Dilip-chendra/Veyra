@@ -151,7 +151,7 @@ async function resolveEdgeTenant(
     }
     if (allowLegacyFallback && userRec?.orgId) {
       const legacyOrgs = (await sql(
-        `SELECT "id", "name", "slug", "plan" FROM "Organization" WHERE "id" = $1 LIMIT 1`,
+        `SELECT "id", "name", "slug", "plan", "status" FROM "Organization" WHERE "id" = $1 LIMIT 1`,
         [userRec.orgId]
       )) as Array<Record<string, any>>;
       if (legacyOrgs[0]) {
@@ -166,7 +166,7 @@ async function resolveEdgeTenant(
             slug: legacyOrgs[0].slug,
             plan: legacyOrgs[0].plan,
             organizationType: "BUSINESS_COMPANY",
-            orgStatus: "ACTIVE",
+            orgStatus: legacyOrgs[0].status || "ACTIVE",
             displayName: legacyOrgs[0].name,
             logoUrl: null,
             primaryColor: null,
@@ -1274,7 +1274,7 @@ export async function handlePublicOrgPortalGet(
     )) as Array<Record<string, any>>;
 
     const org = rows[0];
-    if (!org) {
+    if (!org || org.status === "SUSPENDED" || org.status === "REJECTED") {
       return jsonResponse({ error: "Platform not found." }, 404, PRIVATE_NO_STORE_HEADERS);
     }
 
@@ -1297,8 +1297,8 @@ export async function handlePublicOrgPortalGet(
       },
       200,
       {
-        "Cache-Control": "public, max-age=60, s-maxage=120, stale-while-revalidate=300",
-        Vary: "Accept-Encoding",
+        ...PRIVATE_NO_STORE_HEADERS,
+        "X-Veyra-Edge": "1",
       }
     );
   } catch (err) {
@@ -1564,6 +1564,17 @@ export async function handleAdminOrganisationPatch(
        RETURNING *`,
       [orgId, nextStatus, nextPlan, nextLimit, nextFeatures]
     )) as Array<Record<string, any>>;
+
+    if (nextStatus === "SUSPENDED") {
+      clearDemoEdgeCaches();
+      const orgMemberUsers = (await sql(
+        `SELECT "userId" FROM "OrganizationMember" WHERE "orgId" = $1`,
+        [orgId]
+      ).catch(() => [])) as Array<{ userId: string }>;
+      for (const m of orgMemberUsers) {
+        if (m.userId) invalidateEdgeSessionCache(undefined, m.userId);
+      }
+    }
 
     await sql(
       `INSERT INTO "AuditEvent" ("id", "userId", "orgId", "action", "details", "timestamp")
@@ -2140,19 +2151,20 @@ export async function handleAdminPipelinePatch(req: Request, env: EdgeEnv, ctx: 
   }
 }
 
-const SPLIT_SHELL_CACHE = new WeakMap<object, { before: string; after: string }>() as unknown;
 const splitShellByContent = new Map<string, { before: string; after: string }>();
 
 function getPreSplitShell(shellHtml: string): { before: string; after: string } | null {
   const cached = splitShellByContent.get(shellHtml);
   if (cached) return cached;
-  const cleaned = shellHtml
-    .replace(/<title>[\s\S]*?<\/title>/i, "")
-    .replace(/<meta\s+name="description"[^>]*>/gi, "")
-    .replace(/<meta\s+name="robots"[^>]*>/gi, "");
-  const headIdx = cleaned.indexOf("</head>");
+  const headIdx = shellHtml.indexOf("</head>");
   if (headIdx < 0) return null;
-  const parts = { before: cleaned.slice(0, headIdx), after: cleaned.slice(headIdx) };
+  let headRaw = shellHtml.slice(0, headIdx);
+  const tStart = headRaw.indexOf("<title>");
+  const tEnd = tStart >= 0 ? headRaw.indexOf("</title>", tStart) : -1;
+  if (tStart >= 0 && tEnd > tStart) {
+    headRaw = headRaw.slice(0, tStart) + headRaw.slice(tEnd + 8);
+  }
+  const parts = { before: headRaw, after: shellHtml.slice(headIdx) };
   if (splitShellByContent.size < 16) {
     splitShellByContent.set(shellHtml, parts);
   }
