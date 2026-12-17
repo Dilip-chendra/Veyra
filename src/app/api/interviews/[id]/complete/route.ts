@@ -7,6 +7,7 @@ import { TrainingEngine } from "@/lib/services/trainingEngine";
 import { AIProviderRouter } from "@/lib/services/aiProviderRouter";
 import { CandidateIntelligenceService } from "@/lib/services/candidateIntelligenceService";
 import { InterviewStateMachine } from "@/lib/services/interviewStateMachine";
+import { recordLiveAnalyticsEventPrisma } from "@/lib/analytics/liveAnalyticsLedger";
 import {
   checkOrgQuotaAndRecordInterview,
   isSchemaNotMigratedError,
@@ -426,6 +427,24 @@ export async function POST(
         payload: JSON.stringify({ reportId: report.id, planId: plan.id }),
       },
     });
+
+    if (!String(session.email || "").toLowerCase().endsWith("@example.test")) {
+      await recordLiveAnalyticsEventPrisma(db as any, {
+        eventType: "INTERVIEW_COMPLETION",
+        entityId: interview.id,
+        userId: session.userId,
+      }).catch(() => {});
+      await recordLiveAnalyticsEventPrisma(db as any, {
+        eventType: "FIRST_QUALIFYING_INTERVIEW",
+        entityId: session.userId,
+        userId: session.userId,
+      }).catch(() => {});
+      await recordLiveAnalyticsEventPrisma(db as any, {
+        eventType: "USER_ACTIVITY",
+        entityId: session.userId,
+        userId: session.userId,
+      }).catch(() => {});
+    }
 
     return NextResponse.json({
       success: true,

@@ -78,7 +78,7 @@ export const AudiencePathwaysSection: React.FC = () => {
   return (
     <section
       id="audience-pathways"
-      className="relative z-10 py-28 sm:py-36 px-4 sm:px-6 lg:px-10 bg-[#06070d]/95 border-t border-white/[0.06]"
+      className="relative z-10 py-20 sm:py-28 px-4 sm:px-6 lg:px-10 bg-[#06070d]/95 border-t border-white/[0.06]"
     >
       <div className="max-w-7xl mx-auto">
         <EditorialReveal className="max-w-4xl mb-14 sm:mb-20 space-y-4">

@@ -18,6 +18,7 @@ import {
   jsonResponse,
   generateId,
   recordEdgeServerMilestone,
+  emitEdgeAnalyticsEvents,
 } from "./edgeShared.ts";
 
 export interface VerifiedEdgeSession {
@@ -254,6 +255,15 @@ export async function handleSessionGet(
   const verified = await verifyEdgeSession(req, env, ctx);
   if (!verified) {
     return jsonResponse({ user: null }, 200, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  const sql = getSql(env);
+  if (sql && !verified.email.toLowerCase().endsWith("@example.test")) {
+    await emitEdgeAnalyticsEvents(
+      sql,
+      [{ eventType: "USER_ACTIVITY", entityId: verified.userId, userId: verified.userId }],
+      ctx
+    );
   }
 
   return jsonResponse(
@@ -640,6 +650,17 @@ export async function handleOAuthCallback(
         [generateId("ent"), user.id]
       ).catch(() => {});
       await recordEdgeServerMilestone(sql, "sign_up", _ctx);
+    }
+
+    if (user && !cleanEmail.endsWith("@example.test")) {
+      const oauthEvents: any[] = [
+        { eventType: "ACCOUNT_VERIFICATION", entityId: String(user.id), userId: String(user.id) },
+        { eventType: "USER_ACTIVITY", entityId: String(user.id), userId: String(user.id) },
+      ];
+      if (isNewUser) {
+        oauthEvents.unshift({ eventType: "NEW_REGISTRATION", entityId: String(user.id), userId: String(user.id) });
+      }
+      await emitEdgeAnalyticsEvents(sql, oauthEvents, _ctx);
     }
 
     const normalized = normalizeUserRole(String(user.email), String(user.role), user.emailVerified);
@@ -1091,6 +1112,20 @@ export async function handleEmailOtpVerify(
       ],
     });
 
+    if (!cleanEmail.endsWith("@example.test")) {
+      const otpEvents: any[] = [
+        { eventType: "ACCOUNT_VERIFICATION", entityId: String(user.id), userId: String(user.id) },
+        { eventType: "USER_ACTIVITY", entityId: String(user.id), userId: String(user.id) },
+      ];
+      if (createdNewAccount) {
+        otpEvents.unshift({ eventType: "NEW_REGISTRATION", entityId: String(user.id), userId: String(user.id) });
+        if (String(issued.normalizedRole).toUpperCase() === "EMPLOYER") {
+          otpEvents.push({ eventType: "EMPLOYER_REGISTRATION", entityId: String(user.id), userId: String(user.id) });
+        }
+      }
+      await emitEdgeAnalyticsEvents(sql, otpEvents);
+    }
+
     const headers = new Headers({
       "Content-Type": "application/json; charset=utf-8",
       ...PRIVATE_NO_STORE_HEADERS,
@@ -1280,6 +1315,7 @@ export async function handleEdgePasswordRouteGuard(
 export async function handleEdgeRecoveryVerifyPost(
   req: Request,
   env: EdgeEnv,
+  ctx?: EdgeExecutionContext,
   sqlOverride?: any
 ): Promise<Response> {
   try {
@@ -1341,6 +1377,14 @@ export async function handleEdgeRecoveryVerifyPost(
         ),
       ],
     });
+
+    if (!cleanEmail.endsWith("@example.test")) {
+      await emitEdgeAnalyticsEvents(
+        sql,
+        [{ eventType: "USER_ACTIVITY", entityId: String(user.id), userId: String(user.id) }],
+        ctx
+      );
+    }
 
     const headers = new Headers({
       "Content-Type": "application/json; charset=utf-8",

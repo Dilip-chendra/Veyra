@@ -1,5 +1,7 @@
 import { getSessionFromRequest, createSessionToken, setSessionCookie } from "../../../../lib/auth.ts";
 import { OrganizationService } from "../../../../lib/services/organizationService.ts";
+import { db } from "../../../../lib/db.ts";
+import { recordLiveAnalyticsEventPrisma } from "../../../../lib/analytics/liveAnalyticsLedger.ts";
 
 export async function POST(req: Request) {
   const session = await getSessionFromRequest(req);
@@ -24,6 +26,17 @@ export async function POST(req: Request) {
     }
 
     const result = await OrganizationService.createOrganization(session.userId, { name });
+
+    await recordLiveAnalyticsEventPrisma(db as any, {
+      eventType: "ORGANIZATION_ACTIVATION",
+      entityId: result.organization.id,
+      userId: session.userId,
+    }).catch(() => {});
+    await recordLiveAnalyticsEventPrisma(db as any, {
+      eventType: "EMPLOYER_REGISTRATION",
+      entityId: session.userId,
+      userId: session.userId,
+    }).catch(() => {});
 
     // Refresh JWT session cookie with the new orgId
     const updatedToken = await createSessionToken({

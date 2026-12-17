@@ -1,6 +1,7 @@
 import React from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { MarketingHeroVisual } from "@/components/marketing/MarketingHeroVisual";
 import { Sparkles, ArrowRight, CheckCircle2, Shield, Play, HelpCircle, FileText, Zap } from "lucide-react";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { Footer } from "@/components/layout/Footer";
@@ -84,7 +85,7 @@ export default function AiMockInterviewPage() {
     <div className="flex flex-col min-h-screen bg-[#06070d] text-white">
       <JsonLd data={[breadcrumbsSchema, faqSchema]} />
 
-      <main className="flex-1 max-w-5xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-32 pb-24 space-y-16">
+      <main className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-32 pb-24 space-y-16">
         <nav className="flex items-center gap-2 text-xs font-mono text-slate-400">
           <Link href="/" className="hover:text-white transition-colors">Home</Link>
           <span>/</span>
@@ -93,7 +94,8 @@ export default function AiMockInterviewPage() {
           <span className="text-indigo-400">Mock Interview</span>
         </nav>
 
-        <header className="space-y-6 max-w-3xl">
+        <header className="grid grid-cols-1 lg:grid-cols-2 gap-8 lg:gap-12 items-center">
+          <div className="space-y-6 max-w-3xl min-w-0">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-xs font-mono text-indigo-400">
             <Zap className="w-3.5 h-3.5" />
             <span>Full-Fidelity Mock Simulation</span>
@@ -113,6 +115,13 @@ export default function AiMockInterviewPage() {
               <ArrowRight className="w-4 h-4" />
             </Link>
           </div>
+          </div>
+          <MarketingHeroVisual
+            src="/images/marketing/individual-practice-hub.webp"
+            alt="Learner practicing a mock interview, reviewing feedback, and repeating the practice cycle"
+            width={1448}
+            height={1086}
+          />
         </header>
 
         {/* What Happens in a Simulation */}

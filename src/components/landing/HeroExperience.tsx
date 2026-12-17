@@ -110,7 +110,7 @@ export function HeroExperience() {
 
   return (
     <section 
-      className="relative z-10 min-h-[92vh] flex flex-col justify-center pt-28 pb-20 px-4 sm:px-6 lg:px-8 bg-transparent text-white overflow-hidden"
+      className="relative z-10 flex flex-col justify-center pt-28 pb-12 sm:pb-16 px-4 sm:px-6 lg:px-8 bg-transparent text-white overflow-hidden"
     >
       {/* Background ambient lighting */}
       <div 

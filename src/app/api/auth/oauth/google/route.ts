@@ -6,6 +6,7 @@ import { RateLimitService } from "@/lib/services/rateLimitService";
 import { OAuthStateService } from "@/lib/services/oauthStateService";
 import { REFERRAL_ATTRIBUTION_COOKIE, DEFAULT_ATTRIBUTION_WINDOW_DAYS } from "@/lib/services/partnerReferralService";
 import { resolveOAuthOrigin, isSecureOrigin } from "@/lib/config/origin";
+import { recordLiveAnalyticsEventPrisma } from "@/lib/analytics/liveAnalyticsLedger";
 
 export const runtime = "nodejs";
 
@@ -247,6 +248,27 @@ export async function POST(req: NextRequest) {
       ipAddress: clientIp,
       userAgent,
     }).catch(() => {});
+
+    if (!targetUser.email.toLowerCase().endsWith("@example.test")) {
+      if (isNewAccount) {
+        await recordLiveAnalyticsEventPrisma(db as any, {
+          eventType: "NEW_REGISTRATION",
+          entityId: targetUser.id,
+          userId: targetUser.id,
+        }).catch(() => {});
+      }
+      await recordLiveAnalyticsEventPrisma(db as any, {
+        eventType: "ACCOUNT_VERIFICATION",
+        entityId: targetUser.id,
+        userId: targetUser.id,
+        metadata: { channel: "google_oauth" },
+      }).catch(() => {});
+      await recordLiveAnalyticsEventPrisma(db as any, {
+        eventType: "USER_ACTIVITY",
+        entityId: targetUser.id,
+        userId: targetUser.id,
+      }).catch(() => {});
+    }
 
     const res = NextResponse.json({
       success: true,

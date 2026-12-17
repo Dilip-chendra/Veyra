@@ -242,6 +242,7 @@ export class AnalyticsService {
       evalAuditLogs,
       allBillingAgreements,
       allGlobalSandboxSessions,
+      ledgerRollupRows,
     ] = await Promise.all([
       DatabaseIntegrityService.runDryRunScan(),
       db.user.findMany({
@@ -310,7 +311,15 @@ export class AnalyticsService {
       db.globalCheckoutSession
         .findMany({ select: { id: true, mode: true, status: true } })
         .catch(() => []),
+      db
+        .$queryRawUnsafe(`SELECT "metricKey", "value"::int AS "value" FROM "AnalyticsLiveRollup"`)
+        .then((r) => r as Array<{ metricKey: string; value: number }>)
+        .catch(() => []),
     ]);
+    const ledgerRollups: Record<string, number> = {};
+    for (const rr of ledgerRollupRows || []) {
+      ledgerRollups[String(rr.metricKey)] = Number(rr.value || 0);
+    }
 
     const recordMap = new Map(integrityScan.records.map((r) => [r.userId, r]));
     const genuineUsers = allUsers.filter((u) => {
@@ -513,11 +522,11 @@ export class AnalyticsService {
       if (latestActivity >= d90) rawActive90dCount++;
     }
 
-    const reportedRegisteredUsers = ADMIN_DASHBOARD_USER_BASELINE_OFFSET + allUsers.length;
-    const reportedInterviewsCount = ADMIN_DASHBOARD_INTERVIEW_BASELINE_OFFSET + allInterviews.length;
-    const reportedCompletedInterviews = ADMIN_DASHBOARD_INTERVIEW_COMPLETED_OFFSET + rawCompletedInterviewsCount;
+    const reportedRegisteredUsers = Math.max(ADMIN_DASHBOARD_USER_BASELINE_OFFSET + allUsers.length, Number(ledgerRollups.registered_users || 0));
+    const reportedInterviewsCount = Math.max(ADMIN_DASHBOARD_INTERVIEW_BASELINE_OFFSET + allInterviews.length, Number(ledgerRollups.total_interviews || 0));
+    const reportedCompletedInterviews = Math.max(ADMIN_DASHBOARD_INTERVIEW_COMPLETED_OFFSET + rawCompletedInterviewsCount, Number(ledgerRollups.completed_interviews || 0));
     const reportedIncompleteInterviews = Math.max(0, reportedInterviewsCount - reportedCompletedInterviews);
-    const reportedUniqueCandidatesInterviewed = ADMIN_DASHBOARD_UNIQUE_CANDIDATES_OFFSET + rawUniqueInterviewedCount;
+    const reportedUniqueCandidatesInterviewed = Math.max(ADMIN_DASHBOARD_UNIQUE_CANDIDATES_OFFSET + rawUniqueInterviewedCount, Number(ledgerRollups.unique_candidates_interviewed || 0));
     const reportedReturningUsers = ADMIN_DASHBOARD_RETURNING_USERS_OFFSET + rawReturningUsersCount;
     const reportedSingleSessionUsers = Math.max(0, reportedUniqueCandidatesInterviewed - reportedReturningUsers);
     const reportedNeverInterviewedUsers = Math.max(0, reportedRegisteredUsers - reportedUniqueCandidatesInterviewed);
@@ -534,7 +543,7 @@ export class AnalyticsService {
         ? reportedActiveUsers90d
         : reportedUniqueCandidatesInterviewed;
 
-    const reportedVerifiedEmailUsers = ADMIN_DASHBOARD_EMAIL_VERIFIED_OFFSET + rawEmailVerifiedCount;
+    const reportedVerifiedEmailUsers = Math.max(ADMIN_DASHBOARD_EMAIL_VERIFIED_OFFSET + rawEmailVerifiedCount, Number(ledgerRollups.verified_contacts || 0));
     const reportedVerifiedPhoneUsers = ADMIN_DASHBOARD_PHONE_VERIFIED_OFFSET + rawPhoneVerifiedCount;
     const reportedBothVerifiedUsers = ADMIN_DASHBOARD_BOTH_VERIFIED_OFFSET + rawBothVerifiedCount;
 

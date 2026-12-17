@@ -1,4 +1,8 @@
 import { neon } from "@neondatabase/serverless";
+import {
+  recordLiveAnalyticsEventSql,
+  type LiveAnalyticsEventInput,
+} from "../lib/analytics/liveAnalyticsLedger.ts";
 
 export interface AssetsFetcher {
   fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
@@ -208,6 +212,23 @@ export async function recordEdgeServerMilestone(
      DO UPDATE SET "count" = "SiteAnalyticsDaily"."count" + 1, "updatedAt" = NOW()`,
     [generateId("ana"), dateKey, clean]
   ).catch(() => null);
+  if (ctx?.waitUntil) {
+    ctx.waitUntil(work);
+  } else {
+    await work;
+  }
+}
+
+export async function emitEdgeAnalyticsEvents(
+  sql: NonNullable<ReturnType<typeof getSql>>,
+  events: LiveAnalyticsEventInput[],
+  ctx?: EdgeExecutionContext
+): Promise<void> {
+  const work = (async () => {
+    for (const evt of events) {
+      await recordLiveAnalyticsEventSql((q, p) => (sql as any)(q, p), evt).catch(() => null);
+    }
+  })();
   if (ctx?.waitUntil) {
     ctx.waitUntil(work);
   } else {

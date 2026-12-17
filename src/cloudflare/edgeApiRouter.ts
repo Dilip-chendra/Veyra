@@ -116,6 +116,8 @@ import {
 } from "./edgeVoice.ts";
 import {
   handleAdminIntelligenceEdgeGet,
+  handleAdminPresentationEdgeGet,
+  handleAdminPresentationEdgePost,
   handleBillingInvoicesEdgeGet,
   handleBillingOverviewEdgeGet,
   handleBillingProvidersGet,
@@ -863,6 +865,7 @@ export async function handleEdgeApi(
     if (pathname === "/api/admin/demos") return handleAdminDemosGet(request, env, ctx);
     if (pathname === "/api/admin/pipeline") return handleAdminPipelineGet(request, env, ctx);
     if (pathname === "/api/admin/intelligence") return handleAdminIntelligenceEdgeGet(request, env, ctx);
+    if (pathname === "/api/admin/intelligence/presentation") return handleAdminPresentationEdgeGet(request, env, ctx);
 
     const publicOrgMatch = pathname.match(/^\/api\/org\/public\/([^/]+)$/);
     if (publicOrgMatch) {
@@ -925,7 +928,7 @@ export async function handleEdgeApi(
     if (pathname === "/api/auth/signup") return handleEdgePasswordRouteGuard("signup", request, env);
     if (pathname === "/api/auth/login") return handleEdgePasswordRouteGuard("login", request, env);
     if (pathname === "/api/auth/forgot-password") return handleEdgeForgotPasswordPost(request, env);
-    if (pathname === "/api/auth/recovery-signin") return handleEdgeRecoveryVerifyPost(request, env);
+    if (pathname === "/api/auth/recovery-signin") return handleEdgeRecoveryVerifyPost(request, env, ctx);
     if (pathname === "/api/auth/account-recovery") return handleEdgeAccountRecoveryRequestPost(request, env);
     if (pathname === "/api/auth/reset-password") return handleEdgePasswordRouteGuard("reset-password", request, env);
     if (pathname === "/api/org/switch") return handleOrgSwitchEdgePost(request, env, ctx);
@@ -935,6 +938,7 @@ export async function handleEdgeApi(
     if (pathname === "/api/org/requests") return handleOrgRequestsPost(request, env, ctx);
     if (pathname === "/api/admin/demos") return handleAdminDemosPost(request, env, ctx);
     if (pathname === "/api/admin/pipeline") return handleAdminPipelinePost(request, env, ctx);
+    if (pathname === "/api/admin/intelligence/presentation") return handleAdminPresentationEdgePost(request, env, ctx);
     const orgReqDecisionMatch = pathname.match(/^\/api\/admin\/org-requests\/([^/]+)\/decision$/);
     if (orgReqDecisionMatch) {
       return handleAdminOrgRequestDecisionPost(

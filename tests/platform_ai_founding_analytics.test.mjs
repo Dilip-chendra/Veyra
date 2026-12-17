@@ -414,10 +414,13 @@ test("4. Multi-Signal Database Integrity Classifier, Phone Safety & Founder Anal
   });
   assert.equal(internalFounder.classification, "INTERNAL");
 
-  // Presentation mode is turned OFF in Admin & Campaigns
+  // Presentation mode is Founder-gated in the Admin dashboard and remains disabled for campaigns.
   const adminPageSrc = fs.readFileSync(path.join(ROOT, "src/app/admin/page.tsx"), "utf8");
   const campaignsPageSrc = fs.readFileSync(path.join(ROOT, "src/app/admin/campaigns/page.tsx"), "utf8");
-  assert.match(adminPageSrc, /const PRESENTATION_MODE_ENABLED = false;/);
+  assert.match(adminPageSrc, /founder-mode-toggle/);
+  assert.match(adminPageSrc, /Live Analytics/);
+  assert.match(adminPageSrc, /Presentation Mode/);
+  assert.doesNotMatch(adminPageSrc, /const PRESENTATION_MODE_ENABLED = false;/);
   assert.match(campaignsPageSrc, /const PRESENTATION_MODE_ENABLED = false;/);
   assert.match(adminPageSrc, /\/api\/admin\/intelligence/);
   assert.match(adminPageSrc, /\/api\/admin\/database-integrity/);

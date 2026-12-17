@@ -12,6 +12,7 @@
 
 import crypto from "crypto";
 import { db } from "../db.ts";
+import { recordLiveAnalyticsEventPrisma } from "../analytics/liveAnalyticsLedger.ts";
 
 export type FoundingOfferStatus = "ACTIVE" | "PAUSED" | "CLOSED";
 
@@ -500,6 +501,12 @@ export class FoundingAccessService {
       .catch(() => {});
 
     this.clearCache();
+    await recordLiveAnalyticsEventPrisma(db as any, {
+      eventType: "FOUNDING_ACCESS_ACTIVATION",
+      entityId: grantId,
+      userId: user.id,
+      metadata: { accountType },
+    }).catch(() => {});
     const updated = await this.getUserFoundingStatus(user.id);
     return {
       activated: true,

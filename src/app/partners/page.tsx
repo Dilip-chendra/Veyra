@@ -17,6 +17,12 @@ export default function PartnersPage() {
       headline="BUILD RECURRING OFFERINGS ON"
       italicWord="VEYRAI'S AI ENGINE."
       subheadline="We partner with EdTech operators, regional staffing consultancies, HR agencies, and campus networks who want to deliver modern AI interviewing without building speech models and sandboxes from scratch."
+      heroVisual={{
+        src: "/images/marketing/partners-resellers.webp",
+        alt: "Partner collaboration around Veyrai's AI engine, with a co-branded learner platform and partner workspace",
+        width: 1448,
+        height: 1086,
+      }}
       primaryCta={{ label: "Apply To Partner Program", href: "/book-demo?category=PARTNER_PROGRAM" }}
       secondaryCta={{ label: "Explore Brand Studio", href: "/white-label/demo" }}
       capabilitiesTitle="WHY AGENCIES PARTNER WITH VEYRAI."

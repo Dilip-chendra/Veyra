@@ -134,7 +134,10 @@ export const CommercialPageLayout: React.FC<CommercialPageProps> = ({
                   aria-hidden="true"
                   className="pointer-events-none absolute -inset-4 rounded-[2rem] bg-radial from-emerald-500/[0.12] via-emerald-500/[0.03] to-transparent blur-2xl opacity-85"
                 />
-                <div className="group relative aspect-[4/3] w-full overflow-hidden rounded-2xl sm:rounded-3xl border border-white/[0.12] bg-[#0a0f18] shadow-2xl shadow-black/75 transition-all duration-500 ease-out lg:hover:-translate-y-0.5 lg:hover:border-emerald-400/25 motion-reduce:transition-none motion-reduce:transform-none">
+                <div
+                  className="group relative w-full overflow-hidden rounded-2xl sm:rounded-3xl border border-white/[0.12] bg-[#0a0f18] shadow-2xl shadow-black/75 transition-all duration-500 ease-out lg:hover:-translate-y-0.5 lg:hover:border-emerald-400/25 motion-reduce:transition-none motion-reduce:transform-none"
+                  style={{ aspectRatio: `${heroVisual.width ?? 1024} / ${heroVisual.height ?? 768}` }}
+                >
                   <Image
                     src={heroVisual.src}
                     alt={heroVisual.alt}
@@ -144,7 +147,7 @@ export const CommercialPageLayout: React.FC<CommercialPageProps> = ({
                     loading="eager"
                     unoptimized
                     sizes="(max-width: 1023px) 100vw, 45vw"
-                    className="w-full h-full object-cover transition-transform duration-700 ease-out lg:group-hover:scale-[1.015] motion-reduce:transition-none motion-reduce:transform-none"
+                    className="w-full h-full object-contain transition-transform duration-700 ease-out lg:group-hover:scale-[1.015] motion-reduce:transition-none motion-reduce:transform-none"
                   />
                   {/* Gentle Edge Blending Gradients */}
                   <div

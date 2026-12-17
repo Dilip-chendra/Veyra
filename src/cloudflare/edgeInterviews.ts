@@ -11,6 +11,7 @@ import {
   jsonResponse,
   generateId,
   recordEdgeServerMilestone,
+  emitEdgeAnalyticsEvents,
 } from "./edgeShared.ts";
 import { AssessmentPolicyService } from "../lib/services/assessmentPolicyService.ts";
 import { JobDescriptionService } from "../lib/services/jobDescriptionService.ts";
@@ -785,6 +786,17 @@ export async function handleInterviewCreatePost(
 
   await sql.transaction(txQueries);
 
+  if (!String(session.email || "").toLowerCase().endsWith("@example.test")) {
+    await emitEdgeAnalyticsEvents(
+      sql,
+      [
+        { eventType: "NEW_INTERVIEW", entityId: interviewId, userId: session.userId, metadata: { interviewType } },
+        { eventType: "USER_ACTIVITY", entityId: session.userId, userId: session.userId },
+      ],
+      ctx
+    );
+  }
+
   return jsonResponse(
     {
       success: true,
@@ -972,8 +984,17 @@ export async function handleInterviewStartPost(
   );
 
   await sql.transaction(tx);
-  if (interview.status !== "COMPLETED") {
-    await recordEdgeServerMilestone(sql, "interview_completed", ctx);
+  if (!String(session.email || "").toLowerCase().endsWith("@example.test")) {
+    await emitEdgeAnalyticsEvents(
+      sql,
+      [
+        { eventType: "USER_ACTIVITY", entityId: session.userId, userId: session.userId },
+        ...(interview.status !== "COMPLETED"
+          ? [{ eventType: "FIRST_QUALIFYING_INTERVIEW" as const, entityId: session.userId, userId: session.userId }]
+          : []),
+      ],
+      ctx
+    );
   }
 
   return jsonResponse(
@@ -1577,6 +1598,17 @@ export async function handleInterviewCompletePost(
   await sql.transaction(tx);
   if (interview.status !== "COMPLETED") {
     await recordEdgeServerMilestone(sql, "interview_completed", ctx);
+    if (!String(session.email || "").toLowerCase().endsWith("@example.test")) {
+      await emitEdgeAnalyticsEvents(
+        sql,
+        [
+          { eventType: "INTERVIEW_COMPLETION", entityId: interviewId, userId: session.userId },
+          { eventType: "FIRST_QUALIFYING_INTERVIEW", entityId: session.userId, userId: session.userId },
+          { eventType: "USER_ACTIVITY", entityId: session.userId, userId: session.userId },
+        ],
+        ctx
+      );
+    }
   }
 
   const existingReportId = (reportRows[0] as any)?.id || null;

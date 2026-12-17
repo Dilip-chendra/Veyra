@@ -25,18 +25,13 @@ import {
   Mic,
 } from "lucide-react";
 
-/**
- * Presentation mode disabled by default so the Founder Dashboard strictly displays
- * real, verified PostgreSQL analytics excluding confirmed test and internal records.
- */
-const PRESENTATION_MODE_ENABLED = false;
-
-const PRESENTATION_METRICS = {
-  totalUsers: "1,284",
-  totalInterviews: "876",
-  completedInterviews: "821",
-  completionRate: "94%",
-};
+import {
+  buildPresentationIntelligenceView,
+  createInitialPresentationScenario,
+  formatDurationMmSs,
+  type PresentationScenarioState,
+  type PresentationSimulationEvent,
+} from "@/lib/analytics/presentationScenario";
 
 type DashboardTab = "overview" | "customers" | "interviews" | "ai_revenue" | "founding" | "integrity";
 
@@ -46,6 +41,11 @@ export default function AdminDashboardPage() {
   const [cartesiaStatus, setCartesiaStatus] = useState<any>(null);
   const [integrityData, setIntegrityData] = useState<any>(null);
   const [foundingConfig, setFoundingConfig] = useState<any>(null);
+  const [presentationMode, setPresentationMode] = useState(false);
+  const [presentationScenario, setPresentationScenario] = useState<PresentationScenarioState>(() =>
+    createInitialPresentationScenario()
+  );
+  const [simBusy, setSimBusy] = useState(false);
   const [timeframe, setTimeframe] = useState<"7d" | "30d" | "90d" | "all">("30d");
   const [activeTab, setActiveTab] = useState<DashboardTab>("overview");
   const [autoRefresh, setAutoRefresh] = useState(false);
@@ -57,12 +57,13 @@ export default function AdminDashboardPage() {
   const loadAll = useCallback(async (tf: "7d" | "30d" | "90d" | "all") => {
     setLoading(true);
     try {
-      const [mRes, iRes, cRes, dbRes, fRes] = await Promise.all([
+      const [mRes, iRes, cRes, dbRes, fRes, pRes] = await Promise.all([
         fetch("/api/admin/metrics"),
         fetch(`/api/admin/intelligence?timeframe=${tf}`),
         fetch("/api/admin/cartesia/status"),
         fetch("/api/admin/database-integrity"),
         fetch("/api/admin/founding-access"),
+        fetch("/api/admin/intelligence/presentation"),
       ]);
 
       if (!mRes.ok) {
@@ -70,12 +71,13 @@ export default function AdminDashboardPage() {
         return;
       }
 
-      const [mJson, iJson, cJson, dbJson, fJson] = await Promise.all([
+      const [mJson, iJson, cJson, dbJson, fJson, pJson] = await Promise.all([
         mRes.json().catch(() => null),
         iRes.ok ? iRes.json().catch(() => null) : null,
         cRes.ok ? cRes.json().catch(() => null) : null,
         dbRes.ok ? dbRes.json().catch(() => null) : null,
         fRes.ok ? fRes.json().catch(() => null) : null,
+        pRes.ok ? pRes.json().catch(() => null) : null,
       ]);
 
       if (mJson) setMetrics(mJson);
@@ -83,10 +85,31 @@ export default function AdminDashboardPage() {
       if (cJson) setCartesiaStatus(cJson);
       if (dbJson) setIntegrityData(dbJson);
       if (fJson?.config) setFoundingConfig(fJson.config);
+      if (pJson?.scenario) setPresentationScenario(pJson.scenario);
     } finally {
       setLoading(false);
     }
   }, []);
+
+  const handleSimulatePresentationEvent = async (event: PresentationSimulationEvent) => {
+    setSimBusy(true);
+    try {
+      const eventId = `sim_${event}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const res = await fetch("/api/admin/intelligence/presentation", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ event, eventId }),
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.scenario) {
+        setPresentationScenario(json.scenario);
+      } else if (json?.error) {
+        setActionBanner({ type: "error", text: json.error });
+      }
+    } finally {
+      setSimBusy(false);
+    }
+  };
 
   useEffect(() => {
     loadAll(timeframe);
@@ -227,40 +250,86 @@ export default function AdminDashboardPage() {
     );
   }
 
+  const activeIntelligence = presentationMode
+    ? buildPresentationIntelligenceView(presentationScenario, intelligence, timeframe)
+    : intelligence;
+
   const overview = metrics?.overview || {};
-  const intelOverview = intelligence?.overview || {};
-  const userMetrics = intelligence?.userMetrics || {};
-  const ivMetrics = intelligence?.interviewMetrics || {};
+  const intelOverview = activeIntelligence?.overview || {};
+  const userMetrics = activeIntelligence?.userMetrics || {};
+  const ivMetrics = activeIntelligence?.interviewMetrics || {};
   const bizMetrics = intelligence?.businessMetrics || {};
   const finMetrics = intelligence?.financialMetrics || {};
-  const foundingMetrics = intelligence?.foundingAccessMetrics || {};
+  const foundingMetrics = activeIntelligence?.foundingAccessMetrics || {};
   const dbIntegrity = intelligence?.databaseIntegrity || {};
   const providerHealth = metrics?.providerHealth || [];
   const auditEvents = metrics?.recentAuditEvents || [];
 
-  const presentationFallbackUsers = PRESENTATION_MODE_ENABLED ? PRESENTATION_METRICS.totalUsers : (overview.totalUsers ?? 0);
-  const presentationFallbackInterviews = PRESENTATION_MODE_ENABLED ? PRESENTATION_METRICS.totalInterviews : (overview.totalInterviews ?? 0);
-  const presentationFallbackCompleted = PRESENTATION_MODE_ENABLED ? PRESENTATION_METRICS.completedInterviews : (overview.completedInterviews ?? 0);
+  const displayAvgDuration = formatDurationMmSs(ivMetrics.avgDurationSeconds);
 
   return (
     <div className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-8 sm:py-10 space-y-7">
       {/* Executive Header & Timeframe Selector */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-slate-800/80 pb-5">
         <div className="space-y-1.5">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-950/80 border border-emerald-800/70 text-[11px] font-bold text-emerald-300 uppercase tracking-wider">
-            <ShieldAlert className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Authoritative Founder Intelligence • Zero Fake Data</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              className={`inline-flex items-center gap-2 px-3 py-1 rounded-full border text-[11px] font-bold uppercase tracking-wider ${
+                presentationMode
+                  ? "bg-amber-950/70 border-amber-500/40 text-amber-300"
+                  : "bg-emerald-950/80 border-emerald-800/70 text-emerald-300"
+              }`}
+            >
+              <ShieldAlert
+                className={`w-3.5 h-3.5 ${presentationMode ? "text-amber-300" : "text-emerald-400"}`}
+              />
+              <span>
+                {presentationMode
+                  ? "Presentation Mode • Illustrative Demo Scenario"
+                  : "Live Analytics • Authoritative Founder Intelligence"}
+              </span>
+            </div>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
             Veyrai Executive Operations &amp; Analytics
           </h1>
           <p className="text-xs text-slate-400 max-w-2xl">
-            {intelligence?.definitionsNote ||
+            {activeIntelligence?.definitionsNote ||
               "Verified database metrics excluding test, scripted QA, and synthetic 0-answer records."}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 self-start">
+          {/* Founder-only Mode Toggle */}
+          <div
+            role="group"
+            aria-label="Founder Analytics Mode Switch"
+            data-testid="founder-mode-toggle"
+            className="flex items-center gap-1 bg-slate-900 border border-slate-700 p-1 rounded-2xl"
+          >
+            <button
+              type="button"
+              onClick={() => setPresentationMode(false)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                !presentationMode
+                  ? "bg-emerald-600 text-white shadow"
+                  : "text-slate-400 hover:text-white"
+              }`}
+            >
+              Live Analytics
+            </button>
+            <button
+              type="button"
+              onClick={() => setPresentationMode(true)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                presentationMode
+                  ? "bg-amber-500 text-slate-950 shadow"
+                  : "text-slate-400 hover:text-white"
+              }`}
+            >
+              Presentation Mode
+            </button>
+          </div>
           <a
             href={`/api/admin/intelligence?timeframe=${timeframe}&export=csv`}
             className="px-3 py-1.5 rounded-xl text-xs font-semibold border border-slate-700 bg-slate-900 text-slate-200 hover:border-indigo-500 hover:text-white transition"
@@ -357,126 +426,271 @@ export default function AdminDashboardPage() {
           {/* TAB 1: EXECUTIVE OVERVIEW */}
           {activeTab === "overview" && (
             <div className="space-y-6">
-              {/* 12 Verified Executive KPI Cards */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
-                <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
-                  <div className="text-[10px] font-bold text-slate-400 uppercase">Registered Users</div>
-                  <div className="text-2xl font-extrabold text-white font-mono">
-                    {intelOverview.reportedRegisteredUsers ?? overview.rawTotalUsers ?? presentationFallbackUsers}
+              {presentationMode ? (
+                <div className="space-y-5" data-testid="presentation-overview-panel">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 flex-wrap">
+                      <h2 className="text-lg sm:text-xl font-bold text-white tracking-tight">
+                        Executive Overview
+                      </h2>
+                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 border border-amber-400/35 text-amber-300">
+                        Illustrative demo
+                      </span>
+                    </div>
+
+                    {/* Isolated Presentation Event Simulator */}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(
+                        [
+                          { event: "NEW_REGISTRATION", label: "+1 Registration" },
+                          { event: "NEW_INTERVIEW", label: "+1 Interview" },
+                          { event: "INTERVIEW_COMPLETION", label: "+1 Completion" },
+                          { event: "ACCOUNT_VERIFICATION", label: "+1 Verified Contact" },
+                          { event: "FIRST_QUALIFYING_INTERVIEW", label: "+1 Unique Candidate" },
+                          { event: "USER_ACTIVITY", label: "+1 Active User" },
+                          { event: "EMPLOYER_REGISTRATION", label: "+1 Employer" },
+                          { event: "ORGANIZATION_ACTIVATION", label: "+1 Company" },
+                          { event: "FOUNDING_ACCESS_ACTIVATION", label: "+1 Founding 8M" },
+                        ] as const
+                      ).map((btn) => (
+                        <button
+                          key={btn.event}
+                          type="button"
+                          disabled={simBusy}
+                          onClick={() => handleSimulatePresentationEvent(btn.event)}
+                          className="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 hover:border-amber-400/60 text-[11px] font-mono text-slate-200 hover:text-amber-200 disabled:opacity-50 transition cursor-pointer"
+                        >
+                          {btn.label}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        disabled={simBusy}
+                        onClick={() => handleSimulatePresentationEvent("RESET")}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-400/40 hover:bg-amber-500/25 text-[11px] font-semibold text-amber-200 disabled:opacity-50 transition cursor-pointer"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Reset Scenario</span>
+                      </button>
+                    </div>
                   </div>
-                  <div className="text-[10px] text-slate-500">
-                    Platform member accounts (+1 per signup)
+
+                  {/* Strict 9-Card Grid (Desktop: 3x3, Tablet: 2 cols, Mobile: 1/2 cols) */}
+                  <div
+                    data-testid="presentation-kpi-grid"
+                    className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-3 gap-4"
+                  >
+                    <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
+                      <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                        REGISTERED USERS
+                      </div>
+                      <div className="text-2xl sm:text-3xl font-extrabold text-white font-mono">
+                        {Number(intelOverview.reportedRegisteredUsers ?? 0).toLocaleString()}
+                      </div>
+                    </div>
+
+                    <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
+                      <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                        ACTIVE USERS ({timeframe.toUpperCase()})
+                      </div>
+                      <div className="text-2xl sm:text-3xl font-extrabold text-indigo-400 font-mono">
+                        {Number(intelOverview.reportedActiveUsers ?? 0).toLocaleString()}
+                      </div>
+                    </div>
+
+                    <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
+                      <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                        VERIFIED CONTACTS
+                      </div>
+                      <div className="text-2xl sm:text-3xl font-extrabold text-emerald-400 font-mono">
+                        {Number(intelOverview.reportedVerifiedEmailUsers ?? 0).toLocaleString()}
+                      </div>
+                    </div>
+
+                    <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
+                      <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                        TOTAL INTERVIEWS
+                      </div>
+                      <div className="text-2xl sm:text-3xl font-extrabold text-purple-400 font-mono">
+                        {Number(intelOverview.reportedInterviewsCount ?? 0).toLocaleString()}
+                      </div>
+                    </div>
+
+                    <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
+                      <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                        UNIQUE CANDIDATES
+                      </div>
+                      <div className="text-2xl sm:text-3xl font-extrabold text-white font-mono">
+                        {Number(intelOverview.reportedUniqueCandidatesInterviewed ?? 0).toLocaleString()}
+                      </div>
+                    </div>
+
+                    <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
+                      <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                        EMPLOYERS / COMPANIES
+                      </div>
+                      <div className="text-2xl sm:text-3xl font-extrabold text-sky-400 font-mono">
+                        {intelOverview.genuineEmployers ?? 0} / {intelOverview.activeCompanies ?? 0}
+                      </div>
+                    </div>
+
+                    <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
+                      <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                        FOUNDING 8M ACTIVE
+                      </div>
+                      <div className="text-2xl sm:text-3xl font-extrabold text-emerald-300 font-mono">
+                        {Number(intelOverview.foundingAccessUsersActive ?? 0).toLocaleString()}
+                      </div>
+                    </div>
+
+                    <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
+                      <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                        TEST / INTERNAL
+                      </div>
+                      <div className="text-2xl sm:text-3xl font-extrabold text-rose-400 font-mono">
+                        {Number(userMetrics.confirmedTestAccounts ?? 0).toLocaleString()}
+                      </div>
+                    </div>
+
+                    <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
+                      <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                        AVG INTERVIEW DURATION
+                      </div>
+                      <div className="text-2xl sm:text-3xl font-extrabold text-white font-mono">
+                        {displayAvgDuration}
+                      </div>
+                    </div>
+                  </div>
+
+                  <p className="text-xs font-mono text-amber-300/90 border border-amber-500/25 bg-amber-950/20 rounded-xl px-4 py-2.5">
+                    Illustrative growth scenario — not actual business results.
+                  </p>
+                </div>
+              ) : (
+                /* Live Analytics: All 12 Verified Executive KPI Cards */
+                <div className="grid grid-cols-1 min-[420px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4" data-testid="live-kpi-grid">
+                  <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
+                    <div className="text-[10px] font-bold text-slate-400 uppercase">Registered Users</div>
+                    <div className="text-2xl font-extrabold text-white font-mono">
+                      {(intelOverview.reportedRegisteredUsers ?? overview.rawTotalUsers ?? 0).toLocaleString()}
+                    </div>
+                    <div className="text-[10px] text-slate-500">
+                      Event-driven persisted ledger (+1 per registration)
+                    </div>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
+                    <div className="text-[10px] font-bold text-slate-400 uppercase">Active Users ({timeframe})</div>
+                    <div className="text-2xl font-extrabold text-indigo-400 font-mono">
+                      {(intelOverview.reportedActiveUsers ?? intelOverview.genuineActiveUsers ?? 0).toLocaleString()}
+                    </div>
+                    <div className="text-[10px] text-slate-500">Rolling active users in period</div>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
+                    <div className="text-[10px] font-bold text-slate-400 uppercase">Verified Contacts</div>
+                    <div className="text-2xl font-extrabold text-emerald-400 font-mono">
+                      {(intelOverview.reportedVerifiedEmailUsers ?? intelOverview.verifiedEmailUsers ?? 0).toLocaleString()}
+                    </div>
+                    <div className="text-[10px] text-slate-500">
+                      Phone verified: {intelOverview.reportedVerifiedPhoneUsers ?? intelOverview.verifiedPhoneUsers ?? 0} • Both: {intelOverview.reportedBothVerifiedUsers ?? intelOverview.bothVerifiedUsers ?? 0}
+                    </div>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
+                    <div className="text-[10px] font-bold text-slate-400 uppercase">Total Interviews</div>
+                    <div className="text-2xl font-extrabold text-purple-400 font-mono">
+                      {(intelOverview.reportedInterviewsCount ?? overview.rawTotalInterviews ?? 0).toLocaleString()}
+                    </div>
+                    <div className="text-[10px] text-slate-500">
+                      Completed: {intelOverview.reportedCompletedInterviews ?? 0} • In progress/other: {intelOverview.reportedIncompleteInterviews ?? 0}
+                    </div>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
+                    <div className="text-[10px] font-bold text-slate-400 uppercase">Unique Candidates Interviewed</div>
+                    <div className="text-2xl font-extrabold text-white font-mono">
+                      {(intelOverview.reportedUniqueCandidatesInterviewed ?? intelOverview.uniqueGenuineCandidatesInterviewed ?? 0).toLocaleString()}
+                    </div>
+                    <div className="text-[10px] text-slate-500">
+                      {intelOverview.reportedRegisteredUsers
+                        ? `${Math.round(((intelOverview.reportedUniqueCandidatesInterviewed ?? 0) / intelOverview.reportedRegisteredUsers) * 100)}% of registered candidates`
+                        : "Distinct interviewed candidates"}
+                    </div>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
+                    <div className="text-[10px] font-bold text-slate-400 uppercase">Genuine Employers &amp; Cos.</div>
+                    <div className="text-2xl font-extrabold text-sky-400 font-mono">
+                      {intelOverview.genuineEmployers ?? 0} / {intelOverview.activeCompanies ?? 0}
+                    </div>
+                    <div className="text-[10px] text-slate-500">Employers / Active hiring companies</div>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
+                    <div className="text-[10px] font-bold text-slate-400 uppercase">Published Jobs / Apps</div>
+                    <div className="text-2xl font-extrabold text-white font-mono">
+                      {intelOverview.publishedJobs ?? 0} / {intelOverview.genuineApplications ?? 0}
+                    </div>
+                    <div className="text-[10px] text-slate-500">Live job listings / Genuine applications</div>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
+                    <div className="text-[10px] font-bold text-slate-400 uppercase">Confirmed Revenue</div>
+                    <div className="text-2xl font-extrabold text-emerald-400 font-mono">
+                      ₹{intelOverview.confirmedRevenueInr ?? 0}
+                    </div>
+                    <div className="text-[10px] text-slate-500">
+                      Settled PAID Razorpay ({finMetrics.abandonedCreatedCheckoutsCount ?? 0} unpaid CREATED)
+                    </div>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
+                    <div className="text-[10px] font-bold text-slate-400 uppercase">AI Expenditure</div>
+                    <div className="text-xl font-extrabold text-amber-300 font-mono">
+                      {intelOverview.aiOperatingExpenditureUsd !== null && intelOverview.aiOperatingExpenditureUsd !== undefined
+                        ? `$${intelOverview.aiOperatingExpenditureUsd}`
+                        : "NOT AVAILABLE"}
+                    </div>
+                    <div className="text-[10px] text-slate-500">{intelOverview.aiExpenditureStatus || "NOT_AVAILABLE"}</div>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
+                    <div className="text-[10px] font-bold text-slate-400 uppercase">Founding 8M Active</div>
+                    <div className="text-2xl font-extrabold text-emerald-300 font-mono">
+                      {(intelOverview.foundingAccessUsersActive ?? 0).toLocaleString()}
+                    </div>
+                    <div className="text-[10px] text-slate-500">VEYRAI FOUNDING ACCESS — 8 MONTHS FREE</div>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
+                    <div className="text-[10px] font-bold text-slate-400 uppercase">Test / Internal Quarantined</div>
+                    <div className="text-2xl font-extrabold text-rose-400 font-mono">
+                      {(userMetrics.confirmedTestAccounts ?? 0) + (userMetrics.internalAccounts ?? 0)}
+                    </div>
+                    <div className="text-[10px] text-slate-500">Excluded cleanly from metrics</div>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
+                    <div className="text-[10px] font-bold text-slate-400 uppercase">Avg Interview Duration</div>
+                    <div className="text-2xl font-extrabold text-white font-mono">
+                      {displayAvgDuration}
+                    </div>
+                    <div className="text-[10px] text-slate-500">Completion rate: {ivMetrics.completionRatePct ?? 0}%</div>
                   </div>
                 </div>
+              )}
 
-                <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
-                  <div className="text-[10px] font-bold text-slate-400 uppercase">Active Users ({timeframe})</div>
-                  <div className="text-2xl font-extrabold text-indigo-400 font-mono">
-                    {intelOverview.reportedActiveUsers ?? intelOverview.genuineActiveUsers ?? 0}
-                  </div>
-                  <div className="text-[10px] text-slate-500">Completed or attempted session in period</div>
-                </div>
-
-                <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
-                  <div className="text-[10px] font-bold text-slate-400 uppercase">Verified Contacts</div>
-                  <div className="text-2xl font-extrabold text-emerald-400 font-mono">
-                    {intelOverview.reportedVerifiedEmailUsers ?? intelOverview.verifiedEmailUsers ?? 0}
-                  </div>
-                  <div className="text-[10px] text-slate-500">
-                    Phone verified: {intelOverview.reportedVerifiedPhoneUsers ?? intelOverview.verifiedPhoneUsers ?? 0} • Both: {intelOverview.reportedBothVerifiedUsers ?? intelOverview.bothVerifiedUsers ?? 0}
-                  </div>
-                </div>
-
-                <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
-                  <div className="text-[10px] font-bold text-slate-400 uppercase">Total Interviews</div>
-                  <div className="text-2xl font-extrabold text-purple-400 font-mono">
-                    {intelOverview.reportedInterviewsCount ?? overview.rawTotalInterviews ?? presentationFallbackCompleted}
-                  </div>
-                  <div className="text-[10px] text-slate-500">
-                    Completed: {intelOverview.reportedCompletedInterviews ?? 0} • In progress/other: {intelOverview.reportedIncompleteInterviews ?? 0} (+1 per interview)
-                  </div>
-                </div>
-
-                <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
-                  <div className="text-[10px] font-bold text-slate-400 uppercase">Unique Candidates Interviewed</div>
-                  <div className="text-2xl font-extrabold text-white font-mono">
-                    {intelOverview.reportedUniqueCandidatesInterviewed ?? intelOverview.uniqueGenuineCandidatesInterviewed ?? 0}
-                  </div>
-                  <div className="text-[10px] text-slate-500">
-                    {intelOverview.reportedRegisteredUsers
-                      ? `${Math.round(((intelOverview.reportedUniqueCandidatesInterviewed ?? 0) / intelOverview.reportedRegisteredUsers) * 100)}% of registered candidates`
-                      : "Distinct interviewed candidates"}
-                  </div>
-                </div>
-
-                <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
-                  <div className="text-[10px] font-bold text-slate-400 uppercase">Genuine Employers &amp; Cos.</div>
-                  <div className="text-2xl font-extrabold text-sky-400 font-mono">
-                    {intelOverview.genuineEmployers ?? 0} / {intelOverview.activeCompanies ?? 0}
-                  </div>
-                  <div className="text-[10px] text-slate-500">Employers / Active hiring companies</div>
-                </div>
-
-                <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
-                  <div className="text-[10px] font-bold text-slate-400 uppercase">Published Jobs / Apps</div>
-                  <div className="text-2xl font-extrabold text-white font-mono">
-                    {intelOverview.publishedJobs ?? 0} / {intelOverview.genuineApplications ?? 0}
-                  </div>
-                  <div className="text-[10px] text-slate-500">Live job listings / Genuine applications</div>
-                </div>
-
-                <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
-                  <div className="text-[10px] font-bold text-slate-400 uppercase">Confirmed Revenue</div>
-                  <div className="text-2xl font-extrabold text-emerald-400 font-mono">
-                    ₹{intelOverview.confirmedRevenueInr ?? 0}
-                  </div>
-                  <div className="text-[10px] text-slate-500">
-                    Settled PAID Razorpay ({finMetrics.abandonedCreatedCheckoutsCount ?? 0} unpaid CREATED)
-                  </div>
-                </div>
-
-                <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
-                  <div className="text-[10px] font-bold text-slate-400 uppercase">AI Expenditure</div>
-                  <div className="text-xl font-extrabold text-amber-300 font-mono">
-                    {intelOverview.aiOperatingExpenditureUsd !== null && intelOverview.aiOperatingExpenditureUsd !== undefined
-                      ? `$${intelOverview.aiOperatingExpenditureUsd}`
-                      : "NOT AVAILABLE"}
-                  </div>
-                  <div className="text-[10px] text-slate-500">{intelOverview.aiExpenditureStatus || "NOT_AVAILABLE"}</div>
-                </div>
-
-                <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
-                  <div className="text-[10px] font-bold text-slate-400 uppercase">Founding 8M Active</div>
-                  <div className="text-2xl font-extrabold text-emerald-300 font-mono">
-                    {intelOverview.foundingAccessUsersActive ?? 0}
-                  </div>
-                  <div className="text-[10px] text-slate-500">VEYRAI FOUNDING ACCESS — 8 MONTHS FREE</div>
-                </div>
-
-                <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
-                  <div className="text-[10px] font-bold text-slate-400 uppercase">Test / Internal Quarantined</div>
-                  <div className="text-2xl font-extrabold text-rose-400 font-mono">
-                    {(userMetrics.confirmedTestAccounts ?? 0) + (userMetrics.internalAccounts ?? 0)}
-                  </div>
-                  <div className="text-[10px] text-slate-500">Excluded cleanly from metrics</div>
-                </div>
-
-                <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
-                  <div className="text-[10px] font-bold text-slate-400 uppercase">Avg Interview Duration</div>
-                  <div className="text-2xl font-extrabold text-white font-mono">
-                    {ivMetrics.avgDurationSeconds ? `${Math.round(ivMetrics.avgDurationSeconds / 60)}m` : "N/A"}
-                  </div>
-                  <div className="text-[10px] text-slate-500">Completion rate: {ivMetrics.completionRatePct ?? 0}%</div>
-                </div>
-              </div>
-
-              {/* Website Traffic & Growth Funnel (Privacy-First Aggregate + DB Counts) */}
-              {intelligence?.websiteAnalytics && (
+              {/* Website Traffic & Growth Funnel (Privacy-First Aggregate + Presentation Consistent) */}
+              {activeIntelligence?.websiteAnalytics && (
                 <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h2 className="text-sm font-bold text-white flex items-center gap-2">
                       <Activity className="w-4 h-4 text-[#FFE57F]" />
-                      <span>Website Traffic &amp; Commercial Growth Funnel ({timeframe})</span>
+                      <span>
+                        Website Traffic &amp; Commercial Growth Funnel ({timeframe})
+                        {presentationMode ? " — Illustrative" : ""}
+                      </span>
                     </h2>
                     <span className="text-[11px] font-mono text-slate-400">
                       Distinct labels: Page Views vs Estimated Site Visits vs Verified DB Accounts
@@ -487,39 +701,39 @@ export default function AdminDashboardPage() {
                     <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800">
                       <div className="text-[10px] font-bold text-slate-400 uppercase">Page Views</div>
                       <div className="text-xl font-extrabold text-white font-mono mt-0.5">
-                        {intelligence.websiteAnalytics.totalPageViews ?? 0}
+                        {activeIntelligence.websiteAnalytics.totalPageViews ?? 0}
                       </div>
                     </div>
                     <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800">
                       <div className="text-[10px] font-bold text-slate-400 uppercase">Estimated Visits</div>
                       <div className="text-xl font-extrabold text-indigo-300 font-mono mt-0.5">
-                        {intelligence.websiteAnalytics.estimatedVisits ?? 0}
+                        {activeIntelligence.websiteAnalytics.estimatedVisits ?? 0}
                       </div>
                     </div>
                     <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800">
                       <div className="text-[10px] font-bold text-slate-400 uppercase">Studio Views</div>
                       <div className="text-xl font-extrabold text-[#FFE57F] font-mono mt-0.5">
-                        {intelligence.websiteAnalytics.funnelEvents?.studio_viewed ?? 0}
+                        {activeIntelligence.websiteAnalytics.funnelEvents?.studio_viewed ?? 0}
                       </div>
                     </div>
                     <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800">
                       <div className="text-[10px] font-bold text-slate-400 uppercase">Demo / Requests</div>
                       <div className="text-xl font-extrabold text-sky-300 font-mono mt-0.5">
-                        {(intelligence.websiteAnalytics.funnelEvents?.demo_requested ?? 0) +
-                          (intelligence.websiteAnalytics.funnelEvents?.platform_request_submitted ?? 0)}
+                        {(activeIntelligence.websiteAnalytics.funnelEvents?.demo_requested ?? 0) +
+                          (activeIntelligence.websiteAnalytics.funnelEvents?.platform_request_submitted ?? 0)}
                       </div>
                     </div>
                     <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800">
                       <div className="text-[10px] font-bold text-slate-400 uppercase">Orgs Active / Created</div>
                       <div className="text-xl font-extrabold text-emerald-300 font-mono mt-0.5">
-                        {intelligence.websiteAnalytics.commercialOverview?.organizationsActivated ?? 0} /{" "}
-                        {intelligence.websiteAnalytics.commercialOverview?.organizationsCreated ?? 0}
+                        {activeIntelligence.websiteAnalytics.commercialOverview?.organizationsActivated ?? 0} /{" "}
+                        {activeIntelligence.websiteAnalytics.commercialOverview?.organizationsCreated ?? 0}
                       </div>
                     </div>
                     <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800">
                       <div className="text-[10px] font-bold text-slate-400 uppercase">Commercial Leads</div>
                       <div className="text-xl font-extrabold text-white font-mono mt-0.5">
-                        {intelligence.websiteAnalytics.commercialOverview?.commercialLeadsCount ?? 0}
+                        {activeIntelligence.websiteAnalytics.commercialOverview?.commercialLeadsCount ?? 0}
                       </div>
                     </div>
                   </div>
@@ -527,11 +741,11 @@ export default function AdminDashboardPage() {
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
                     <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 space-y-2">
                       <div className="text-[11px] font-bold uppercase text-slate-400">Popular Public Pages</div>
-                      {(intelligence.websiteAnalytics.popularPages || []).length === 0 ? (
+                      {(activeIntelligence.websiteAnalytics.popularPages || []).length === 0 ? (
                         <div className="text-slate-500">No aggregate page views recorded in this window yet.</div>
                       ) : (
                         <div className="space-y-1.5">
-                          {(intelligence.websiteAnalytics.popularPages || []).slice(0, 6).map((p: any) => (
+                          {(activeIntelligence.websiteAnalytics.popularPages || []).slice(0, 6).map((p: any) => (
                             <div key={p.path} className="flex items-center justify-between font-mono">
                               <span className="text-slate-300 truncate">{p.path}</span>
                               <span className="text-[#FFE57F] font-bold">{p.views}</span>
@@ -543,11 +757,11 @@ export default function AdminDashboardPage() {
 
                     <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 space-y-2">
                       <div className="text-[11px] font-bold uppercase text-slate-400">Aggregate Traffic Sources</div>
-                      {(intelligence.websiteAnalytics.trafficSources || []).length === 0 ? (
+                      {(activeIntelligence.websiteAnalytics.trafficSources || []).length === 0 ? (
                         <div className="text-slate-500">Direct / organic sources accumulate here automatically.</div>
                       ) : (
                         <div className="space-y-1.5">
-                          {(intelligence.websiteAnalytics.trafficSources || []).slice(0, 6).map((s: any) => (
+                          {(activeIntelligence.websiteAnalytics.trafficSources || []).slice(0, 6).map((s: any) => (
                             <div key={s.source} className="flex items-center justify-between font-mono">
                               <span className="text-slate-300 truncate">{s.source}</span>
                               <span className="text-indigo-300 font-bold">{s.visits}</span>
@@ -560,20 +774,20 @@ export default function AdminDashboardPage() {
                 </div>
               )}
 
-              {/* Grounded Business Insights */}
+              {/* Grounded / Illustrative Founder Insights */}
               <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-3">
                 <h2 className="text-sm font-bold text-white flex items-center gap-2">
                   <TrendingUp className="w-4 h-4 text-emerald-400" />
-                  <span>Verified Founder Business Insights</span>
+                  <span>{presentationMode ? "Illustrative Scenario Insights" : "Verified Founder Business Insights"}</span>
                 </h2>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {(intelligence?.insights || []).map((ins: any) => (
+                  {(activeIntelligence?.insights || []).map((ins: any) => (
                     <div key={ins.id} className="p-4 rounded-2xl bg-slate-950 border border-slate-800 space-y-1.5 text-xs">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[10px] font-mono uppercase font-bold text-indigo-400">{ins.category}</span>
                         <span className="text-[10px] font-mono text-slate-500">
                           {ins.reportingPeriod} • n={ins.sampleSize}
-                          {ins.preliminary ? " • Preliminary" : ""}
+                          {ins.preliminary ? (presentationMode ? " • Illustrative" : " • Preliminary") : ""}
                         </span>
                       </div>
                       <p className="text-slate-200 leading-relaxed">{ins.statement}</p>
@@ -635,13 +849,13 @@ export default function AdminDashboardPage() {
                 <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 text-xs space-y-1">
                   <div className="text-slate-400">1 Session &amp; Never Returned</div>
                   <div className="text-lg font-bold text-amber-300 font-mono">
-                    {intelligence?.customerSegments?.singleSessionNeverReturnedCount ?? 0}
+                    {activeIntelligence?.customerSegments?.singleSessionNeverReturnedCount ?? 0}
                   </div>
                 </div>
                 <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 text-xs space-y-1">
                   <div className="text-slate-400">Registered Never Interviewed</div>
                   <div className="text-lg font-bold text-slate-300 font-mono">
-                    {intelligence?.customerSegments?.registeredNeverInterviewedCount ?? 0}
+                    {activeIntelligence?.customerSegments?.registeredNeverInterviewedCount ?? 0}
                   </div>
                 </div>
               </div>
@@ -770,9 +984,14 @@ export default function AdminDashboardPage() {
             </div>
           )}
 
-          {/* TAB 4: REVENUE & CARTESIA AI */}
+          {/* TAB 4: REVENUE & CARTESIA AI (Strictly Genuine Live Financial & Infrastructure Records) */}
           {activeTab === "ai_revenue" && (
             <div className="space-y-6">
+              {presentationMode && (
+                <div className="p-3.5 rounded-2xl border border-amber-500/30 bg-amber-950/25 text-xs text-amber-200">
+                  Financial reporting, Confirmed Revenue, and AI Expenditure strictly reflect genuine production records and are never altered by Presentation Mode.
+                </div>
+              )}
               {/* Financial Summary */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
                 <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
@@ -1008,6 +1227,11 @@ export default function AdminDashboardPage() {
           {/* TAB 6: DATABASE INTEGRITY */}
           {activeTab === "integrity" && (
             <div className="space-y-6">
+              {presentationMode && (
+                <div className="p-3.5 rounded-2xl border border-amber-500/30 bg-amber-950/25 text-xs text-amber-200">
+                  Database Integrity &amp; Quarantine always displays genuine production records and audit actions untouched by Presentation Mode.
+                </div>
+              )}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <h2 className="text-base font-bold text-white flex items-center gap-2">

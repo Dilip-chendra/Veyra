@@ -4,6 +4,7 @@ import { EnvConfig } from "../config/env.ts";
 import { RateLimitService } from "./rateLimitService.ts";
 import { RiskService } from "./riskService.ts";
 import { EntitlementService } from "./entitlementService.ts";
+import { recordLiveAnalyticsEventPrisma } from "../analytics/liveAnalyticsLedger.ts";
 
 const DISPOSABLE_EMAIL_DOMAINS = new Set([
   "mailinator.com",
@@ -281,7 +282,7 @@ export class IdentityService {
     // ─────────────────────────────────────────────────────────────────────────────
     // CRITICAL ANTI-ABUSE ENGINE: SINGLE-PHONE & CLUSTER-AWARE ENTITLEMENT RULE
     // ─────────────────────────────────────────────────────────────────────────────
-    return await db.$transaction(async (tx) => {
+    const txResult = await db.$transaction(async (tx) => {
       // 1. Check if this phone number is already registered in VerifiedPhone
       const existingVerifiedPhone = await tx.verifiedPhone.findUnique({
         where: { phoneNumber: normalizedPhone },
@@ -398,6 +399,17 @@ export class IdentityService {
           "This phone number has already been associated with a Veyrai account. Sign in to your existing account or contact support if you believe this is an error.",
       };
     }, { maxWait: 10000, timeout: 30000 });
+
+    if (txResult?.success && !txResult.duplicatePhone) {
+      await recordLiveAnalyticsEventPrisma(db as any, {
+        eventType: "ACCOUNT_VERIFICATION",
+        entityId: params.userId,
+        userId: params.userId,
+        metadata: { channel: "phone" },
+      }).catch(() => {});
+    }
+
+    return txResult;
   }
 
   /**
@@ -484,6 +496,13 @@ export class IdentityService {
         });
       }
     });
+
+    await recordLiveAnalyticsEventPrisma(db as any, {
+      eventType: "ACCOUNT_VERIFICATION",
+      entityId: matching.userId,
+      userId: matching.userId,
+      metadata: { channel: "email" },
+    }).catch(() => {});
 
     return true;
   }

@@ -13,6 +13,7 @@ import { BotVerificationService } from "@/lib/services/botVerificationService";
 import { IdentityClusterService } from "@/lib/services/identityClusterService";
 import { RiskEngine } from "@/lib/services/riskEngine";
 import { EntitlementService } from "@/lib/services/entitlementService";
+import { recordLiveAnalyticsEventPrisma } from "@/lib/analytics/liveAnalyticsLedger";
 
 export async function POST(req: NextRequest) {
   try {
@@ -237,6 +238,26 @@ export async function POST(req: NextRequest) {
         details: JSON.stringify({ email: user.email, phone: normalizedPhone, installationId }),
       },
     }).catch(() => {});
+
+    if (!user.email.toLowerCase().endsWith("@example.test")) {
+      await recordLiveAnalyticsEventPrisma(db as any, {
+        eventType: "NEW_REGISTRATION",
+        entityId: user.id,
+        userId: user.id,
+      }).catch(() => {});
+      await recordLiveAnalyticsEventPrisma(db as any, {
+        eventType: "USER_ACTIVITY",
+        entityId: user.id,
+        userId: user.id,
+      }).catch(() => {});
+      if (String(user.role || "").toUpperCase() === "EMPLOYER") {
+        await recordLiveAnalyticsEventPrisma(db as any, {
+          eventType: "EMPLOYER_REGISTRATION",
+          entityId: user.id,
+          userId: user.id,
+        }).catch(() => {});
+      }
+    }
 
     const res = NextResponse.json({
       success: true,

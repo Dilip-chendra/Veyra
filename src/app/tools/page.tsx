@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { COMPILER_LANGUAGES } from "@/lib/data/compilerLanguages";
 import { Footer } from "@/components/layout/Footer";
+import { MarketingHeroVisual } from "@/components/marketing/MarketingHeroVisual";
 
 export const dynamic = "force-static";
 
@@ -128,6 +129,14 @@ export default function ToolsHubPage() {
             Powered by isolated Docker sandbox containers with standard input (stdin) support and zero setup required.
           </p>
         </div>
+
+        <MarketingHeroVisual
+          src="/images/marketing/online-compilers.webp"
+          alt="Language-independent online code editor with selectable language, standard input, output, and isolated run controls"
+          width={1600}
+          height={900}
+          className="mx-auto max-w-5xl"
+        />
 
         {/* Feature Badges Row */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">

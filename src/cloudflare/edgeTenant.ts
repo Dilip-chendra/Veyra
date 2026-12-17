@@ -22,6 +22,7 @@ import {
   getSql,
   jsonResponse,
   recordEdgeServerMilestone,
+  emitEdgeAnalyticsEvents,
   safeJsonForScriptTag,
 } from "./edgeShared.ts";
 import {
@@ -1025,6 +1026,16 @@ export async function handleAdminOrgRequestDecisionPost(
     )) as Array<Record<string, any>>;
 
     await recordEdgeServerMilestone(sql, "organisation_approved", ctx);
+    await emitEdgeAnalyticsEvents(
+      sql,
+      [
+        { eventType: "ORGANIZATION_ACTIVATION", entityId: orgId, userId: ownerUsers[0]?.id || session.userId },
+        ...(ownerUsers[0]
+          ? [{ eventType: "EMPLOYER_REGISTRATION" as const, entityId: ownerUsers[0].id, userId: ownerUsers[0].id }]
+          : []),
+      ],
+      ctx
+    );
     return jsonResponse(
       {
         success: true,

@@ -1668,6 +1668,34 @@ model GlobalWebhookReceipt {
   receivedAt      DateTime @default(now())
 }
 
+model AnalyticsMetricEvent {
+  id           String   @id @default(cuid())
+  eventKey     String   @unique
+  eventType    String
+  entityId     String
+  userId       String?
+  metricDelta  Int      @default(1)
+  metadataJson String   @default("{}")
+  occurredAt   DateTime @default(now())
+  createdAt    DateTime @default(now())
+
+  @@index([eventType, occurredAt])
+  @@index([userId, occurredAt])
+}
+
+model AnalyticsLiveRollup {
+  metricKey String   @id
+  value     BigInt   @default(0)
+  updatedAt DateTime @default(now()) @updatedAt
+}
+
+model FounderPresentationScenario {
+  id              String   @id
+  stateJson       String
+  updatedByUserId String?
+  updatedAt       DateTime @default(now()) @updatedAt
+}
+
 
 
 

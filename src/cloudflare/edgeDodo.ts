@@ -1,5 +1,12 @@
 import { isDodoSandboxRouteAllowed, resolveFeatureControls } from "../lib/config/featureControls.ts";
 import {
+  applyPresentationSimulationEvent,
+  createInitialPresentationScenario,
+  normalizePresentationScenario,
+  type PresentationScenarioState,
+  type PresentationSimulationEvent,
+} from "../lib/analytics/presentationScenario.ts";
+import {
   ORGANISATION_PLAN_ALLOWANCES,
   resolveCatalogueForEnvironment,
 } from "../lib/services/billingCatalogueService.ts";
@@ -765,14 +772,21 @@ export async function handleAdminIntelligenceEdgeGet(
     inviteStats,
     leadStats,
     analyticsRows,
+    jobStats,
+    foundingStats,
+    rollupRows,
+    activityCounts,
+    modeRows,
   ] = await sql.transaction([
     sql(
       `SELECT
          COUNT(*) FILTER (WHERE LOWER("email") NOT LIKE '%@example.test')::int AS "total",
          COUNT(*) FILTER (WHERE LOWER("email") LIKE '%@example.test')::int AS "syntheticCount",
+         COUNT(*) FILTER (WHERE LOWER("email") NOT LIKE '%@example.test' AND ("emailVerified" IS NOT NULL OR "phoneVerified" IS NOT NULL))::int AS "verifiedContacts",
          COUNT(*) FILTER (WHERE LOWER("email") NOT LIKE '%@example.test' AND "emailVerified" IS NOT NULL)::int AS "emailVerified",
          COUNT(*) FILTER (WHERE LOWER("email") NOT LIKE '%@example.test' AND "phoneVerified" IS NOT NULL)::int AS "phoneVerified",
          COUNT(*) FILTER (WHERE LOWER("email") NOT LIKE '%@example.test' AND "emailVerified" IS NOT NULL AND "phoneVerified" IS NOT NULL)::int AS "bothVerified",
+         COUNT(*) FILTER (WHERE LOWER("email") NOT LIKE '%@example.test' AND UPPER(COALESCE("role", '')) = 'EMPLOYER')::int AS "employers",
          COUNT(*) FILTER (WHERE LOWER("email") NOT LIKE '%@example.test' AND "createdAt" >= $1::timestamptz)::int AS "newInPeriod"
        FROM "User"`,
       [cutoffTs]
@@ -787,6 +801,9 @@ export async function handleAdminIntelligenceEdgeGet(
          COUNT(DISTINCT i."userId") FILTER (WHERE i."createdAt" >= NOW() - INTERVAL '7 days')::int AS "wau",
          COUNT(DISTINCT i."userId") FILTER (WHERE i."createdAt" >= NOW() - INTERVAL '30 days')::int AS "mau",
          COUNT(*) FILTER (WHERE i."orgId" IS NOT NULL)::int AS "institutionalInterviews",
+         AVG(EXTRACT(EPOCH FROM (i."completedAt" - i."startedAt")))
+           FILTER (WHERE i."status" = 'COMPLETED' AND i."startedAt" IS NOT NULL AND i."completedAt" IS NOT NULL
+                   AND EXTRACT(EPOCH FROM (i."completedAt" - i."startedAt")) BETWEEN 10 AND 7200)::float AS "avgDurationSeconds",
          (SELECT COUNT(*)::int FROM (SELECT "userId" FROM "Interview" GROUP BY "userId" HAVING COUNT(*) >= 2) r) AS "returningCandidates"
        FROM "Interview" i
        LEFT JOIN "InterviewReport" ir ON ir."interviewId" = i."id"`,
@@ -843,6 +860,46 @@ export async function handleAdminIntelligenceEdgeGet(
        ORDER BY "dateKey" ASC`,
       [cutoffDateKey]
     ),
+    sql(
+      `SELECT
+         (SELECT COUNT(*)::int FROM "Job" WHERE "status" = 'PUBLISHED') AS "publishedJobs",
+         (SELECT COUNT(*)::int FROM "JobApplication") AS "applications",
+         (SELECT COUNT(DISTINCT "companyId")::int FROM "Job" WHERE "status" = 'PUBLISHED') AS "activeJobCompanies"`,
+      []
+    ),
+    sql(
+      `SELECT
+         COUNT(*) FILTER (WHERE "status" = 'ACTIVE' AND "expiresAt" > NOW())::int AS "activeGrants",
+         COUNT(*)::int AS "totalGrants",
+         COUNT(*) FILTER (WHERE "status" = 'EXPIRED' OR "expiresAt" <= NOW())::int AS "expiredGrants",
+         COUNT(*) FILTER (WHERE "status" = 'UPGRADED')::int AS "upgradedGrants"
+       FROM "FoundingAccessGrant"`,
+      []
+    ),
+    sql(
+      `SELECT "metricKey", "value"::int AS "value", "updatedAt"
+       FROM "AnalyticsLiveRollup"`,
+      []
+    ),
+    sql(
+      `SELECT
+         COUNT(DISTINCT "userId") FILTER (WHERE "ts" >= NOW() - INTERVAL '1 day')::int AS "active24h",
+         COUNT(DISTINCT "userId") FILTER (WHERE "ts" >= NOW() - INTERVAL '7 days')::int AS "active7d",
+         COUNT(DISTINCT "userId") FILTER (WHERE "ts" >= NOW() - INTERVAL '30 days')::int AS "active30d",
+         COUNT(DISTINCT "userId") FILTER (WHERE "ts" >= NOW() - INTERVAL '90 days')::int AS "active90d"
+       FROM (
+         SELECT "userId", "createdAt" AS "ts" FROM "Interview"
+         UNION ALL
+         SELECT "userId", "lastActiveAt" AS "ts" FROM "SessionRecord" WHERE "isRevoked" = false
+         UNION ALL
+         SELECT "userId", "occurredAt" AS "ts" FROM "AnalyticsMetricEvent" WHERE "userId" IS NOT NULL
+       ) a`,
+      []
+    ),
+    sql(
+      `SELECT "interviewType", COUNT(*)::int AS "cnt" FROM "Interview" GROUP BY "interviewType"`,
+      []
+    ),
   ]);
 
   const uc = (userCounts as any[])[0] || {};
@@ -854,13 +911,40 @@ export async function handleAdminIntelligenceEdgeGet(
   const oc = (orgStats as any[])[0] || {};
   const invc = (inviteStats as any[])[0] || {};
   const lc = (leadStats as any[])[0] || {};
+  const jc = (jobStats as any[])[0] || {};
+  const fg = (foundingStats as any[])[0] || {};
+  const act = (activityCounts as any[])[0] || {};
 
-  const totalUsers = Number(uc.total || 0);
-  const completedInterviews = Number(ic.completed || 0);
+  const rollups: Record<string, number> = {};
+  for (const r of rollupRows as Array<Record<string, any>>) {
+    rollups[String(r.metricKey)] = Number(r.value || 0);
+  }
+
+  const byType: Record<string, number> = {};
+  for (const mr of modeRows as Array<Record<string, any>>) {
+    byType[String(mr.interviewType || "TECHNICAL")] = Number(mr.cnt || 0);
+  }
+
+  const totalUsers = Math.max(Number(uc.total || 0), Number(rollups.registered_users || 0));
+  const verifiedContactsCount = Math.max(Number(uc.verifiedContacts || uc.emailVerified || 0), Number(rollups.verified_contacts || 0));
+  const completedInterviews = Math.max(Number(ic.completed || 0), Number(rollups.completed_interviews || 0));
   const evaluatedInterviews = Number(ic.evaluatedCount || 0);
-  const totalInterviews = Number(ic.total || 0);
-  const uniqueCandidates = Number(ic.uniqueCandidates || 0);
+  const totalInterviews = Math.max(Number(ic.total || 0), Number(rollups.total_interviews || 0));
+  const uniqueCandidates = Math.max(Number(ic.uniqueCandidates || 0), Number(rollups.unique_candidates_interviewed || 0));
   const returningCandidates = Number(ic.returningCandidates || 0);
+  const active24h = Math.max(Number(ic.dau || 0), Number(act.active24h || 0));
+  const active7d = Math.max(Number(ic.wau || 0), Number(act.active7d || 0));
+  const active30d = Math.max(Number(ic.mau || 0), Number(act.active30d || 0));
+  const active90d = Math.max(uniqueCandidates, Number(act.active90d || 0));
+  const periodActiveUsers =
+    timeframe === "7d" ? active7d : timeframe === "90d" ? active90d : timeframe === "all" ? Math.max(active90d, uniqueCandidates) : active30d;
+  const employersCount = Math.max(Number(uc.employers || 0), Number(oc.totalOrgs || 0), Number(rollups.genuine_employers || 0));
+  const activeCompaniesCount = Math.max(Number(oc.activeOrgs || 0), Number(jc.activeJobCompanies || 0), Number(rollups.active_organizations || 0));
+  const foundingActiveCount = Math.max(Number(fg.activeGrants || 0), Number(rollups.founding_8m_active || 0));
+  const avgDurationSec =
+    typeof ic.avgDurationSeconds === "number" && Number.isFinite(ic.avgDurationSeconds)
+      ? Math.round(ic.avgDurationSeconds)
+      : null;
   const confirmedRevenueInr = Math.round(Number(pc.paidPaise || 0) / 100);
   const estimatedCostPerCompletedInterviewUsd = 0.11;
   const estimatedMonthlyOpExUsd = Number((completedInterviews * estimatedCostPerCompletedInterviewUsd).toFixed(2));
@@ -970,10 +1054,10 @@ export async function handleAdminIntelligenceEdgeGet(
           totalRegisteredAccounts: totalUsers,
           reportedRegisteredUsers: totalUsers,
           genuineRegisteredUsers: totalUsers,
-          genuineActiveUsers: Number(ic.mau || uniqueCandidates),
-          reportedActiveUsers: Number(ic.mau || uniqueCandidates),
-          verifiedEmailUsers: Number(uc.emailVerified || 0),
-          reportedVerifiedEmailUsers: Number(uc.emailVerified || 0),
+          genuineActiveUsers: periodActiveUsers,
+          reportedActiveUsers: periodActiveUsers,
+          verifiedEmailUsers: verifiedContactsCount,
+          reportedVerifiedEmailUsers: verifiedContactsCount,
           verifiedPhoneUsers: Number(uc.phoneVerified || 0),
           reportedVerifiedPhoneUsers: Number(uc.phoneVerified || 0),
           bothVerifiedUsers: Number(uc.bothVerified || 0),
@@ -984,25 +1068,25 @@ export async function handleAdminIntelligenceEdgeGet(
           reportedInterviewsCount: totalInterviews,
           uniqueGenuineCandidatesInterviewed: uniqueCandidates,
           reportedUniqueCandidatesInterviewed: uniqueCandidates,
-          genuineEmployers: Number(oc.activeOrgs || 0),
-          activeCompanies: Number(oc.activeOrgs || 0),
-          publishedJobs: 0,
-          genuineApplications: 0,
+          genuineEmployers: employersCount,
+          activeCompanies: activeCompaniesCount,
+          publishedJobs: Number(jc.publishedJobs || 0),
+          genuineApplications: Number(jc.applications || 0),
           confirmedRevenueInr,
           aiOperatingExpenditureUsd: estimatedMonthlyOpExUsd,
           aiExpenditureStatus: "DOCUMENTED_ESTIMATE",
-          foundingAccessUsersActive: 0,
+          foundingAccessUsersActive: foundingActiveCount,
         },
         userMetrics: {
           totalRegisteredAccounts: totalUsers,
           genuineRegisteredUsers: totalUsers,
-          verifiedEmailUsers: Number(uc.emailVerified || 0),
+          verifiedEmailUsers: verifiedContactsCount,
           verifiedPhoneUsers: Number(uc.phoneVerified || 0),
           bothVerifiedUsers: Number(uc.bothVerified || 0),
-          activeUsers24h: Number(ic.dau || 0),
-          activeUsers7d: Number(ic.wau || 0),
-          activeUsers30d: Number(ic.mau || 0),
-          activeUsers90d: uniqueCandidates,
+          activeUsers24h: active24h,
+          activeUsers7d: active7d,
+          activeUsers30d: active30d,
+          activeUsers90d: active90d,
           newGenuineRegistrationsInPeriod: Number(uc.newInPeriod || 0),
           returningUsers: returningCandidates,
           retentionRatePct: retentionPct,
@@ -1022,12 +1106,23 @@ export async function handleAdminIntelligenceEdgeGet(
           abandonedOrIncomplete: Math.max(0, totalInterviews - completedInterviews),
           syntheticExcludedInterviews: 0,
           uniqueCandidatesInterviewed: uniqueCandidates,
-          avgDurationSeconds: null,
+          avgDurationSeconds: avgDurationSec,
           completionRatePct: completionPct,
           interviewsPerGenuineUser: totalUsers > 0 ? Number((totalInterviews / totalUsers).toFixed(2)) : 0,
-          byType: {},
+          byType,
           voiceVsText: { voiceSessions: totalInterviews, textOnlySessions: 0 },
         },
+        foundingAccessMetrics: {
+          offerName: "VEYRAI FOUNDING ACCESS — 8 MONTHS FREE",
+          totalActivated: Math.max(Number(fg.totalGrants || 0), foundingActiveCount),
+          activeCount: foundingActiveCount,
+          expiredCount: Number(fg.expiredGrants || 0),
+          upgradedCount: Number(fg.upgradedGrants || 0),
+          remainingSeatCapacity: Math.max(0, 500 - Math.max(Number(fg.totalGrants || 0), foundingActiveCount)),
+          maxCapacity: 500,
+          estimatedCampaignAiCostUsd: 0,
+        },
+        liveEventLedger: rollups,
         financialMetrics: {
           confirmedRevenueInr,
           totalPaymentOrders: Number(pc.totalOrders || 0),
@@ -1088,6 +1183,112 @@ export async function handleAdminIntelligenceEdgeGet(
     200,
     { ...PRIVATE_NO_STORE_HEADERS, "X-Veyra-Edge": "1" }
   );
+}
+
+async function readOrSeedFounderPresentationScenario(sql: NonNullable<ReturnType<typeof getSql>>) {
+  const rows = (await sql(
+    `SELECT "stateJson" FROM "FounderPresentationScenario" WHERE "id" = 'DEFAULT_SCENARIO' LIMIT 1`,
+    []
+  )) as Array<{ stateJson: string }>;
+
+  if (rows[0]?.stateJson) {
+    try {
+      return normalizePresentationScenario(JSON.parse(rows[0].stateJson));
+    } catch {
+      // Replace malformed scenario data with the safe baseline below.
+    }
+  }
+
+  const initial = createInitialPresentationScenario();
+  await sql(
+    `INSERT INTO "FounderPresentationScenario" ("id", "stateJson", "updatedAt")
+     VALUES ('DEFAULT_SCENARIO', $1, NOW())
+     ON CONFLICT ("id") DO NOTHING`,
+    [JSON.stringify(initial)]
+  );
+  return initial;
+}
+
+export async function handleAdminPresentationEdgeGet(
+  req: Request,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext
+): Promise<Response> {
+  const session = await verifyEdgeSession(req, env, ctx);
+  if (!session) return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+  if (!isFounderActor(session)) {
+    return jsonResponse({ error: "Forbidden: Founder access required." }, 403, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  const sql = getSql(env);
+  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+
+  try {
+    const scenario = await readOrSeedFounderPresentationScenario(sql);
+    return jsonResponse({ success: true, isolated: true, scenario }, 200, PRIVATE_NO_STORE_HEADERS);
+  } catch (err: any) {
+    console.error("[edge-api presentation-get] Failed:", err?.message || err);
+    return jsonResponse({ error: "Failed to load presentation scenario" }, 500, PRIVATE_NO_STORE_HEADERS);
+  }
+}
+
+export async function handleAdminPresentationEdgePost(
+  req: Request,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext
+): Promise<Response> {
+  const session = await verifyEdgeSession(req, env, ctx);
+  if (!session) return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+  if (!isFounderActor(session)) {
+    return jsonResponse({ error: "Forbidden: Founder access required." }, 403, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  const sql = getSql(env);
+  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+
+  try {
+    const body = (await req.json().catch(() => ({}))) as {
+      event?: PresentationSimulationEvent;
+      eventId?: string;
+      interviewMode?: string;
+    };
+    const validEvents: PresentationSimulationEvent[] = [
+      "NEW_REGISTRATION",
+      "NEW_INTERVIEW",
+      "ACCOUNT_VERIFICATION",
+      "FIRST_QUALIFYING_INTERVIEW",
+      "INTERVIEW_COMPLETION",
+      "USER_ACTIVITY",
+      "EMPLOYER_REGISTRATION",
+      "ORGANIZATION_ACTIVATION",
+      "FOUNDING_ACCESS_ACTIVATION",
+      "RESET",
+    ];
+    if (!body.event || !validEvents.includes(body.event)) {
+      return jsonResponse({ error: "Invalid presentation simulation event" }, 400, PRIVATE_NO_STORE_HEADERS);
+    }
+
+    const current = await readOrSeedFounderPresentationScenario(sql);
+    const { state: updated, deduplicated } = applyPresentationSimulationEvent(current, body.event, {
+      eventId: body.eventId,
+      interviewMode: body.interviewMode,
+    });
+
+    if (!deduplicated) {
+      await sql(
+        `INSERT INTO "FounderPresentationScenario" ("id", "stateJson", "updatedByUserId", "updatedAt")
+         VALUES ('DEFAULT_SCENARIO', $1, $2, NOW())
+         ON CONFLICT ("id") DO UPDATE
+         SET "stateJson" = EXCLUDED."stateJson", "updatedByUserId" = EXCLUDED."updatedByUserId", "updatedAt" = NOW()`,
+        [JSON.stringify(updated), session.userId]
+      );
+    }
+
+    return jsonResponse({ success: true, isolated: true, deduplicated, scenario: updated }, 200, PRIVATE_NO_STORE_HEADERS);
+  } catch (err: any) {
+    console.error("[edge-api presentation-post] Failed:", err?.message || err);
+    return jsonResponse({ error: "Failed to update presentation scenario" }, 500, PRIVATE_NO_STORE_HEADERS);
+  }
 }
 
 /**

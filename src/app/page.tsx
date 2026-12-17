@@ -37,7 +37,6 @@ export const metadata: Metadata = {
   },
 };
 import { HeroExperience } from "@/components/landing/HeroExperience";
-import { SocialProofSection } from "@/components/landing/SocialProofSection";
 import { AudiencePathwaysSection } from "@/components/landing/AudiencePathwaysSection";
 import { WhiteLabelShowcaseSection } from "@/components/landing/WhiteLabelShowcaseSection";
 import { LandingBrandingPreviewSection } from "@/components/whitelabel/LandingBrandingPreviewSection";
@@ -126,10 +125,7 @@ export default function LandingPage() {
       {/* 01. Cinematic Hero Section with Live Typing Animations & Balanced Portrait HUD */}
       <HeroExperience />
 
-      {/* 01b. Social Proof Trust Metrics: Members, Completed Interviews, Rating */}
-      <SocialProofSection />
-
-      {/* 01b-2. Commercial Pathways: Individuals, Business, White Label */}
+      {/* 01b. Commercial Pathways: Individuals, Business, White Label */}
       <AudiencePathwaysSection />
 
       {/* 01c. Technology Ecosystem: Powered by Leading AI Technologies (Cartesia & Sarvam AI) */}

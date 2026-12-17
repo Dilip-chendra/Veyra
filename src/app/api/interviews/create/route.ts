@@ -18,6 +18,7 @@ import {
   PAYMENT_CURRENCY,
 } from "@/lib/services/entitlementService";
 import { TrialEligibilityService } from "@/lib/services/trialEligibilityService";
+import { recordLiveAnalyticsEventPrisma } from "@/lib/analytics/liveAnalyticsLedger";
 
 export async function POST(req: NextRequest) {
   const session = await getSessionFromRequest(req);
@@ -689,6 +690,20 @@ export async function POST(req: NextRequest) {
       interviewId: interview.id,
       blueprint: clientBlueprint,
     });
+
+    if (!String(session.email || "").toLowerCase().endsWith("@example.test")) {
+      await recordLiveAnalyticsEventPrisma(db as any, {
+        eventType: "NEW_INTERVIEW",
+        entityId: interview.id,
+        userId: session.userId,
+        metadata: { interviewType },
+      }).catch(() => {});
+      await recordLiveAnalyticsEventPrisma(db as any, {
+        eventType: "USER_ACTIVITY",
+        entityId: session.userId,
+        userId: session.userId,
+      }).catch(() => {});
+    }
 
     DeviceService.setDeviceCookies(res, deviceContext.signedToken, deviceContext.installationId);
     return res;

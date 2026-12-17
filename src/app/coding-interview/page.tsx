@@ -1,6 +1,7 @@
 import React from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { MarketingHeroVisual } from "@/components/marketing/MarketingHeroVisual";
 import { Sparkles, ArrowRight, Code, Terminal, CheckCircle2, Zap, Shield, Play } from "lucide-react";
 import { Footer } from "@/components/layout/Footer";
 
@@ -27,10 +28,11 @@ export default function CodingInterviewPage() {
 
   return (
     <div className="flex flex-col min-h-screen bg-[#06070d] text-white">
-      <main className="flex-1 max-w-5xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-32 pb-20 space-y-16">
+      <main className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-32 pb-20 space-y-16">
         
         {/* Header */}
-        <div className="max-w-3xl space-y-5">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 lg:gap-12 items-center">
+        <div className="space-y-5 min-w-0">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-xs font-mono text-emerald-400">
             <Code className="w-3.5 h-3.5" />
             <span>Interactive Algorithmic Arena</span>
@@ -58,6 +60,13 @@ export default function CodingInterviewPage() {
               <span>Launch Live Code Sandbox</span>
             </Link>
           </div>
+        </div>
+        <MarketingHeroVisual
+          src="/images/marketing/coding-system-design.webp"
+          alt="Engineer working through a live coding editor and a system architecture diagram"
+          width={1448}
+          height={1086}
+        />
         </div>
 
         {/* Capabilities Grid */}

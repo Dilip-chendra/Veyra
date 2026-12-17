@@ -297,9 +297,8 @@ test("SUPPORTED BY CENTERING & LANDING MILESTONE PROTECTION: Immutable traction 
   assert.ok(cfg.includes('display: "700+"') && cfg.includes('display: "140+"'), "Must preserve verified DB floor milestones");
   assert.ok(cfg.includes('registrations: "1,000+"') && cfg.includes('interviews: "800+"'), "Must configure unverified figures strictly as growth targets");
 
-  const socialSrc = fs.readFileSync(path.join(ROOT, "src/components/landing/SocialProofSection.tsx"), "utf-8");
-  assert.ok(socialSrc.includes("PUBLIC_TRACTION_MILESTONES"), "SocialProofSection must read from immutable PUBLIC_TRACTION_MILESTONES");
-  assert.equal(/fetch\(["']\/api/.test(socialSrc), false, "SocialProofSection must never overwrite milestones from live DB API queries");
+  const landingSrc = fs.readFileSync(path.join(ROOT, "src/app/page.tsx"), "utf-8");
+  assert.equal(landingSrc.includes("SocialProofSection"), false, "Landing page must remove numerical social-proof section");
 
   const heroSrc = fs.readFileSync(path.join(ROOT, "src/components/landing/HeroExperience.tsx"), "utf-8");
   assert.ok(heroSrc.includes('flex justify-center w-full') && heroSrc.includes("StartupProgramSupporters"), "HeroExperience Supported by section must be centered");
