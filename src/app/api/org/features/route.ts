@@ -7,8 +7,8 @@ import { handleTenantRouteError, tenantJsonResponse } from "../../../../lib/serv
 export const runtime = "nodejs";
 
 const featuresSchema = z.object({
-  orgId: z.string().trim().min(1),
-  enabledFeatures: z.array(z.string().trim()).min(1),
+  orgId: z.string().trim().min(1).max(64),
+  enabledFeatures: z.array(z.string().trim().max(40)).min(1).max(16),
   monthlyInterviewLimit: z.number().int().min(1).max(100000).optional(),
   plan: z.string().trim().max(32).optional(),
   status: z.enum(["PENDING_APPROVAL", "ACTIVE", "SUSPENDED", "REJECTED"]).optional(),

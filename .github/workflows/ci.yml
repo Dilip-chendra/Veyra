@@ -8,6 +8,7 @@ on:
       - feat/phase5-2-commercial-release-candidate
       - feat/phase5-3-pilot-release-hardening
       - feat/phase5-4-commercial-launch-readiness
+      - feat/phase6-commercial-launch
   pull_request:
     branches:
       - main
@@ -79,7 +80,8 @@ jobs:
             tests/ga4_analytics_integration.test.mjs \
             tests/seoptimer_audit_fixes.test.mjs \
             tests/subscriptions_and_oauth.test.mjs \
-            tests/phase5_4_commercial_launch.test.mjs
+            tests/phase5_4_commercial_launch.test.mjs \
+            tests/phase6_commercial_launch.test.mjs
 
       - name: Build OpenNext Cloudflare Worker Bundle
         env:

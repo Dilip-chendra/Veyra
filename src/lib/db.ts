@@ -70,7 +70,12 @@ function createWorkerPrismaClient(): PrismaClient {
 const getRequestScopedWorkerPrismaClient = cache(() => createWorkerPrismaClient());
 
 function createNodePrismaClient(): PrismaClient {
-  if (process.env.VEYRA_TEST_NEON_FETCH === "1") {
+  const dbUrl = process.env.DATABASE_URL || "";
+  if (
+    process.env.VEYRA_TEST_NEON_FETCH === "1" &&
+    !process.env.VERCEL &&
+    !dbUrl.includes("ep-green-tree-b50u9l0u")
+  ) {
     neonConfig.poolQueryViaFetch = true;
     return createWorkerPrismaClient();
   }

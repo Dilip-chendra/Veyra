@@ -39,6 +39,9 @@
     "ws": "^8.22.0",
     "zod": "^3.24.2"
   },
+  "overrides": {
+    "dompurify": "^3.5.1"
+  },
   "devDependencies": {
     "@neon/config": "^1.14.20",
     "@neon/env": "^1.6.15",

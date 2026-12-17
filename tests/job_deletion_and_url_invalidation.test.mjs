@@ -47,6 +47,10 @@ function startNextServer(port) {
     cwd: process.cwd(),
     env: {
       ...process.env,
+      AUTH_SECRET: process.env.AUTH_SECRET || "",
+      DATABASE_URL: process.env.DATABASE_URL || "",
+      DIRECT_URL: process.env.DIRECT_URL || process.env.DATABASE_URL || "",
+      VEYRA_TEST_NEON_FETCH: process.env.VEYRA_TEST_NEON_FETCH || "",
       SKIP_DB_ENSURE_SCHEMA: "true",
       NODE_ENV: "production",
     },
@@ -90,9 +94,23 @@ test("Job Deletion, Public URL HTTP 404 Invalidation, Cache Consistency & Restar
   });
   assert.ok(founderUser, "Founder admin user must exist in DB");
 
-  const company = await db.company.findFirst({ orderBy: { createdAt: "asc" } });
-  const category = await db.jobCategory.findFirst({ orderBy: { order: "asc" } });
-  assert.ok(company && category, "Seeded company and jobCategory must exist");
+  let company = await db.company.findFirst({ orderBy: { createdAt: "asc" } });
+  let category = await db.jobCategory.findFirst({ orderBy: { order: "asc" } });
+  let createdTempCompanyId = null;
+  let createdTempCategoryId = null;
+  if (!company) {
+    company = await db.company.create({
+      data: { name: "Synthetic Deletion Audit Corp", slug: `syn-del-co-${Date.now()}` },
+    });
+    createdTempCompanyId = company.id;
+  }
+  if (!category) {
+    category = await db.jobCategory.create({
+      data: { name: "Engineering", slug: `syn-del-cat-${Date.now()}`, order: 99 },
+    });
+    createdTempCategoryId = category.id;
+  }
+  assert.ok(company && category, "Seeded or synthetic company and jobCategory must exist");
 
   const runSuffix = crypto.randomBytes(4).toString("hex");
   const testEmail = `job_security_tester_${runSuffix}@example.com`;
@@ -463,6 +481,8 @@ test("Job Deletion, Public URL HTTP 404 Invalidation, Cache Consistency & Restar
     await db.sessionRecord.deleteMany({ where: { userId: candidateUser.id } }).catch(() => {});
     await db.sessionRecord.deleteMany({ where: { sessionTokenHash: adminTokenHash } }).catch(() => {});
     await db.user.delete({ where: { id: candidateUser.id } }).catch(() => {});
+    if (createdTempCompanyId) await db.company.deleteMany({ where: { id: createdTempCompanyId } }).catch(() => {});
+    if (createdTempCategoryId) await db.jobCategory.deleteMany({ where: { id: createdTempCategoryId } }).catch(() => {});
     await db.$disconnect();
   }
 });

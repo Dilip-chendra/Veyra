@@ -1919,6 +1919,7 @@ export async function handleAdminDemosPatch(req: Request, env: EdgeEnv, ctx: Edg
       [id, body.status === "ACTIVE" || body.status === "REVOKED" ? body.status : null, body.extendDays ?? null]
     )) as Array<Record<string, any>>;
     if (!updated[0]) return jsonResponse({ error: "Demo not found" }, 404, PRIVATE_NO_STORE_HEADERS);
+    clearDemoEdgeCaches();
     return jsonResponse({ success: true, demo: updated[0] }, 200, PRIVATE_NO_STORE_HEADERS);
   } catch (err) {
     return handleSqlError(err, "admin-demos-patch");
@@ -2206,7 +2207,7 @@ export async function handlePublicOrgPortalHtmlGet(
       [cleanSlug]
     )) as Array<Record<string, any>>;
     const org = rows[0];
-    if (!org) {
+    if (!org || org.status === "SUSPENDED" || org.status === "REJECTED") {
       return new Response("Platform Not Found", {
         status: 404,
         headers: { "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "no-referrer", "X-Veyra-Edge": "1" },
@@ -2250,7 +2251,8 @@ export async function handlePublicOrgPortalHtmlGet(
   }
 }
 
-const DEMO_HTML_CACHE_TTL_MS = 30_000;
+// Short 5s isolate burst cache; immediately cleared on /api/admin/demos PATCH and capped by demo.expiresAt.
+const DEMO_HTML_CACHE_TTL_MS = 5_000;
 const demoHtmlCache = new Map<string, { expiresAt: number; demoId: string; status: number; html: string }>();
 
 export function clearDemoEdgeCaches(): void {
@@ -2278,33 +2280,11 @@ export async function handlePublicDemoHtmlGet(
   try {
     const tokenHash = await sha256HexEdge(clean);
     const now = Date.now();
-    const cached = demoHtmlCache.get(tokenHash);
-    if (cached && cached.expiresAt > now) {
-      if (cached.status === 200) {
-        ctx.waitUntil(
-          sql(
-            `UPDATE "CustomerDemoPreview" SET "viewCount" = COALESCE("viewCount",0)+1, "lastViewedAt" = NOW() WHERE "id" = $1`,
-            [cached.demoId]
-          ).catch(() => null)
-        );
-        recordEdgeServerMilestone(sql, "demo_viewed", ctx);
-      }
-      return new Response(cached.html, {
-        status: cached.status,
-        headers: {
-          "Content-Type": "text/html; charset=utf-8",
-          "Cache-Control": "no-store",
-          "X-Robots-Tag": "noindex, nofollow",
-          "Referrer-Policy": "no-referrer",
-          "X-Veyra-Edge": "1",
-          "X-Veyra-Edge-Cache": "HIT",
-        },
-      });
-    }
 
+    // Always query authoritative DB state so REVOKED / EXPIRED updates propagate globally across all Edge isolates with 0ms stale window
     const rows = (await sql(
       `SELECT "id", "organizationName", "organizationType", "logoUrl", "primaryColor", "secondaryColor",
-              "aiInterviewerName", "welcomeMessage", "enabledFeaturesJson", "expiresAt", "status"
+              "aiInterviewerName", "welcomeMessage", "enabledFeaturesJson", "expiresAt", "status", "updatedAt"
        FROM "CustomerDemoPreview" WHERE "tokenHash" = $1 LIMIT 1`,
       [tokenHash]
     )) as Array<Record<string, any>>;
@@ -2327,12 +2307,6 @@ export async function handlePublicDemoHtmlGet(
         extraVarName: "__VEYRAI_DEMO_UNAVAILABLE__",
         extraPayload: isRevoked ? "REVOKED" : "EXPIRED",
       });
-      demoHtmlCache.set(tokenHash, {
-        expiresAt: Math.min(now + DEMO_HTML_CACHE_TTL_MS, new Date(demo.expiresAt).getTime() + DEMO_HTML_CACHE_TTL_MS),
-        demoId: demo.id,
-        status: 410,
-        html: renderedUnavailable,
-      });
       return new Response(renderedUnavailable, {
         status: 410,
         headers: {
@@ -2352,6 +2326,22 @@ export async function handlePublicDemoHtmlGet(
       ).catch(() => null)
     );
     recordEdgeServerMilestone(sql, "demo_viewed", ctx);
+
+    const cacheKey = `${tokenHash}:${demo.status}:${new Date(demo.updatedAt || demo.expiresAt).getTime()}`;
+    const cached = demoHtmlCache.get(cacheKey);
+    if (cached && cached.expiresAt > now) {
+      return new Response(cached.html, {
+        status: cached.status,
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+          "X-Robots-Tag": "noindex, nofollow",
+          "Referrer-Policy": "no-referrer",
+          "X-Veyra-Edge": "1",
+          "X-Veyra-Edge-Cache": "HIT",
+        },
+      });
+    }
 
     const payload = {
       organizationName: demo.organizationName,
@@ -2375,7 +2365,7 @@ export async function handlePublicDemoHtmlGet(
       const firstKey = demoHtmlCache.keys().next().value;
       if (firstKey) demoHtmlCache.delete(firstKey);
     }
-    demoHtmlCache.set(tokenHash, {
+    demoHtmlCache.set(cacheKey, {
       expiresAt: Math.min(now + DEMO_HTML_CACHE_TTL_MS, new Date(demo.expiresAt).getTime()),
       demoId: demo.id,
       status: 200,

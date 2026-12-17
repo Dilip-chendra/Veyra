@@ -38,6 +38,10 @@ function startNextServer(port) {
     cwd: process.cwd(),
     env: {
       ...process.env,
+      AUTH_SECRET: process.env.AUTH_SECRET || "",
+      DATABASE_URL: process.env.DATABASE_URL || "",
+      DIRECT_URL: process.env.DIRECT_URL || process.env.DATABASE_URL || "",
+      VEYRA_TEST_NEON_FETCH: process.env.VEYRA_TEST_NEON_FETCH || "",
       SKIP_DB_ENSURE_SCHEMA: "true",
       NODE_ENV: "production",
     },
@@ -88,7 +92,58 @@ function extractDescription(html) {
 }
 
 test("Google Search Indexing Recovery & Technical SEO E2E Verification (TESTS 1-12)", async () => {
-  const activeJob = await db.job.findFirst({
+  const seoTag = `${Date.now()}_${crypto.randomBytes(3).toString("hex")}`;
+  const createdIds = { jobs: [], companies: [], categories: [], redirects: [] };
+
+  let synCo = await db.company.findFirst();
+  if (!synCo) {
+    synCo = await db.company.create({ data: { name: `SEO Synthetic Co ${seoTag}`, slug: `seo-co-${seoTag}` } });
+    createdIds.companies.push(synCo.id);
+  }
+  let dsCat = await db.jobCategory.findFirst({ where: { slug: "data-science-jobs" } });
+  if (!dsCat) {
+    dsCat = await db.jobCategory.create({ data: { name: "Data Science", slug: "data-science-jobs", order: 1 } });
+    createdIds.categories.push(dsCat.id);
+  }
+  const emptyCat = await db.jobCategory.create({
+    data: { name: `Empty SEO Cat ${seoTag}`, slug: `empty-seo-cat-${seoTag}`, order: 99 },
+  });
+  createdIds.categories.push(emptyCat.id);
+  const emptyCo = await db.company.create({
+    data: { name: `Empty SEO Co ${seoTag}`, slug: `empty-seo-co-${seoTag}` },
+  });
+  createdIds.companies.push(emptyCo.id);
+
+  // Ensure enough published jobs (16+) for pagination (page=2) + data-science-jobs indexability
+  const existingPubCount = await db.job.count({
+    where: {
+      status: "PUBLISHED",
+      deletedAt: null,
+      OR: [{ applicationDeadline: null }, { applicationDeadline: { gte: new Date() } }],
+    },
+  });
+  const needCount = Math.max(1, 16 - existingPubCount);
+  for (let i = 0; i < needCount; i++) {
+    const j = await db.job.create({
+      data: {
+        title: `Synthetic SEO Data Scientist #${i + 1} ${seoTag}`,
+        slug: `syn-seo-ds-${i + 1}-${seoTag}`,
+        companyId: synCo.id,
+        categoryId: dsCat.id,
+        location: "Remote",
+        workMode: "REMOTE",
+        employmentType: "FULL_TIME",
+        experienceLevel: "ONE_TO_THREE",
+        aboutRole: "Synthetic published role for isolated SEO verification.",
+        status: "PUBLISHED",
+        deletedAt: null,
+        applicationDeadline: null,
+      },
+    });
+    createdIds.jobs.push(j.id);
+  }
+
+  let activeJob = await db.job.findFirst({
     where: {
       status: "PUBLISHED",
       deletedAt: null,
@@ -98,14 +153,40 @@ test("Google Search Indexing Recovery & Technical SEO E2E Verification (TESTS 1-
   });
   assert.ok(activeJob, "Must have an active PUBLISHED job in DB for live HTTP verification");
 
-  const deletedJob = await db.job.findFirst({
+  let deletedJob = await db.job.findFirst({
     where: { OR: [{ status: "TRASH" }, { status: "DELETED" }] },
     select: { slug: true, title: true, aboutRole: true, company: { select: { name: true } } },
   });
+  if (!deletedJob) {
+    const delRec = await db.job.create({
+      data: {
+        title: `Deleted Synthetic Role ${seoTag}`,
+        slug: `syn-seo-deleted-${seoTag}`,
+        companyId: synCo.id,
+        categoryId: dsCat.id,
+        location: "Remote",
+        workMode: "REMOTE",
+        employmentType: "FULL_TIME",
+        experienceLevel: "ONE_TO_THREE",
+        aboutRole: `Deleted secret role details ${seoTag} should never leak on 404 page.`,
+        status: "DELETED",
+        deletedAt: new Date(),
+      },
+    });
+    createdIds.jobs.push(delRec.id);
+    deletedJob = { slug: delRec.slug, title: delRec.title, aboutRole: delRec.aboutRole, company: { name: synCo.name } };
+  }
 
-  const redirectRec = await db.jobSlugRedirect.findFirst({
+  let redirectRec = await db.jobSlugRedirect.findFirst({
     select: { fromSlug: true, toSlug: true },
   });
+  if (!redirectRec) {
+    const rr = await db.jobSlugRedirect.create({
+      data: { fromSlug: `syn-old-redirect-${seoTag}`, toSlug: activeJob.slug },
+    });
+    createdIds.redirects.push(rr.id);
+    redirectRec = { fromSlug: rr.fromSlug, toSlug: rr.toSlug };
+  }
 
   const port = await getFreePort();
   const baseUrl = `http://127.0.0.1:${port}`;
@@ -217,7 +298,7 @@ test("Google Search Indexing Recovery & Technical SEO E2E Verification (TESTS 1-
         break;
       }
     }
-    const utilPaths = ["/login", "/signup", "/unsubscribe", "/careers/agentic-ai-engineer-intern/apply", "/careers/application-submitted", "/jobs/company/adobe"];
+    const utilPaths = ["/login", "/signup", "/unsubscribe", "/careers/agentic-ai-engineer-intern/apply", "/careers/application-submitted", `/jobs/company/${emptyCo.slug}`];
     if (emptyCatSlug) utilPaths.push(`/jobs/category/${emptyCatSlug}`);
     for (const utilPath of utilPaths) {
       const uRes = await fetch(`${baseUrl}${utilPath}`);
@@ -273,6 +354,10 @@ test("Google Search Indexing Recovery & Technical SEO E2E Verification (TESTS 1-
     assert.ok(!jobsHtml.includes('href="/coding"'), "TEST 11: Public footer/page must not link blocked /coding workspace");
   } finally {
     await server.stop().catch(() => {});
+    if (createdIds.redirects.length) await db.jobSlugRedirect.deleteMany({ where: { id: { in: createdIds.redirects } } }).catch(() => {});
+    if (createdIds.jobs.length) await db.job.deleteMany({ where: { id: { in: createdIds.jobs } } }).catch(() => {});
+    if (createdIds.categories.length) await db.jobCategory.deleteMany({ where: { id: { in: createdIds.categories } } }).catch(() => {});
+    if (createdIds.companies.length) await db.company.deleteMany({ where: { id: { in: createdIds.companies } } }).catch(() => {});
     await db.$disconnect();
   }
 });
