@@ -5,6 +5,9 @@ import { Footer } from "@/components/layout/Footer";
 import { RazorpayPricingCards } from "@/components/checkout/RazorpayPricingCards";
 import { OneTimeInterviewCards } from "@/components/checkout/OneTimeInterviewCards";
 import { FoundingAccessBanner } from "@/components/promotions/FoundingAccessBanner";
+import { PaymentMethodsVisibilitySection } from "@/components/checkout/PaymentMethodsVisibilitySection";
+import { GlobalMonetisationPreviewSection } from "@/components/checkout/GlobalMonetisationPreviewSection";
+import { resolveFeatureControls } from "@/lib/config/featureControls";
 import { JsonLd } from "@/components/seo/JsonLd";
 
 export const dynamic = "force-static";
@@ -55,6 +58,7 @@ const PRICING_FAQS = [
 ];
 
 export default function PricingPage() {
+  const featureControls = resolveFeatureControls();
   const faqSchema = {
     "@context": "https://schema.org",
     "@type": "FAQPage",
@@ -148,6 +152,12 @@ export default function PricingPage() {
           </div>
           <RazorpayPricingCards />
         </div>
+
+        {/* Domestic (Razorpay INR) & International (Dodo Payments Coming Soon) Payment Visibility */}
+        <PaymentMethodsVisibilitySection />
+
+        {/* Phase 5: Global Monetisation Preview — ONLY rendered in staging / authorized preview builds */}
+        {featureControls.unapprovedInternationalPricing && <GlobalMonetisationPreviewSection />}
 
         {/* Business, Institutional & Custom Brand Enquiries */}
         <div className="border-t border-b border-white/10 py-10 px-4 sm:px-6 flex flex-col lg:flex-row lg:items-center justify-between gap-6">

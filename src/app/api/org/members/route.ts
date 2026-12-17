@@ -56,7 +56,7 @@ export async function PATCH(req: Request) {
     const parsed = patchMemberSchema.safeParse(body);
     if (!parsed.success) {
       return tenantJsonResponse(
-        { error: parsed.error.errors[0]?.message || "Invalid member update payload" },
+        { error: parsed.error.issues[0]?.message || "Invalid member update payload" },
         400
       );
     }

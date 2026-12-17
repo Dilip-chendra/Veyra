@@ -12,6 +12,7 @@ const brandingSchema = z.object({
   primaryColor: z.string().trim().max(24).nullable().optional(),
   secondaryColor: z.string().trim().max(24).nullable().optional(),
   aiInterviewerName: z.string().trim().max(60).nullable().optional(),
+  welcomeMessage: z.string().trim().max(320).nullable().optional(),
 });
 
 export async function PATCH(req: Request) {
@@ -23,7 +24,7 @@ export async function PATCH(req: Request) {
     const parsed = brandingSchema.safeParse(body);
     if (!parsed.success) {
       return tenantJsonResponse(
-        { error: parsed.error.errors[0]?.message || "Invalid branding payload" },
+        { error: parsed.error.issues[0]?.message || "Invalid branding payload" },
         400
       );
     }
@@ -36,6 +37,7 @@ export async function PATCH(req: Request) {
         primaryColor: parsed.data.primaryColor,
         secondaryColor: parsed.data.secondaryColor,
         aiInterviewerName: parsed.data.aiInterviewerName,
+        welcomeMessage: parsed.data.welcomeMessage,
       },
       actor: session,
     });

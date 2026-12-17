@@ -1,7 +1,7 @@
 import { verifyEdgeSession } from "./edgeAuth.ts";
 import { loadShellHtml } from "./edgeJobs.ts";
-import { enforceEdgeOrgExecutionPolicy } from "./edgeTenant.ts";
-import { getCurrentMonthKey } from "../lib/services/tenantAccessService.ts";
+import { canAccessEdgeInterviewStrict, enforceEdgeOrgExecutionPolicy } from "./edgeTenant.ts";
+import { getCurrentMonthKey, isFounderActor } from "../lib/services/tenantAccessService.ts";
 import {
   type EdgeEnv,
   type EdgeExecutionContext,
@@ -10,6 +10,7 @@ import {
   getEnvVar,
   jsonResponse,
   generateId,
+  recordEdgeServerMilestone,
 } from "./edgeShared.ts";
 import { AssessmentPolicyService } from "../lib/services/assessmentPolicyService.ts";
 import { JobDescriptionService } from "../lib/services/jobDescriptionService.ts";
@@ -41,15 +42,7 @@ function checkIsolateRateLimit(key: string, maxRequests: number, windowSec: numb
   return true;
 }
 
-function canAccessInterviewRow(
-  session: { userId: string; role: string; orgId?: string | null },
-  interview: { userId: string; orgId?: string | null }
-): boolean {
-  if (session.role === "ADMIN" || session.role === "COFOUNDER") return true;
-  if (interview.userId === session.userId) return true;
-  if (session.role === "EMPLOYER" && session.orgId && session.orgId === interview.orgId) return true;
-  return false;
-}
+function _unusedCanAccessRemovedNote() { return false; }
 
 function sanitizeInput(text: string, maxLen = 6000): string {
   return String(text || "")
@@ -68,15 +61,38 @@ async function callEdgeLlmJson(
   env: EdgeEnv,
   systemPrompt: string,
   userPrompt: string,
-  opts: { temperature?: number; maxTokens?: number; timeoutMs?: number } = {}
+  opts: {
+    temperature?: number;
+    maxTokens?: number;
+    timeoutMs?: number;
+    maxTotalBudgetMs?: number;
+    fastTurn?: boolean;
+    seed?: number;
+  } = {}
 ): Promise<EdgeLlmResult | null> {
   const temperature = opts.temperature ?? 0.2;
   const maxTokens = opts.maxTokens ?? 1400;
   const timeoutMs = opts.timeoutMs ?? 8000;
+  const fastTurn = opts.fastTurn === true;
+  const deadline =
+    typeof opts.maxTotalBudgetMs === "number" && opts.maxTotalBudgetMs > 0
+      ? Date.now() + opts.maxTotalBudgetMs
+      : null;
+
+  const remainingTimeout = () => {
+    if (!deadline) return timeoutMs;
+    const rem = deadline - Date.now();
+    return rem >= 600 ? Math.min(timeoutMs, rem) : 0;
+  };
 
   const groqKey = getEnvVar(env, "GROQ_API_KEY");
   if (groqKey) {
-    for (const groqModel of ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]) {
+    const groqModels = fastTurn
+      ? ["openai/gpt-oss-120b"]
+      : ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "llama-3.3-70b-versatile"];
+    for (const groqModel of groqModels) {
+      const attemptTimeout = remainingTimeout();
+      if (!attemptTimeout) break;
       try {
         const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
           method: "POST",
@@ -93,8 +109,9 @@ async function callEdgeLlmJson(
             temperature,
             max_tokens: maxTokens,
             response_format: { type: "json_object" },
+            ...(typeof opts.seed === "number" ? { seed: opts.seed } : {}),
           }),
-          signal: AbortSignal.timeout(timeoutMs),
+          signal: AbortSignal.timeout(attemptTimeout),
         });
         if (res.ok) {
           const data: any = await res.json();
@@ -107,9 +124,44 @@ async function callEdgeLlmJson(
     }
   }
 
+  const geminiKey = getEnvVar(env, "GEMINI_API_KEY");
+  if (geminiKey) {
+    const attemptTimeout = remainingTimeout();
+    if (attemptTimeout) {
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(geminiKey)}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: systemPrompt }] },
+              contents: [{ role: "user", parts: [{ text: userPrompt }] }],
+              generationConfig: {
+                temperature,
+                maxOutputTokens: maxTokens,
+                responseMimeType: "application/json",
+              },
+            }),
+            signal: AbortSignal.timeout(attemptTimeout),
+          }
+        );
+        if (res.ok) {
+          const data: any = await res.json();
+          const content = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (typeof content === "string" && content.trim()) {
+            return { content, provider: "Google Gemini", model: "gemini-3.5-flash-lite" };
+          }
+        }
+      } catch {}
+    }
+  }
+
   const openRouterKey = getEnvVar(env, "OPENROUTER_API_KEY");
-  if (openRouterKey) {
+  if (openRouterKey && !fastTurn) {
     for (const includeResponseFormat of [true, false]) {
+      const attemptTimeout = remainingTimeout();
+      if (!attemptTimeout) break;
       try {
         const payload: Record<string, unknown> = {
           model: "openrouter/free",
@@ -130,7 +182,7 @@ async function callEdgeLlmJson(
             Authorization: `Bearer ${openRouterKey}`,
           },
           body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(timeoutMs),
+          signal: AbortSignal.timeout(attemptTimeout),
         });
         if (res.ok) {
           const data: any = await res.json();
@@ -145,36 +197,6 @@ async function callEdgeLlmJson(
         }
       } catch {}
     }
-  }
-
-  const geminiKey = getEnvVar(env, "GEMINI_API_KEY");
-  if (geminiKey) {
-    try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(geminiKey)}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: systemPrompt }] },
-            contents: [{ role: "user", parts: [{ text: userPrompt }] }],
-            generationConfig: {
-              temperature,
-              maxOutputTokens: maxTokens,
-              responseMimeType: "application/json",
-            },
-          }),
-          signal: AbortSignal.timeout(timeoutMs),
-        }
-      );
-      if (res.ok) {
-        const data: any = await res.json();
-        const content = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (typeof content === "string" && content.trim()) {
-          return { content, provider: "Google Gemini", model: "gemini-3.5-flash-lite" };
-        }
-      }
-    } catch {}
   }
 
   return null;
@@ -233,7 +255,7 @@ export async function handleInterviewLiveDataGet(
   if (!interview) {
     return jsonResponse({ error: "Interview not found" }, 404, PRIVATE_NO_STORE_HEADERS);
   }
-  if (!canAccessInterviewRow(session, interview as any)) {
+  if (!(await canAccessEdgeInterviewStrict(sql, session, interview as any))) {
     return jsonResponse({ error: "Forbidden" }, 403, PRIVATE_NO_STORE_HEADERS);
   }
   if (interview.status === "COMPLETED") {
@@ -320,6 +342,34 @@ export async function handleInterviewLiveDataGet(
     bp.proctoringConsent ?? effectivePolicy.monitorCameraAttention
   );
 
+  let orgBrand: {
+    displayName: string;
+    slug: string;
+    logoUrl: string | null;
+    primaryColor: string;
+    secondaryColor: string;
+    aiInterviewerName: string | null;
+  } | null = null;
+  if (interview.orgId) {
+    try {
+      const oRows = (await sql(
+        `SELECT "name", "slug", "displayName", "logoUrl", "primaryColor", "secondaryColor", "aiInterviewerName"
+         FROM "Organization" WHERE "id" = $1 LIMIT 1`,
+        [interview.orgId]
+      )) as Array<Record<string, any>>;
+      if (oRows[0]) {
+        orgBrand = {
+          displayName: String(oRows[0].displayName || oRows[0].name),
+          slug: String(oRows[0].slug),
+          logoUrl: oRows[0].logoUrl ?? null,
+          primaryColor: oRows[0].primaryColor || "#D4AF37",
+          secondaryColor: oRows[0].secondaryColor || "#4F46E5",
+          aiInterviewerName: oRows[0].aiInterviewerName ?? null,
+        };
+      }
+    } catch {}
+  }
+
   return jsonResponse(
     {
       interviewId: interview.id,
@@ -327,7 +377,7 @@ export async function handleInterviewLiveDataGet(
       durationMinutes: interview.durationMinutes,
       initialQuestion,
       interviewerGender,
-      interviewerName,
+      interviewerName: orgBrand?.aiInterviewerName || interviewerName,
       interviewerTitle,
       isEmployerReview,
       initialTranscript,
@@ -337,6 +387,7 @@ export async function handleInterviewLiveDataGet(
       candidateName: session.name || "Candidate",
       candidateEmail: session.email || undefined,
       policyTier: effectivePolicy.tier,
+      orgBrand,
     },
     200,
     PRIVATE_NO_STORE_HEADERS
@@ -776,7 +827,7 @@ export async function handleInterviewStartPost(
 
   const interview = ivRows[0] as Record<string, any> | undefined;
   if (!interview) return jsonResponse({ error: "Interview not found" }, 404, PRIVATE_NO_STORE_HEADERS);
-  if (!canAccessInterviewRow(session, interview as any)) {
+  if (!(await canAccessEdgeInterviewStrict(sql, session, interview as any))) {
     return jsonResponse({ error: "Forbidden" }, 403, PRIVATE_NO_STORE_HEADERS);
   }
 
@@ -921,6 +972,9 @@ export async function handleInterviewStartPost(
   );
 
   await sql.transaction(tx);
+  if (interview.status !== "COMPLETED") {
+    await recordEdgeServerMilestone(sql, "interview_completed", ctx);
+  }
 
   return jsonResponse(
     {
@@ -981,7 +1035,7 @@ export async function handleInterviewIntegrityEventPost(
   );
   const interview = ivRows[0] as Record<string, any> | undefined;
   if (!interview) return jsonResponse({ error: "Interview not found" }, 404, PRIVATE_NO_STORE_HEADERS);
-  if (!canAccessInterviewRow(session, interview as any)) {
+  if (!(await canAccessEdgeInterviewStrict(sql, session, interview as any))) {
     return jsonResponse({ error: "Forbidden" }, 403, PRIVATE_NO_STORE_HEADERS);
   }
 
@@ -1026,7 +1080,7 @@ export async function handleInterviewSwitchInterviewerPost(
   );
   const interview = ivRows[0] as Record<string, any> | undefined;
   if (!interview) return jsonResponse({ error: "Interview not found" }, 404, PRIVATE_NO_STORE_HEADERS);
-  if (!canAccessInterviewRow(session, interview as any)) {
+  if (!(await canAccessEdgeInterviewStrict(sql, session, interview as any))) {
     return jsonResponse({ error: "Forbidden" }, 403, PRIVATE_NO_STORE_HEADERS);
   }
   if (interview.status === "COMPLETED") {
@@ -1125,7 +1179,7 @@ export async function handleInterviewTurnPost(
 
   const interview = ivRows[0] as Record<string, any> | undefined;
   if (!interview) return jsonResponse({ error: "Interview not found" }, 404, PRIVATE_NO_STORE_HEADERS);
-  if (!canAccessInterviewRow(session, interview as any)) {
+  if (!(await canAccessEdgeInterviewStrict(sql, session, interview as any))) {
     return jsonResponse({ error: "Forbidden" }, 403, PRIVATE_NO_STORE_HEADERS);
   }
   if (interview.status === "COMPLETED") {
@@ -1176,7 +1230,9 @@ Respond naturally as ${interviewerName}. If the candidate gave specifics, probe 
   const llmRes = await callEdgeLlmJson(env, systemPrompt, userPrompt, {
     temperature: 0.35,
     maxTokens: 450,
-    timeoutMs: 6500,
+    timeoutMs: 2600,
+    maxTotalBudgetMs: 4800,
+    fastTurn: true,
   });
 
   let parsedAi: any = null;
@@ -1341,6 +1397,9 @@ Respond naturally as ${interviewerName}. If the candidate gave specifics, probe 
   }
 
   await sql.transaction(tx);
+  if (interview.status !== "COMPLETED") {
+    await recordEdgeServerMilestone(sql, "interview_completed", ctx);
+  }
 
   return jsonResponse(
     {
@@ -1407,7 +1466,7 @@ export async function handleInterviewCompletePost(
   if (!interview) {
     return jsonResponse({ error: "Interview not found" }, 404, PRIVATE_NO_STORE_HEADERS);
   }
-  if (!canAccessInterviewRow(session, interview as any)) {
+  if (!(await canAccessEdgeInterviewStrict(sql, session, interview as any))) {
     return jsonResponse(
       { error: "Forbidden: You cannot complete another candidate's interview session" },
       403,
@@ -1516,6 +1575,9 @@ export async function handleInterviewCompletePost(
   );
 
   await sql.transaction(tx);
+  if (interview.status !== "COMPLETED") {
+    await recordEdgeServerMilestone(sql, "interview_completed", ctx);
+  }
 
   const existingReportId = (reportRows[0] as any)?.id || null;
 
@@ -1533,7 +1595,7 @@ export async function handleInterviewCompletePost(
   );
 }
 
-function buildEdgeReportPayload(params: {
+export function buildEdgeReportPayload(params: {
   interview: Record<string, any>;
   history: Array<{ questionId?: string; responseId?: string; role: "interviewer" | "candidate"; speaker: string; text: string; timestampSeconds: number }>;
   questionsFormatted: Array<{ questionId: string; order: number; questionText: string; answers: Array<{ responseId: string; transcriptText: string; durationSeconds: number }> }>;
@@ -1849,81 +1911,117 @@ function buildEdgeReportPayload(params: {
     return report as InterviewReportData;
   }
 
-  // Case C: Transparent Deterministic Fallback when ALL AI models are unavailable
+  // Case C: Pending Review Fallback when ALL AI models are unavailable.
+  // Never synthesize a numeric score from word count (e.g., 61/100) when AI reasoning fails.
   const candidateTurns = history.filter((h) => h.role === "candidate");
   const totalWords = candidateTurns.reduce((sum, t) => sum + t.text.split(/\s+/).filter(Boolean).length, 0);
-  const dynamicRating = Math.min(4.2, Math.max(2.0, 2.0 + Math.min(2.2, totalWords / 110)));
-  const fallbackScore = Math.round((dynamicRating / 5) * 100);
   const firstQuote = candidateTurns[0]?.text?.slice(0, 140) || "";
 
-  const fallbackDim = (name: string): RubricDimensionResult => ({
-    dimension: name,
-    score: fallbackScore,
-    status: "PARTIALLY_DEMONSTRATED",
-    evidenceQuotes: firstQuote ? [{ quote: `"${firstQuote}"`, timestampSeconds: 0 }] : [],
-    rationale: "Rule-Based Evaluation — AI Evaluation Unavailable; scored dynamically from recorded transcript evidence.",
+  const fallbackCompetencies = criteria.map((c) => {
+    const isCodeReq = Boolean(c.requiresCodingTask && codeArtifacts.length === 0);
+    return {
+      id: c.id,
+      name: c.name,
+      status: (isCodeReq ? "NOT_ASSESSED" : "ASSESSMENT_PENDING_REVIEW") as any,
+      rating: null,
+      scoreOutOf100: null,
+      weight: c.weight,
+      confidence: "LOW" as const,
+      supportingQuestions: !isCodeReq && questionsFormatted[0] ? [questionsFormatted[0].questionText.slice(0, 80)] : [],
+      evidence:
+        !isCodeReq && firstQuote
+          ? [{ questionId: questionsFormatted[0]?.questionId || "q_1", responseId: "r_1", quote: firstQuote }]
+          : [],
+      reasoning: isCodeReq
+        ? "No coding artifact submitted during this session."
+        : "Primary AI evaluators did not return a validated assessment JSON. Recorded responses are preserved and queued for AI/human review without assigning heuristic scores.",
+      knowledgeGaps: [
+        isCodeReq
+          ? "Submit and test executable code for automated complexity review."
+          : "Primary AI evaluation pending — use Regenerate Scorecard or reviewer inspection.",
+      ],
+      improvementRecommendations: ["Regenerate scorecard once AI provider connectivity recovers, or complete reviewer inspection."],
+    };
   });
 
+  const pendingDim = (name: string, applicable = true): RubricDimensionResult =>
+    applicable
+      ? {
+          dimension: name,
+          score: null,
+          status: "ASSESSMENT_PENDING_REVIEW",
+          evidenceQuotes: firstQuote ? [{ quote: `"${firstQuote}"`, timestampSeconds: 0 }] : [],
+          rationale:
+            "Assessment Pending AI/Human Review — Primary AI evaluation unavailable; recorded transcript responses preserved without heuristic scoring.",
+        }
+      : emptyDim(name, "NOT_ASSESSED", "No coding or system-design task artifact captured for this dimension.");
+
+  const hasCodeDim = codeArtifacts.length > 0 || rubricCategory === "CODING";
+  const hasSdDim = rubricCategory === "SYSTEM_DESIGN" || criteria.some((c) => c.requiresSystemDesign);
+
   const report: any = {
-    overallScore: fallbackScore,
-    overallSummary: `Rule-based fallback evaluation generated for ${interview.role} (${candidateTurns.length} candidate response(s), ${totalWords} words captured) while primary AI models were unavailable.`,
-    confidenceScore: 0.55,
-    scoreConfidence: "MEDIUM",
-    assessmentStatus: "COMPLETED_SUFFICIENT_EVIDENCE",
-    evidenceSufficiency: sufficiency,
+    overallScore: null,
+    overallSummary: `Assessment Pending AI/Human Review for ${interview.role}: ${candidateTurns.length} candidate response(s) (${totalWords} words) are preserved on transcript, while primary AI evaluators were unavailable. No heuristic numeric score was assigned.`,
+    confidenceScore: 0,
+    scoreConfidence: "LOW",
+    assessmentStatus: "ASSESSMENT_PENDING_REVIEW",
+    evidenceSufficiency: {
+      ...sufficiency,
+      assessmentStatus: "ASSESSMENT_PENDING_REVIEW",
+    },
     rubricVersion: EVALUATION_VERSION,
     evaluationVersion: EVALUATION_VERSION,
     evaluationSource: "RULE_BASED_FALLBACK",
     fallbackActivated: true,
-    fallbackLabel: "Rule-Based Evaluation — AI Evaluation Unavailable",
+    fallbackLabel: "Assessment Pending AI/Human Review — Primary AI Evaluation Unavailable",
     evaluationProvider: "RuleBasedFallbackEngine",
-    evaluationModel: "Rubric-v4-Deterministic-Fallback",
+    evaluationModel: "Rubric-v4-Pending-Review-Guard",
     evaluationTimestamp: new Date().toISOString(),
-    assessmentCoverage: Math.min(100, Math.max(25, candidateTurns.length * 25)),
+    assessmentCoverage: sufficiency.metrics.evidenceCoveragePercentage,
     rubricCategory,
     questionsAskedCount: questionsFormatted.length,
     questionsAnsweredCount: sufficiency.metrics.questionsAnswered,
     technicalTasksCompleted: codeArtifacts.length,
-    competenciesDetailed: [],
+    competenciesDetailed: fallbackCompetencies,
     strengths: [],
-    validationIssues: [],
+    validationIssues: ["Primary AI evaluation models unavailable during scorecard synthesis; assigned ASSESSMENT_PENDING_REVIEW without heuristic score."],
     technicalEvidence: firstQuote
-      ? [{ competency: "Technical Communication", evidenceQuote: `"${firstQuote}"`, context: "Recorded transcript turn" }]
+      ? [{ competency: "Recorded Transcript", evidenceQuote: `"${firstQuote}"`, context: "Preserved for AI/Human review" }]
       : [],
     gaps: [
       {
-        area: "AI Deep Reasoning Review",
-        reason: "External LLM providers did not return a structured JSON assessment during generation.",
-        impact: "Use the Regenerate Scorecard action once providers recover for deeper reasoning feedback.",
+        area: "AI Deep Reasoning Review Pending",
+        reason: "External LLM providers did not return a structured JSON assessment during evaluation.",
+        impact: "Click Regenerate Scorecard when providers recover or review the recorded transcript directly.",
       },
     ],
     recommendations: [
       {
-        title: "Review Detailed Transcript",
-        priority: "MEDIUM",
-        description: "Inspect each response and code submission for edge-case completeness and quantifiable trade-offs.",
+        title: "Regenerate AI Scorecard or Review Transcript",
+        priority: "HIGH",
+        description: "Recorded responses and code submissions remain intact; retry evaluation rather than relying on heuristic scoring.",
       },
     ],
-    communication: { clarity: "Assessed via rule-based fallback.", integrityFlags: integrityFlagsCount },
-    problemSolving: { approach: "Assessed via recorded session artifacts." },
-    projectDepth: { summary: "Assessed via recorded session artifacts." },
-    behavioral: { ownership: "Assessed via recorded session artifacts." },
+    communication: { clarity: "Recorded transcript preserved; AI scoring pending review.", integrityFlags: integrityFlagsCount },
+    problemSolving: { approach: "Recorded session artifacts preserved for review." },
+    projectDepth: { summary: "Recorded session artifacts preserved for review." },
+    behavioral: { ownership: "Recorded session artifacts preserved for review." },
     questionBreakdown: questionsFormatted.map((q) => ({
       questionText: q.questionText,
       candidateSummary: q.answers.map((a) => a.transcriptText).join(" ") || "No answer recorded.",
-      assessment: "Rule-based fallback review.",
+      assessment: "Recorded response preserved; AI evaluation pending review.",
     })),
-    methodology: "Deterministic Rule-Based Fallback Engine (AI Evaluation Unavailable).",
-    limitations: "AI reasoning models were unavailable at evaluation time.",
+    methodology: `Zero-Fabrication Pending-Review Guard (${EVALUATION_VERSION}) — AI Evaluation Unavailable; no word-count score invented.`,
+    limitations: "Primary AI reasoning models were unavailable at evaluation time.",
     rubricScores: {
-      technicalCorrectness: fallbackDim("Technical Correctness"),
-      problemDecomposition: fallbackDim("Problem Decomposition"),
-      edgeCaseHandling: fallbackDim("Edge-Case Handling"),
-      algorithmicEfficiency: fallbackDim("Algorithmic Efficiency"),
-      architecturalTradeoffs: fallbackDim("Architectural Trade-Offs"),
-      reliabilityAndSecurity: fallbackDim("Reliability & Security"),
-      communicationClarity: fallbackDim("Communication Clarity"),
-      overallScore: fallbackScore,
+      technicalCorrectness: pendingDim("Technical Correctness", true),
+      problemDecomposition: pendingDim("Problem Decomposition", true),
+      edgeCaseHandling: pendingDim("Edge-Case Handling", true),
+      algorithmicEfficiency: pendingDim("Algorithmic Efficiency", hasCodeDim),
+      architecturalTradeoffs: pendingDim("Architectural Trade-Offs", hasSdDim || candidateTurns.length >= 2),
+      reliabilityAndSecurity: pendingDim("Reliability & Security", candidateTurns.length >= 2),
+      communicationClarity: pendingDim("Communication Clarity", true),
+      overallScore: null,
     },
   };
   return report as InterviewReportData;
@@ -1951,21 +2049,41 @@ export async function handleInterviewEvaluatePost(
 
   // Pre-auth & ownership + cached report check before coalescing
   const [preIvRows, preReportRows] = await sql.transaction([
-    sql(`SELECT "id", "userId", "orgId" FROM "Interview" WHERE "id" = $1 LIMIT 1`, [interviewId]),
-    sql(`SELECT "id" FROM "InterviewReport" WHERE "interviewId" = $1 LIMIT 1`, [interviewId]),
+    sql(`SELECT "id", "userId", "orgId", "blueprint" FROM "Interview" WHERE "id" = $1 LIMIT 1`, [interviewId]),
+    sql(`SELECT "id", "communicationObservations", "problemSolvingObservations" FROM "InterviewReport" WHERE "interviewId" = $1 LIMIT 1`, [interviewId]),
   ]);
   const preIv = preIvRows[0] as Record<string, any> | undefined;
   if (!preIv) return jsonResponse({ error: "Interview not found" }, 404, PRIVATE_NO_STORE_HEADERS);
-  if (!canAccessInterviewRow(session, preIv as any)) {
+  if (!(await canAccessEdgeInterviewStrict(sql, session, preIv as any))) {
     return jsonResponse({ error: "Forbidden" }, 403, PRIVATE_NO_STORE_HEADERS);
   }
-  const existingRepId = (preReportRows[0] as any)?.id as string | undefined;
-  if (existingRepId && !forceRegenerate) {
-    return jsonResponse(
-      { success: true, evaluationStatus: "READY", reportId: existingRepId, cached: true },
-      200,
-      PRIVATE_NO_STORE_HEADERS
-    );
+  const preRep = preReportRows[0] as Record<string, any> | undefined;
+  const existingRepId = preRep?.id as string | undefined;
+  if (existingRepId) {
+    let preComm: Record<string, any> = {};
+    let preProb: Record<string, any> = {};
+    try { preComm = JSON.parse(preRep?.communicationObservations || "{}"); } catch {}
+    try { preProb = JSON.parse(preRep?.problemSolvingObservations || "{}"); } catch {}
+    const isPending =
+      preComm?.assessmentStatus === "ASSESSMENT_PENDING_REVIEW" ||
+      Boolean(preComm?.fallbackActivated) ||
+      preProb?.rubricScores?.overallScore === null;
+    const isReviewerOrAdmin =
+      session.role === "ADMIN" || session.role === "EMPLOYER" || isFounderActor(session);
+
+    if (!forceRegenerate || (!isPending && !isReviewerOrAdmin)) {
+      return jsonResponse(
+        {
+          success: true,
+          evaluationStatus: "READY",
+          reportId: existingRepId,
+          cached: true,
+          lockedFinalized: !isPending,
+        },
+        200,
+        PRIVATE_NO_STORE_HEADERS
+      );
+    }
   }
 
   let evalPromise = inFlightEvaluateJobs.get(interviewId);
@@ -2050,7 +2168,7 @@ async function executeEdgeEvaluationJob(
          WHERE i."id" = $1 LIMIT 1`,
         [interviewId]
       ),
-      sql(`SELECT "id" FROM "InterviewReport" WHERE "interviewId" = $1 LIMIT 1`, [interviewId]),
+      sql(`SELECT "id", "communicationObservations", "problemSolvingObservations", "createdAt" FROM "InterviewReport" WHERE "interviewId" = $1 LIMIT 1`, [interviewId]),
       sql(
         `SELECT "id", "questionText", "order" FROM "InterviewQuestion" WHERE "interviewId" = $1 ORDER BY "order" ASC`,
         [interviewId]
@@ -2229,7 +2347,12 @@ async function executeEdgeEvaluationJob(
 STRICT RULES:
 - Cite ONLY exact verbatim substrings that appear word-for-word inside the candidate's transcript or submitted code.
 - If a competency was not probed or has no evidence, set status="NOT_ASSESSED", rating=null, evidence=[].
-- Otherwise rating must be an integer 1 to 5.
+- Otherwise rating must be an integer 1 to 5 following calibrated anchors to avoid score variance:
+  1 = Missing or technically incorrect mechanism
+  2 = High-level keywords only without concrete implementation mechanism
+  3 = Valid foundational mechanism without failure-mode or scale depth
+  4 = Solid production-ready mechanism + clear complexity/edge-case awareness
+  5 = Comprehensive engineering depth with explicit failure recovery, bounds, AND operational trade-offs
 - Return STRICT JSON ONLY (no markdown fences) matching this valid JSON structure:
 {
   "executiveSummary": "2-3 sentence evidence-grounded overview",
@@ -2262,14 +2385,9 @@ Transcript Evidence:\n${questionsFormatted
 ${codeArtifacts.length > 0 ? `\nCode Submissions:\n${codeArtifacts.map((c) => c.code.slice(0, 1500)).join("\n")}` : ""}
 ${hasWhiteboardTask ? `\nSystem Design Whiteboard Components (${bp.whiteboardState.nodes.length} nodes, ${bp.whiteboardState.edges?.length || 0} connections): ${JSON.stringify(bp.whiteboardState).slice(0, 1500)}` : ""}`;
 
-    const llmRes = await callEdgeLlmJson(env, evalSys, evalUser, {
-      temperature: 0.15,
-      maxTokens: 1600,
-      timeoutMs: 9500,
-    });
-    if (llmRes?.content) {
+    const tryParseEvalJson = (rawContent: string): any | null => {
       try {
-        const cleaned = llmRes.content
+        const cleaned = rawContent
           .trim()
           .replace(/^```(?:json)?\s*/i, "")
           .replace(/\s*```$/i, "");
@@ -2279,9 +2397,49 @@ ${hasWhiteboardTask ? `\nSystem Design Whiteboard Components (${bp.whiteboardSta
           firstBrace !== -1 && lastBrace > firstBrace
             ? cleaned.slice(firstBrace, lastBrace + 1)
             : cleaned;
-        aiJson = JSON.parse(jsonSlice);
-        aiMeta = { provider: llmRes.provider, model: llmRes.model };
+        const parsed = JSON.parse(jsonSlice);
+        if (parsed && Array.isArray(parsed.competencies) && parsed.competencies.length > 0) {
+          return parsed;
+        }
       } catch {}
+      return null;
+    };
+
+    const llmRes = await callEdgeLlmJson(env, evalSys, evalUser, {
+      temperature: 0,
+      seed: 42,
+      maxTokens: 1800,
+      timeoutMs: 9500,
+      maxTotalBudgetMs: 16500,
+    });
+    if (llmRes?.content) {
+      const parsed = tryParseEvalJson(llmRes.content);
+      if (parsed) {
+        aiJson = parsed;
+        aiMeta = { provider: llmRes.provider, model: llmRes.model };
+      }
+    }
+
+    if (!aiJson) {
+      const retryRes = await callEdgeLlmJson(
+        env,
+        `${evalSys}\nCRITICAL: Output ONLY valid minified JSON with an array field named "competencies".`,
+        evalUser,
+        {
+          temperature: 0,
+          seed: 42,
+          maxTokens: 1600,
+          timeoutMs: 7500,
+          maxTotalBudgetMs: 11000,
+        }
+      );
+      if (retryRes?.content) {
+        const parsed = tryParseEvalJson(retryRes.content);
+        if (parsed) {
+          aiJson = parsed;
+          aiMeta = { provider: retryRes.provider, model: retryRes.model };
+        }
+      }
     }
   }
 
@@ -2297,6 +2455,28 @@ ${hasWhiteboardTask ? `\nSystem Design Whiteboard Components (${bp.whiteboardSta
     aiMeta,
   });
 
+  const existingRepRow = existingReportRows[0] as Record<string, any> | undefined;
+  let regenerationHistory: Array<Record<string, any>> = [];
+  if (existingRepRow) {
+    try {
+      const prevComm = JSON.parse(existingRepRow.communicationObservations || "{}");
+      const prevProb = JSON.parse(existingRepRow.problemSolvingObservations || "{}");
+      const priorList = Array.isArray(prevComm.regenerationHistory) ? prevComm.regenerationHistory : [];
+      regenerationHistory = [
+        ...priorList.slice(-9),
+        {
+          previousScore: prevProb?.rubricScores?.overallScore ?? null,
+          previousStatus: prevComm?.assessmentStatus ?? null,
+          previousSource: prevComm?.evaluationSource ?? null,
+          previousProvider: prevComm?.evaluationProvider ?? null,
+          previousTimestamp: prevComm?.evaluationTimestamp ?? null,
+          regeneratedAt: new Date().toISOString(),
+          regeneratedByUserId: session.userId,
+        },
+      ];
+    } catch {}
+  }
+
   const reportId = existingReportId || generateId("rep");
   const commJson = JSON.stringify({
     ...reportData.communication,
@@ -2310,6 +2490,13 @@ ${hasWhiteboardTask ? `\nSystem Design Whiteboard Components (${bp.whiteboardSta
     evaluationTimestamp: reportData.evaluationTimestamp,
     fallbackActivated: reportData.fallbackActivated,
     fallbackLabel: reportData.fallbackLabel,
+    ...(regenerationHistory.length > 0
+      ? {
+          wasRegenerated: true,
+          lastRegeneratedAt: regenerationHistory[regenerationHistory.length - 1]?.regeneratedAt,
+          regenerationHistory,
+        }
+      : {}),
   });
 
   const probJson = JSON.stringify({
@@ -2403,12 +2590,26 @@ ${hasWhiteboardTask ? `\nSystem Design Whiteboard Components (${bp.whiteboardSta
   tx.push(
     sql(
       `INSERT INTO "InterviewEvent" ("id", "interviewId", "eventType", "payload")
-       VALUES ($1, $2, 'REPORT_GENERATED', $3)`,
-      [generateId("evt"), interviewId, JSON.stringify({ reportId, trainingPlanId, source: reportData.evaluationSource })]
+       VALUES ($1, $2, $3, $4)`,
+      [
+        generateId("evt"),
+        interviewId,
+        regenerationHistory.length > 0 ? "REPORT_REGENERATED" : "REPORT_GENERATED",
+        JSON.stringify({
+          reportId,
+          trainingPlanId,
+          source: reportData.evaluationSource,
+          regenerated: regenerationHistory.length > 0,
+          previousScore: regenerationHistory[regenerationHistory.length - 1]?.previousScore ?? null,
+        }),
+      ]
     )
   );
 
   await sql.transaction(tx);
+  if (interview.status !== "COMPLETED") {
+    await recordEdgeServerMilestone(sql, "interview_completed");
+  }
 
   return {
     success: true,
@@ -2417,4 +2618,120 @@ ${hasWhiteboardTask ? `\nSystem Design Whiteboard Components (${bp.whiteboardSta
     trainingPlanId,
     report: reportData,
   };
+}
+
+export async function handleAssessmentAdjudicateEdgePost(
+  interviewId: string,
+  req: Request,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext
+): Promise<Response> {
+  const session = await verifyEdgeSession(req, env, ctx);
+  if (!session) return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+
+  const sql = getSql(env);
+  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+
+  const ivRows = (await sql(
+    `SELECT "id", "userId", "orgId", "blueprint" FROM "Interview" WHERE "id" = $1 LIMIT 1`,
+    [interviewId]
+  )) as Array<Record<string, any>>;
+  const interview = ivRows[0];
+  if (!interview) return jsonResponse({ error: "Assessment session not found" }, 404, PRIVATE_NO_STORE_HEADERS);
+
+  const isGlobalStaff = session.role === "ADMIN" || session.role === "COFOUNDER";
+  let isAuthorizedReviewer = isGlobalStaff;
+  if (!isAuthorizedReviewer && interview.orgId) {
+    const memberRows = (await sql(
+      `SELECT "orgRole", "status" FROM "OrganizationMember"
+       WHERE "orgId" = $1 AND "userId" = $2 AND "status" = 'ACTIVE' LIMIT 1`,
+      [interview.orgId, session.userId]
+    )) as Array<Record<string, any>>;
+    const mRole = String(memberRows[0]?.orgRole || "").toUpperCase();
+    if (["OWNER", "ADMIN", "RECRUITER", "TRAINER"].includes(mRole)) {
+      isAuthorizedReviewer = true;
+    } else if (session.role === "EMPLOYER" && session.orgId === interview.orgId && memberRows.length === 0) {
+      const orgMemberCount = (await sql(
+        `SELECT COUNT(*)::int AS "cnt" FROM "OrganizationMember" WHERE "orgId" = $1`,
+        [interview.orgId]
+      )) as Array<Record<string, any>>;
+      if (Number(orgMemberCount[0]?.cnt || 0) === 0) isAuthorizedReviewer = true;
+    }
+  }
+
+  if (!isAuthorizedReviewer) {
+    return jsonResponse(
+      { error: "Forbidden: Only employers or authorized organisation reviewers may adjudicate assessments" },
+      403,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  const body = (await req.json().catch(() => ({}))) as Record<string, any>;
+  const action = String(body.action || "");
+  const notes = String(body.notes || "").trim().slice(0, 2000);
+  if (!["MARK_REVIEWED", "DISMISS_FALSE_POSITIVE", "REQUEST_FOLLOW_UP", "CONFIRM_BREACH"].includes(action)) {
+    return jsonResponse({ error: "Invalid reviewer action specified" }, 400, PRIVATE_NO_STORE_HEADERS);
+  }
+  if ((action === "DISMISS_FALSE_POSITIVE" || action === "CONFIRM_BREACH") && !notes) {
+    return jsonResponse(
+      { error: "Reviewer rationale notes are required when dismissing false positives or confirming violations." },
+      400,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  const reviewerAction = {
+    reviewerId: session.userId,
+    reviewerEmail: session.email || "reviewer@organization",
+    action,
+    notes: notes || `Action marked as ${action.replace(/_/g, " ")} by reviewer`,
+    timestamp: Date.now(),
+  };
+
+  let blueprintObj: Record<string, any> = {};
+  try {
+    if (interview.blueprint) blueprintObj = JSON.parse(String(interview.blueprint));
+  } catch {}
+  const integritySummary = blueprintObj.integritySummary || {
+    fullscreenExits: 0,
+    tabSwitches: 0,
+    blurEvents: 0,
+    pastesRecorded: 0,
+    cameraAnomalies: 0,
+    adherenceScore: 100,
+    events: [],
+    overallFlag: "NORMAL",
+  };
+  integritySummary.reviewerActions = Array.isArray(integritySummary.reviewerActions)
+    ? [...integritySummary.reviewerActions, reviewerAction]
+    : [reviewerAction];
+
+  if (action === "DISMISS_FALSE_POSITIVE" || action === "MARK_REVIEWED") {
+    integritySummary.overallFlag = "NORMAL";
+    integritySummary.riskTier = "LOW";
+  } else if (action === "CONFIRM_BREACH") {
+    integritySummary.overallFlag = "MANUAL_REVIEW_RECOMMENDED";
+    integritySummary.riskTier = "CRITICAL";
+  }
+  blueprintObj.integritySummary = integritySummary;
+
+  await sql.transaction([
+    sql(`UPDATE "Interview" SET "blueprint" = $2, "updatedAt" = NOW() WHERE "id" = $1`, [
+      interviewId,
+      JSON.stringify(blueprintObj),
+    ]),
+    sql(
+      `INSERT INTO "AuditEvent" ("id", "userId", "action", "details")
+       VALUES ($1, $2, $3, $4)`,
+      [
+        generateId("aud"),
+        session.userId,
+        `ASSESSMENT_ADJUDICATED_${action}`,
+        JSON.stringify({ interviewId, reviewerAction }),
+      ]
+    ),
+  ]);
+
+  return jsonResponse({ success: true, reviewerAction, integritySummary }, 200, PRIVATE_NO_STORE_HEADERS);
 }

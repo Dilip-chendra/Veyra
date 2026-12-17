@@ -14,6 +14,7 @@ import {
   constantTimeEqualHex,
   jsonResponse,
   generateId,
+  recordEdgeServerMilestone,
 } from "./edgeShared.ts";
 
 const AUTH_SHELL_ROUTES: Readonly<Record<string, string>> = {
@@ -137,9 +138,10 @@ export async function handleInterviewReportDataGet(
 
   const [ivRows, reportRows, planRows, exRows] = await sql.transaction([
     sql(
-      `SELECT i.*, row_to_json(p.*) AS "project"
+      `SELECT i.*, row_to_json(p.*) AS "project", u."name" AS "candidateName", u."email" AS "candidateEmail"
        FROM "Interview" i
        LEFT JOIN "Project" p ON p."id" = i."projectId"
+       LEFT JOIN "User" u ON u."id" = i."userId"
        WHERE i."id" = $1
        LIMIT 1`,
       [interviewId]
@@ -218,6 +220,9 @@ export async function handleInterviewReportDataGet(
       if (comm.evaluationTimestamp) evalMeta.evaluationTimestamp = comm.evaluationTimestamp;
       if (comm.fallbackActivated !== undefined) evalMeta.fallbackActivated = comm.fallbackActivated;
       if (comm.fallbackLabel) evalMeta.fallbackLabel = comm.fallbackLabel;
+      if (comm.wasRegenerated !== undefined) evalMeta.wasRegenerated = comm.wasRegenerated;
+      if (comm.lastRegeneratedAt) evalMeta.lastRegeneratedAt = comm.lastRegeneratedAt;
+      if (Array.isArray(comm.regenerationHistory)) evalMeta.regenerationHistory = comm.regenerationHistory;
     } catch {}
   }
 
@@ -238,9 +243,46 @@ export async function handleInterviewReportDataGet(
     trainingPlans: trainingPlan ? [trainingPlan] : [],
   };
 
+  let organizationBrand: {
+    displayName: string;
+    slug: string;
+    logoUrl: string | null;
+    primaryColor: string;
+    secondaryColor: string;
+  } | null = null;
+  if (interview.orgId) {
+    try {
+      const oRows = (await sql(
+        `SELECT "name", "slug", "displayName", "logoUrl", "primaryColor", "secondaryColor"
+         FROM "Organization" WHERE "id" = $1 LIMIT 1`,
+        [interview.orgId]
+      )) as Array<Record<string, any>>;
+      if (oRows[0]) {
+        organizationBrand = {
+          displayName: String(oRows[0].displayName || oRows[0].name),
+          slug: String(oRows[0].slug),
+          logoUrl: oRows[0].logoUrl ?? null,
+          primaryColor: oRows[0].primaryColor || "#D4AF37",
+          secondaryColor: oRows[0].secondaryColor || "#4F46E5",
+        };
+      }
+    } catch {}
+  }
+
+  const rawCandEmail = String(interview.candidateEmail || "");
+  const emailParts = rawCandEmail.split("@");
+  const maskedEmail =
+    emailParts.length === 2 && emailParts[0] && emailParts[1]
+      ? `${emailParts[0].charAt(0)}••••@${emailParts[1]}`
+      : null;
+
   return jsonResponse(
     {
       interview: enrichedInterview,
+      candidateSummary: {
+        name: interview.candidateName ? String(interview.candidateName) : "Candidate",
+        maskedEmail,
+      },
       report: reportRow
         ? {
             ...reportRow,
@@ -254,6 +296,7 @@ export async function handleInterviewReportDataGet(
         : null,
       trainingPlan,
       viewerRole: session.role,
+      organizationBrand,
     },
     200,
     PRIVATE_NO_STORE_HEADERS
@@ -809,6 +852,7 @@ export async function handleVerifyPaymentEdgePost(
     )
   );
   await sql.transaction(mintTx);
+  await recordEdgeServerMilestone(sql, "purchase", ctx);
 
   return jsonResponse(
     {
@@ -1445,49 +1489,97 @@ export async function handleRazorpayWebhookEdgePost(
 
   const paymentEntity = payload?.payload?.payment?.entity;
   const orderEntity = payload?.payload?.order?.entity;
+  const refundEntity = payload?.payload?.refund?.entity;
   const subEntity = payload?.payload?.subscription?.entity;
 
-  if (eventType === "payment.captured" || eventType === "order.paid") {
+  if (eventType === "payment.authorized") {
+    const orderId = paymentEntity?.order_id || orderEntity?.id;
+    const paymentId = paymentEntity?.id;
+    if (orderId) {
+      // Authorized funds are NOT captured yet: mark AUTHORIZED only and NEVER grant credits or revenue
+      await sql(
+        `UPDATE "PaymentOrder"
+         SET "status" = 'AUTHORIZED', "razorpayPaymentId" = COALESCE("razorpayPaymentId", $2), "updatedAt" = NOW()
+         WHERE "razorpayOrderId" = $1 AND "status" IN ('CREATED', 'PENDING')`,
+        [orderId, paymentId || null]
+      ).catch(() => {});
+    }
+  } else if (eventType === "payment.captured" || eventType === "order.paid") {
     const orderId = paymentEntity?.order_id || orderEntity?.id;
     const paymentId = paymentEntity?.id;
     if (orderId && paymentId) {
-      const paidRows = (await sql(
-        `UPDATE "PaymentOrder"
-         SET "status" = 'PAID', "razorpayPaymentId" = $2, "paidAt" = NOW(), "updatedAt" = NOW()
-         WHERE "razorpayOrderId" = $1 AND "status" <> 'PAID'
-         RETURNING *`,
-        [orderId, paymentId]
+      const existingOrderRows = (await sql(
+        `SELECT * FROM "PaymentOrder" WHERE "razorpayOrderId" = $1 LIMIT 1`,
+        [orderId]
       )) as any[];
-      const order = paidRows[0];
-      if (order) {
-        const existingEnts = (await sql(
-          `SELECT COUNT(*)::int AS cnt FROM "InterviewEntitlement" WHERE "paymentOrderId" = $1`,
-          [order.id]
+      const targetOrder = existingOrderRows[0];
+      if (targetOrder) {
+        const payAmt = paymentEntity?.amount !== undefined ? Number(paymentEntity.amount) : Number(targetOrder.amount);
+        const payCurrency = String(paymentEntity?.currency || targetOrder.currency || "INR").toUpperCase();
+        const orderCurrency = String(targetOrder.currency || "INR").toUpperCase();
+        if (payAmt !== Number(targetOrder.amount) || payCurrency !== orderCurrency) {
+          await sql(
+            `INSERT INTO "AuditEvent" ("id", "userId", "action", "details")
+             VALUES ($1, $2, 'RAZORPAY_AMOUNT_OR_CURRENCY_MISMATCH', $3)`,
+            [
+              generateId("aud"),
+              targetOrder.userId,
+              JSON.stringify({
+                orderId,
+                paymentId,
+                expectedAmount: targetOrder.amount,
+                receivedAmount: payAmt,
+                expectedCurrency: orderCurrency,
+                receivedCurrency: payCurrency,
+              }),
+            ]
+          ).catch(() => {});
+          return jsonResponse(
+            { success: false, error: "Payment amount or currency mismatch rejected." },
+            400,
+            PRIVATE_NO_STORE_HEADERS
+          );
+        }
+
+        const paidRows = (await sql(
+          `UPDATE "PaymentOrder"
+           SET "status" = 'PAID', "razorpayPaymentId" = $2, "paidAt" = COALESCE("paidAt", NOW()), "updatedAt" = NOW()
+           WHERE "razorpayOrderId" = $1 AND "status" IN ('CREATED', 'PENDING', 'AUTHORIZED', 'FAILED')
+           RETURNING *`,
+          [orderId, paymentId]
         )) as any[];
-        const remaining = Math.max(
-          0,
-          (Number(order.credits) || (Number(order.amount) === 30000 ? 4 : 1)) - Number(existingEnts[0]?.cnt || 0)
-        );
-        if (remaining > 0) {
-          const tx: any[] = [];
-          for (let i = 0; i < remaining; i++) {
+        const order = paidRows[0];
+        if (order) {
+          const existingEnts = (await sql(
+            `SELECT COUNT(*)::int AS cnt FROM "InterviewEntitlement" WHERE "paymentOrderId" = $1`,
+            [order.id]
+          )) as any[];
+          const remaining = Math.max(
+            0,
+            (Number(order.credits) || (Number(order.amount) === 30000 ? 4 : 1)) - Number(existingEnts[0]?.cnt || 0)
+          );
+          if (remaining > 0) {
+            const tx: any[] = [];
+            for (let i = 0; i < remaining; i++) {
+              tx.push(
+                sql(
+                  `INSERT INTO "InterviewEntitlement" ("id", "userId", "source", "status", "paymentOrderId", "razorpayPaymentId", "createdAt")
+                   VALUES ($1, $2, 'PURCHASE', 'AVAILABLE', $3, $4, NOW())`,
+                  [generateId("ent"), order.userId, order.id, paymentId]
+                )
+              );
+            }
             tx.push(
               sql(
-                `INSERT INTO "InterviewEntitlement" ("id", "userId", "source", "status", "paymentOrderId", "razorpayPaymentId", "createdAt")
-                 VALUES ($1, $2, 'PURCHASE', 'AVAILABLE', $3, $4, NOW())`,
-                [generateId("ent"), order.userId, order.id, paymentId]
+                `INSERT INTO "InterviewEntitlementEvent" ("id", "userId", "eventType", "source", "quantity", "idempotencyKey", "details")
+                 VALUES ($1, $2, 'GRANTED', 'PURCHASE', $3, $4, $5)
+                 ON CONFLICT ("idempotencyKey") DO NOTHING`,
+                [generateId("evt"), order.userId, remaining, `webhook_${order.id}`, JSON.stringify({ eventType, paymentId })]
               )
             );
+            await sql.transaction(tx);
           }
-          tx.push(
-            sql(
-              `INSERT INTO "InterviewEntitlementEvent" ("id", "userId", "eventType", "source", "quantity", "idempotencyKey", "details")
-               VALUES ($1, $2, 'GRANTED', 'PURCHASE', $3, $4, $5)
-               ON CONFLICT ("idempotencyKey") DO NOTHING`,
-              [generateId("evt"), order.userId, remaining, `webhook_${order.id}`, JSON.stringify({ eventType, paymentId })]
-            )
-          );
-          await sql.transaction(tx);
+          await recordEdgeServerMilestone(sql, "purchase");
         }
       }
     }
@@ -1496,24 +1588,38 @@ export async function handleRazorpayWebhookEdgePost(
     if (orderId) {
       await sql(
         `UPDATE "PaymentOrder" SET "status" = 'FAILED', "updatedAt" = NOW()
-         WHERE "razorpayOrderId" = $1 AND "status" IN ('CREATED', 'PENDING')`,
+         WHERE "razorpayOrderId" = $1 AND "status" IN ('CREATED', 'PENDING', 'AUTHORIZED')`,
         [orderId]
       ).catch(() => {});
     }
-  } else if (eventType === "refund.processed" || eventType === "payment.refunded") {
-    const paymentId = paymentEntity?.id || payload?.payload?.refund?.entity?.payment_id;
+  } else if (eventType === "refund.processed" || eventType === "refund.created" || eventType === "payment.refunded") {
+    const paymentId = paymentEntity?.id || refundEntity?.payment_id;
     if (paymentId) {
-      await sql.transaction([
-        sql(
-          `UPDATE "PaymentOrder" SET "status" = 'REFUNDED', "updatedAt" = NOW() WHERE "razorpayPaymentId" = $1`,
-          [paymentId]
-        ),
-        sql(
-          `UPDATE "InterviewEntitlement" SET "status" = 'REVOKED'
-           WHERE "razorpayPaymentId" = $1 AND "status" = 'AVAILABLE'`,
-          [paymentId]
-        ),
-      ]).catch(() => {});
+      const orderRows = (await sql(
+        `SELECT "id", "userId", "amount" FROM "PaymentOrder" WHERE "razorpayPaymentId" = $1 LIMIT 1`,
+        [paymentId]
+      )) as any[];
+      const ord = orderRows[0];
+      const refundedAmt = refundEntity?.amount !== undefined ? Number(refundEntity.amount) : ord ? Number(ord.amount) : 0;
+      const isPartial = Boolean(ord && refundedAmt > 0 && refundedAmt < Number(ord.amount));
+      if (isPartial) {
+        await sql(
+          `UPDATE "PaymentOrder" SET "status" = 'PARTIALLY_REFUNDED', "updatedAt" = NOW() WHERE "id" = $1 AND "status" = 'PAID'`,
+          [ord.id]
+        ).catch(() => {});
+      } else {
+        await sql.transaction([
+          sql(
+            `UPDATE "PaymentOrder" SET "status" = 'REFUNDED', "updatedAt" = NOW() WHERE "razorpayPaymentId" = $1`,
+            [paymentId]
+          ),
+          sql(
+            `UPDATE "InterviewEntitlement" SET "status" = 'REVOKED'
+             WHERE "razorpayPaymentId" = $1 AND "status" = 'AVAILABLE'`,
+            [paymentId]
+          ),
+        ]).catch(() => {});
+      }
     }
   } else if (eventType === "subscription.activated" || eventType === "subscription.charged") {
     const notes = subEntity?.notes || paymentEntity?.notes || {};
@@ -1550,12 +1656,28 @@ export async function handleRazorpayWebhookEdgePost(
         );
       }
     }
-  } else if (eventType === "subscription.cancelled" || eventType === "subscription.halted") {
+  } else if (
+    eventType === "subscription.cancelled" ||
+    eventType === "subscription.halted" ||
+    eventType === "subscription.completed" ||
+    eventType === "subscription.expired" ||
+    eventType === "subscription.pending" ||
+    eventType === "subscription.paused"
+  ) {
     if (subEntity?.id) {
+      const nextSubStatus =
+        eventType === "subscription.expired"
+          ? "EXPIRED"
+          : eventType === "subscription.pending"
+            ? "PENDING"
+            : eventType === "subscription.paused"
+              ? "PAUSED"
+              : "CANCELLED";
+      const cancelAtEnd = eventType === "subscription.cancelled" || eventType === "subscription.completed";
       await sql(
-        `UPDATE "Subscription" SET "status" = 'CANCELLED', "cancelAtPeriodEnd" = true, "updatedAt" = NOW()
+        `UPDATE "Subscription" SET "status" = $2, "cancelAtPeriodEnd" = $3, "updatedAt" = NOW()
          WHERE "razorpaySubscriptionId" = $1`,
-        [subEntity.id]
+        [subEntity.id, nextSubStatus, cancelAtEnd]
       ).catch(() => {});
     }
   }

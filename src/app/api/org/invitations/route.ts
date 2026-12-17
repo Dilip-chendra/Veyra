@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { db } from "../../../../lib/db.ts";
 import { getSessionFromRequest } from "../../../../lib/auth.ts";
 import {
   buildPrismaTenantStore,
@@ -54,7 +55,7 @@ export async function POST(req: Request) {
     const parsed = createInviteSchema.safeParse(body);
     if (!parsed.success) {
       return tenantJsonResponse(
-        { error: parsed.error.errors[0]?.message || "Invalid invitation payload" },
+        { error: parsed.error.issues[0]?.message || "Invalid invitation payload" },
         400
       );
     }
@@ -106,5 +107,80 @@ export async function DELETE(req: Request) {
     return tenantJsonResponse({ success: true, invitationId: revoked.id }, 200);
   } catch (err) {
     return handleTenantRouteError(err, "DELETE /api/org/invitations");
+  }
+}
+
+const resendSchema = z.object({
+  orgId: z.string().trim().min(1),
+  invitationId: z.string().trim().min(1),
+});
+
+export async function PATCH(req: Request) {
+  try {
+    const session = await getSessionFromRequest(req as any);
+    if (!session) return tenantJsonResponse({ error: "Unauthorized" }, 401);
+
+    const body = await req.json();
+    const parsed = resendSchema.safeParse(body);
+    if (!parsed.success) {
+      return tenantJsonResponse({ error: "orgId and invitationId required" }, 400);
+    }
+
+    const store = buildPrismaTenantStore();
+    const { organization, membership } = await resolveTenantContext(
+      session,
+      parsed.data.orgId,
+      store
+    );
+    if (!organization || !membership) {
+      return tenantJsonResponse({ error: "Forbidden" }, 403);
+    }
+    if (
+      !hasOrgPermission(membership.orgRole, "org:manage_invitations") &&
+      !hasOrgPermission(membership.orgRole, "org:invite_candidates")
+    ) {
+      return tenantJsonResponse({ error: "Forbidden" }, 403);
+    }
+
+    const existing = await db.organizationInvitation.findUnique({
+      where: { id: parsed.data.invitationId },
+    });
+    if (!existing || existing.orgId !== organization.id) {
+      return tenantJsonResponse({ error: "Invitation not found" }, 404);
+    }
+    if (existing.acceptedAt || existing.revokedAt) {
+      return tenantJsonResponse({ error: "Cannot resend accepted or revoked invitation." }, 409);
+    }
+
+    const updated = await db.organizationInvitation.update({
+      where: { id: existing.id },
+      data: {
+        expiresAt: new Date(Date.now() + 72 * 3600 * 1000),
+        resentCount: { increment: 1 },
+        lastSentAt: new Date(),
+      },
+    });
+
+    await store.writeAuditEvent({
+      userId: session.userId,
+      orgId: organization.id,
+      eventType: "ORG_INVITATION_RESENT",
+      details: { invitationId: updated.id, resentCount: updated.resentCount },
+    });
+
+    return tenantJsonResponse(
+      {
+        success: true,
+        invitation: {
+          id: updated.id,
+          email: updated.email,
+          expiresAt: updated.expiresAt,
+          resentCount: updated.resentCount,
+        },
+      },
+      200
+    );
+  } catch (err) {
+    return handleTenantRouteError(err, "PATCH /api/org/invitations");
   }
 }

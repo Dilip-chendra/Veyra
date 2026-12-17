@@ -353,6 +353,7 @@ export interface OrganizationBrandInput {
   primaryColor?: string | null;
   secondaryColor?: string | null;
   aiInterviewerName?: string | null;
+  welcomeMessage?: string | null;
 }
 
 export interface SanitizedBrandResult {
@@ -363,6 +364,7 @@ export interface SanitizedBrandResult {
     primaryColor: string | null;
     secondaryColor: string | null;
     aiInterviewerName: string | null;
+    welcomeMessage: string | null;
   };
 }
 
@@ -383,6 +385,20 @@ export function sanitizeOrganizationBrandInput(
     typeof input.aiInterviewerName === "string"
       ? input.aiInterviewerName.trim().slice(0, 60)
       : null;
+
+  let cleanWelcomeMessage: string | null = null;
+  if (typeof input.welcomeMessage === "string" && input.welcomeMessage.trim().length > 0) {
+    const stripped = input.welcomeMessage
+      .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, " ")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/javascript:/gi, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 280);
+    if (stripped.length > 0) {
+      cleanWelcomeMessage = stripped;
+    }
+  }
 
   let cleanPrimary: string | null = null;
   if (typeof input.primaryColor === "string" && input.primaryColor.trim().length > 0) {
@@ -440,6 +456,33 @@ export function sanitizeOrganizationBrandInput(
         if (parsed.protocol !== "https:") {
           return { ok: false, error: "External logo URLs must use HTTPS." };
         }
+        if (parsed.username || parsed.password) {
+          return { ok: false, error: "Embedded URL credentials are not permitted." };
+        }
+        const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
+        if (
+          !host ||
+          host === "localhost" ||
+          host === "::" ||
+          host === "::1" ||
+          host.startsWith("::ffff:") ||
+          host.startsWith("0:") ||
+          host.endsWith(".local") ||
+          host.endsWith(".internal") ||
+          host.endsWith(".localhost") ||
+          /^127\./.test(host) ||
+          /^10\./.test(host) ||
+          /^192\.168\./.test(host) ||
+          /^169\.254\./.test(host) ||
+          /^172\.(1[6-9]|2\d|3[0-1])\./.test(host) ||
+          /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host) ||
+          /^0\./.test(host) ||
+          /^f[cd][0-9a-f]{2}:/.test(host) ||
+          /^fe[89ab][0-9a-f]:/.test(host) ||
+          /^(0x[0-9a-f]+|\d+)$/i.test(host)
+        ) {
+          return { ok: false, error: "Private, loopback, IPv6-local, or internal network logo URLs are not permitted." };
+        }
         cleanLogoUrl = parsed.toString().slice(0, 500);
       } catch {
         return { ok: false, error: "Logo URL must be a valid HTTPS URL, app path, or PNG/JPG/WebP." };
@@ -455,6 +498,7 @@ export function sanitizeOrganizationBrandInput(
       primaryColor: cleanPrimary,
       secondaryColor: cleanSecondary,
       aiInterviewerName: cleanInterviewer || null,
+      welcomeMessage: cleanWelcomeMessage,
     },
   };
 }

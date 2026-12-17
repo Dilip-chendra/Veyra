@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Lock, Mail, User, Building2, AlertCircle, Phone, Info } from "lucide-react";
+import { ArrowRight, Lock, Mail, User, Building2, AlertCircle, Phone, Info, Check } from "lucide-react";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { OAuthButtons } from "@/components/auth/OAuthButtons";
 import { LoadingButton } from "@/components/ui/loading";
@@ -17,8 +17,10 @@ export default function SignupPage() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
-  const [password, setPassword] = useState("");
   const [role, setRole] = useState<"CANDIDATE" | "EMPLOYER">("CANDIDATE");
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpCode, setOtpCode] = useState("");
+  const [otpNotice, setOtpNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [oauthNotice, setOauthNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -73,6 +75,7 @@ export default function SignupPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setOtpNotice(null);
     setLoading(true);
 
     try {
@@ -84,22 +87,36 @@ export default function SignupPage() {
         } catch (e) {}
       }
 
-      const res = await fetch("/api/auth/signup", {
+      if (!otpSent) {
+        const res = await fetch("/api/auth/email-otp/request", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            mode: "signup",
+            name: name.trim(),
+            email: cleanEmail,
+            phone: phone.trim(),
+            role,
+            ref: refCode || undefined,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || "Unable to send verification code");
+        }
+        setOtpSent(true);
+        setOtpNotice(data.message || "Check your inbox for your 6-digit verification code.");
+        return;
+      }
+
+      const res = await fetch("/api/auth/email-otp/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: name.trim(),
-          email: cleanEmail,
-          password,
-          phone: phone.trim(),
-          role,
-          ref: refCode || undefined,
-        }),
+        body: JSON.stringify({ email: cleanEmail, code: otpCode.trim() }),
       });
-
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || "Signup failed");
+        throw new Error(data.error || "Verification code check failed");
       }
 
       if (typeof window !== "undefined") {
@@ -112,7 +129,7 @@ export default function SignupPage() {
         } catch (e) {}
       }
 
-      trackAnalyticsEvent("sign_up", { method: "email", role_type: role.toLowerCase() }, data.user?.id || cleanEmail.length);
+      trackAnalyticsEvent("sign_up", { method: "email_otp", role_type: role.toLowerCase() }, data.user?.id || cleanEmail.length);
       const targetUrl = returnUrl ? returnUrl : "/onboarding";
       window.location.href = targetUrl;
     } catch (err: any) {
@@ -185,6 +202,13 @@ export default function SignupPage() {
         <FoundingAccessSignupReminder />
         <OAuthButtons mode="signup" />
 
+        {otpNotice && (
+          <div className="flex items-start gap-2 p-3 bg-indigo-950/60 border border-indigo-700/60 rounded-xl text-xs text-indigo-200">
+            <Check className="w-4 h-4 shrink-0 text-indigo-400 mt-0.5" />
+            <span>{otpNotice}</span>
+          </div>
+        )}
+
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-1.5">
             <label htmlFor="signup-name" className="text-xs font-semibold text-slate-300">Full Name</label>
@@ -196,10 +220,11 @@ export default function SignupPage() {
                 type="text"
                 autoComplete="name"
                 required
+                disabled={otpSent}
                 placeholder="Alex Morgan"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-700/80 rounded-xl pl-10 pr-4 py-2 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                className="w-full bg-slate-950 border border-slate-700/80 rounded-xl pl-10 pr-4 py-2 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:opacity-60"
               />
             </div>
           </div>
@@ -216,17 +241,18 @@ export default function SignupPage() {
                 autoCapitalize="none"
                 spellCheck="false"
                 required
+                disabled={otpSent}
                 placeholder="you@domain.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-700/80 rounded-xl pl-10 pr-4 py-2 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                className="w-full bg-slate-950 border border-slate-700/80 rounded-xl pl-10 pr-4 py-2 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:opacity-60"
               />
             </div>
           </div>
 
           <div className="space-y-1.5">
             <label htmlFor="signup-phone" className="text-xs font-semibold text-slate-300">
-              Mobile Number <span className="text-indigo-400 font-normal">(Required for Free Calibration)</span>
+              Mobile Number <span className="text-indigo-400 font-normal">(Optional)</span>
             </label>
             <div className="relative">
               <Phone className="w-4 h-4 absolute left-3.5 top-3 text-slate-500" />
@@ -235,44 +261,57 @@ export default function SignupPage() {
                 name="phone"
                 type="tel"
                 autoComplete="tel"
+                disabled={otpSent}
                 placeholder="+91 98765 43210"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-700/80 rounded-xl pl-10 pr-4 py-2 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                className="w-full bg-slate-950 border border-slate-700/80 rounded-xl pl-10 pr-4 py-2 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:opacity-60"
               />
             </div>
           </div>
 
-          <div className="space-y-1.5">
-            <label htmlFor="signup-password" className="text-xs font-semibold text-slate-300">Password</label>
-            <div className="relative">
-              <Lock className="w-4 h-4 absolute left-3.5 top-3 text-slate-500" />
-              <input
-                id="signup-password"
-                name="password"
-                type="password"
-                autoComplete="new-password"
-                required
-                minLength={8}
-                placeholder="Minimum 8 characters"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-700/80 rounded-xl pl-10 pr-4 py-2 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-              />
+          {otpSent && (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label htmlFor="signup-otp" className="text-xs font-semibold text-slate-300">6-Digit Email Verification Code</label>
+                <button
+                  type="button"
+                  onClick={() => { setOtpSent(false); setOtpCode(""); setOtpNotice(null); }}
+                  className="text-[11px] font-medium text-indigo-400 hover:text-indigo-300"
+                >
+                  Change details / resend
+                </button>
+              </div>
+              <div className="relative">
+                <Lock className="w-4 h-4 absolute left-3.5 top-3 text-slate-500" />
+                <input
+                  id="signup-otp"
+                  name="otp"
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]{6}"
+                  maxLength={6}
+                  required
+                  placeholder="123456"
+                  value={otpCode}
+                  onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                  className="w-full bg-slate-950 border border-slate-700/80 rounded-xl px-4 py-2 text-sm font-mono tracking-[0.35em] text-center text-slate-100 placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                />
+              </div>
             </div>
-          </div>
+          )}
 
           <LoadingButton
             type="submit"
             isLoading={loading}
-            loadingText="Creating account..."
+            loadingText={otpSent ? "Verifying & activating workspace..." : "Sending verification code..."}
             variant="primary"
             fullWidth
             icon={ArrowRight}
             iconPosition="right"
             className="py-2.5 text-xs font-bold shadow-lg shadow-indigo-600/20"
           >
-            Create Free Account
+            {otpSent ? "Verify Code & Create Account" : "Send Verification Code"}
           </LoadingButton>
         </form>
 

@@ -306,11 +306,24 @@ export const SecureAssessmentModal: React.FC<SecureAssessmentModalProps> = ({
           </div>
         </div>
 
-        {/* Preflight State Notice: Interview has NOT started yet */}
-        <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300 text-[11px] font-medium">
-          <Info className="w-4 h-4 shrink-0 text-amber-400" />
-          <span>Preflight Verification: <strong>The interview, audio generation, and timer have not started.</strong></span>
-        </div>
+        {/* Preflight State Notice: Dynamically updates once Camera & Microphone permissions are granted */}
+        {isMicReady && isCameraReady ? (
+          <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 text-[11px] font-medium">
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
+            <span>
+              {agreedToPolicy ? (
+                <>Camera &amp; Microphone Verified: <strong>All preflight checks passed — click Enter Secure Examination below to start.</strong></>
+              ) : (
+                <>Camera &amp; Microphone Verified: <strong>Accept the integrity agreement below to unlock Enter Secure Examination.</strong></>
+              )}
+            </span>
+          </div>
+        ) : (
+          <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300 text-[11px] font-medium">
+            <Info className="w-4 h-4 shrink-0 text-amber-400" />
+            <span>Preflight Verification: <strong>Grant camera &amp; microphone access below — the interview, audio, and timer remain paused until you enter.</strong></span>
+          </div>
+        )}
 
         {/* Error Display (if start transaction failed) */}
         {startError && (

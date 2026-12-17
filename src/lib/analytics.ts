@@ -27,9 +27,22 @@ export type VeyraiAnalyticsEvent =
   | "job_viewed"
   | "studio_viewed"
   | "brand_studio_opened"
+  | "brand_preview_started"
+  | "brand_preview_completed"
+  | "feature_selected"
+  | "platform_request_submitted"
+  | "org_portal_viewed"
   | "generate_lead"
+  | "demo_created"
+  | "demo_viewed"
   | "demo_requested"
   | "platform_enquiry_submitted"
+  | "organisation_approved"
+  | "organisation_setup_completed"
+  | "first_candidate_invited"
+  | "first_assessment_created"
+  | "first_assessment_completed"
+  | "organisation_activated"
   | "begin_checkout"
   | "purchase"
   | "compiler_page_view"
@@ -94,21 +107,70 @@ export function isAnalyticsProductionHost(
   return true;
 }
 
-export function readStoredAnalyticsConsent(): AnalyticsConsentState {
+export interface ClientAnalyticsGeoPolicy {
+  optInRequired?: boolean;
+  country?: string | null;
+}
+
+export function isOptInConsentJurisdiction(serverPolicy?: ClientAnalyticsGeoPolicy | null): boolean {
+  // Never determine consent permissiveness purely from client browser timezone.
+  // Conservative default: if authoritative server geo policy is unavailable or flags opt-in, require consent.
+  if (!serverPolicy || serverPolicy.optInRequired !== false) {
+    return true;
+  }
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+    if (!tz || tz === "UTC" || tz.startsWith("Etc/") || tz.startsWith("Europe/")) {
+      return true;
+    }
+    const langs = Array.isArray(navigator?.languages) ? navigator.languages.join(",").toLowerCase() : "";
+    if (/(en-gb|de|fr|es|it|nl|pl|pt|sv|fi|da|nb|nn)/.test(langs) && tz.startsWith("America/") === false) {
+      return true;
+    }
+  } catch {
+    return true;
+  }
+  return false;
+}
+
+export function isPrivacySignalActive(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    if (window.localStorage.getItem(ANALYTICS_CONSENT_KEY) === "denied") return true;
+    const nav = typeof navigator !== "undefined" ? navigator : window.navigator;
+    if (nav?.doNotTrack === "1") return true;
+    if ((nav as { globalPrivacyControl?: boolean })?.globalPrivacyControl === true) {
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+export function readStoredAnalyticsConsent(
+  serverPolicy?: ClientAnalyticsGeoPolicy | null
+): AnalyticsConsentState {
   if (typeof window === "undefined") return "unset";
   try {
-    const val = window.localStorage.getItem(ANALYTICS_CONSENT_KEY);
-    if (val === "granted" || val === "denied") return val;
+    const nav = typeof navigator !== "undefined" ? navigator : window.navigator;
     if (
-      window.navigator?.doNotTrack === "1" ||
-      (window.navigator as { globalPrivacyControl?: boolean })?.globalPrivacyControl === true
+      nav?.doNotTrack === "1" ||
+      (nav as { globalPrivacyControl?: boolean })?.globalPrivacyControl === true
     ) {
       return "denied";
+    }
+    const val = window.localStorage.getItem(ANALYTICS_CONSENT_KEY);
+    if (val === "denied") return "denied";
+    if (val === "granted") return "granted";
+    // Conservative default whenever jurisdiction requires opt-in OR server geo policy is uncertain
+    if (isOptInConsentJurisdiction(serverPolicy)) {
+      return "unset";
     }
   } catch {
     return "denied";
   }
-  return "unset";
+  return "granted";
 }
 
 export function writeStoredAnalyticsConsent(state: "granted" | "denied"): void {
@@ -126,7 +188,45 @@ export function sanitizeAnalyticsPath(rawPath: string | null | undefined): strin
     .replace(/\/interviews\/[^/]+/gi, "/interviews/[session]")
     .replace(/\/referral\/[^/]+/gi, "/referral/[code]")
     .replace(/\/r\/[^/]+/gi, "/r/[code]")
-    .replace(/\/org\/[^/]+/gi, "/org/[tenant]");
+    .replace(/\/org\/[^/]+/gi, "/org/[tenant]")
+    .replace(/\/p\/[^/]+/gi, "/p/[portal]")
+    .replace(/\/demo\/[^/]+/gi, "/demo/[token]");
+}
+
+// Only safe non-conversion telemetry may emit from client beacons; business conversions are server-only
+const FIRST_PARTY_ALLOWED_EVENTS = new Set([
+  "website_visit",
+  "studio_viewed",
+  "demo_viewed",
+]);
+
+export function sendFirstPartyAggregatePing(
+  items: Array<{ metricType: "PAGE_VIEW" | "EVENT" | "SOURCE"; dimensionKey: string }>
+): void {
+  if (typeof window === "undefined") return;
+  if (window.navigator?.webdriver === true) return;
+  if (isPrivacySignalActive()) return;
+  const host = window.location.hostname.toLowerCase().split(":")[0];
+  // Never pollute production DB from non-prod when testing locally unless explicitly enabled in staging/prod
+  const isProdOrStaging = host === "veyrai.world" || host === "www.veyrai.world" || host === "veyra-staging.soultech351.workers.dev";
+  if (!isProdOrStaging) return;
+
+  try {
+    const payload = JSON.stringify({ items: items.slice(0, 5) });
+    if (typeof window.navigator?.sendBeacon === "function") {
+      const blob = new Blob([payload], { type: "application/json" });
+      window.navigator.sendBeacon("/api/analytics/collect", blob);
+      return;
+    }
+    fetch("/api/analytics/collect", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: payload,
+      keepalive: true,
+    }).catch(() => {});
+  } catch {
+    // Non-blocking
+  }
 }
 
 export function scrubAnalyticsParams(
@@ -178,13 +278,13 @@ export function trackAnalyticsEvent(
   dedupeKey?: string
 ): boolean {
   if (typeof window === "undefined") return false;
-  if (!isAnalyticsProductionHost(window.location.hostname, window.navigator)) {
-    return false;
-  }
-  if (readStoredAnalyticsConsent() !== "granted") {
-    return false;
-  }
   if (dedupeKey && !markAnalyticsDedupe(`${eventName}:${dedupeKey}`)) {
+    return false;
+  }
+  if (!isAnalyticsProductionHost(window.location.hostname, window.navigator)) {
+    if (FIRST_PARTY_ALLOWED_EVENTS.has(eventName)) {
+      sendFirstPartyAggregatePing([{ metricType: "EVENT", dimensionKey: eventName }]);
+    }
     return false;
   }
 
@@ -193,6 +293,14 @@ export function trackAnalyticsEvent(
       ...params,
       page_path: sanitizeAnalyticsPath(params?.page_path ? String(params.page_path) : window.location.pathname),
     });
+
+    if (FIRST_PARTY_ALLOWED_EVENTS.has(eventName)) {
+      sendFirstPartyAggregatePing([{ metricType: "EVENT", dimensionKey: eventName }]);
+    }
+
+    if (readStoredAnalyticsConsent() !== "granted") {
+      return false;
+    }
 
     if (typeof window.gtag === "function") {
       window.gtag("event", eventName, cleanPayload);

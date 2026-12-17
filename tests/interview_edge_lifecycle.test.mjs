@@ -254,49 +254,61 @@ test("Live Edge Interview Completion & Decoupled Evaluation Lifecycle (Zero LLM 
     );
     assert.equal(forbiddenComplete.status, 403);
 
-    // 5. Stage 1 Completion: Verify ZERO external fetch/LLM calls happen inside /complete!
+    // 5. Stage 1 Completion: Verify ZERO external AI HTTP calls happen inside /complete!
+    // Separate SQL transport (.neon.tech) from any external LLM / voice HTTP requests when VEYRA_TEST_NEON_FETCH is active.
+    const originalFetch = globalThis.fetch;
     let externalFetchCount = 0;
-    globalThis.fetch = async () => {
+    const externalUrls = [];
+    globalThis.fetch = async (input, init) => {
+      const urlStr = typeof input === "string" ? input : input && typeof input === "object" && "url" in input ? String(input.url) : "";
+      if (urlStr.includes(".neon.tech")) {
+        return originalFetch(input, init);
+      }
       externalFetchCount++;
-      throw new Error("Stage 1 /complete MUST NOT invoke external LLM APIs");
+      externalUrls.push(urlStr);
+      throw new Error(`Stage 1 /complete MUST NOT invoke external HTTP APIs: ${urlStr}`);
     };
 
-    const completeBody = JSON.stringify({
-      clientTranscript: [
-        { role: "candidate", text: "Hi, my name is Test Candidate and I just introduced myself.", timestampSeconds: 12 },
-      ],
-      durationSeconds: 15,
-    });
-    const [comp1, comp2] = await Promise.all([
-      handleInterviewCompletePost(
-        createdInterviewId,
-        new Request(`https://veyra-staging.soultech351.workers.dev/api/interviews/${createdInterviewId}/complete`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", cookie: `veyra_session=${tokenA}` },
-          body: completeBody,
-        }),
-        edgeEnv,
-        noopCtx,
-        sqlAdapter
-      ),
-      handleInterviewCompletePost(
-        createdInterviewId,
-        new Request(`https://veyra-staging.soultech351.workers.dev/api/interviews/${createdInterviewId}/complete`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", cookie: `veyra_session=${tokenA}` },
-          body: completeBody,
-        }),
-        edgeEnv,
-        noopCtx,
-        sqlAdapter
-      ),
-    ]);
-    assert.equal(externalFetchCount, 0, "Stage 1 /complete must make 0 external AI HTTP calls");
-    assert.equal(comp1.status, 200);
-    assert.equal(comp2.status, 200);
-    const comp1Json = await comp1.json();
-    assert.equal(comp1Json.status, "COMPLETED");
-    assert.equal(comp1Json.evaluationStatus, "PENDING");
+    try {
+      const completeBody = JSON.stringify({
+        clientTranscript: [
+          { role: "candidate", text: "Hi, my name is Test Candidate and I just introduced myself.", timestampSeconds: 12 },
+        ],
+        durationSeconds: 15,
+      });
+      const [comp1, comp2] = await Promise.all([
+        handleInterviewCompletePost(
+          createdInterviewId,
+          new Request(`https://veyra-staging.soultech351.workers.dev/api/interviews/${createdInterviewId}/complete`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", cookie: `veyra_session=${tokenA}` },
+            body: completeBody,
+          }),
+          edgeEnv,
+          noopCtx,
+          sqlAdapter
+        ),
+        handleInterviewCompletePost(
+          createdInterviewId,
+          new Request(`https://veyra-staging.soultech351.workers.dev/api/interviews/${createdInterviewId}/complete`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", cookie: `veyra_session=${tokenA}` },
+            body: completeBody,
+          }),
+          edgeEnv,
+          noopCtx,
+          sqlAdapter
+        ),
+      ]);
+      assert.equal(externalFetchCount, 0, `Stage 1 /complete must make 0 external AI HTTP calls (saw: ${externalUrls.join(",")})`);
+      assert.equal(comp1.status, 200);
+      assert.equal(comp2.status, 200);
+      const comp1Json = await comp1.json();
+      assert.equal(comp1Json.status, "COMPLETED");
+      assert.equal(comp1Json.evaluationStatus, "PENDING");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
 
     // 6. Stage 2 Evaluation: Intro-only session produces honest INCOMPLETE/null score (NO fake 76!) & idempotency
     const eval1 = await handleInterviewEvaluatePost(

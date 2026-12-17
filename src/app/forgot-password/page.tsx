@@ -30,14 +30,22 @@ function ForgotPasswordContent() {
   const [showPassword, setShowPassword] = useState(false);
 
   const [loading, setLoading] = useState(false);
+  const [recoverySigningIn, setRecoverySigningIn] = useState(false);
   const [resending, setResending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [resendNotice, setResendNotice] = useState<string | null>(null);
+  const [showInboxRecovery, setShowInboxRecovery] = useState(false);
+  const [contactEmail, setContactEmail] = useState("");
+  const [appealNote, setAppealNote] = useState("");
+  const [appealSent, setAppealSent] = useState<string | null>(null);
 
   useEffect(() => {
     const qEmail = searchParams.get("email");
     if (qEmail) {
       setEmail(qEmail);
+    }
+    if (searchParams.get("recovery") === "1") {
+      setShowInboxRecovery(true);
     }
   }, [searchParams]);
 
@@ -147,12 +155,75 @@ function ForgotPasswordContent() {
 
       const data = await res.json();
       if (!res.ok) {
+        if (data.code === "PASSWORD_EDGE_UNSUPPORTED") {
+          setError(
+            "Updating a bcrypt(12) password exceeds Edge CPU limits — click 'Verify 6-Digit Code & Sign In Now' below to sign directly into your recovered account with all history preserved."
+          );
+          return;
+        }
         throw new Error(data.error || "Failed to reset password.");
       }
 
       setStep(3);
     } catch (err: any) {
       setError(err.message || "Failed to reset password.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleEdgeRecoverySignIn = async () => {
+    setError(null);
+    const cleanCode = code.replace(/\D/g, "").trim();
+    if (cleanCode.length !== 6) {
+      setError("Please enter the 6-digit recovery code first.");
+      return;
+    }
+    setRecoverySigningIn(true);
+    try {
+      const res = await fetch("/api/auth/recovery-signin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim().toLowerCase(), code: cleanCode }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Invalid or expired recovery code.");
+      }
+      if (typeof window !== "undefined" && data.user) {
+        try {
+          localStorage.setItem("veyra_user", JSON.stringify(data.user));
+          window.dispatchEvent(new Event("veyra_auth_change"));
+        } catch {}
+      }
+      window.location.href = "/dashboard";
+    } catch (err: any) {
+      setError(err.message || "Failed to complete recovery sign-in.");
+    } finally {
+      setRecoverySigningIn(false);
+    }
+  };
+
+  const handleManualInboxAppeal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setAppealSent(null);
+    setLoading(true);
+    try {
+      const res = await fetch("/api/auth/account-recovery", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: email.trim().toLowerCase(),
+          contactEmail: contactEmail.trim().toLowerCase(),
+          note: appealNote.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to submit recovery request.");
+      setAppealSent(data.message || "Manual account recovery request logged for Founder Security Review.");
+    } catch (err: any) {
+      setError(err.message || "Failed to submit manual recovery request.");
     } finally {
       setLoading(false);
     }
@@ -322,12 +393,21 @@ function ForgotPasswordContent() {
             </div>
 
             <button
-              type="submit"
-              disabled={loading}
-              className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl shadow-lg shadow-indigo-600/20 transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
+              type="button"
+              onClick={handleEdgeRecoverySignIn}
+              disabled={recoverySigningIn || loading}
+              className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-lg shadow-emerald-600/20 transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
             >
-              <span>{loading ? "Updating Password..." : "Update Password"}</span>
+              <span>{recoverySigningIn ? "Signing In..." : "Verify 6-Digit Code & Sign In Now"}</span>
               <ArrowRight className="w-4 h-4" />
+            </button>
+
+            <button
+              type="submit"
+              disabled={loading || recoverySigningIn}
+              className="w-full py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold rounded-xl border border-slate-700 transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
+            >
+              <span>{loading ? "Updating Password..." : "Or Update Password (Node Mode)"}</span>
             </button>
 
             <div className="flex items-center justify-between text-[11px] pt-1">
@@ -381,6 +461,62 @@ function ForgotPasswordContent() {
               <span>Sign In to Account</span>
               <ArrowRight className="w-4 h-4" />
             </Link>
+          </div>
+        )}
+        {/* Manual Unavailable-Inbox Recovery Drawer */}
+        {step !== 3 && (
+          <div className="pt-3 border-t border-slate-800/80 space-y-3">
+            <button
+              type="button"
+              onClick={() => setShowInboxRecovery((v) => !v)}
+              className="text-[11px] font-medium text-slate-400 hover:text-indigo-300 underline underline-offset-2 w-full text-center cursor-pointer"
+            >
+              {showInboxRecovery ? "Hide manual inbox recovery" : "Lost access to your registered email inbox? Request manual review"}
+            </button>
+
+            {showInboxRecovery && (
+              <form onSubmit={handleManualInboxAppeal} className="space-y-2.5 p-3.5 rounded-2xl bg-slate-950/90 border border-slate-800 text-xs">
+                <p className="text-[11px] text-slate-400">
+                  For legacy password accounts whose old university or work email inbox is no longer accessible. No data is exposed without verified identity confirmation.
+                </p>
+                {appealSent && (
+                  <div className="p-2.5 rounded-lg bg-emerald-950/60 border border-emerald-700/70 text-emerald-200 text-[11px]">
+                    {appealSent}
+                  </div>
+                )}
+                <input
+                  type="email"
+                  required
+                  placeholder="Previous registered account email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-200 placeholder-slate-500"
+                />
+                <input
+                  type="email"
+                  required
+                  placeholder="Reachable contact email for verification"
+                  value={contactEmail}
+                  onChange={(e) => setContactEmail(e.target.value)}
+                  className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-200 placeholder-slate-500"
+                />
+                <textarea
+                  rows={2}
+                  maxLength={350}
+                  placeholder="Optional details (e.g. approximate signup month or past interview role)"
+                  value={appealNote}
+                  onChange={(e) => setAppealNote(e.target.value)}
+                  className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-200 placeholder-slate-500"
+                />
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full py-2 bg-indigo-600/90 hover:bg-indigo-500 text-white text-[11px] font-bold rounded-lg cursor-pointer"
+                >
+                  {loading ? "Submitting Appeal..." : "Submit Manual Account Recovery Request"}
+                </button>
+              </form>
+            )}
           </div>
         )}
       </div>

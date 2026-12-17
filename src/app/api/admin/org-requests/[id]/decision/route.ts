@@ -11,7 +11,7 @@ const decisionSchema = z.object({
   note: z.string().trim().max(500).optional(),
   plan: z.string().trim().max(32).optional(),
   monthlyInterviewLimit: z.number().int().min(10).max(100000).optional(),
-  enabledFeatures: z.array(z.string().trim()).optional(),
+  enabledFeatures: z.array(z.string().trim().max(40)).max(16).optional(),
 });
 
 export async function POST(
@@ -27,7 +27,7 @@ export async function POST(
     const parsed = decisionSchema.safeParse(body);
     if (!parsed.success) {
       return tenantJsonResponse(
-        { error: parsed.error.errors[0]?.message || "Invalid approval decision payload" },
+        { error: parsed.error.issues[0]?.message || "Invalid approval decision payload" },
         400
       );
     }

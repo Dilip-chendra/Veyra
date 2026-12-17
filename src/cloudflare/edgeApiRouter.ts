@@ -1,5 +1,10 @@
 import { AIProviderRegistry } from "../lib/ai/providerRegistry.ts";
 import {
+  sanitizeClientBeaconDimension,
+  resolveAnalyticsGeoPolicy,
+  getUtcDateKey,
+} from "../lib/services/siteAnalyticsHelpers.ts";
+import {
   SITE_BASE_URL,
   STATIC_CONTENT_LASTMOD,
   STATIC_TOOL_PAGES,
@@ -14,6 +19,7 @@ import {
   type EdgeExecutionContext,
   SESSION_COOKIE,
   PRIVATE_NO_STORE_HEADERS,
+  generateId,
   getSql,
   getCookie,
   jsonResponse,
@@ -29,6 +35,10 @@ import {
   handleOAuthCallback,
   handleEmailOtpRequest,
   handleEmailOtpVerify,
+  handleEdgeForgotPasswordPost,
+  handleEdgeRecoveryVerifyPost,
+  handleEdgeAccountRecoveryRequestPost,
+  handleEdgePasswordRouteGuard,
 } from "./edgeAuth.ts";
 import {
   clearJobsEdgeCaches,
@@ -54,14 +64,34 @@ import {
   handleRazorpayWebhookEdgePost,
 } from "./edgeWorkspace.ts";
 import {
+  handleAdminDemosGet,
+  handleAdminDemosPatch,
+  handleAdminDemosPost,
+  handleAdminOrganisationPatch,
+  handleAdminOrganisationsGet,
   handleAdminOrgRequestDecisionPost,
   handleAdminOrgRequestsGet,
+  handleAdminPipelineGet,
+  handleAdminPipelinePatch,
+  handleAdminPipelinePost,
   handleOrgBrandingPatch,
   handleOrgFeaturesPatch,
   handleOrgInvitationAcceptPost,
+  handleOrgInvitationsBulkPost,
   handleOrgInvitationsDelete,
+  handleOrgInvitationsPatch,
   handleOrgInvitationsPost,
+  handleOrgMembersEdgeGet,
+  handleOrgMembersEdgePatch,
+  handleOrgOnboardingPatch,
+  handleOrgRequestsPost,
+  handleOrgSwitchEdgePost,
   handleOrgWorkspaceGet,
+  handlePublicDemoHtmlGet,
+  clearDemoEdgeCaches,
+  handlePublicDemoTokenGet,
+  handlePublicOrgPortalGet,
+  handlePublicOrgPortalHtmlGet,
 } from "./edgeTenant.ts";
 import {
   handleInterviewLiveShellGet,
@@ -73,6 +103,7 @@ import {
   handleInterviewEvaluatePost,
   handleInterviewIntegrityEventPost,
   handleInterviewSwitchInterviewerPost,
+  handleAssessmentAdjudicateEdgePost,
 } from "./edgeInterviews.ts";
 import {
   handleCartesiaTtsPost,
@@ -83,14 +114,27 @@ import {
   handleCartesiaHealthGet,
   handleCodeExecutePost,
 } from "./edgeVoice.ts";
+import {
+  handleAdminIntelligenceEdgeGet,
+  handleBillingInvoicesEdgeGet,
+  handleBillingOverviewEdgeGet,
+  handleBillingProvidersGet,
+  handleDodoCheckoutEdgePost,
+  handleDodoReconcileEdgePost,
+  handleDodoRefundEdgePost,
+  handleDodoSubscriptionEdgePost,
+  handleDodoWebhookEdgePost,
+  handleOrgBillingEdgeGet,
+} from "./edgeDodo.ts";
 
 export type { EdgeEnv, EdgeExecutionContext };
 
 const PUBLIC_METRICS_TTL_MS = 60_000;
 let cachedPublicMetrics: { expiresAt: number; payload: any } | null = null;
 
-const FOUNDING_OFFER_TTL_MS = 30_000;
-let cachedFoundingOffer: { expiresAt: number; payload: any } | null = null;
+const FOUNDING_OFFER_TTL_MS = 60_000;
+let cachedFoundingOffer: { expiresAt: number; payload: any; anonJson: string } | null = null;
+const userFoundingStatusCache = new Map<string, { expiresAt: number; payloadJson: string }>();
 
 const SITEMAP_CACHE_TTL_MS = 300_000;
 const XML_CACHE_HEADERS: Record<string, string> = {
@@ -215,22 +259,26 @@ async function handlePublicMetrics(env: EdgeEnv): Promise<Response> {
 
   const sql = getSql(env);
   if (!sql) {
-    return jsonResponse({ success: false, users: 1000, interviewsCompleted: 800, publishedJobs: 0 }, 500);
+    return jsonResponse({ success: false, users: null, interviewsTotal: null, interviewsCompleted: null, publishedJobs: 0 }, 500);
   }
 
   try {
     const rows = await sql(
       `SELECT
         (SELECT COUNT(*)::int FROM "User") AS "userCount",
+        (SELECT COUNT(*)::int FROM "Interview") AS "interviewTotalCount",
         (SELECT COUNT(*)::int FROM "Interview" WHERE "status" = 'COMPLETED') AS "interviewCount",
         (SELECT COUNT(*)::int FROM "Job" WHERE "status" = 'PUBLISHED') AS "jobCount"`
     );
     const row = rows[0] as Record<string, any>;
     const payload = {
       success: true,
-      users: Math.max(1000, Number(row?.userCount || 0)),
-      interviewsCompleted: Math.max(800, Number(row?.interviewCount || 0)),
+      users: Number(row?.userCount || 0),
+      interviewsTotal: Number(row?.interviewTotalCount || 0),
+      interviewsCompleted: Number(row?.interviewCount || 0),
       publishedJobs: Number(row?.jobCount || 0),
+      measurementDefinition: "Direct verified database row counts (unpadded)",
+      period: "all_time",
       timestamp: new Date().toISOString(),
     };
     cachedPublicMetrics = { expiresAt: nowMs + PUBLIC_METRICS_TTL_MS, payload };
@@ -239,7 +287,7 @@ async function handlePublicMetrics(env: EdgeEnv): Promise<Response> {
     });
   } catch (err) {
     console.error("[edge-api public-metrics] Failed:", err);
-    return jsonResponse({ success: false, users: 1000, interviewsCompleted: 800, publishedJobs: 0 }, 500);
+    return jsonResponse({ success: false, users: null, interviewsTotal: null, interviewsCompleted: null, publishedJobs: 0 }, 500);
   }
 }
 
@@ -248,64 +296,139 @@ async function handleFoundingAccessGet(
   env: EdgeEnv,
   ctx: EdgeExecutionContext
 ): Promise<Response | null> {
-  if (getCookie(req, SESSION_COOKIE)) {
-    const session = await verifyEdgeSession(req, env, ctx);
-    if (session) return null;
-  }
-
+  const hasCookie = Boolean(getCookie(req, SESSION_COOKIE));
   const nowMs = Date.now();
-  if (cachedFoundingOffer && cachedFoundingOffer.expiresAt > nowMs) {
-    return jsonResponse(cachedFoundingOffer.payload, 200, PRIVATE_NO_STORE_HEADERS);
-  }
+  let offerEntry =
+    cachedFoundingOffer && cachedFoundingOffer.expiresAt > nowMs ? cachedFoundingOffer : null;
+  const sql = !offerEntry || hasCookie ? getSql(env) : null;
 
-  const sql = getSql(env);
-  if (!sql) return null;
+  if (!offerEntry) {
+    let cfg: Record<string, any> = {};
+    let activatedGenuineAccounts = 0;
 
-  try {
-    const [cfgRows, countRows] = await sql.transaction([
-      sql(
-        `SELECT "offerName", "status", "freeMonthsDuration", "maxFoundingAccounts",
-                "candidateFairUseMonthlyCap", "employerPilotCap", "offerStartsAt", "offerClosesAt"
-         FROM "FoundingAccessConfig" WHERE "id" = 'FOUNDING_ACCESS_8M' LIMIT 1`
-      ),
-      sql(
-        `SELECT COUNT(*)::int AS cnt FROM "FoundingAccessGrant" fg
-         LEFT JOIN "AccountClassificationRecord" acr ON acr."userId" = fg."userId"
-         WHERE COALESCE(acr."excludedFromAnalytics", false) = false`
-      ),
-    ]);
+    if (sql) {
+      try {
+        const [cfgRows, countRows] = await sql.transaction([
+          sql(
+            `SELECT "offerName", "status", "freeMonthsDuration", "maxFoundingAccounts",
+                    "candidateFairUseMonthlyCap", "employerPilotCap", "offerStartsAt", "offerClosesAt"
+             FROM "FoundingAccessConfig" WHERE "id" = 'FOUNDING_ACCESS_8M' LIMIT 1`,
+            []
+          ),
+          sql(`SELECT COUNT(*)::int AS cnt FROM "FoundingAccessGrant"`, []),
+        ]);
+        if (cfgRows[0]) cfg = cfgRows[0] as Record<string, any>;
+        activatedGenuineAccounts = Number((countRows[0] as any)?.cnt || 0);
+      } catch {}
+    }
 
-    const cfg = (cfgRows[0] as Record<string, any>) || {};
     const status = String(cfg.status || "ACTIVE");
     const maxFoundingAccounts = Number(cfg.maxFoundingAccounts) || 500;
-    const activatedGenuineAccounts = Number((countRows[0] as Record<string, any>)?.cnt || 0);
     const remainingCapacity = Math.max(0, maxFoundingAccounts - activatedGenuineAccounts);
     const now = new Date();
     const startsOk = !cfg.offerStartsAt || now >= new Date(cfg.offerStartsAt);
     const closesOk = !cfg.offerClosesAt || now <= new Date(cfg.offerClosesAt);
 
     const payload = {
-      success: true,
-      authenticated: false,
-      offer: {
-        offerName: cfg.offerName || "VEYRAI FOUNDING ACCESS — 8 MONTHS FREE",
-        status,
-        freeMonthsDuration: Number(cfg.freeMonthsDuration) || 8,
-        candidateFairUseMonthlyCap: Number(cfg.candidateFairUseMonthlyCap) || 12,
-        employerPilotCap: Number(cfg.employerPilotCap) || 25,
-        maxFoundingAccounts,
-        activatedGenuineAccounts,
-        remainingCapacity,
-        offerCurrentlyOpen: status === "ACTIVE" && startsOk && closesOk && remainingCapacity > 0,
-        paymentCardRequired: false,
-        autoRenew: false,
-      },
+      offerName: cfg.offerName || "VEYRAI FOUNDING ACCESS — 8 MONTHS FREE",
+      status,
+      freeMonthsDuration: Number(cfg.freeMonthsDuration) || 8,
+      candidateFairUseMonthlyCap: Number(cfg.candidateFairUseMonthlyCap) || 12,
+      employerPilotCap: Number(cfg.employerPilotCap) || 25,
+      maxFoundingAccounts,
+      activatedGenuineAccounts,
+      remainingCapacity,
+      offerCurrentlyOpen: status === "ACTIVE" && startsOk && closesOk && remainingCapacity > 0,
+      paymentCardRequired: false,
+      autoRenew: false,
     };
-    cachedFoundingOffer = { expiresAt: nowMs + FOUNDING_OFFER_TTL_MS, payload };
-    return jsonResponse(payload, 200, PRIVATE_NO_STORE_HEADERS);
-  } catch {
-    return null;
+    offerEntry = {
+      expiresAt: nowMs + FOUNDING_OFFER_TTL_MS,
+      payload,
+      anonJson: JSON.stringify({ success: true, authenticated: false, offer: payload }),
+    };
+    cachedFoundingOffer = offerEntry;
   }
+
+  if (!hasCookie) {
+    return new Response(offerEntry.anonJson, {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "public, s-maxage=30, stale-while-revalidate=60",
+        "X-Veyra-Edge": "1",
+      },
+    });
+  }
+
+  const session = await verifyEdgeSession(req, env, ctx);
+  const offerPayload = offerEntry.payload;
+  if (!session) {
+    return new Response(offerEntry.anonJson, {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "public, s-maxage=15, stale-while-revalidate=30",
+        "X-Veyra-Edge": "1",
+      },
+    });
+  }
+
+  const cachedUser = userFoundingStatusCache.get(session.userId);
+  if (cachedUser && cachedUser.expiresAt > nowMs) {
+    return new Response(cachedUser.payloadJson, {
+      status: 200,
+      headers: { "Content-Type": "application/json; charset=utf-8", ...PRIVATE_NO_STORE_HEADERS, "X-Veyra-Edge": "1" },
+    });
+  }
+
+  let grantRow: Record<string, any> | null = null;
+  let usedCycle = 0;
+  if (sql) {
+    try {
+      const [gRows, uRows] = await sql.transaction([
+        sql(`SELECT * FROM "FoundingAccessGrant" WHERE "userId" = $1 LIMIT 1`, [session.userId]),
+        sql(
+          `SELECT COUNT(*)::int AS cnt FROM "Interview"
+           WHERE "userId" = $1 AND "createdAt" >= NOW() - INTERVAL '30 days'`,
+          [session.userId]
+        ),
+      ]);
+      grantRow = (gRows[0] as Record<string, any>) || null;
+      usedCycle = Number((uRows[0] as Record<string, any>)?.cnt || 0);
+    } catch {}
+  }
+
+  const cap = Number(grantRow?.monthlyFairUseCap || offerPayload.candidateFairUseMonthlyCap || 12);
+  const expMs = grantRow?.expiresAt ? new Date(grantRow.expiresAt).getTime() : 0;
+  const isActive = Boolean(grantRow && grantRow.status === "ACTIVE" && expMs > nowMs);
+  const daysRemaining = isActive ? Math.max(0, Math.ceil((expMs - nowMs) / 86400_000)) : 0;
+
+  const userPayloadJson = JSON.stringify({
+    success: true,
+    authenticated: true,
+    offer: offerPayload,
+    userStatus: {
+      hasGrant: Boolean(grantRow),
+      isActive,
+      isExpired: Boolean(grantRow && (!isActive || grantRow.status === "EXPIRED")),
+      fairUseCapReached: usedCycle >= cap,
+      grant: grantRow,
+      config: offerPayload,
+      usedThis30DayCycle: usedCycle,
+      remainingThis30DayCycle: Math.max(0, cap - usedCycle),
+      daysRemaining,
+      needsExpiryNotification: isActive && daysRemaining <= 14,
+      estimatedAiCostUsd: 0,
+    },
+  });
+  if (userFoundingStatusCache.size > 200) userFoundingStatusCache.clear();
+  userFoundingStatusCache.set(session.userId, { expiresAt: nowMs + 15_000, payloadJson: userPayloadJson });
+
+  return new Response(userPayloadJson, {
+    status: 200,
+    headers: { "Content-Type": "application/json; charset=utf-8", ...PRIVATE_NO_STORE_HEADERS, "X-Veyra-Edge": "1" },
+  });
 }
 
 function matchesCategorySlug(job: Record<string, any>, jobCategorySlug: string, targetSlug: string): boolean {
@@ -602,6 +725,9 @@ export async function handleEdgeApi(
 
   // Invalidate isolate caches immediately on job/campaign or permission/account mutations
   if (method !== "GET" && method !== "HEAD") {
+    if (pathname === "/api/admin/demos") {
+      clearDemoEdgeCaches();
+    }
     if (pathname.startsWith("/api/admin/jobs") || pathname === "/api/jobs") {
       clearJobsEdgeCaches();
       cachedPublicMetrics = null;
@@ -611,9 +737,11 @@ export async function handleEdgeApi(
     if (
       pathname.startsWith("/api/admin/") ||
       pathname === "/api/auth/delete-data" ||
-      pathname === "/api/auth/reset-password"
+      pathname === "/api/auth/reset-password" ||
+      pathname === "/api/interviews/create"
     ) {
       clearAllEdgeSessionCache();
+      userFoundingStatusCache.clear();
     }
   }
 
@@ -629,26 +757,53 @@ export async function handleEdgeApi(
     }
 
     // Dynamic public job HTML pages with full server-rendered SEO metadata, JSON-LD & shell hydration
-    if (pathname === "/jobs") {
-      return handleJobsPortalHtmlGet(url, request, env, ctx, { type: "all" });
+    // Bypass HTML shell injection when Next.js requests an App Router RSC payload (`?_rsc=` / `RSC: 1`).
+    const isRscRequest = url.searchParams.has("_rsc") || request.headers.get("RSC") === "1";
+    if (!isRscRequest) {
+      if (pathname === "/jobs") {
+        return handleJobsPortalHtmlGet(url, request, env, ctx, { type: "all" });
+      }
+      const jobCatMatch = pathname.match(/^\/jobs\/category\/([^/]+)$/);
+      if (jobCatMatch) {
+        return handleJobsPortalHtmlGet(url, request, env, ctx, {
+          type: "category",
+          slug: decodeURIComponent(jobCatMatch[1]),
+        });
+      }
+      const jobCompMatch = pathname.match(/^\/jobs\/company\/([^/]+)$/);
+      if (jobCompMatch) {
+        return handleJobsPortalHtmlGet(url, request, env, ctx, {
+          type: "company",
+          slug: decodeURIComponent(jobCompMatch[1]),
+        });
+      }
+      const jobDetailPageMatch = pathname.match(/^\/jobs\/([^/]+)$/);
+      if (jobDetailPageMatch) {
+        return handleJobDetailHtmlGet(jobDetailPageMatch[1], request, env, ctx);
+      }
     }
-    const jobCatMatch = pathname.match(/^\/jobs\/category\/([^/]+)$/);
-    if (jobCatMatch) {
-      return handleJobsPortalHtmlGet(url, request, env, ctx, {
-        type: "category",
-        slug: decodeURIComponent(jobCatMatch[1]),
+
+    // Dynamic public org portal & demo preview shells (Edge fast-path < 6ms CPU)
+    const portalPageMatch = pathname.match(/^\/p\/([^/]+)$/);
+    if (portalPageMatch) {
+      const portalRes = await handlePublicOrgPortalHtmlGet(decodeURIComponent(portalPageMatch[1]), env);
+      if (portalRes) return portalRes;
+    }
+    const demoPageMatch = pathname.match(/^\/demo\/([^/]+)$/);
+    if (demoPageMatch) {
+      const demoRes = await handlePublicDemoHtmlGet(decodeURIComponent(demoPageMatch[1]), env, ctx);
+      if (demoRes) return demoRes;
+    }
+
+    // Analytics Geo Jurisdiction Policy (zero DB, < 1ms)
+    if (pathname === "/api/analytics/policy") {
+      const cf = (request as any).cf;
+      const country = cf?.country || request.headers.get("cf-ipcountry") || null;
+      const region = cf?.regionCode || request.headers.get("cf-region-code") || null;
+      return jsonResponse(resolveAnalyticsGeoPolicy(country, region), 200, {
+        ...PRIVATE_NO_STORE_HEADERS,
+        "X-Veyra-Edge": "1",
       });
-    }
-    const jobCompMatch = pathname.match(/^\/jobs\/company\/([^/]+)$/);
-    if (jobCompMatch) {
-      return handleJobsPortalHtmlGet(url, request, env, ctx, {
-        type: "company",
-        slug: decodeURIComponent(jobCompMatch[1]),
-      });
-    }
-    const jobDetailPageMatch = pathname.match(/^\/jobs\/([^/]+)$/);
-    if (jobDetailPageMatch) {
-      return handleJobDetailHtmlGet(jobDetailPageMatch[1], request, env, ctx);
     }
 
     // Authenticated workspace shells & interview live/report shells (session-gated)
@@ -683,12 +838,40 @@ export async function handleEdgeApi(
     if (pathname === "/api/billing/entitlements" || pathname === "/api/entitlements") {
       return handleBillingEntitlementsGet(request, env, ctx);
     }
+    if (pathname === "/api/billing/providers") {
+      return handleBillingProvidersGet(env, request.headers.get("host") || url.hostname);
+    }
+    if (pathname === "/api/billing/overview") {
+      return handleBillingOverviewEdgeGet(request, env, ctx);
+    }
+    if (pathname === "/api/billing/invoices") {
+      return handleBillingInvoicesEdgeGet(request, env, ctx);
+    }
+    if (pathname === "/api/org/members") {
+      return handleOrgMembersEdgeGet(request, env, ctx);
+    }
+    if (pathname === "/api/org/billing") {
+      return handleOrgBillingEdgeGet(request, env, ctx);
+    }
     if (pathname === "/api/payments/history") return handlePaymentsHistoryGet(request, env, ctx);
     if (pathname === "/api/referrals/student") return handleReferralsStudentGet(request, env, ctx);
     if (pathname === "/api/interviews/list") return handleInterviewsListGet(request, env, ctx);
     if (pathname === "/api/student/jobs") return handleStudentJobsGet(request, env, ctx);
     if (pathname === "/api/org/workspace") return handleOrgWorkspaceGet(request, env, ctx);
     if (pathname === "/api/admin/org-requests") return handleAdminOrgRequestsGet(request, env, ctx);
+    if (pathname === "/api/admin/organisations") return handleAdminOrganisationsGet(request, env, ctx);
+    if (pathname === "/api/admin/demos") return handleAdminDemosGet(request, env, ctx);
+    if (pathname === "/api/admin/pipeline") return handleAdminPipelineGet(request, env, ctx);
+    if (pathname === "/api/admin/intelligence") return handleAdminIntelligenceEdgeGet(request, env, ctx);
+
+    const publicOrgMatch = pathname.match(/^\/api\/org\/public\/([^/]+)$/);
+    if (publicOrgMatch) {
+      return handlePublicOrgPortalGet(decodeURIComponent(publicOrgMatch[1]), env);
+    }
+    const publicDemoMatch = pathname.match(/^\/api\/demos\/public\/([^/]+)$/);
+    if (publicDemoMatch) {
+      return handlePublicDemoTokenGet(decodeURIComponent(publicDemoMatch[1]), env);
+    }
 
     const liveDataMatch = pathname.match(/^\/api\/interviews\/([^/]+)\/live-data$/);
     if (liveDataMatch) {
@@ -735,9 +918,23 @@ export async function handleEdgeApi(
     const ivSwitchMatch = pathname.match(/^\/api\/interviews\/([^/]+)\/switch-interviewer$/);
     if (ivSwitchMatch) return handleInterviewSwitchInterviewerPost(decodeURIComponent(ivSwitchMatch[1]), request, env, ctx);
 
+    const adjudicateMatch = pathname.match(/^\/api\/company\/assessments\/([^/]+)\/adjudicate$/);
+    if (adjudicateMatch) return handleAssessmentAdjudicateEdgePost(decodeURIComponent(adjudicateMatch[1]), request, env, ctx);
+
     if (pathname === "/api/auth/logout") return handleLogoutPost(request, env);
+    if (pathname === "/api/auth/signup") return handleEdgePasswordRouteGuard("signup", request, env);
+    if (pathname === "/api/auth/login") return handleEdgePasswordRouteGuard("login", request, env);
+    if (pathname === "/api/auth/forgot-password") return handleEdgeForgotPasswordPost(request, env);
+    if (pathname === "/api/auth/recovery-signin") return handleEdgeRecoveryVerifyPost(request, env);
+    if (pathname === "/api/auth/account-recovery") return handleEdgeAccountRecoveryRequestPost(request, env);
+    if (pathname === "/api/auth/reset-password") return handleEdgePasswordRouteGuard("reset-password", request, env);
+    if (pathname === "/api/org/switch") return handleOrgSwitchEdgePost(request, env, ctx);
     if (pathname === "/api/org/invitations") return handleOrgInvitationsPost(request, env, ctx);
+    if (pathname === "/api/org/invitations/bulk") return handleOrgInvitationsBulkPost(request, env, ctx);
     if (pathname === "/api/org/invitations/accept") return handleOrgInvitationAcceptPost(request, env, ctx);
+    if (pathname === "/api/org/requests") return handleOrgRequestsPost(request, env, ctx);
+    if (pathname === "/api/admin/demos") return handleAdminDemosPost(request, env, ctx);
+    if (pathname === "/api/admin/pipeline") return handleAdminPipelinePost(request, env, ctx);
     const orgReqDecisionMatch = pathname.match(/^\/api\/admin\/org-requests\/([^/]+)\/decision$/);
     if (orgReqDecisionMatch) {
       return handleAdminOrgRequestDecisionPost(
@@ -749,6 +946,7 @@ export async function handleEdgeApi(
     }
     if (pathname === "/api/auth/email-otp/request") return handleEmailOtpRequest(request, env);
     if (pathname === "/api/auth/email-otp/verify") return handleEmailOtpVerify(request, env);
+    if (pathname === "/api/analytics/collect") return handleEdgeAnalyticsCollectPost(request, env);
     if (pathname === "/api/profile") return handleProfilePost(request, env, ctx);
     if (pathname === "/api/create-order" || pathname === "/api/razorpay/create-order") {
       return handleCreateOrderEdgePost(request, env, ctx, { requireAuth: false });
@@ -764,6 +962,21 @@ export async function handleEdgeApi(
     }
     if (pathname === "/api/webhooks/razorpay") {
       return handleRazorpayWebhookEdgePost(request, env);
+    }
+    if (pathname === "/api/billing/dodo/checkout") {
+      return handleDodoCheckoutEdgePost(request, env, ctx);
+    }
+    if (pathname === "/api/billing/dodo/reconcile") {
+      return handleDodoReconcileEdgePost(request, env, ctx);
+    }
+    if (pathname === "/api/billing/dodo/refund") {
+      return handleDodoRefundEdgePost(request, env, ctx);
+    }
+    if (pathname === "/api/billing/dodo/subscription") {
+      return handleDodoSubscriptionEdgePost(request, env, ctx);
+    }
+    if (pathname === "/api/webhooks/dodo") {
+      return handleDodoWebhookEdgePost(request, env, ctx);
     }
 
     const saveMatch = pathname.match(/^\/api\/jobs\/([^/]+)\/save$/);
@@ -794,10 +1007,67 @@ export async function handleEdgeApi(
   } else if (method === "PATCH") {
     if (pathname === "/api/org/branding") return handleOrgBrandingPatch(request, env, ctx);
     if (pathname === "/api/org/features") return handleOrgFeaturesPatch(request, env, ctx);
+    if (pathname === "/api/org/members") return handleOrgMembersEdgePatch(request, env, ctx);
+    if (pathname === "/api/org/onboarding") return handleOrgOnboardingPatch(request, env, ctx);
+    if (pathname === "/api/org/invitations") return handleOrgInvitationsPatch(request, env, ctx);
+    if (pathname === "/api/admin/organisations") return handleAdminOrganisationPatch(request, env, ctx);
+    if (pathname === "/api/admin/demos") return handleAdminDemosPatch(request, env, ctx);
+    if (pathname === "/api/admin/pipeline") return handleAdminPipelinePatch(request, env, ctx);
   } else if (method === "DELETE") {
     if (pathname === "/api/auth/sessions") return handleSessionsDelete(request, env, ctx);
     if (pathname === "/api/org/invitations") return handleOrgInvitationsDelete(request, env, ctx);
   }
 
   return null;
+}
+
+const EDGE_BOT_RE = /bot|crawler|spider|headless|puppeteer|playwright|lighthouse|slurp|curl|wget/i;
+
+async function handleEdgeAnalyticsCollectPost(request: Request, env: EdgeEnv): Promise<Response> {
+  if (request.headers.get("dnt") === "1" || request.headers.get("sec-gpc") === "1") {
+    return jsonResponse({ ok: true, respectedPrivacySignal: true }, 202, PRIVATE_NO_STORE_HEADERS);
+  }
+  const ua = request.headers.get("user-agent") || "";
+  if (EDGE_BOT_RE.test(ua)) {
+    return jsonResponse({ ok: true, filteredBot: true }, 202, PRIVATE_NO_STORE_HEADERS);
+  }
+  const sql = getSql(env);
+  if (!sql) return jsonResponse({ ok: true, recorded: 0 }, 200, PRIVATE_NO_STORE_HEADERS);
+
+  try {
+    const body = (await request.json().catch(() => null)) as
+      | { items?: Array<{ metricType?: string; dimensionKey?: string }> }
+      | { metricType?: string; dimensionKey?: string }
+      | null;
+    if (!body) return jsonResponse({ error: "Invalid payload" }, 400, PRIVATE_NO_STORE_HEADERS);
+
+    const items = Array.isArray((body as any).items)
+      ? (body as any).items.slice(0, 5)
+      : [body as { metricType?: string; dimensionKey?: string }];
+
+    const dateKey = getUtcDateKey();
+    let recorded = 0;
+    for (const item of items) {
+      if (
+        item.metricType !== "PAGE_VIEW" &&
+        item.metricType !== "EVENT" &&
+        item.metricType !== "SOURCE"
+      ) {
+        continue;
+      }
+      const dim = sanitizeClientBeaconDimension(item.metricType, String(item.dimensionKey || ""));
+      if (!dim) continue;
+      await sql(
+        `INSERT INTO "SiteAnalyticsDaily" ("id", "dateKey", "metricType", "dimensionKey", "count", "updatedAt")
+         VALUES ($1, $2, $3, $4, 1, NOW())
+         ON CONFLICT ("dateKey", "metricType", "dimensionKey")
+         DO UPDATE SET "count" = "SiteAnalyticsDaily"."count" + 1, "updatedAt" = NOW()`,
+        [generateId("ana"), dateKey, item.metricType, dim]
+      ).catch(() => null);
+      recorded++;
+    }
+    return jsonResponse({ ok: true, recorded }, 200, PRIVATE_NO_STORE_HEADERS);
+  } catch {
+    return jsonResponse({ ok: true, recorded: 0 }, 200, PRIVATE_NO_STORE_HEADERS);
+  }
 }

@@ -7,6 +7,7 @@ import { ArrowRight, ChevronDown, Check } from "lucide-react";
 import { Footer } from "@/components/layout/Footer";
 import { EditorialReveal, ScrollWordReveal } from "@/components/motion/GsapEditorialPrimitives";
 import { trackAnalyticsEvent } from "@/lib/analytics";
+import { StudioPlatformRequestPanel } from "@/components/whitelabel/StudioPlatformRequestPanel";
 
 const InteractiveBrandingStudio = dynamic(
   () =>
@@ -600,6 +601,47 @@ export const YourStudioExperience: React.FC = () => {
           </div>
 
           <InteractiveBrandingStudio />
+          <StudioPlatformRequestPanel />
+        </div>
+      </section>
+
+      {/* BUILD YOURSELF VS VEYRAI STUDIO — Transparent Engineering & Time Comparison */}
+      <section className="relative z-10 py-20 sm:py-24 px-4 sm:px-6 lg:px-10 border-t border-white/[0.06]">
+        <div className="max-w-7xl mx-auto space-y-10">
+          <div className="max-w-3xl space-y-2.5">
+            <div className="text-[11px] font-mono uppercase tracking-[0.25em] text-indigo-400">
+              REALISTIC COMPARISON
+            </div>
+            <h2 className="text-2xl sm:text-4xl font-black uppercase tracking-tight text-white">
+              Build In-House{" "}
+              <span className="font-serif italic font-normal text-[#FFE57F]">
+                vs Launch on Veyrai Studio.
+              </span>
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 border-t border-b border-white/10 divide-y md:divide-y-0 md:divide-x divide-white/10">
+            <div className="py-7 md:pr-10 space-y-3">
+              <div className="text-xs font-mono uppercase tracking-wider text-slate-400">
+                Building Your Own System From Scratch
+              </div>
+              <ul className="space-y-2.5 text-sm text-slate-300 font-light">
+                <li>• 6–12 months of hiring senior Voice AI, WebRTC, and full-stack engineers.</li>
+                <li>• Managing multi-language code sandboxes, turn-taking latency, and evaluation drift yourself.</li>
+                <li>• Ongoing cloud scaling, prompt reliability, and security compliance overhead.</li>
+              </ul>
+            </div>
+            <div className="py-7 md:pl-10 space-y-3">
+              <div className="text-xs font-mono uppercase tracking-wider text-[#FFE57F]">
+                Launching Under Your Brand With Veyrai Studio
+              </div>
+              <ul className="space-y-2.5 text-sm text-slate-200 font-light">
+                <li>• Live branded portal at <span className="font-mono text-amber-200">veyrai.world/p/your-name</span> once approved.</li>
+                <li>• Your logo, accent colours, welcome banner, and enabled modules without writing code.</li>
+                <li>• Transparent agreements with Veyrai maintaining the AI core — voice &amp; storage supported through Cartesia &amp; Backblaze startup programs.</li>
+              </ul>
+            </div>
+          </div>
         </div>
       </section>
 

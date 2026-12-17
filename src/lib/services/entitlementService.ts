@@ -1912,6 +1912,22 @@ export class EntitlementService {
           data: { status: "CANCELLED", cancelAtPeriodEnd: true },
         });
       }
+    } else if (eventType === "subscription.completed" || eventType === "subscription.expired") {
+      const subEntity = payload.payload?.subscription?.entity;
+      if (subEntity?.id) {
+        await db.subscription.updateMany({
+          where: { razorpaySubscriptionId: subEntity.id },
+          data: { status: "EXPIRED", cancelAtPeriodEnd: true },
+        });
+      }
+    } else if (eventType === "subscription.pending" || eventType === "subscription.paused") {
+      const subEntity = payload.payload?.subscription?.entity;
+      if (subEntity?.id) {
+        await db.subscription.updateMany({
+          where: { razorpaySubscriptionId: subEntity.id },
+          data: { status: "PAST_DUE" },
+        });
+      }
     }
 
     // 4. Record event

@@ -106,6 +106,8 @@ const EDGE_SHELL_MAP = {
   "edge-shell/interview-report.html": "/_edge_shells/interview-report.html",
   "edge-shell/interview-live.html": "/_edge_shells/interview-live.html",
   "edge-shell/dashboard.html": "/_auth_shells/dashboard.html",
+  "edge-shell/org-portal.html": "/_edge_shells/org-portal.html",
+  "edge-shell/demo-preview.html": "/_edge_shells/demo-preview.html",
 };
 
 function copyPublicStaticHtml() {

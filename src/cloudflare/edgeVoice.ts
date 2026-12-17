@@ -1,5 +1,5 @@
 import { verifyEdgeSession } from "./edgeAuth.ts";
-import { enforceEdgeOrgExecutionPolicy } from "./edgeTenant.ts";
+import { canAccessEdgeInterviewStrict, enforceEdgeOrgExecutionPolicy } from "./edgeTenant.ts";
 import {
   type EdgeEnv,
   type EdgeExecutionContext,
@@ -80,15 +80,7 @@ function getVoiceConfig(env: EdgeEnv) {
   return { apiKey, marcusVoiceId, elenaVoiceId };
 }
 
-function canAccessInterview(
-  session: { userId: string; role: string; orgId?: string | null },
-  interview: { userId: string; orgId?: string | null }
-): boolean {
-  if (session.role === "ADMIN" || session.role === "COFOUNDER") return true;
-  if (interview.userId === session.userId) return true;
-  if (session.role === "EMPLOYER" && session.orgId && session.orgId === interview.orgId) return true;
-  return false;
-}
+// Legacy synchronous canAccessInterview removed — always enforce canAccessEdgeInterviewStrict(sql, session, interview).
 
 /**
  * POST /api/cartesia/tts
@@ -289,7 +281,7 @@ export async function handleCartesiaSttToken(
     if (!interview) {
       return jsonResponse({ error: "Interview session not found." }, 404, PRIVATE_NO_STORE_HEADERS);
     }
-    if (!canAccessInterview(session, interview as any)) {
+    if (!(await canAccessEdgeInterviewStrict(sql, session, interview as any))) {
       return jsonResponse(
         { error: "Forbidden: You cannot mint voice tokens for another user's interview." },
         403,
@@ -422,7 +414,7 @@ export async function handleCartesiaAgentSessionPost(
   if (!interview) {
     return jsonResponse({ error: "Interview session not found." }, 404, PRIVATE_NO_STORE_HEADERS);
   }
-  if (!canAccessInterview(session, interview as any)) {
+  if (!(await canAccessEdgeInterviewStrict(sql, session, interview as any))) {
     return jsonResponse(
       { error: "Forbidden: Cannot mint Managed Agent session for another user's interview." },
       403,
@@ -750,7 +742,7 @@ export async function handleCartesiaCallRedactPost(
     );
     const iv = rows[0] as Record<string, any> | undefined;
     if (!iv) return jsonResponse({ error: "Interview not found" }, 404, PRIVATE_NO_STORE_HEADERS);
-    if (!canAccessInterview(session, iv as any)) {
+    if (!sql || !(await canAccessEdgeInterviewStrict(sql, session, iv as any))) {
       return jsonResponse({ error: "Forbidden" }, 403, PRIVATE_NO_STORE_HEADERS);
     }
   } else if (session.role !== "ADMIN" && session.role !== "COFOUNDER") {

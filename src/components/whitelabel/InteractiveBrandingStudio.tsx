@@ -37,7 +37,7 @@ const BRAND_COLOUR_PRESETS = [
   { name: "Teal Cyan", primary: "#0891B2", secondary: "#22D3EE" },
 ];
 
-type PreviewTab = "login" | "dashboard" | "interview" | "coding" | "results";
+type PreviewTab = "login" | "dashboard" | "interview" | "coding" | "system_design" | "results" | "pdf_report";
 
 const MAX_LOGO_BYTES = 2 * 1024 * 1024;
 const ALLOWED_MIME_TYPES = new Set(["image/png", "image/jpeg", "image/jpg", "image/webp"]);
@@ -137,9 +137,42 @@ export const InteractiveBrandingStudio: React.FC<InteractiveBrandingStudioProps>
     setLogoFileName(file.name);
   };
 
+  const emitStudioDraft = (overrides?: Partial<{
+    orgName: string;
+    orgType: string;
+    primaryColor: string;
+    secondaryColor: string;
+    activeFeatures: string[];
+  }>) => {
+    const nextOrgName = (overrides?.orgName ?? safeOrgName).trim() || "Apex College of Engineering";
+    const nextSlug = nextOrgName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/(^-|-$)/g, "")
+      .slice(0, 48);
+    const payload = {
+      orgName: nextOrgName,
+      orgType: overrides?.orgType ?? orgType,
+      slug: nextSlug || "your-organisation",
+      primaryColor: overrides?.primaryColor ?? primaryColor,
+      secondaryColor: overrides?.secondaryColor ?? secondaryColor,
+      activeFeatures: overrides?.activeFeatures ?? activeFeatures,
+    };
+    try {
+      sessionStorage.setItem("veyrai_studio_draft", JSON.stringify(payload));
+    } catch {
+      // ignore storage errors
+    }
+    window.dispatchEvent(new CustomEvent("veyrai:studio-draft", { detail: payload }));
+  };
+
   const handlePreviewMyPlatform = () => {
+    emitStudioDraft();
     setPreviewHighlighted(true);
     previewRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    import("@/lib/analytics")
+      .then((m) => m.trackAnalyticsEvent("brand_preview_completed", { org_type: orgType }))
+      .catch(() => null);
     setTimeout(() => setPreviewHighlighted(false), 1200);
   };
 
@@ -195,7 +228,7 @@ export const InteractiveBrandingStudio: React.FC<InteractiveBrandingStudioProps>
           {safeOrgName}
         </div>
         <div className="text-[11px] font-mono text-slate-400 truncate">
-          {safeSlug}.veyrai.world
+          veyrai.world/p/{safeSlug}
         </div>
       </div>
     </div>
@@ -224,7 +257,9 @@ export const InteractiveBrandingStudio: React.FC<InteractiveBrandingStudioProps>
               { id: "dashboard", label: "Dashboard" },
               { id: "interview", label: "AI Interview" },
               { id: "coding", label: "Coding Test" },
-              { id: "results", label: "Interview Results" },
+              { id: "system_design", label: "System Design" },
+              { id: "results", label: "Evaluation Report" },
+              { id: "pdf_report", label: "PDF & Progress" },
             ] as const
           ).map((tab) => {
             const selected = activeTab === tab.id;
@@ -266,7 +301,11 @@ export const InteractiveBrandingStudio: React.FC<InteractiveBrandingStudioProps>
                 type="text"
                 maxLength={48}
                 value={orgName}
-                onChange={(e) => setOrgName(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setOrgName(val);
+                  emitStudioDraft({ orgName: val });
+                }}
                 placeholder="Enter your organisation name"
                 className="w-full min-h-[44px] py-2.5 bg-transparent border-b border-white/25 focus:border-[#FFE57F] text-base font-bold text-white placeholder-slate-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FFE57F]/70 rounded-sm transition-colors"
               />
@@ -319,6 +358,7 @@ export const InteractiveBrandingStudio: React.FC<InteractiveBrandingStudioProps>
                       onClick={() => {
                         setPrimaryColor(preset.primary);
                         setSecondaryColor(preset.secondary);
+                        emitStudioDraft({ primaryColor: preset.primary, secondaryColor: preset.secondary });
                       }}
                       className={`w-9 h-9 rounded-full cursor-pointer transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFE57F] focus-visible:ring-offset-2 focus-visible:ring-offset-[#06070d] ${
                         active
@@ -373,7 +413,11 @@ export const InteractiveBrandingStudio: React.FC<InteractiveBrandingStudioProps>
               <select
                 id="wl-org-type"
                 value={orgType}
-                onChange={(e) => setOrgType(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setOrgType(val);
+                  emitStudioDraft({ orgType: val });
+                }}
                 className="w-full py-2.5 bg-[#06070d] border-b border-white/20 focus:border-[#FFE57F] text-sm font-medium text-white focus:outline-none"
               >
                 {ORGANIZATION_TYPES.map((type) => (
@@ -396,7 +440,12 @@ export const InteractiveBrandingStudio: React.FC<InteractiveBrandingStudioProps>
                     <button
                       key={feat.id}
                       type="button"
-                      onClick={() => toggleFeature(feat.id)}
+                      onClick={() => {
+                        toggleFeature(feat.id);
+                        import("@/lib/analytics")
+                          .then((m) => m.trackAnalyticsEvent("feature_selected", { feature_id: feat.id }))
+                          .catch(() => null);
+                      }}
                       aria-pressed={active}
                       className={`min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs transition-colors cursor-pointer border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFE57F] ${
                         active
@@ -433,8 +482,9 @@ export const InteractiveBrandingStudio: React.FC<InteractiveBrandingStudioProps>
               </button>
             </div>
 
-            <Link
-              href={demoHandoffHref}
+            <a
+              href="#studio-request-form"
+              onClick={() => emitStudioDraft()}
               className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-6 py-4 rounded-xl font-black uppercase tracking-wider text-xs text-white transition-transform hover:scale-[1.01] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFE57F] shadow-lg"
               style={{
                 background: `linear-gradient(135deg, ${primaryColor}, ${secondaryColor})`,
@@ -443,7 +493,7 @@ export const InteractiveBrandingStudio: React.FC<InteractiveBrandingStudioProps>
             >
               <span>I Want This Platform</span>
               <ArrowRight className="w-4 h-4" />
-            </Link>
+            </a>
           </div>
         </div>
 
@@ -487,7 +537,11 @@ export const InteractiveBrandingStudio: React.FC<InteractiveBrandingStudioProps>
                     </span>
                   </h4>
                   <p className="text-sm text-slate-300 leading-relaxed max-w-md">
-                    Students and candidates sign in directly on your branded portal to start practice interviews and skill assessments.
+                    {orgType.toLowerCase().includes("recruitment")
+                      ? "Candidates sign in on your dedicated screening portal to complete technical rounds and coding checks for your clients."
+                      : orgType.toLowerCase().includes("training")
+                        ? "Learners sign in on your academy portal to take daily mock interviews, live coding practice, and trainer-reviewed feedback."
+                        : "Students and candidates sign in directly on your branded portal to start practice interviews and skill assessments."}
                   </p>
                 </div>
 
@@ -636,6 +690,54 @@ def first_unique_score(scores):
                       <span className="text-xs text-slate-400">{item.note}</span>
                     </div>
                   ))}
+                </div>
+              </div>
+            )}
+
+            {activeTab === "system_design" && (
+              <div className="space-y-5 my-auto">
+                <div className="flex items-center justify-between text-xs font-mono text-slate-400">
+                  <span className="text-white font-semibold">System Design Canvas — {safeOrgName}</span>
+                  <span>Interactive Architecture</span>
+                </div>
+                <div className="p-4 sm:p-5 rounded-xl bg-black/50 border border-white/10 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                  <div className="p-3 rounded-lg bg-white/5 border border-white/10 space-y-1">
+                    <div className="font-mono text-[10px] uppercase text-slate-400">API Gateway</div>
+                    <div className="font-semibold text-white">Rate Limit &amp; Auth</div>
+                  </div>
+                  <div className="p-3 rounded-lg bg-white/5 border border-white/10 space-y-1">
+                    <div className="font-mono text-[10px] uppercase text-slate-400">Worker Queue</div>
+                    <div className="font-semibold text-white">Async Jobs &amp; Cache</div>
+                  </div>
+                  <div className="p-3 rounded-lg bg-white/5 border border-white/10 space-y-1">
+                    <div className="font-mono text-[10px] uppercase text-slate-400">Database Tier</div>
+                    <div className="font-semibold text-white">Read Replicas &amp; Shards</div>
+                  </div>
+                </div>
+                <div className="text-xs text-slate-400">
+                  Candidates sketch scaling trade-offs and defend bottlenecks with Elena Rostova or Marcus Vance.
+                </div>
+              </div>
+            )}
+
+            {activeTab === "pdf_report" && (
+              <div className="space-y-4 my-auto">
+                <div className="flex items-center justify-between text-xs font-mono text-slate-400 border-b border-white/10 pb-3">
+                  <span className="text-white font-semibold">Branded PDF Export &amp; Cohort Progress</span>
+                  <span style={{ color: secondaryColor }}>{safeOrgName}_Scorecard.pdf</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div className="p-3.5 rounded-xl bg-black/45 border border-white/10 space-y-1">
+                    <div className="text-[10px] font-mono uppercase text-slate-400">Transcript Proof</div>
+                    <div className="text-white font-medium">Exact candidate quotes &amp; rubric ratings</div>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-black/45 border border-white/10 space-y-1">
+                    <div className="text-[10px] font-mono uppercase text-slate-400">Student Growth</div>
+                    <div className="text-white font-medium">Before/after mock progression &amp; action steps</div>
+                  </div>
+                </div>
+                <div className="text-xs text-slate-400">
+                  Mentors and hiring leads download branded multi-page PDF reports with human review confirmation.
                 </div>
               </div>
             )}

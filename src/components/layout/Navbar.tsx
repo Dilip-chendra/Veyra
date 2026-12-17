@@ -113,6 +113,7 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
     const isProtectedWorkspaceRoute = [
       "/dashboard",
       "/admin",
+      "/org",
       "/company",
       "/interviews",
       "/profile",
@@ -180,8 +181,16 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
     window.location.href = "/";
   };
 
-  // Do not render standard navbar inside the full-screen live interview room or its Edge shell
-  if (pathname.includes("/live") || pathname === "/edge-shell/interview-live") return null;
+  // Do not render standard navbar inside full-screen live interview rooms, Edge shells, dedicated tenant portals, or demo previews
+  if (
+    pathname.includes("/live") || pathname === "/edge-shell/interview-live" ||
+    pathname === "/edge-shell/org-portal" ||
+    pathname === "/edge-shell/demo-preview" ||
+    pathname.startsWith("/p/") ||
+    pathname.startsWith("/demo/")
+  ) {
+    return null;
+  }
 
   const primaryLinks = [
     { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },

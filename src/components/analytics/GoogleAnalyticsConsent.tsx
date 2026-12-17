@@ -5,9 +5,10 @@ import { usePathname } from "next/navigation";
 import {
   GA_MEASUREMENT_ID,
   isAnalyticsProductionHost,
+  markAnalyticsDedupe,
   readStoredAnalyticsConsent,
   sanitizeAnalyticsPath,
-  writeStoredAnalyticsConsent,
+  sendFirstPartyAggregatePing,
   type AnalyticsConsentState,
 } from "@/lib/analytics";
 
@@ -15,22 +16,59 @@ export function GoogleAnalyticsConsent() {
   const pathname = usePathname();
   const [eligibleProdHost, setEligibleProdHost] = useState(false);
   const [consent, setConsent] = useState<AnalyticsConsentState>("denied");
-  const [showBanner, setShowBanner] = useState(false);
   const initializedRef = useRef(false);
   const lastTrackedPathRef = useRef<string | null>(null);
+  const lastFirstPartyPathRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
     const isProd = isAnalyticsProductionHost(window.location.hostname, window.navigator);
     setEligibleProdHost(isProd);
-    if (!isProd) return;
+    let latestPolicy: { optInRequired?: boolean; country?: string | null } | null = null;
+    // Start conservative ("unset" or explicit user choice) until authoritative Edge Geo policy confirms
+    setConsent(readStoredAnalyticsConsent(null));
 
-    const stored = readStoredAnalyticsConsent();
-    setConsent(stored);
-    if (stored === "unset") {
-      setShowBanner(true);
+    if (isProd) {
+      fetch("/api/analytics/policy", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((pol) => {
+          latestPolicy = pol;
+          setConsent(readStoredAnalyticsConsent(pol));
+        })
+        .catch(() => null);
     }
+
+    const handleUpdate = () => setConsent(readStoredAnalyticsConsent(latestPolicy));
+    window.addEventListener("veyrai:consent-updated", handleUpdate);
+    return () => window.removeEventListener("veyrai:consent-updated", handleUpdate);
   }, []);
+
+  // Aggregate privacy-friendly first-party tracking (respects DNT/GPC, zero PII/cookies)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const cleanPath = sanitizeAnalyticsPath(pathname);
+    if (lastFirstPartyPathRef.current === cleanPath) return;
+    lastFirstPartyPathRef.current = cleanPath;
+
+    const batch: Array<{ metricType: "PAGE_VIEW" | "EVENT" | "SOURCE"; dimensionKey: string }> = [
+      { metricType: "PAGE_VIEW", dimensionKey: cleanPath },
+    ];
+    if (markAnalyticsDedupe("first_party_session_visit")) {
+      batch.push({ metricType: "EVENT", dimensionKey: "website_visit" });
+      const refHost = document.referrer ? new URL(document.referrer).hostname.replace(/^www\./, "") : "direct";
+      const src = refHost.includes("google.")
+        ? "google"
+        : refHost.includes("linkedin.com")
+          ? "linkedin"
+          : refHost.includes("github.com")
+            ? "github"
+            : refHost.includes("x.com") || refHost === "t.co"
+              ? "x"
+              : refHost || "direct";
+      batch.push({ metricType: "SOURCE", dimensionKey: src });
+    }
+    sendFirstPartyAggregatePing(batch);
+  }, [pathname]);
 
   useEffect(() => {
     if (!eligibleProdHost || consent !== "granted") return;
@@ -81,53 +119,5 @@ export function GoogleAnalyticsConsent() {
     }
   }, [eligibleProdHost, consent, pathname]);
 
-  if (!eligibleProdHost || !showBanner) {
-    return null;
-  }
-
-  const handleChoice = (choice: "granted" | "denied") => {
-    writeStoredAnalyticsConsent(choice);
-    setConsent(choice);
-    setShowBanner(false);
-    if (typeof window !== "undefined" && typeof window.gtag === "function") {
-      window.gtag("consent", "update", {
-        analytics_storage: choice,
-        ad_storage: "denied",
-        ad_user_data: "denied",
-        ad_personalization: "denied",
-      });
-    }
-  };
-
-  return (
-    <aside
-      aria-label="Analytics privacy preferences"
-      className="fixed bottom-4 right-4 z-50 max-w-sm rounded-2xl border border-white/15 bg-[#0b0d17]/95 backdrop-blur-md p-4 shadow-2xl text-white"
-    >
-      <div className="space-y-2.5">
-        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#FFE57F]">
-          Analytics &amp; Privacy
-        </p>
-        <p className="text-xs text-slate-300 leading-relaxed">
-          Allow aggregated usage analytics to improve Veyrai? We never collect names, emails, transcripts, or scores.
-        </p>
-        <div className="flex items-center justify-end gap-2 pt-1">
-          <button
-            type="button"
-            onClick={() => handleChoice("denied")}
-            className="min-h-[38px] px-3 rounded-lg border border-white/15 text-xs text-slate-300 hover:text-white transition"
-          >
-            Essential Only
-          </button>
-          <button
-            type="button"
-            onClick={() => handleChoice("granted")}
-            className="min-h-[38px] px-3.5 rounded-lg bg-[#FFE57F] text-[#06070d] font-semibold text-xs hover:opacity-90 transition"
-          >
-            Accept Analytics
-          </button>
-        </div>
-      </div>
-    </aside>
-  );
+  return null;
 }

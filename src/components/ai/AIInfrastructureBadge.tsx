@@ -59,7 +59,7 @@ export function AIInfrastructureBadge({
       </button>
 
       {open && (
-        <div className="absolute left-0 top-full mt-2 w-80 sm:w-96 rounded-2xl bg-slate-950/98 border border-indigo-500/30 shadow-2xl p-4 z-50 text-xs space-y-3 backdrop-blur-xl">
+        <div className="absolute left-0 top-full mt-2 w-80 sm:w-96 rounded-2xl bg-[#0a0f1e] border border-indigo-500/40 ring-1 ring-white/10 shadow-[0_24px_64px_rgba(0,0,0,0.92)] p-4 z-[120] text-xs space-y-3">
           <div className="flex items-start justify-between gap-2 border-b border-white/10 pb-2.5">
             <div className="space-y-0.5">
               <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-indigo-300 font-bold">

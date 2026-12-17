@@ -13,7 +13,7 @@ import { trackAnalyticsEvent } from "@/lib/analytics";
 
 export default function LoginPage() {
   const router = useRouter();
-  const [authMode, setAuthMode] = useState<"otp" | "password">("password");
+  const [authMode, setAuthMode] = useState<"otp" | "password">("otp");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [otpCode, setOtpCode] = useState("");
@@ -137,6 +137,27 @@ export default function LoginPage() {
 
       const data = await res.json();
       if (!res.ok) {
+        if (data.code === "PASSWORD_EDGE_UNSUPPORTED") {
+          setAuthMode("otp");
+          const otpReq = await fetch("/api/auth/email-otp/request", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ email: cleanEmail, mode: "login" }),
+          }).catch(() => null);
+          if (otpReq && otpReq.ok) {
+            setOtpSent(true);
+            setOtpNotice(
+              "Legacy password login is bridged to Email Verification on Edge to preserve bcrypt(12) security. We sent a 6-digit code to your email — enter it below to access your existing account."
+            );
+          } else {
+            setOtpSent(false);
+            setOtpNotice(
+              data.error ||
+                "Switched to instant 6-digit Email Code sign-in — click below to receive your code now."
+            );
+          }
+          return;
+        }
         throw new Error(data.error || "Login failed");
       }
 
@@ -339,14 +360,24 @@ export default function LoginPage() {
           </LoadingButton>
         </form>
 
-        <div className="text-center pt-2 text-xs text-slate-400">
-          Don&apos;t have an account?{" "}
-          <Link
-            href={returnUrl ? `/signup?returnUrl=${encodeURIComponent(returnUrl)}` : "/signup"}
-            className="text-indigo-400 hover:text-indigo-300 font-semibold underline"
-          >
-            Create an account
-          </Link>
+        <div className="text-center pt-2 space-y-2 text-xs text-slate-400">
+          <div>
+            Don&apos;t have an account?{" "}
+            <Link
+              href={returnUrl ? `/signup?returnUrl=${encodeURIComponent(returnUrl)}` : "/signup"}
+              className="text-indigo-400 hover:text-indigo-300 font-semibold underline"
+            >
+              Create an account
+            </Link>
+          </div>
+          <div>
+            <Link
+              href={`/forgot-password${email ? `?email=${encodeURIComponent(email)}&recovery=1` : "?recovery=1"}`}
+              className="text-[11px] text-slate-400 hover:text-indigo-300 underline underline-offset-2"
+            >
+              Legacy password or lost email inbox? Account recovery options
+            </Link>
+          </div>
         </div>
 
         <div className="pt-3 border-t border-slate-800/80 flex flex-col items-center gap-3">

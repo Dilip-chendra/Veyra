@@ -108,8 +108,8 @@ test("GEO: Machine context files (llms.txt and llms-full.txt) exist and contain 
 
   assert.ok(text1.includes("https://veyrai.world"), "llms.txt must reference canonical domain");
   assert.ok(text1.includes("Dilip Chendra"), "llms.txt must reference founder Dilip Chendra");
-  assert.ok(text1.includes("1000+ registered members"), "llms.txt must include verified member metrics");
-  assert.ok(text1.includes("800+ interviews completed"), "llms.txt must include verified interview metrics");
+  assert.ok(text1.includes("700+ registered accounts"), "llms.txt must include verified database member metrics");
+  assert.ok(text1.includes("140+ AI interviews evaluated"), "llms.txt must include verified database interview metrics");
   assert.ok(text1.includes("Jobs & Internships Hub"), "llms.txt must document Jobs Hub");
   assert.ok(text1.includes("Online Compilers"), "llms.txt must document online compilers");
 

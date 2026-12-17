@@ -66,12 +66,13 @@ async function runTests() {
     assert.ok(logs[0].action.startsWith("GOOGLE_INDEXING_"), "Action should start with GOOGLE_INDEXING_");
   });
 
-  // TEST 6: Dynamic Sitemap Alignment
+  // TEST 6: Dynamic Sitemap Alignment (queries the active target environment matching DB, never cross-checks prod sitemap against staging DB)
   await test("Dynamic sitemap aligns with all published jobs in DB", async () => {
     const now = new Date();
     const activeJobsInDb = await db.job.findMany({
       where: {
         status: "PUBLISHED",
+        deletedAt: null,
         OR: [
           { applicationDeadline: null },
           { applicationDeadline: { gte: now } },
@@ -80,13 +81,25 @@ async function runTests() {
       select: { slug: true },
     });
 
-    const sitemapRes = await fetch("https://veyrai.world/sitemap.xml");
+    const targetOrigin = (process.env.VEYRA_SITEMAP_TEST_ORIGIN || process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || "https://veyrai.world").replace(/\/$/, "");
+    const sitemapRes = await fetch(`${targetOrigin}/sitemap.xml`);
     assert.equal(sitemapRes.status, 200);
     const sitemapXml = await sitemapRes.text();
 
+    let combinedXml = sitemapXml;
+    if (sitemapXml.includes("sitemap-jobs.xml")) {
+      const jobsSmRes = await fetch(`${targetOrigin}/sitemap-jobs.xml`);
+      assert.equal(jobsSmRes.status, 200);
+      combinedXml += "\n" + (await jobsSmRes.text());
+    }
+
     for (const job of activeJobsInDb) {
       const expectedUrl = `https://veyrai.world/jobs/${job.slug}`;
-      assert.ok(sitemapXml.includes(expectedUrl), `Sitemap must contain ${expectedUrl}`);
+      const stagingUrl = `${targetOrigin}/jobs/${job.slug}`;
+      assert.ok(
+        combinedXml.includes(expectedUrl) || combinedXml.includes(stagingUrl),
+        `Sitemap must contain ${expectedUrl}`
+      );
     }
   });
 

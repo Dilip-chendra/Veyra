@@ -103,6 +103,14 @@ interface LiveRoomProps {
   candidateName?: string;
   candidateEmail?: string;
   policyTier?: AssessmentPolicyTier;
+  orgBrand?: {
+    displayName: string;
+    slug: string;
+    logoUrl?: string | null;
+    primaryColor: string;
+    secondaryColor: string;
+    aiInterviewerName?: string | null;
+  } | null;
 }
 
 export const LiveRoom: React.FC<LiveRoomProps> = ({
@@ -121,6 +129,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   candidateEmail,
   policyTier = "PROCTORED",
   isSessionStarted = false,
+  orgBrand = null,
 }) => {
   const router = useRouter();
 
@@ -943,8 +952,8 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
       }
     ) => {
       const trimmed = answerText.trim();
-      // 1. Never submit empty or silence
-      if (!trimmed || isProcessingTurn) {
+      // 1. Never submit empty, terminated, or concurrently processing turns
+      if (!trimmed || isProcessingTurn || isSessionTerminated || isEnding) {
         handleCandidateSpeechReset();
         return;
       }
@@ -1149,7 +1158,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
         }
       }
     },
-    [interviewId, isProcessingTurn, isAiSpeaking, gender, currentInterviewerName]
+    [interviewId, isProcessingTurn, isSessionTerminated, isEnding, isInterviewPaused, isAiSpeaking, gender, currentInterviewerName]
   );
 
   // Stop all local media tracks (camera, screen, mic, Cartesia TTS/STT)
@@ -1194,6 +1203,11 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
         if (typeof w.__veyraDisconnectSTT === "function") {
           try { w.__veyraDisconnectSTT(); } catch {}
         }
+
+        // Cancel browser speechSynthesis fallback if active
+        if ("speechSynthesis" in window && typeof window.speechSynthesis.cancel === "function") {
+          try { window.speechSynthesis.cancel(); } catch {}
+        }
       }
     } catch (e) {
       console.error("Error shutting down media tracks:", e);
@@ -1228,8 +1242,21 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   const handleConfirmEnd = async () => {
     if (isEnding) return;
     isIntentionalExitRef.current = true;
+    activeTurnIdRef.current = null;
+    if (currentAbortControllerRef.current) {
+      currentAbortControllerRef.current.abort();
+      currentAbortControllerRef.current = null;
+    }
+    if (turnRecoveryTimerRef.current) {
+      clearTimeout(turnRecoveryTimerRef.current);
+      turnRecoveryTimerRef.current = null;
+    }
     setIsEnding(true);
     setIsSessionTerminated(true);
+    setIsAiSpeaking(false);
+    setIsWelcomePlaying(false);
+    setSpeechTextToPlay(null);
+    setSpeechEvent(null);
     stopAllMediaTracks();
 
     if (typeof document !== "undefined" && document.fullscreenElement) {
@@ -1333,14 +1360,21 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
       )}
 
       {/* Universal Enterprise Responsive Header */}
-      <header className="bg-slate-900/95 border-b border-slate-800 z-20 shrink-0 backdrop-blur-md">
+      <header className="relative bg-slate-900/95 border-b border-slate-800 z-40 shrink-0 backdrop-blur-md">
         {/* Tier 1: Primary Session Identity, Timer, and Controls */}
         <div className="flex items-center justify-between gap-2 px-3 sm:px-5 py-2 max-w-[1600px] mx-auto w-full">
           {/* Left: Connection Status, Brand, Readable Role Title & Compact AI Stack Badge */}
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-            <span className="font-bold text-xs sm:text-sm text-slate-100 tracking-tight shrink-0">
-              Veyrai Live
+            <span className="font-bold text-xs sm:text-sm text-slate-100 tracking-tight shrink-0 flex items-center gap-1.5">
+              {orgBrand?.logoUrl && (
+                <img
+                  src={orgBrand.logoUrl}
+                  alt={orgBrand.displayName}
+                  className="w-4 h-4 rounded object-contain bg-white/10"
+                />
+              )}
+              <span>{orgBrand ? orgBrand.displayName : "Veyrai Live"}</span>
             </span>
             <span className="text-slate-700 shrink-0 hidden sm:inline">•</span>
             <span

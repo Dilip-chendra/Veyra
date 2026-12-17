@@ -76,9 +76,9 @@ export function SocialProofSection() {
           <span className="text-slate-400">
             Trusted by{" "}
             <span className="font-bold text-white tracking-normal">
-              1000+
+              700+
             </span>{" "}
-            registered members
+            registered accounts
           </span>
         </div>
 
@@ -88,13 +88,13 @@ export function SocialProofSection() {
           aria-hidden="true"
         />
 
-        {/* Metric 2: Real AI Interviews Completed */}
+        {/* Metric 2: Real AI Interviews Conducted */}
         <div className="flex items-center gap-1.5 shrink-0 text-slate-400">
           <span>
             <span className="font-bold text-white tracking-normal">
-              800+
+              140+
             </span>{" "}
-            interviews completed
+            AI interviews evaluated
           </span>
         </div>
 

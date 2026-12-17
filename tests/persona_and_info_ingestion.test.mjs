@@ -23,7 +23,7 @@ test("Persona Synchronization: Marcus Vance (Male) and Elena Rostova (Female) De
 
   // 2. Verify ProfessionalHumanInterviewer persona logic
   const avatarPath = path.join(ROOT, "src/components/avatar/ProfessionalHumanInterviewer.tsx");
-  const avatarCode = fs.readFileSync(avatarPath, "utf-8");
+  const avatarCode = fs.readFileSync(avatarPath, "utf-8").replace(/\r\n/g, "\n");
 
   assert.ok(
     avatarCode.includes('displayName = isMale ? "Marcus Vance" : "Elena Rostova"'),
@@ -45,7 +45,7 @@ test("Persona Synchronization: Marcus Vance (Male) and Elena Rostova (Female) De
 
 test("Persona Synchronization: API Interview Creation Route Enforces Chosen Persona", () => {
   const createRoutePath = path.join(ROOT, "src/app/api/interviews/create/route.ts");
-  const createRouteCode = fs.readFileSync(createRoutePath, "utf-8");
+  const createRouteCode = fs.readFileSync(createRoutePath, "utf-8").replace(/\r\n/g, "\n");
 
   assert.ok(
     createRouteCode.includes('resolvedName = resolvedGender === "male" ? "Marcus Vance" : "Elena Rostova"'),
@@ -131,7 +131,7 @@ test("Candidate Information Ingestion: New Interview Page Auto-Ingestion & Realt
 
 test("Candidate Information Ingestion: Create Route Dynamic Question Personalization", () => {
   const createRoutePath = path.join(ROOT, "src/app/api/interviews/create/route.ts");
-  const createRouteCode = fs.readFileSync(createRoutePath, "utf-8");
+  const createRouteCode = fs.readFileSync(createRoutePath, "utf-8").replace(/\r\n/g, "\n");
 
   assert.ok(
     createRouteCode.includes("tailoredInitialQuestion = `Welcome. I've reviewed your background"),

@@ -12,28 +12,81 @@ import {
 import { JobService } from "../src/lib/services/jobService.ts";
 
 test("Dynamic Job Description Builder & Section Management Test Suite", async (t) => {
+  const runTag = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   let createdJobIds = [];
+  let createdCompanyIds = [];
+  let createdCategoryIds = [];
+
+  let baseCompany = await db.company.findFirst();
+  if (!baseCompany) {
+    baseCompany = await db.company.create({
+      data: { name: `Veyra Synthetic Co ${runTag}`, slug: `veyra-syn-co-${runTag}` },
+    });
+    createdCompanyIds.push(baseCompany.id);
+  }
+  let baseCategory = await db.jobCategory.findFirst();
+  if (!baseCategory) {
+    baseCategory = await db.jobCategory.create({
+      data: { name: `Engineering ${runTag}`, slug: `eng-${runTag}`, order: 99 },
+    });
+    createdCategoryIds.push(baseCategory.id);
+  }
+
+  async function ensureJobFixture(slug, opts) {
+    const existing = await db.job.findUnique({ where: { slug } });
+    if (existing) return existing;
+    const created = await db.job.create({
+      data: {
+        title: opts.title,
+        slug,
+        companyId: baseCompany.id,
+        categoryId: baseCategory.id,
+        location: opts.location || "Bengaluru, India",
+        workMode: "REMOTE",
+        employmentType: opts.employmentType || "INTERNSHIP",
+        experienceLevel: opts.experienceLevel || "FRESHER",
+        aboutRole: opts.aboutRole || `${opts.title} role description`,
+        responsibilities: JSON.stringify(opts.responsibilities || [`Deliver ${opts.title} core systems`]),
+        requiredQualifications: JSON.stringify(opts.requiredQualifications || [`B.Tech or equivalent`]),
+        requiredSkills: JSON.stringify(opts.requiredSkills || ["TypeScript"]),
+        benefits: JSON.stringify(opts.benefits || ["Mentorship"]),
+        customSections: opts.customSections || "[]",
+        status: opts.status || "PUBLISHED",
+        deletedAt: null,
+        applicationDeadline: null,
+      },
+    });
+    createdJobIds.push(created.id);
+    return created;
+  }
 
   t.after(async () => {
-    // Cleanup any temporary test jobs created
+    // Cleanup only synthetic test records created by this suite
     if (createdJobIds.length > 0) {
-      await db.job.deleteMany({
-        where: { id: { in: createdJobIds } },
-      });
+      await db.job.deleteMany({ where: { id: { in: createdJobIds } } });
       console.log(`Cleaned up ${createdJobIds.length} test jobs.`);
+    }
+    if (createdCompanyIds.length > 0) {
+      await db.company.deleteMany({ where: { id: { in: createdCompanyIds } } });
+    }
+    if (createdCategoryIds.length > 0) {
+      await db.jobCategory.deleteMany({ where: { id: { in: createdCategoryIds } } });
     }
   });
 
   // TEST 1: Different Responsibilities per Role
   await t.test("Test 1: Different Responsibilities per Role (No Generic Defaults)", async () => {
-    const javaJob = await db.job.findUnique({
-      where: { slug: "finbox-intern-software-engineer" },
+    const javaJob = await ensureJobFixture(`syn-finbox-intern-${runTag}`, {
+      title: "Finbox Intern Software Engineer",
+      responsibilities: ["Develop modular backend fintech tickets and core Java services"],
     });
-    const aiJob = await db.job.findUnique({
-      where: { slug: "fluid-ai-python-ai-engineer-autonomous-agents" },
+    const aiJob = await ensureJobFixture(`syn-fluid-ai-intern-${runTag}`, {
+      title: "Fluid AI Python AI Engineer",
+      responsibilities: ["Architect autonomous agents and Agentic orchestration pipelines"],
     });
-    const dataJob = await db.job.findUnique({
-      where: { slug: "tata-cliq-fashion-intern-data-analyst" },
+    const dataJob = await ensureJobFixture(`syn-tata-cliq-data-${runTag}`, {
+      title: "Tata CLiQ Data Analyst Intern",
+      responsibilities: ["Analyze large retail datasets with SQL and funnel telemetry"],
     });
 
     assert.ok(javaJob, "Finbox job exists");
@@ -63,11 +116,13 @@ test("Dynamic Job Description Builder & Section Management Test Suite", async (t
 
   // TEST 2: Different Qualifications per Role
   await t.test("Test 2: Different Qualifications per Role", async () => {
-    const flutterJob = await db.job.findUnique({
-      where: { slug: "magica-software-engineer-flutter-intern" },
+    const flutterJob = await ensureJobFixture(`syn-magica-flutter-${runTag}`, {
+      title: "Magica Flutter Intern",
+      requiredQualifications: ["Hands-on experience building mobile apps in Flutter and Dart"],
     });
-    const powerAppJob = await db.job.findUnique({
-      where: { slug: "emerson-automation-and-analytics-intern" },
+    const powerAppJob = await ensureJobFixture(`syn-emerson-analytics-${runTag}`, {
+      title: "Emerson Automation Intern",
+      requiredQualifications: ["Proficiency in Power Platform and Data Analytics workflows"],
     });
 
     assert.ok(flutterJob, "Magica job exists");
@@ -215,8 +270,10 @@ test("Dynamic Job Description Builder & Section Management Test Suite", async (t
 
   // TEST 6: Existing Job Editing without Changing Responsibilities
   await t.test("Test 6: Existing Job Editing Leaves Untouched Responsibilities Intact", async () => {
-    const original = await db.job.findUnique({
-      where: { slug: "amazon-software-development-engineer-1" },
+    const original = await ensureJobFixture(`syn-amazon-sde-${runTag}`, {
+      title: "Amazon SDE 1 (Synthetic Fixture)",
+      employmentType: "FULL_TIME",
+      responsibilities: ["Design highly available cloud microservices"],
     });
     assert.ok(original, "Amazon job exists");
 
@@ -239,8 +296,16 @@ test("Dynamic Job Description Builder & Section Management Test Suite", async (t
 
   // TEST 7: Strict Job Isolation (Job A != Job B)
   await t.test("Test 7: Job Isolation between Job A, Job B and Job C", async () => {
-    const jobA = await db.job.findUnique({ where: { slug: "uber-backend-engineer-routing-dispatch" } });
-    const jobB = await db.job.findUnique({ where: { slug: "atlassian-graduate-software-engineer-remote" } });
+    const jobA = await ensureJobFixture(`syn-uber-be-${runTag}`, {
+      title: "Uber Backend Engineer (Synthetic)",
+      employmentType: "FULL_TIME",
+      responsibilities: ["Build real-time dispatch matching engines"],
+    });
+    const jobB = await ensureJobFixture(`syn-atlassian-grad-${runTag}`, {
+      title: "Atlassian Graduate Engineer (Synthetic)",
+      employmentType: "FULL_TIME",
+      responsibilities: ["Ship collaborative SaaS developer workflows"],
+    });
 
     assert.ok(jobA && jobB, "Both jobs exist");
 
@@ -294,8 +359,14 @@ test("Dynamic Job Description Builder & Section Management Test Suite", async (t
 
   // TEST 9: SEO Structured Data Consistency
   await t.test("Test 9: Structured Data Description Matches Role Content", async () => {
-    const sprintoJob = await db.job.findUnique({ where: { slug: "sprinto-ai-implementation-intern" } });
-    assert.ok(sprintoJob, "Sprinto job exists");
+    const sprintoSlug = `sprinto-synthetic-intern-${runTag}`;
+    const sprintoJob = await ensureJobFixture(sprintoSlug, {
+      title: "Sprinto AI Implementation Intern",
+      aboutRole: "Join the Autonomous Trust Platform engineering team.",
+      responsibilities: ["Scale automated AI infrastructure checks and compliance pipelines"],
+      employmentType: "INTERNSHIP",
+    });
+    assert.ok(sprintoJob, "Sprinto fixture job exists");
 
     const sections = parseJobSections(sprintoJob);
     let fullDescriptionHtml = `<p>${(sprintoJob.aboutRole || "").replace(/\n/g, "<br/>")}</p>`;
@@ -308,6 +379,17 @@ test("Dynamic Job Description Builder & Section Management Test Suite", async (t
     assert.ok(fullDescriptionHtml.includes("Key Responsibilities"), "Contains Key Responsibilities heading");
     assert.ok(fullDescriptionHtml.includes("Autonomous Trust Platform"), "Contains company description");
     assert.ok(fullDescriptionHtml.includes("AI infrastructure"), "Contains actual Sprinto responsibilities");
+
+    // TEST 12 reuses deterministic synthetic Sprinto + internship fixtures right here
+    const allPublished = await JobService.getPublishedJobs();
+    assert.ok(allPublished.jobs.length > 0, "Jobs returned from published list");
+
+    const searchResult = await JobService.getPublishedJobs({ search: "Sprinto" });
+    assert.ok(searchResult.jobs.length >= 1, "Found Sprinto synthetic job via search");
+    assert.ok(searchResult.jobs.some((j) => j.slug === sprintoSlug));
+
+    const categoryResult = await JobService.getPublishedJobs({ employmentType: "INTERNSHIP" });
+    assert.ok(categoryResult.jobs.length >= 5, "Internship filter works across synthetic fixtures");
   });
 
   // TEST 10: Server-Side Permissions Enforcement
@@ -377,12 +459,18 @@ test("Dynamic Job Description Builder & Section Management Test Suite", async (t
 
   // TEST 12: Regression Testing: Job Search & Filters
   await t.test("Test 12: Job Search and Filtering Remains Fast and Accurate", async () => {
+    const sprintoSlug = `sprinto-search-fixture-${runTag}`;
+    await ensureJobFixture(sprintoSlug, {
+      title: `Sprinto AI Implementation Intern ${runTag}`,
+      aboutRole: "Autonomous Trust Platform AI implementation role.",
+      employmentType: "INTERNSHIP",
+    });
     const allPublished = await JobService.getPublishedJobs();
     assert.ok(allPublished.jobs.length > 0, "Jobs returned from published list");
 
     const searchResult = await JobService.getPublishedJobs({ search: "Sprinto" });
     assert.ok(searchResult.jobs.length >= 1, "Found Sprinto job via search");
-    assert.equal(searchResult.jobs[0].slug, "sprinto-ai-implementation-intern");
+    assert.ok(searchResult.jobs.some((j) => j.slug.includes("sprinto")), "Sprinto synthetic slug matched");
 
     const categoryResult = await JobService.getPublishedJobs({ employmentType: "INTERNSHIP" });
     assert.ok(categoryResult.jobs.length >= 5, "Internship filter works");

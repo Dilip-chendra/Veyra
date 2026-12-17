@@ -97,10 +97,15 @@ test("SEOptimer Audit Fix 6: Business Address and Phone number are present on si
   assert.ok(layoutContent.includes('"contactPoint"'), "JSON-LD must include contactPoint");
 });
 
-test("SEOptimer Audit Fix 7: Analytics tool (Google Analytics) is implemented in layout.tsx", () => {
+test("SEOptimer Audit Fix 7: Analytics tool (Google Analytics) is implemented via GoogleAnalyticsConsent in layout.tsx", () => {
   const layoutContent = fs.readFileSync(path.join(ROOT, "src/app/layout.tsx"), "utf8");
-  assert.ok(layoutContent.includes("googletagmanager.com/gtag/js"), "Layout must load Google Analytics gtag.js");
-  assert.ok(layoutContent.includes("window.dataLayer = window.dataLayer || [];"), "Layout must initialize dataLayer");
+  const gaContent = fs.readFileSync(
+    path.join(ROOT, "src/components/analytics/GoogleAnalyticsConsent.tsx"),
+    "utf8"
+  );
+  assert.ok(layoutContent.includes("<GoogleAnalyticsConsent"), "Layout must mount GoogleAnalyticsConsent");
+  assert.ok(gaContent.includes("googletagmanager.com/gtag/js"), "GoogleAnalyticsConsent must load Google Analytics gtag.js");
+  assert.ok(gaContent.includes("window.dataLayer = window.dataLayer || [];"), "GoogleAnalyticsConsent must initialize dataLayer");
 });
 
 test("SEOptimer Audit Fix 8: Cumulative Layout Shift (CLS) prevention in HeroExperience.tsx", () => {

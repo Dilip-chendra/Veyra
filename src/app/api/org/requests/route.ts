@@ -5,6 +5,16 @@ import { handleTenantRouteError, tenantJsonResponse } from "../../../../lib/serv
 
 export const runtime = "nodejs";
 
+const requestedBrandSchema = z
+  .object({
+    displayName: z.string().trim().max(80).nullable().optional(),
+    primaryColor: z.string().trim().max(24).nullable().optional(),
+    secondaryColor: z.string().trim().max(24).nullable().optional(),
+    aiInterviewerName: z.string().trim().max(60).nullable().optional(),
+    welcomeMessage: z.string().trim().max(320).nullable().optional(),
+  })
+  .optional();
+
 const orgRequestSchema = z.object({
   organizationName: z.string().trim().min(2).max(120),
   organizationType: z.string().trim().max(80).optional(),
@@ -12,6 +22,7 @@ const orgRequestSchema = z.object({
   message: z.string().trim().max(2000).optional(),
   requestedSlug: z.string().trim().max(60).optional(),
   requestedFeatures: z.array(z.string().trim().max(40)).max(10).optional(),
+  requestedBrand: requestedBrandSchema,
 });
 
 export async function POST(req: Request) {
@@ -23,7 +34,7 @@ export async function POST(req: Request) {
     const parsed = orgRequestSchema.safeParse(body);
     if (!parsed.success) {
       return tenantJsonResponse(
-        { error: parsed.error.errors[0]?.message || "Invalid organisation request" },
+        { error: parsed.error.issues[0]?.message || "Invalid organisation request" },
         400
       );
     }
@@ -38,6 +49,7 @@ export async function POST(req: Request) {
       message: parsed.data.message,
       requestedSlug: parsed.data.requestedSlug,
       requestedFeatures: parsed.data.requestedFeatures,
+      requestedBrand: parsed.data.requestedBrand,
     });
 
     return tenantJsonResponse(

@@ -487,6 +487,7 @@ export interface CodeRunResult {
     input: string;
     expected: string;
     actual: string;
+    isHidden?: boolean;
   }[];
 }
 
@@ -547,7 +548,8 @@ export type CompetencyEvidenceStatus =
   | "CAPTURE_FAILED"
   | "UNVERIFIABLE"
   | "ASSESSED"
-  | "INSUFFICIENT_EVIDENCE";
+  | "INSUFFICIENT_EVIDENCE"
+  | "ASSESSMENT_PENDING_REVIEW";
 
 export interface RubricDimensionResult {
   dimension: string;
@@ -577,6 +579,7 @@ export interface InterviewReportData {
     | "COMPLETED_SUFFICIENT_EVIDENCE"
     | "PARTIALLY_COMPLETED_LIMITED_EVIDENCE"
     | "INCOMPLETE_INSUFFICIENT_EVIDENCE"
+    | "ASSESSMENT_PENDING_REVIEW"
     | "EVALUATION_FAILED";
   evidenceSufficiency?: any;
   rubricVersion?: string;

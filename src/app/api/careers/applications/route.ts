@@ -72,9 +72,9 @@ const applicationSchema = z.object({
     cgpa: z.string().optional().or(z.literal("")),
   }),
   skills: z.object({
-    programmingLanguages: z.array(z.string()).default([]),
-    aiMlConcepts: z.array(z.string()).default([]),
-    aiTools: z.array(z.string()).default([]),
+    programmingLanguages: z.array(z.string().max(60)).max(30).default([]),
+    aiMlConcepts: z.array(z.string().max(60)).max(30).default([]),
+    aiTools: z.array(z.string().max(60)).max(30).default([]),
     familiarityLevel: z.enum(["BEGINNER", "INTERMEDIATE", "ADVANCED"]).default("BEGINNER"),
   }),
   projects: z

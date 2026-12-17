@@ -85,12 +85,15 @@ model Organization {
   primaryColor          String?
   secondaryColor        String?
   aiInterviewerName     String?
+  welcomeMessage        String?
+  customDomain          String?   @unique
+  setupSkippedStepsJson String    @default("[]")
   enabledFeaturesJson   String    @default("[\"VOICE_INTERVIEWS\",\"LIVE_CODING\",\"SYSTEM_DESIGN\",\"SCORE_REPORTS\"]")
   monthlyInterviewLimit Int       @default(50)
   approvedByUserId      String?
   approvedAt            DateTime?
   createdAt             DateTime  @default(now())
-  updatedAt             DateTime  @updatedAt
+  updatedAt             DateTime  @default(now()) @updatedAt
 
   users             User[]
   jobDescriptions   JobDescription[]
@@ -1504,6 +1507,9 @@ model OrganizationInvitation {
   acceptedAt       DateTime?
   revokedAt        DateTime?
   acceptedByUserId String?
+  cohortGroup      String?
+  resentCount      Int       @default(0)
+  lastSentAt       DateTime?
   createdAt        DateTime  @default(now())
 
   organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
@@ -1576,6 +1582,90 @@ model BillingAgreement {
   organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
 
   @@index([orgId, status])
+}
+
+model SiteAnalyticsDaily {
+  id           String   @id @default(cuid())
+  dateKey      String
+  metricType   String   // PAGE_VIEW, EVENT, SOURCE
+  dimensionKey String
+  count        Int      @default(0)
+  updatedAt    DateTime @default(now()) @updatedAt
+
+  @@unique([dateKey, metricType, dimensionKey])
+  @@index([dateKey])
+}
+
+model CustomerDemoPreview {
+  id                  String    @id @default(cuid())
+  tokenHash           String    @unique
+  organizationName    String
+  organizationType    String    @default("TRAINING_INSTITUTE")
+  logoUrl             String?
+  primaryColor        String    @default("#4F46E5")
+  secondaryColor      String    @default("#FFE57F")
+  aiInterviewerName   String    @default("Elena Rostova")
+  welcomeMessage      String?
+  enabledFeaturesJson String    @default("[\"VOICE_INTERVIEWS\",\"LIVE_CODING\",\"SCORE_REPORTS\"]")
+  status              String    @default("ACTIVE") // ACTIVE, REVOKED
+  expiresAt           DateTime
+  viewCount           Int       @default(0)
+  lastViewedAt        DateTime?
+  createdByUserId     String
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @default(now()) @updatedAt
+
+  @@index([status, expiresAt])
+}
+
+model CommercialLead {
+  id               String    @id @default(cuid())
+  organizationName String
+  organizationType String    @default("BUSINESS_COMPANY")
+  contactName      String?
+  contactEmail     String?
+  stage            String    @default("NEW_ENQUIRY") // NEW_ENQUIRY, CONTACTED, DEMO_PREPARED, DEMO_COMPLETED, PILOT_PROPOSED, PILOT_ACTIVE, CUSTOMER_CONVERTED, CLOSED
+  privateNotes     String?
+  followUpDate     DateTime?
+  sourceRequestId  String?
+  demoPreviewId    String?
+  linkedOrgId      String?
+  createdByUserId  String
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @default(now()) @updatedAt
+
+  @@index([stage, followUpDate])
+}
+
+model GlobalCheckoutSession {
+  id                String    @id @default(cuid())
+  provider          String    @default("DODO_PAYMENTS")
+  mode              String    @default("TEST") // Strictly TEST until merchant eligibility & Founder approval
+  userId            String?
+  orgId             String?
+  planCode          String
+  currency          String    @default("USD")
+  amountMinor       Int
+  status            String    @default("CREATED") // CREATED, PENDING, COMPLETED_TEST, FAILED, REFUNDED_TEST
+  externalSessionId String?   @unique
+  externalPaymentId String?   @unique
+  checkoutUrl       String?
+  metadataJson      String    @default("{}")
+  webhookVerifiedAt DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @default(now()) @updatedAt
+
+  @@index([userId, status])
+  @@index([orgId, status])
+}
+
+model GlobalWebhookReceipt {
+  id              String   @id @default(cuid())
+  provider        String
+  externalEventId String   @unique
+  eventType       String
+  payloadHash     String
+  receivedAt      DateTime @default(now())
 }
 
 

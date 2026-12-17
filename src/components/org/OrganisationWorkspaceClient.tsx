@@ -19,6 +19,11 @@ import {
   Lock,
   Sparkles,
 } from "lucide-react";
+import { OrgActivationWizardAndSuccess } from "./OrgActivationWizardAndSuccess";
+import { BulkInviteCsvPanel } from "./BulkInviteCsvPanel";
+import { PaymentMethodsVisibilitySection } from "../checkout/PaymentMethodsVisibilitySection";
+import { GlobalMonetisationPreviewSection } from "../checkout/GlobalMonetisationPreviewSection";
+import { resolveFeatureControls } from "@/lib/config/featureControls";
 
 type WorkspaceTab =
   | "overview"
@@ -54,6 +59,9 @@ interface WorkspaceResponse {
     primaryColor: string;
     secondaryColor: string;
     aiInterviewerName: string;
+    welcomeMessage?: string | null;
+    customDomain?: string | null;
+    setupSkippedSteps?: string[];
     enabledFeatures: string[];
     monthlyInterviewLimit: number;
   } | null;
@@ -62,6 +70,14 @@ interface WorkspaceResponse {
     activeInvitations: number | null;
     totalInterviews: number;
     completedInterviews: number;
+  };
+  customerSuccess?: {
+    completionRatePct: number;
+    averageScore: number | null;
+    pendingInvitationsCount: number | null;
+    remainingQuota: number | null;
+    commonSkillGaps: Array<{ gap: string; count: number }>;
+    recommendedNextAction: { label: string; href: string; reason: string } | null;
   };
   members: Array<{
     id: string;
@@ -78,6 +94,8 @@ interface WorkspaceResponse {
     orgRole: string;
     status: "PENDING" | "ACCEPTED" | "EXPIRED" | "REVOKED";
     expiresAt: string;
+    cohortGroup?: string | null;
+    resentCount?: number;
     createdAt: string;
   }>;
   interviews: Array<{
@@ -178,6 +196,7 @@ export function OrganisationWorkspaceClient() {
   const [brandPrimary, setBrandPrimary] = useState("#D4AF37");
   const [brandSecondary, setBrandSecondary] = useState("#4F46E5");
   const [brandInterviewer, setBrandInterviewer] = useState("Elena Rostova");
+  const [brandWelcomeMessage, setBrandWelcomeMessage] = useState("");
   const [brandLogoUrl, setBrandLogoUrl] = useState("");
   const [savingBrand, setSavingBrand] = useState(false);
 
@@ -213,6 +232,7 @@ export function OrganisationWorkspaceClient() {
         setBrandPrimary(data.organization.primaryColor || "#D4AF37");
         setBrandSecondary(data.organization.secondaryColor || "#4F46E5");
         setBrandInterviewer(data.organization.aiInterviewerName || "Elena Rostova");
+        setBrandWelcomeMessage(data.organization.welcomeMessage || "");
         setBrandLogoUrl(data.organization.logoUrl || "");
       }
     } catch {
@@ -307,6 +327,24 @@ export function OrganisationWorkspaceClient() {
     await loadWorkspace(workspace.organization.id);
   };
 
+  const handleResendInvite = async (invitationId: string) => {
+    if (!workspace?.organization) return;
+    setErrorMsg(null);
+    setStatusBanner(null);
+    const res = await fetch("/api/org/invitations", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ orgId: workspace.organization.id, invitationId }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setErrorMsg(data.error || "Unable to resend invitation.");
+      return;
+    }
+    setStatusBanner("Invitation expiry extended (+72h) and resend counter updated.");
+    await loadWorkspace(workspace.organization.id);
+  };
+
   const handleSaveBranding = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!workspace?.organization) return;
@@ -323,6 +361,7 @@ export function OrganisationWorkspaceClient() {
           primaryColor: brandPrimary,
           secondaryColor: brandSecondary,
           aiInterviewerName: brandInterviewer,
+          welcomeMessage: brandWelcomeMessage,
           logoUrl: brandLogoUrl || null,
         }),
       });
@@ -518,6 +557,19 @@ export function OrganisationWorkspaceClient() {
                 ))}
               </select>
             )}
+            {org && (
+              <Link
+                href={`/p/${org.slug}`}
+                className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold text-white transition whitespace-nowrap shrink-0 shadow"
+                style={{
+                  background: `linear-gradient(135deg, ${org.primaryColor}, ${org.secondaryColor})`,
+                  textShadow: "0 1px 2px rgba(0,0,0,0.4)",
+                }}
+              >
+                <span>View My Platform</span>
+                <ArrowRight className="w-4 h-4" />
+              </Link>
+            )}
             <Link
               href="/dashboard"
               className="min-h-[44px] inline-flex items-center px-4 py-2 rounded-xl border border-white/15 text-sm text-slate-200 hover:border-white/30 transition whitespace-nowrap shrink-0"
@@ -661,10 +713,10 @@ export function OrganisationWorkspaceClient() {
               {(
                 [
                   { id: "overview", label: "Overview", icon: Building2, visible: true },
-                  { id: "members", label: "Members & Invites", icon: Users, visible: canViewMembers },
-                  { id: "branding", label: "Your Brand", icon: Palette, visible: canViewBranding },
+                  { id: "members", label: "Invite My Team & Candidates", icon: Users, visible: canViewMembers },
+                  { id: "branding", label: "Update My Brand", icon: Palette, visible: canViewBranding },
                   { id: "features", label: "Features & Usage", icon: Sliders, visible: canViewFeatures },
-                  { id: "interviews", label: "Interviews & Reports", icon: FileCheck2, visible: true },
+                  { id: "interviews", label: "View Interview Results", icon: FileCheck2, visible: true },
                   { id: "billing", label: "Your Billing", icon: CreditCard, visible: canViewBilling },
                 ] as const
               )
@@ -724,6 +776,59 @@ export function OrganisationWorkspaceClient() {
                   )}
                 </div>
 
+                <div className="rounded-2xl border border-white/10 bg-[#0b0d17] p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="text-xs font-mono uppercase tracking-wider text-[#FFE57F]">
+                      {isCandidateOnly ? "Your Progress & Recommended Next Action" : "Quick Organisation Actions"}
+                    </div>
+                    <h2 className="text-lg font-semibold text-white">
+                      {isCandidateOnly
+                        ? workspace.interviews.length === 0
+                          ? `Begin your first ${org.displayName} assessment with ${org.aiInterviewerName}`
+                          : `You have completed ${workspace.metrics?.completedInterviews ?? 0} of ${workspace.metrics?.totalInterviews ?? 0} organisation sessions`
+                        : `${org.displayName} Portal Live at /p/${org.slug}`}
+                    </h2>
+                    <p className="text-xs text-slate-400">
+                      {org.welcomeMessage ||
+                        (isCandidateOnly
+                          ? "Complete your scheduled sessions to generate evidence-backed feedback and PDF reports."
+                          : "Manage invitations, branding, active modules, and candidate reports from one control centre.")}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                    {org.enabledFeatures.includes("VOICE_INTERVIEWS") && (
+                      <Link
+                        href={`/interviews/new?orgId=${encodeURIComponent(org.id)}`}
+                        className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider text-white shadow"
+                        style={{
+                          background: `linear-gradient(135deg, ${org.primaryColor}, ${org.secondaryColor})`,
+                          textShadow: "0 1px 2px rgba(0,0,0,0.4)",
+                        }}
+                      >
+                        <span>Start Assessment</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </Link>
+                    )}
+                    <Link
+                      href={`/p/${org.slug}`}
+                      className="min-h-[42px] inline-flex items-center px-4 py-2 rounded-xl border border-white/15 text-xs font-mono text-slate-200 hover:border-[#FFE57F]"
+                    >
+                      /p/{org.slug}
+                    </Link>
+                  </div>
+                </div>
+
+                <OrgActivationWizardAndSuccess
+                  organization={org}
+                  metrics={workspace.metrics}
+                  customerSuccess={workspace.customerSuccess}
+                  invitationsCount={workspace.invitations.length}
+                  canManageSetup={canManageBranding}
+                  isCandidateOnly={isCandidateOnly}
+                  onJumpTab={(nextTab) => setTab(nextTab)}
+                  onRefresh={() => loadWorkspace(org.id)}
+                />
+
                 {workspace.interviews.length === 0 && (
                   <div className="rounded-2xl border border-white/10 bg-[#0b0d17] p-8 text-center space-y-3">
                     <FileCheck2 className="w-8 h-8 text-slate-400 mx-auto" />
@@ -779,20 +884,42 @@ export function OrganisationWorkspaceClient() {
                             className="py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
                           >
                             <div>
-                              <p className="text-sm font-medium text-white">{inv.email}</p>
+                              <p className="text-sm font-medium text-white">
+                                {inv.email}
+                                {inv.cohortGroup && (
+                                  <span className="ml-2 px-2 py-0.5 rounded bg-white/5 text-[11px] font-mono text-slate-300">
+                                    {inv.cohortGroup}
+                                  </span>
+                                )}
+                              </p>
                               <p className="text-xs text-slate-400">
                                 {ROLE_LABELS[inv.orgRole] || inv.orgRole} · Status: {inv.status}
+                                {typeof inv.resentCount === "number" && inv.resentCount > 0
+                                  ? ` · Resent ×${inv.resentCount}`
+                                  : ""}
                               </p>
                             </div>
-                            {inv.status === "PENDING" && perms.has("org:manage_invitations") && (
-                              <button
-                                type="button"
-                                onClick={() => handleRevokeInvite(inv.id)}
-                                className="min-h-[40px] inline-flex items-center gap-1.5 px-3 rounded-lg border border-rose-500/30 text-xs text-rose-300 hover:bg-rose-500/10"
-                              >
-                                <Ban className="w-3.5 h-3.5" /> Revoke
-                              </button>
-                            )}
+                            <div className="flex items-center gap-2">
+                              {(inv.status === "PENDING" || inv.status === "EXPIRED") &&
+                                (perms.has("org:manage_invitations") || perms.has("org:invite_candidates")) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleResendInvite(inv.id)}
+                                    className="min-h-[36px] inline-flex items-center gap-1.5 px-3 rounded-lg border border-white/20 text-xs text-slate-200 hover:border-[#FFE57F] cursor-pointer"
+                                  >
+                                    Resend
+                                  </button>
+                                )}
+                              {inv.status === "PENDING" && perms.has("org:manage_invitations") && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleRevokeInvite(inv.id)}
+                                  className="min-h-[36px] inline-flex items-center gap-1.5 px-3 rounded-lg border border-rose-500/30 text-xs text-rose-300 hover:bg-rose-500/10 cursor-pointer"
+                                >
+                                  <Ban className="w-3.5 h-3.5" /> Revoke
+                                </button>
+                              )}
+                            </div>
                           </div>
                         ))}
                       </div>
@@ -800,10 +927,11 @@ export function OrganisationWorkspaceClient() {
                   </div>
                 </div>
 
-                <form
-                  onSubmit={handleSendInvite}
-                  className="lg:col-span-2 rounded-2xl border border-white/10 bg-[#0b0d17] p-6 space-y-4 h-fit"
-                >
+                <div className="lg:col-span-2 space-y-6 h-fit">
+                  <form
+                    onSubmit={handleSendInvite}
+                    className="rounded-2xl border border-white/10 bg-[#0b0d17] p-6 space-y-4"
+                  >
                   <div className="flex items-center gap-2 text-[#FFE57F]">
                     <Mail className="w-4 h-4" />
                     <h2 className="text-base font-semibold text-white">Invite Member</h2>
@@ -860,6 +988,13 @@ export function OrganisationWorkspaceClient() {
                     </div>
                   )}
                 </form>
+
+                  <BulkInviteCsvPanel
+                    orgId={org.id}
+                    canManageAllRoles={perms.has("org:manage_invitations")}
+                    onCompleted={() => loadWorkspace(org.id)}
+                  />
+                </div>
               </div>
             )}
 
@@ -917,6 +1052,17 @@ export function OrganisationWorkspaceClient() {
                     />
                   </div>
                   <div>
+                    <label className="block text-xs text-slate-300 mb-1.5">Portal Welcome Message (shown at /p/{org.slug})</label>
+                    <input
+                      maxLength={280}
+                      value={brandWelcomeMessage}
+                      onChange={(e) => setBrandWelcomeMessage(e.target.value)}
+                      placeholder="Welcome candidates with a tailored introduction..."
+                      disabled={!canManageBranding || !org.enabledFeatures.includes("CUSTOM_BRANDING")}
+                      className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#06070d] border border-white/15 text-sm text-white disabled:opacity-50"
+                    />
+                  </div>
+                  <div>
                     <label className="block text-xs text-slate-300 mb-1.5">
                       Raster Logo URL (PNG, JPG, WebP — SVG blocked for XSS safety)
                     </label>
@@ -969,6 +1115,11 @@ export function OrganisationWorkspaceClient() {
                         Verified Portal
                       </span>
                     </div>
+                    {brandWelcomeMessage && (
+                      <p className="text-xs text-slate-300 border-t border-white/10 pt-2.5">
+                        {brandWelcomeMessage}
+                      </p>
+                    )}
                   </div>
                   <p className="text-xs text-slate-400">
                     Notice: Any edits here remain preview-only until saved and persisted to your organisation record.
@@ -1067,9 +1218,9 @@ export function OrganisationWorkspaceClient() {
             {tab === "billing" && canViewBilling && (
               <div className="rounded-2xl border border-white/10 bg-[#0b0d17] p-6 space-y-5">
                 <div>
-                  <h2 className="text-lg font-semibold">Your Billing</h2>
+                  <h2 className="text-lg font-semibold">Commercial Billing Agreements</h2>
                   <p className="text-xs text-slate-400 mt-1">
-                    Your platform runs on an approved setup agreement. Online card billing will open in a later release.
+                    Razorpay INR billing, Manual Founder Agreements, and Global Payment Provider slot readiness.
                   </p>
                 </div>
                 {workspace.billingAgreements.length === 0 ? (
@@ -1097,6 +1248,14 @@ export function OrganisationWorkspaceClient() {
                       </div>
                     ))}
                   </div>
+                )}
+
+                <PaymentMethodsVisibilitySection compact />
+
+                {resolveFeatureControls({
+                  hostname: typeof window !== "undefined" ? window.location.hostname : "",
+                }).dodoSandboxPreview && (
+                  <GlobalMonetisationPreviewSection orgId={workspace.organization?.id ?? null} compact />
                 )}
               </div>
             )}

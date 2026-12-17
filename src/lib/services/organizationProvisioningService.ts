@@ -35,6 +35,9 @@ export interface TenantOrganizationRecord {
   primaryColor: string | null;
   secondaryColor: string | null;
   aiInterviewerName: string | null;
+  welcomeMessage?: string | null;
+  customDomain?: string | null;
+  setupSkippedStepsJson?: string;
   enabledFeaturesJson: string;
   monthlyInterviewLimit: number;
   approvedByUserId: string | null;
@@ -66,6 +69,9 @@ export interface TenantInvitationRecord {
   acceptedAt: Date | null;
   revokedAt: Date | null;
   acceptedByUserId: string | null;
+  cohortGroup?: string | null;
+  resentCount?: number;
+  lastSentAt?: Date | null;
   createdAt: Date;
 }
 
@@ -225,6 +231,7 @@ export interface TenantStore {
       primaryColor: string | null;
       secondaryColor: string | null;
       aiInterviewerName: string | null;
+      welcomeMessage: string | null;
     }
   ): Promise<TenantOrganizationRecord>;
   updateOrganizationFeatures(
@@ -294,7 +301,7 @@ export function hashInviteToken(rawToken: string): string {
   return crypto.createHash("sha256").update(rawToken).digest("hex");
 }
 
-function generateRawInviteToken(): string {
+export function generateRawInviteToken(): string {
   return crypto.randomBytes(24).toString("hex");
 }
 
@@ -475,6 +482,9 @@ export function buildPrismaTenantStore(): TenantStore {
           primaryColor: org.primaryColor ?? null,
           secondaryColor: org.secondaryColor ?? null,
           aiInterviewerName: org.aiInterviewerName ?? null,
+          welcomeMessage: org.welcomeMessage ?? null,
+          customDomain: org.customDomain ?? null,
+          setupSkippedStepsJson: org.setupSkippedStepsJson ?? "[]",
           enabledFeaturesJson: org.enabledFeaturesJson || JSON.stringify(DEFAULT_ORG_FEATURES),
           monthlyInterviewLimit: org.monthlyInterviewLimit ?? 50,
           approvedByUserId: org.approvedByUserId ?? null,
@@ -498,6 +508,8 @@ export function buildPrismaTenantStore(): TenantStore {
           primaryColor: null,
           secondaryColor: null,
           aiInterviewerName: null,
+          welcomeMessage: null,
+          customDomain: null,
           enabledFeaturesJson: JSON.stringify(DEFAULT_ORG_FEATURES),
           monthlyInterviewLimit: 50,
           approvedByUserId: null,
@@ -766,6 +778,8 @@ export function buildPrismaTenantStore(): TenantStore {
                 primaryColor: existingOrg.primaryColor ?? null,
                 secondaryColor: existingOrg.secondaryColor ?? null,
                 aiInterviewerName: existingOrg.aiInterviewerName ?? null,
+                welcomeMessage: existingOrg.welcomeMessage ?? null,
+                customDomain: existingOrg.customDomain ?? null,
                 enabledFeaturesJson:
                   existingOrg.enabledFeaturesJson || JSON.stringify(DEFAULT_ORG_FEATURES),
                 monthlyInterviewLimit: existingOrg.monthlyInterviewLimit ?? 50,
@@ -814,6 +828,8 @@ export function buildPrismaTenantStore(): TenantStore {
                 primaryColor: latestOrg.primaryColor ?? null,
                 secondaryColor: latestOrg.secondaryColor ?? null,
                 aiInterviewerName: latestOrg.aiInterviewerName ?? null,
+                welcomeMessage: latestOrg.welcomeMessage ?? null,
+                customDomain: latestOrg.customDomain ?? null,
                 enabledFeaturesJson:
                   latestOrg.enabledFeaturesJson || JSON.stringify(DEFAULT_ORG_FEATURES),
                 monthlyInterviewLimit: latestOrg.monthlyInterviewLimit ?? 50,
@@ -863,6 +879,7 @@ export function buildPrismaTenantStore(): TenantStore {
             primaryColor: safeBrand.ok ? safeBrand.brand.primaryColor : null,
             secondaryColor: safeBrand.ok ? safeBrand.brand.secondaryColor : null,
             aiInterviewerName: safeBrand.ok ? safeBrand.brand.aiInterviewerName : null,
+            welcomeMessage: safeBrand.ok ? safeBrand.brand.welcomeMessage : null,
             enabledFeaturesJson: JSON.stringify(features),
             monthlyInterviewLimit: input.monthlyInterviewLimit ?? 150,
             approvedByUserId: input.reviewerUserId,
@@ -937,6 +954,8 @@ export function buildPrismaTenantStore(): TenantStore {
             primaryColor: createdOrg.primaryColor ?? null,
             secondaryColor: createdOrg.secondaryColor ?? null,
             aiInterviewerName: createdOrg.aiInterviewerName ?? null,
+            welcomeMessage: createdOrg.welcomeMessage ?? null,
+            customDomain: createdOrg.customDomain ?? null,
             enabledFeaturesJson: createdOrg.enabledFeaturesJson,
             monthlyInterviewLimit: createdOrg.monthlyInterviewLimit,
             approvedByUserId: createdOrg.approvedByUserId ?? null,
@@ -978,6 +997,7 @@ export function buildPrismaTenantStore(): TenantStore {
           primaryColor: brand.primaryColor,
           secondaryColor: brand.secondaryColor,
           aiInterviewerName: brand.aiInterviewerName,
+          welcomeMessage: brand.welcomeMessage,
         },
       });
       return {
@@ -989,6 +1009,8 @@ export function buildPrismaTenantStore(): TenantStore {
         primaryColor: updated.primaryColor ?? null,
         secondaryColor: updated.secondaryColor ?? null,
         aiInterviewerName: updated.aiInterviewerName ?? null,
+        welcomeMessage: updated.welcomeMessage ?? null,
+        customDomain: updated.customDomain ?? null,
         enabledFeaturesJson: updated.enabledFeaturesJson,
         monthlyInterviewLimit: updated.monthlyInterviewLimit,
         approvedByUserId: updated.approvedByUserId ?? null,
@@ -1017,6 +1039,8 @@ export function buildPrismaTenantStore(): TenantStore {
         primaryColor: updated.primaryColor ?? null,
         secondaryColor: updated.secondaryColor ?? null,
         aiInterviewerName: updated.aiInterviewerName ?? null,
+        welcomeMessage: updated.welcomeMessage ?? null,
+        customDomain: updated.customDomain ?? null,
         enabledFeaturesJson: updated.enabledFeaturesJson,
         monthlyInterviewLimit: updated.monthlyInterviewLimit,
         approvedByUserId: updated.approvedByUserId ?? null,
@@ -1112,21 +1136,39 @@ export function buildPrismaTenantStore(): TenantStore {
           blueprint: true,
           createdAt: true,
           user: { select: { name: true, email: true } },
+          report: { select: { problemSolvingObservations: true, gaps: true } },
         },
       });
-      return rows.map((r) => ({
-        id: r.id,
-        userId: r.userId,
-        orgId: r.orgId,
-        title: r.title,
-        role: r.role,
-        status: r.status,
-        overallScore: null,
-        blueprint: r.blueprint,
-        createdAt: r.createdAt,
-        candidateName: r.user?.name ?? null,
-        candidateEmail: r.user?.email ?? null,
-      }));
+      return rows.map((r) => {
+        let extractedScore: number | null = null;
+        let extractedGaps: string[] = [];
+        try {
+          const obs = JSON.parse(r.report?.problemSolvingObservations || "{}");
+          if (typeof obs?.rubricScores?.overallScore === "number") {
+            extractedScore = Math.round(obs.rubricScores.overallScore);
+          }
+        } catch {}
+        try {
+          const gapsArr = JSON.parse(r.report?.gaps || "[]");
+          if (Array.isArray(gapsArr)) {
+            extractedGaps = gapsArr.filter((g) => typeof g === "string" && g.trim().length > 0).slice(0, 5);
+          }
+        } catch {}
+        return {
+          id: r.id,
+          userId: r.userId,
+          orgId: r.orgId,
+          title: r.title,
+          role: r.role,
+          status: r.status,
+          overallScore: extractedScore,
+          reportGaps: extractedGaps,
+          blueprint: r.blueprint,
+          createdAt: r.createdAt,
+          candidateName: r.user?.name ?? null,
+          candidateEmail: r.user?.email ?? null,
+        };
+      });
     },
 
     async getInterviewById(interviewId) {
@@ -1421,6 +1463,8 @@ export function createInMemoryTenantStore(seed?: {
         primaryColor: safeBrand.ok ? safeBrand.brand.primaryColor : null,
         secondaryColor: safeBrand.ok ? safeBrand.brand.secondaryColor : null,
         aiInterviewerName: safeBrand.ok ? safeBrand.brand.aiInterviewerName : null,
+        welcomeMessage: safeBrand.ok ? safeBrand.brand.welcomeMessage : null,
+        customDomain: null,
         enabledFeaturesJson: JSON.stringify(features),
         monthlyInterviewLimit: input.monthlyInterviewLimit ?? 150,
         approvedByUserId: input.reviewerUserId,
@@ -1496,6 +1540,7 @@ export function createInMemoryTenantStore(seed?: {
       org.primaryColor = brand.primaryColor;
       org.secondaryColor = brand.secondaryColor;
       org.aiInterviewerName = brand.aiInterviewerName;
+      org.welcomeMessage = brand.welcomeMessage;
       org.updatedAt = new Date();
       return org;
     },
@@ -2376,7 +2421,66 @@ export async function getOrganizationWorkspaceSnapshot(
     canViewBilling ? store.listBillingAgreements(organization.id) : Promise.resolve([]),
   ]);
 
-  const completedCount = interviews.filter((i) => i.status === "COMPLETED").length;
+  const completedList = interviews.filter((i) => i.status === "COMPLETED");
+  const completedCount = completedList.length;
+  const scoredList = completedList.filter((i) => typeof i.overallScore === "number");
+  const avgScore =
+    scoredList.length > 0
+      ? Math.round(scoredList.reduce((acc, i) => acc + Number(i.overallScore), 0) / scoredList.length)
+      : null;
+
+  const gapFreq = new Map<string, number>();
+  for (const iv of completedList as Array<TenantInterviewSummary & { reportGaps?: string[] }>) {
+    for (const g of iv.reportGaps ?? []) {
+      const clean = g.trim().slice(0, 120);
+      if (clean) gapFreq.set(clean, (gapFreq.get(clean) || 0) + 1);
+    }
+  }
+  const commonSkillGaps = Array.from(gapFreq.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([gap, count]) => ({ gap, count }));
+
+  let setupSkippedSteps: string[] = [];
+  try {
+    const parsedSkip = JSON.parse(organization.setupSkippedStepsJson || "[]");
+    if (Array.isArray(parsedSkip)) setupSkippedSteps = parsedSkip.map(String);
+  } catch {}
+
+  const pendingInvitationsCount = canViewInvites
+    ? invitations.filter((inv) => !inv.acceptedAt && !inv.revokedAt && inv.expiresAt.getTime() > Date.now()).length
+    : 0;
+  const remainingQuota =
+    canViewUsage && usage
+      ? Math.max(0, organization.monthlyInterviewLimit - usage.interviewsCreated)
+      : canViewUsage
+        ? organization.monthlyInterviewLimit
+        : null;
+
+  const nextAction =
+    interviews.length === 0
+      ? {
+          label: "Configure & Launch First Assessment",
+          href: `/interviews/new?orgId=${encodeURIComponent(organization.id)}`,
+          reason: "Launch an initial voice or coding interview to generate evidence scorecards.",
+        }
+      : pendingInvitationsCount === 0 && canViewMembers && members.length <= 1
+        ? {
+            label: "Invite Team & Candidates",
+            href: "#tab-members",
+            reason: "Add trainers or upload candidate CSV batches to populate your workspace.",
+          }
+        : completedCount === 0
+          ? {
+              label: "Resume Pending Session",
+              href: `/interviews/${interviews[0].id}/live`,
+              reason: "Complete your active interview to unlock your first verified competency report.",
+            }
+          : {
+              label: "Review Verified Reports",
+              href: `/interviews/${completedList[0].id}/report`,
+              reason: "Inspect completed evidence citations and export branded PDF scorecards.",
+            };
 
   return {
     authenticated: true,
@@ -2397,16 +2501,25 @@ export async function getOrganizationWorkspaceSnapshot(
       primaryColor: organization.primaryColor || "#D4AF37",
       secondaryColor: organization.secondaryColor || "#4F46E5",
       aiInterviewerName: organization.aiInterviewerName || "Elena Rostova",
+      welcomeMessage: organization.welcomeMessage ?? null,
+      customDomain: organization.customDomain ?? null,
+      setupSkippedSteps,
       enabledFeatures: parseEnabledFeatures(organization.enabledFeaturesJson),
       monthlyInterviewLimit: canViewUsage ? organization.monthlyInterviewLimit : null,
     },
     metrics: {
       totalMembers: canViewMembers ? members.length : null,
-      activeInvitations: canViewInvites
-        ? invitations.filter((inv) => !inv.acceptedAt && !inv.revokedAt && inv.expiresAt.getTime() > Date.now()).length
-        : null,
+      activeInvitations: canViewInvites ? pendingInvitationsCount : null,
       totalInterviews: interviews.length,
       completedInterviews: completedCount,
+    },
+    customerSuccess: {
+      completionRatePct: interviews.length > 0 ? Math.round((completedCount / interviews.length) * 100) : 0,
+      averageScore: avgScore,
+      pendingInvitationsCount: canViewInvites ? pendingInvitationsCount : null,
+      remainingQuota,
+      commonSkillGaps,
+      recommendedNextAction: nextAction,
     },
     members: members.map((m) => ({
       id: m.id,
@@ -2425,6 +2538,9 @@ export async function getOrganizationWorkspaceSnapshot(
       acceptedAt: inv.acceptedAt,
       revokedAt: inv.revokedAt,
       createdAt: inv.createdAt,
+      cohortGroup: inv.cohortGroup ?? null,
+      resentCount: inv.resentCount ?? 0,
+      lastSentAt: inv.lastSentAt ?? null,
       status: inv.revokedAt
         ? "REVOKED"
         : inv.acceptedAt
@@ -2466,4 +2582,198 @@ export async function getOrganizationWorkspaceSnapshot(
         }))
       : [],
   };
+}
+
+export interface PublicOrganizationPortalPayload {
+  id: string;
+  slug: string;
+  displayName: string;
+  logoUrl: string | null;
+  primaryColor: string;
+  secondaryColor: string;
+  aiInterviewerName: string;
+  welcomeMessage: string | null;
+  customDomain: string | null;
+  organizationType: OrganizationType;
+  status: OrganizationStatus;
+  enabledFeatures: OrgFeatureKey[];
+}
+
+export async function getPublicOrganizationPortalBySlug(
+  rawSlug: string,
+  store: TenantStore = defaultStore
+): Promise<PublicOrganizationPortalPayload | null> {
+  const cleanSlug = String(rawSlug || "")
+    .trim()
+    .toLowerCase();
+  if (!cleanSlug || !/^[a-z0-9-]{2,64}$/.test(cleanSlug)) {
+    return null;
+  }
+
+  const org = await store.getOrganizationBySlug(cleanSlug);
+  if (!org) return null;
+
+  return {
+    id: org.id,
+    slug: org.slug,
+    displayName: org.displayName || org.name,
+    logoUrl: org.logoUrl ?? null,
+    primaryColor: org.primaryColor || "#D4AF37",
+    secondaryColor: org.secondaryColor || "#4F46E5",
+    aiInterviewerName: org.aiInterviewerName || "Elena Rostova",
+    welcomeMessage: org.welcomeMessage ?? null,
+    customDomain: org.customDomain ?? null,
+    organizationType: org.organizationType,
+    status: org.status,
+    enabledFeatures: parseEnabledFeatures(org.enabledFeaturesJson),
+  };
+}
+
+export async function listAllOrganizationsForFounder(actor: UserSession) {
+  if (!isFounderActor(actor)) {
+    throw new AuthorizationError(
+      "Forbidden: Only the verified Veyrai Founder can inspect all commercial organisations.",
+      403
+    );
+  }
+
+  const monthKey = getCurrentMonthKey();
+  const [orgs, recentAudit] = await Promise.all([
+    db.organization.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 100,
+      include: {
+        members: {
+          where: { status: "ACTIVE" },
+          include: { user: { select: { name: true, email: true } } },
+        },
+        billingAgreements: {
+          orderBy: { createdAt: "desc" },
+          take: 1,
+        },
+        monthlyUsage: {
+          where: { monthKey },
+          take: 1,
+        },
+        _count: {
+          select: { interviews: true, members: true },
+        },
+      },
+    }),
+    db.auditEvent.findMany({
+      where: { orgId: { not: null } },
+      orderBy: { timestamp: "desc" },
+      take: 40,
+      select: {
+        id: true,
+        orgId: true,
+        action: true,
+        details: true,
+        timestamp: true,
+      },
+    }),
+  ]);
+
+  return {
+    monthKey,
+    organizations: orgs.map((org) => {
+      const owners = org.members
+        .filter((m) => normalizeOrgRole(m.orgRole) === "ORG_OWNER")
+        .map((m) => ({ name: m.user.name, email: m.user.email }));
+      const monthUsage = org.monthlyUsage[0] ?? null;
+      const agreement = org.billingAgreements[0] ?? null;
+
+      return {
+        id: org.id,
+        name: org.name,
+        slug: org.slug,
+        plan: org.plan,
+        organizationType: normalizeOrganizationType(org.organizationType),
+        status: (org.status as OrganizationStatus) || "ACTIVE",
+        displayName: org.displayName || org.name,
+        logoUrl: org.logoUrl ?? null,
+        primaryColor: org.primaryColor || "#D4AF37",
+        secondaryColor: org.secondaryColor || "#4F46E5",
+        aiInterviewerName: org.aiInterviewerName || "Elena Rostova",
+        welcomeMessage: org.welcomeMessage ?? null,
+        customDomain: org.customDomain ?? null,
+        enabledFeatures: parseEnabledFeatures(org.enabledFeaturesJson),
+        monthlyInterviewLimit: org.monthlyInterviewLimit,
+        totalMembers: org._count.members,
+        totalInterviews: org._count.interviews,
+        monthUsage: {
+          interviewsCreated: monthUsage?.interviewsCreated ?? 0,
+          interviewsCompleted: monthUsage?.interviewsCompleted ?? 0,
+          voiceSeconds: monthUsage?.voiceSeconds ?? 0,
+        },
+        owners,
+        agreement: agreement
+          ? {
+              provider: agreement.provider,
+              billingMode: agreement.billingMode,
+              currency: agreement.currency,
+              status: agreement.status,
+              notes: agreement.notes,
+            }
+          : null,
+        createdAt: org.createdAt,
+        updatedAt: org.updatedAt,
+      };
+    }),
+    recentAudit,
+  };
+}
+
+export async function updateOrganizationByFounder(
+  input: {
+    actor: UserSession;
+    orgId: string;
+    status?: OrganizationStatus;
+    plan?: string;
+    monthlyInterviewLimit?: number;
+    enabledFeatures?: OrgFeatureKey[];
+  },
+  store: TenantStore = defaultStore
+) {
+  if (!isFounderActor(input.actor)) {
+    throw new AuthorizationError(
+      "Forbidden: Only the verified Veyrai Founder can modify organisation status or quotas.",
+      403
+    );
+  }
+
+  const org = await store.getOrganizationById(input.orgId);
+  if (!org) {
+    throw new TenantNotFoundError("Organisation not found.");
+  }
+
+  const nextFeatures = input.enabledFeatures?.length
+    ? parseEnabledFeatures(input.enabledFeatures)
+    : parseEnabledFeatures(org.enabledFeaturesJson);
+
+  const nextLimit =
+    typeof input.monthlyInterviewLimit === "number" && input.monthlyInterviewLimit >= 0
+      ? Math.min(100_000, Math.floor(input.monthlyInterviewLimit))
+      : org.monthlyInterviewLimit;
+
+  const updated = await store.updateOrganizationFeatures(org.id, {
+    enabledFeaturesJson: JSON.stringify(nextFeatures),
+    monthlyInterviewLimit: nextLimit,
+    plan: input.plan || org.plan,
+    status: input.status || org.status,
+  });
+
+  await store.writeAuditEvent({
+    userId: input.actor.userId,
+    orgId: org.id,
+    eventType: "FOUNDER_ORG_CONTROL_UPDATED",
+    details: {
+      status: updated.status,
+      plan: updated.plan,
+      monthlyInterviewLimit: updated.monthlyInterviewLimit,
+      enabledFeatures: nextFeatures,
+    },
+  });
+
+  return updated;
 }
