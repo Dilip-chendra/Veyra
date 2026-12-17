@@ -48,6 +48,8 @@ export function CompactTechnologyTrust({
                 alt="Cartesia"
                 width={200}
                 height={200}
+                loading="eager"
+                unoptimized
                 className="w-5 h-5 rounded-md border border-emerald-400/30 object-cover shrink-0"
               />
               <span className="text-xs font-bold text-white tracking-tight">Cartesia</span>
@@ -63,6 +65,8 @@ export function CompactTechnologyTrust({
                 alt="Sarvam AI"
                 width={202}
                 height={32}
+                loading="eager"
+                unoptimized
                 className="h-3.5 sm:h-4 w-auto object-contain brightness-100"
               />
             </div>
@@ -105,6 +109,8 @@ export function CompactTechnologyTrust({
             alt="Cartesia"
             width={200}
             height={200}
+            loading="eager"
+            unoptimized
             className="w-4 h-4 rounded-md border border-emerald-400/30 object-cover"
           />
           <span className="text-xs font-semibold text-slate-200">Cartesia</span>
@@ -120,6 +126,8 @@ export function CompactTechnologyTrust({
             alt="Sarvam AI"
             width={202}
             height={32}
+            loading="eager"
+            unoptimized
             className="h-3.5 w-auto object-contain brightness-100"
           />
         </div>

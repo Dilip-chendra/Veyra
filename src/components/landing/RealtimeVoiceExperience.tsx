@@ -229,7 +229,7 @@ export function RealtimeVoiceExperience() {
                 }`}
               >
                 <div className="w-9 h-9 rounded-full overflow-hidden shrink-0 relative">
-                  <Image src={p.photo} alt={p.name} fill className="object-cover" />
+                  <Image src={p.photo} alt={p.name} fill loading="eager" sizes="36px" className="object-cover" />
                 </div>
                 <div className="text-left">
                   <div className="text-xs font-bold leading-tight">{p.name}</div>
@@ -276,6 +276,8 @@ export function RealtimeVoiceExperience() {
               src={persona === "marcus" ? "/avatars/interviewer_male.jpg" : "/avatars/interviewer_female.jpg"}
               alt="Interviewer"
               fill
+              loading="eager"
+              sizes="440px"
               className="object-cover object-top"
             />
             <div className="absolute inset-0 bg-gradient-to-t from-black via-black/30 to-transparent" />

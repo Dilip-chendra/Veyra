@@ -78,10 +78,11 @@ export function CompanyLogoSlider() {
                   alt={`${company.name} logo`}
                   width={company.width}
                   height={company.height}
+                  loading="eager"
+                  unoptimized
                   className={`w-auto max-w-[130px] sm:max-w-[160px] object-contain drop-shadow-[0_2px_14px_rgba(0,0,0,0.6)] opacity-95 hover:opacity-100 transition-opacity ${
                     company.customClass || "h-7 sm:h-8"
                   }`}
-                  priority={false}
                 />
               </div>
             ))}
@@ -102,10 +103,11 @@ export function CompanyLogoSlider() {
                   alt=""
                   width={company.width}
                   height={company.height}
+                  loading="eager"
+                  unoptimized
                   className={`w-auto max-w-[130px] sm:max-w-[160px] object-contain drop-shadow-[0_2px_14px_rgba(0,0,0,0.6)] opacity-95 hover:opacity-100 transition-opacity ${
                     company.customClass || "h-7 sm:h-8"
                   }`}
-                  priority={false}
                 />
               </div>
             ))}

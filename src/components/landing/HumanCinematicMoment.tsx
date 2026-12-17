@@ -80,6 +80,7 @@ export function HumanCinematicMoment() {
                   alt="Marcus Vance" 
                   width={36} 
                   height={36} 
+                  loading="eager"
                   className="w-full h-full object-cover" 
                 />
               </div>
@@ -102,6 +103,7 @@ export function HumanCinematicMoment() {
                   alt="Elena Rostova" 
                   width={36} 
                   height={36} 
+                  loading="eager"
                   className="w-full h-full object-cover" 
                 />
               </div>
