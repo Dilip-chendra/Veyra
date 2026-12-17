@@ -154,11 +154,13 @@ test("IN-APP TRUST: CompactTechnologyTrust & StartupProgramSupporters specificat
   assert.ok(supportersContent.includes("MongoDB"), "Must display MongoDB");
   assert.ok(supportersContent.includes("Yandex Cloud"), "Must display Yandex Cloud");
   assert.ok(supportersContent.includes("Cartesia"), "Must display Cartesia");
-  assert.ok(supportersContent.includes("Startup Program"), "Must display Cartesia Startup Program");
   assert.ok(supportersContent.includes("Backblaze"), "Must display Backblaze");
-  assert.ok(
-    supportersContent.includes("Flamethrower Startup Program"),
-    "Must display Backblaze Flamethrower Startup Program"
+  assert.equal(
+    supportersContent.includes("Flamethrower Startup Program") ||
+      supportersContent.includes("Verified startup &amp; technology support") ||
+      supportersContent.includes("Technology &amp; Startup Support Programs"),
+    false,
+    "StartupProgramSupporters must omit redundant startup-program descriptions and display only the 'Supported by' heading"
   );
   assert.ok(supportersContent.includes("/ecosystem/livekit.png"), "Must reference local LiveKit logo");
   assert.ok(supportersContent.includes("/ecosystem/mongodb.png"), "Must reference local MongoDB light logo");
@@ -303,6 +305,5 @@ test("SUPPORTED BY CENTERING & LANDING MILESTONE PROTECTION: Immutable traction 
   assert.ok(heroSrc.includes('flex justify-center w-full') && heroSrc.includes("StartupProgramSupporters"), "HeroExperience Supported by section must be centered");
 
   const suppSrc = fs.readFileSync(path.join(ROOT, "src/components/trust/StartupProgramSupporters.tsx"), "utf-8");
-  assert.ok(suppSrc.includes("veyrai-supporters-container") && suppSrc.includes("flex flex-col items-center justify-center"), "Supporter cards must center logo above name in responsive container grid");
-  assert.equal(suppSrc.includes("Technology &amp; Startup Support Programs"), false, "Must display only the 'Supported by' heading without redundant descriptions");
+  assert.ok(suppSrc.includes("flex-col items-center justify-center text-center"), "Horizontal Supported by bar must be centered");
 });

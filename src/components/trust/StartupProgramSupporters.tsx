@@ -7,7 +7,6 @@ import { ArrowUpRight } from "lucide-react";
 export interface StartupProgramSupporter {
   id: "livekit" | "mongodb" | "yandex-cloud" | "cartesia" | "backblaze";
   name: string;
-  program: string;
   href: string;
   logoSrc: string;
   darkLogoSrc?: string;
@@ -21,7 +20,6 @@ export const STARTUP_PROGRAM_SUPPORTERS: readonly StartupProgramSupporter[] = [
   {
     id: "livekit",
     name: "LiveKit",
-    program: "Startup Support",
     href: "https://livekit.io",
     logoSrc: "/ecosystem/livekit.png",
     logoAlt: "LiveKit logo",
@@ -32,7 +30,6 @@ export const STARTUP_PROGRAM_SUPPORTERS: readonly StartupProgramSupporter[] = [
   {
     id: "mongodb",
     name: "MongoDB",
-    program: "Startup Support",
     href: "https://www.mongodb.com",
     logoSrc: "/ecosystem/mongodb.png",
     darkLogoSrc: "/ecosystem/mongodb-dark.png",
@@ -44,7 +41,6 @@ export const STARTUP_PROGRAM_SUPPORTERS: readonly StartupProgramSupporter[] = [
   {
     id: "yandex-cloud",
     name: "Yandex Cloud",
-    program: "Cloud Support",
     href: "https://yandex.cloud",
     logoSrc: "/ecosystem/yandex-cloud.png",
     logoAlt: "Yandex Cloud logo",
@@ -55,7 +51,6 @@ export const STARTUP_PROGRAM_SUPPORTERS: readonly StartupProgramSupporter[] = [
   {
     id: "cartesia",
     name: "Cartesia",
-    program: "Startup Program",
     href: "https://cartesia.ai",
     logoSrc: "/ecosystem/cartesia.png",
     logoAlt: "Cartesia logo",
@@ -66,7 +61,6 @@ export const STARTUP_PROGRAM_SUPPORTERS: readonly StartupProgramSupporter[] = [
   {
     id: "backblaze",
     name: "Backblaze",
-    program: "Flamethrower Startup Program",
     href: "https://www.backblaze.com",
     logoSrc: "/ecosystem/backblaze.png",
     logoAlt: "Backblaze logo",
@@ -112,7 +106,7 @@ function getThemeClasses(theme: "dark" | "light" | "auto") {
   return {
     container: "bg-[#0a0f1d]/80 border-white/[0.08] text-slate-100",
     heading: "text-slate-400",
-    item: "bg-white/[0.025] border-white/[0.08] hover:border-white/20 hover:bg-white/[0.04] text-white",
+    item: "bg-white/[0.025] border-white/[0.08] hover:border-white/20 text-white",
     title: "text-white",
     icon: "text-slate-500 group-hover:text-slate-300",
     compactPill: "bg-white/[0.03] border-white/10 text-slate-200",
@@ -122,13 +116,15 @@ function getThemeClasses(theme: "dark" | "light" | "auto") {
 function LogoMark({
   supporter,
   theme,
-  compact = false,
+  sizeClass,
+  wideClass,
   hasError,
   onError,
 }: {
   supporter: StartupProgramSupporter;
   theme: "dark" | "light" | "auto";
-  compact?: boolean;
+  sizeClass: string;
+  wideClass: string;
   hasError: boolean;
   onError: () => void;
 }) {
@@ -138,8 +134,8 @@ function LogoMark({
   if (hasError) {
     return (
       <span
-        className={`inline-flex items-center justify-center shrink-0 rounded-lg border border-white/15 bg-white/[0.06] font-bold ${
-          compact ? "h-6 px-2 text-[9px]" : "h-9 px-2.5 text-[11px]"
+        className={`inline-flex items-center justify-center shrink-0 rounded-lg border border-white/15 bg-white/[0.06] text-[10px] font-bold px-2 ${
+          supporter.surfaceMode === "wide_wordmark" ? wideClass : sizeClass
         }`}
       >
         {supporter.name.slice(0, 2).toUpperCase()}
@@ -149,11 +145,7 @@ function LogoMark({
 
   if (supporter.surfaceMode === "wide_wordmark") {
     return (
-      <span
-        className={`relative flex items-center justify-center overflow-hidden max-w-full select-none ${
-          compact ? "h-6 w-20" : "h-9 w-full max-w-[116px]"
-        }`}
-      >
+      <span className="relative inline-flex items-center justify-center max-w-full overflow-hidden select-none">
         <Image
           src={effectiveSrc}
           alt={supporter.logoAlt}
@@ -162,9 +154,7 @@ function LogoMark({
           unoptimized
           loading="eager"
           onError={onError}
-          className={`w-auto object-contain pointer-events-none ${
-            compact ? "max-h-4 max-w-[74px]" : "max-h-6 max-w-[104px]"
-          }`}
+          className={`${wideClass} w-auto max-w-full object-contain pointer-events-none`}
         />
       </span>
     );
@@ -175,13 +165,11 @@ function LogoMark({
       ? "bg-white/95 border border-slate-200/80 p-1"
       : supporter.surfaceMode === "dark_tile"
       ? "bg-black border border-white/15 p-0.5"
-      : "bg-white/[0.05] border border-white/10 p-1";
+      : "bg-white/[0.04] border border-white/10 p-1";
 
   return (
     <span
-      className={`relative inline-flex items-center justify-center shrink-0 rounded-lg overflow-hidden select-none ${
-        compact ? "w-6 h-6" : "w-9 h-9"
-      } ${frameStyle}`}
+      className={`relative inline-flex items-center justify-center shrink-0 rounded-lg overflow-hidden select-none ${sizeClass} ${frameStyle}`}
     >
       <Image
         src={effectiveSrc}
@@ -194,6 +182,75 @@ function LogoMark({
         className="w-full h-full object-contain pointer-events-none"
       />
     </span>
+  );
+}
+
+function SupporterTile({
+  supporter,
+  theme,
+  t,
+  linkable,
+  hasError,
+  onError,
+  compactCard = false,
+}: {
+  supporter: StartupProgramSupporter;
+  theme: "dark" | "light" | "auto";
+  t: ReturnType<typeof getThemeClasses>;
+  linkable: boolean;
+  hasError: boolean;
+  onError: () => void;
+  compactCard?: boolean;
+}) {
+  const tileContent = (
+    <div className="relative w-full h-full flex flex-col items-center justify-center text-center gap-2 min-w-0">
+      {linkable && (
+        <ArrowUpRight
+          aria-hidden="true"
+          className={`w-3 h-3 absolute top-0 right-0 transition-colors pointer-events-none ${t.icon}`}
+        />
+      )}
+      <div
+        className={`w-full flex items-center justify-center overflow-hidden px-3 ${
+          compactCard ? "h-8 sm:h-9" : "h-9 sm:h-10"
+        }`}
+      >
+        <LogoMark
+          supporter={supporter}
+          theme={theme}
+          sizeClass={compactCard ? "w-8 h-8" : "w-9 h-9"}
+          wideClass={compactCard ? "h-4 sm:h-[18px] max-w-[96px]" : "h-[18px] sm:h-5 max-w-[110px]"}
+          hasError={hasError}
+          onError={onError}
+        />
+      </div>
+      <span
+        className={`text-xs sm:text-[13px] font-semibold tracking-tight leading-tight text-center ${t.title}`}
+      >
+        {supporter.name}
+      </span>
+    </div>
+  );
+
+  const sharedClasses = `group relative flex items-center justify-center min-w-0 ${
+    compactCard ? "min-h-[88px] p-3 rounded-xl" : "min-h-[96px] p-3.5 sm:p-4 rounded-2xl"
+  } border transition-colors ${t.item}`;
+
+  return linkable ? (
+    <a
+      key={supporter.id}
+      href={supporter.href}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={`${supporter.name} (opens in a new tab)`}
+      className={sharedClasses}
+    >
+      {tileContent}
+    </a>
+  ) : (
+    <div key={supporter.id} className={sharedClasses}>
+      {tileContent}
+    </div>
   );
 }
 
@@ -214,7 +271,7 @@ export function StartupProgramSupporters({
       <div
         data-testid="startup-program-supporters"
         data-variant="compact"
-        className={`w-full max-w-full flex flex-col items-center justify-center gap-2.5 px-4 py-3 rounded-2xl border text-center ${t.compactPill} ${className}`}
+        className={`w-full max-w-full flex flex-col items-center justify-center text-center gap-2.5 px-4 py-3 rounded-2xl border ${t.compactPill} ${className}`}
       >
         {showHeading && (
           <span className={`text-[10px] sm:text-[11px] font-semibold tracking-[0.18em] uppercase ${t.heading}`}>
@@ -222,22 +279,26 @@ export function StartupProgramSupporters({
           </span>
         )}
 
-        <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-2.5 max-w-full">
+        <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 max-w-full">
           {STARTUP_PROGRAM_SUPPORTERS.map((supporter) => {
-            const tileBody = (
-              <span className="flex flex-col items-center justify-center gap-1 min-w-[66px] sm:min-w-[78px]">
-                <span className="h-6 flex items-center justify-center w-full overflow-hidden">
-                  <LogoMark
-                    supporter={supporter}
-                    theme={theme}
-                    compact
-                    hasError={Boolean(erroredIds[supporter.id])}
-                    onError={() => markErrored(supporter.id)}
-                  />
-                </span>
-                <span className={`text-[11px] font-semibold tracking-tight whitespace-nowrap leading-none ${t.title}`}>
-                  {supporter.name}
-                </span>
+            const isWide = supporter.surfaceMode === "wide_wordmark";
+            const inner = (
+              <span className="inline-flex items-center justify-center gap-1.5 min-w-0">
+                <LogoMark
+                  supporter={supporter}
+                  theme={theme}
+                  sizeClass="w-5 h-5 rounded-md"
+                  wideClass="h-4 max-w-[84px]"
+                  hasError={Boolean(erroredIds[supporter.id])}
+                  onError={() => markErrored(supporter.id)}
+                />
+                {isWide && !erroredIds[supporter.id] ? (
+                  <span className="sr-only">{supporter.name}</span>
+                ) : (
+                  <span className={`text-xs font-semibold tracking-tight whitespace-nowrap ${t.title}`}>
+                    {supporter.name}
+                  </span>
+                )}
               </span>
             );
 
@@ -247,17 +308,14 @@ export function StartupProgramSupporters({
                 href={supporter.href}
                 target="_blank"
                 rel="noopener noreferrer"
-                aria-label={`${supporter.name} — ${supporter.program} (opens in a new tab)`}
-                className={`group inline-flex items-center justify-center px-2.5 py-2 rounded-xl border transition-colors ${t.item}`}
+                aria-label={`${supporter.name} (opens in a new tab)`}
+                className="group inline-flex items-center hover:opacity-90 transition-opacity"
               >
-                {tileBody}
+                {inner}
               </a>
             ) : (
-              <span
-                key={supporter.id}
-                className={`inline-flex items-center justify-center px-2.5 py-2 rounded-xl border ${t.item}`}
-              >
-                {tileBody}
+              <span key={supporter.id} className="inline-flex items-center">
+                {inner}
               </span>
             );
           })}
@@ -266,65 +324,64 @@ export function StartupProgramSupporters({
     );
   }
 
-  const wrapperPadding = variant === "card" ? "p-4 sm:p-5 rounded-3xl shadow-lg space-y-4" : "rounded-2xl px-4 py-4 sm:px-6 sm:py-5 space-y-4";
+  if (variant === "card") {
+    return (
+      <section
+        aria-label="Supported by"
+        data-testid="startup-program-supporters"
+        data-variant="card"
+        className={`supporter-card-shell p-4 sm:p-5 rounded-3xl border shadow-lg space-y-3.5 ${t.container} ${className}`}
+      >
+        {showHeading && (
+          <h3 className={`text-[11px] sm:text-xs font-bold uppercase tracking-[0.18em] text-center ${t.heading}`}>
+            Supported by
+          </h3>
+        )}
 
+        <div className="supporter-card-grid">
+          {STARTUP_PROGRAM_SUPPORTERS.map((supporter) => (
+            <SupporterTile
+              key={supporter.id}
+              supporter={supporter}
+              theme={theme}
+              t={t}
+              linkable={linkable}
+              hasError={Boolean(erroredIds[supporter.id])}
+              onError={() => markErrored(supporter.id)}
+              compactCard
+            />
+          ))}
+        </div>
+      </section>
+    );
+  }
+
+  // variant === "horizontal" — centered heading and symmetric centered tiles across responsive breakpoints
   return (
     <section
       aria-label="Supported by"
       data-testid="startup-program-supporters"
-      data-variant={variant}
-      className={`veyrai-supporters-container w-full border text-center ${wrapperPadding} ${t.container} ${className}`}
+      data-variant="horizontal"
+      className={`w-full rounded-2xl border px-4 py-4 sm:px-6 sm:py-5 flex flex-col items-center justify-center text-center gap-3.5 ${t.container} ${className}`}
     >
       {showHeading && (
-        <div className="flex items-center justify-center">
-          <h3 className={`text-[11px] sm:text-xs font-bold uppercase tracking-[0.2em] ${t.heading}`}>
-            Supported by
-          </h3>
-        </div>
+        <p className={`text-[11px] sm:text-xs font-bold uppercase tracking-[0.18em] text-center ${t.heading}`}>
+          Supported by
+        </p>
       )}
 
-      <div className="veyrai-supporters-grid">
-        {STARTUP_PROGRAM_SUPPORTERS.map((supporter) => {
-          const cardBody = (
-            <div className="flex flex-col items-center justify-center gap-2.5 w-full min-w-0">
-              <div className="h-9 w-full flex items-center justify-center overflow-hidden">
-                <LogoMark
-                  supporter={supporter}
-                  theme={theme}
-                  hasError={Boolean(erroredIds[supporter.id])}
-                  onError={() => markErrored(supporter.id)}
-                />
-              </div>
-              <span className={`text-xs sm:text-sm font-semibold tracking-tight text-center leading-tight truncate max-w-full ${t.title}`}>
-                {supporter.name}
-              </span>
-            </div>
-          );
-
-          return linkable ? (
-            <a
-              key={supporter.id}
-              href={supporter.href}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label={`${supporter.name} — ${supporter.program} (opens in a new tab)`}
-              className={`group relative flex flex-col items-center justify-center min-h-[96px] px-3 py-4 rounded-2xl border transition-colors min-w-0 overflow-hidden ${t.item}`}
-            >
-              <ArrowUpRight
-                aria-hidden="true"
-                className={`absolute top-2.5 right-2.5 w-3.5 h-3.5 transition-colors opacity-60 group-hover:opacity-100 ${t.icon}`}
-              />
-              {cardBody}
-            </a>
-          ) : (
-            <div
-              key={supporter.id}
-              className={`flex flex-col items-center justify-center min-h-[96px] px-3 py-4 rounded-2xl border min-w-0 overflow-hidden ${t.item}`}
-            >
-              {cardBody}
-            </div>
-          );
-        })}
+      <div className="grid grid-cols-1 min-[340px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3 w-full max-w-4xl mx-auto">
+        {STARTUP_PROGRAM_SUPPORTERS.map((supporter) => (
+          <SupporterTile
+            key={supporter.id}
+            supporter={supporter}
+            theme={theme}
+            t={t}
+            linkable={linkable}
+            hasError={Boolean(erroredIds[supporter.id])}
+            onError={() => markErrored(supporter.id)}
+          />
+        ))}
       </div>
     </section>
   );
