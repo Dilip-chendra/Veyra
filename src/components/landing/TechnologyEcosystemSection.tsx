@@ -109,7 +109,7 @@ export function TechnologyEcosystemSection() {
             />
           </div>
 
-          {/* Global Startup Program Recognition & Status Bar */}
+          {/* Supported-by Recognition & Status Bar */}
           <div className="relative z-10 mt-6 pt-5 border-t border-white/[0.06] space-y-3">
             <StartupProgramSupporters variant="horizontal" theme="dark" />
             <div className="flex items-center justify-end gap-1.5 text-slate-400 text-[11px] font-mono">

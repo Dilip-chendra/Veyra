@@ -157,7 +157,7 @@ export function AIProviderInformationPanel({
               </p>
               <p className="text-emerald-300 flex items-center gap-1 font-medium">
                 <Sparkles className="w-3 h-3 shrink-0" />
-                <span>Supported through the Cartesia Startup Program and Backblaze Flamethrower Startup Program.</span>
+                <span>Supported by LiveKit, MongoDB, Yandex Cloud, Cartesia, and Backblaze technology support programs.</span>
               </p>
             </div>
           </div>

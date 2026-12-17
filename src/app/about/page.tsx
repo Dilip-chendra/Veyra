@@ -132,7 +132,7 @@ export default function AboutPage() {
           </div>
         </div>
 
-        {/* Technology Ecosystem Trust & Global Startup Program Recognition */}
+        {/* Technology Ecosystem Trust & Support Recognition */}
         <div className="space-y-4">
           <CompactTechnologyTrust variant="card" showStartupBadge={false} />
           <StartupProgramSupporters variant="card" theme="dark" />

@@ -6,6 +6,7 @@ import { ArrowRight, Check, ChevronDown, Mic } from "lucide-react";
 import { Footer } from "@/components/layout/Footer";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { EditorialReveal, ScrollWordReveal } from "@/components/motion/GsapEditorialPrimitives";
+import { StartupProgramSupporters } from "@/components/trust/StartupProgramSupporters";
 
 export interface CommercialSectionCard {
   title: string;
@@ -261,6 +262,10 @@ export const CommercialPageLayout: React.FC<CommercialPageProps> = ({
                 <p className="text-sm text-slate-400 leading-relaxed font-light">{wf.detail}</p>
               </div>
             ))}
+          </div>
+
+          <div className="pt-6">
+            <StartupProgramSupporters variant="horizontal" theme="dark" />
           </div>
         </div>
       </section>

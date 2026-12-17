@@ -23,21 +23,20 @@ import path from "node:path";
 const ROOT = process.cwd();
 
 test("ECOSYSTEM ASSETS: Official logo assets exist in public/ecosystem/", () => {
-  const cartesiaPath = path.join(ROOT, "public", "ecosystem", "cartesia.png");
-  const sarvamPath = path.join(ROOT, "public", "ecosystem", "sarvam-ai.png");
-  const backblazePath = path.join(ROOT, "public", "ecosystem", "backblaze.png");
-
-  assert.ok(fs.existsSync(cartesiaPath), "public/ecosystem/cartesia.png must exist");
-  assert.ok(fs.existsSync(sarvamPath), "public/ecosystem/sarvam-ai.png must exist");
-  assert.ok(fs.existsSync(backblazePath), "public/ecosystem/backblaze.png must exist");
-
-  const cartesiaStats = fs.statSync(cartesiaPath);
-  const sarvamStats = fs.statSync(sarvamPath);
-  const backblazeStats = fs.statSync(backblazePath);
-
-  assert.ok(cartesiaStats.size > 1000, `Cartesia logo should be a valid file, got ${cartesiaStats.size} bytes`);
-  assert.ok(sarvamStats.size > 1000, `Sarvam AI logo should be a valid file, got ${sarvamStats.size} bytes`);
-  assert.ok(backblazeStats.size > 1000, `Backblaze logo should be a valid file, got ${backblazeStats.size} bytes`);
+  for (const fname of [
+    "cartesia.png",
+    "sarvam-ai.png",
+    "backblaze.png",
+    "livekit.png",
+    "mongodb.png",
+    "mongodb-dark.png",
+    "yandex-cloud.png",
+  ]) {
+    const fpath = path.join(ROOT, "public", "ecosystem", fname);
+    assert.ok(fs.existsSync(fpath), `public/ecosystem/${fname} must exist`);
+    const stats = fs.statSync(fpath);
+    assert.ok(stats.size > 1000, `${fname} should be a valid file, got ${stats.size} bytes`);
+  }
 });
 
 test("ECOSYSTEM SECTION: Component content hierarchy & provider specifications", () => {
@@ -140,12 +139,20 @@ test("IN-APP TRUST: CompactTechnologyTrust & StartupProgramSupporters specificat
   // Global Startup Program Supporters component verification
   assert.ok(
     content.includes("StartupProgramSupporters"),
-    "CompactTechnologyTrust must delegate startup program recognition to StartupProgramSupporters"
+    "CompactTechnologyTrust must delegate supporter recognition to StartupProgramSupporters"
   );
   assert.ok(
-    supportersContent.includes("Supported Through Global Startup Programs"),
-    "StartupProgramSupporters must display 'Supported Through Global Startup Programs'"
+    supportersContent.includes("Supported by"),
+    "StartupProgramSupporters must display 'Supported by'"
   );
+  assert.equal(
+    supportersContent.toLowerCase().includes("supported through global startup programs"),
+    false,
+    "Old heading 'Supported through Global Startup Programs' must be removed"
+  );
+  assert.ok(supportersContent.includes("LiveKit"), "Must display LiveKit");
+  assert.ok(supportersContent.includes("MongoDB"), "Must display MongoDB");
+  assert.ok(supportersContent.includes("Yandex Cloud"), "Must display Yandex Cloud");
   assert.ok(supportersContent.includes("Cartesia"), "Must display Cartesia");
   assert.ok(supportersContent.includes("Startup Program"), "Must display Cartesia Startup Program");
   assert.ok(supportersContent.includes("Backblaze"), "Must display Backblaze");
@@ -153,10 +160,17 @@ test("IN-APP TRUST: CompactTechnologyTrust & StartupProgramSupporters specificat
     supportersContent.includes("Flamethrower Startup Program"),
     "Must display Backblaze Flamethrower Startup Program"
   );
+  assert.ok(supportersContent.includes("/ecosystem/livekit.png"), "Must reference local LiveKit logo");
+  assert.ok(supportersContent.includes("/ecosystem/mongodb.png"), "Must reference local MongoDB light logo");
+  assert.ok(supportersContent.includes("/ecosystem/mongodb-dark.png"), "Must reference local MongoDB dark logo");
+  assert.ok(supportersContent.includes("/ecosystem/yandex-cloud.png"), "Must reference local Yandex Cloud logo");
   assert.ok(supportersContent.includes("/ecosystem/cartesia.png"), "Must reference local Cartesia logo");
   assert.ok(supportersContent.includes("/ecosystem/backblaze.png"), "Must reference local Backblaze logo");
   assert.ok(supportersContent.includes("https://cartesia.ai"), "Must link to Cartesia official site");
   assert.ok(supportersContent.includes("https://www.backblaze.com"), "Must link to Backblaze official site");
+  assert.ok(supportersContent.includes("https://livekit.io"), "Must link to LiveKit official site");
+  assert.ok(supportersContent.includes("https://www.mongodb.com"), "Must link to MongoDB official site");
+  assert.ok(supportersContent.includes("https://yandex.cloud"), "Must link to Yandex Cloud official site");
 
   // Strict financial confidentiality & legal compliance
   const lower = (content + "\n" + supportersContent).toLowerCase();
@@ -181,9 +195,11 @@ test("IN-APP TRUST: CompactTechnologyTrust & StartupProgramSupporters specificat
   assert.ok(content.includes("/ecosystem/sarvam-ai.png"), "Must reference Sarvam AI logo");
 });
 
-test("BOUNDARY CHECK: Backblaze must not appear in AI Voice or LLM provider registry", () => {
+test("BOUNDARY CHECK: Infrastructure/supporter brands must not appear in AI Voice or LLM provider registry", () => {
   const registrySrc = fs.readFileSync(path.join(ROOT, "src", "lib", "ai", "providerRegistry.ts"), "utf-8").toLowerCase();
-  assert.equal(registrySrc.includes("backblaze"), false, "Backblaze must NOT be registered as an AI/voice/LLM provider");
+  for (const excluded of ["backblaze", "livekit", "mongodb", "yandex"]) {
+    assert.equal(registrySrc.includes(excluded), false, `${excluded} must NOT be registered as an AI/voice/LLM provider`);
+  }
 });
 
 test("PLACEMENT INTEGRITY: Landing Hero, Ecosystem, Footer, About, Dashboard, and Auth integration", () => {

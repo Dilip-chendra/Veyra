@@ -8,6 +8,7 @@ import { Footer } from "@/components/layout/Footer";
 import { EditorialReveal, ScrollWordReveal } from "@/components/motion/GsapEditorialPrimitives";
 import { trackAnalyticsEvent } from "@/lib/analytics";
 import { StudioPlatformRequestPanel } from "@/components/whitelabel/StudioPlatformRequestPanel";
+import { StartupProgramSupporters } from "@/components/trust/StartupProgramSupporters";
 
 const InteractiveBrandingStudio = dynamic(
   () =>
@@ -638,9 +639,13 @@ export const YourStudioExperience: React.FC = () => {
               <ul className="space-y-2.5 text-sm text-slate-200 font-light">
                 <li>• Live branded portal at <span className="font-mono text-amber-200">veyrai.world/p/your-name</span> once approved.</li>
                 <li>• Your logo, accent colours, welcome banner, and enabled modules without writing code.</li>
-                <li>• Transparent agreements with Veyrai maintaining the AI core — voice &amp; storage supported through Cartesia &amp; Backblaze startup programs.</li>
+                <li>• Transparent agreements with Veyrai maintaining the AI core — supported by Cartesia, Backblaze, LiveKit, MongoDB, and Yandex Cloud technology support programs.</li>
               </ul>
             </div>
+          </div>
+
+          <div className="pt-8">
+            <StartupProgramSupporters variant="horizontal" theme="dark" />
           </div>
         </div>
       </section>
