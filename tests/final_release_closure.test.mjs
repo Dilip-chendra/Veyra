@@ -83,10 +83,10 @@ test("Production Launch Override: Pricing & Org Billing display Domestic + Comin
   assert.match(orgSrc, /PaymentMethodsVisibilitySection/);
 });
 
-test("Ecosystem Credibility & Sign-In UI: 4 active Cartesia-First AI logos + Supported by (LiveKit/MongoDB/Yandex Cloud/Cartesia/Backblaze)", async () => {
+test("Ecosystem Credibility & Sign-In UI: 6 auth circular AI logos + Supported by (LiveKit/MongoDB/Yandex Cloud/Cartesia/Backblaze)", async () => {
   const { AIProviderRegistry } = await import("../src/lib/ai/providerRegistry.ts");
   const authProviders = AIProviderRegistry.getProvidersForContext("auth").filter((p) => p.providerId !== "sarvam");
-  assert.equal(authProviders.length, 4, `Expected 4 active Cartesia-First AI logos (Cartesia, OpenAI, Claude, Gemini) for auth context, got ${authProviders.length}`);
+  assert.equal(authProviders.length, 6, `Expected 6 circular AI logos for auth context, got ${authProviders.length}`);
 
   const loginSrc = fs.readFileSync(path.join(ROOT, "src/app/login/page.tsx"), "utf8");
   const signupSrc = fs.readFileSync(path.join(ROOT, "src/app/signup/page.tsx"), "utf8");

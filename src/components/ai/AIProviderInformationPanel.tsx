@@ -126,27 +126,25 @@ export function AIProviderInformationPanel({
 
       {expanded && (
         <div className="space-y-4 pt-2">
-          {grouped.directProviders.length > 0 && (
-            <ProviderGroupCard
-              heading="A. Direct AI Providers (Founder Override Active)"
-              subtitle="Explicitly approved external structured text inference"
-              providers={grouped.directProviders}
-            />
-          )}
           <ProviderGroupCard
-            heading="A. Voice & Speech Infrastructure"
-            subtitle="Low-latency neural Sonic-3.6 TTS & Ink-2 streaming STT via Cartesia"
-            providers={grouped.voiceSpeechInfrastructure}
+            heading="A. Direct AI Providers Integrated into Veyrai"
+            subtitle="Structured text reasoning, Gym evaluation, GitHub defense & fallback routing"
+            providers={grouped.directProviders}
           />
           <ProviderGroupCard
-            heading="B. Models Verified Through Cartesia Managed Agents"
-            subtitle="Live real-time dialogue LLMs orchestrated inside Cartesia /v1/agents/models"
+            heading="B. Models Available Through Cartesia Managed Agents"
+            subtitle="Dynamic real-time voice conversation LLMs discovered via Cartesia /v1/agents/models"
             providers={grouped.cartesiaManagedAgents}
+          />
+          <ProviderGroupCard
+            heading="C. Voice & Speech Infrastructure"
+            subtitle="Low-latency neural voice synthesis, streaming STT & language technologies"
+            providers={grouped.voiceSpeechInfrastructure}
           />
           {includePlanned && (
             <ProviderGroupCard
-              heading="C. Policy-Disabled & Experimental Integrations"
-              subtitle="Blocked from silent runtime fallbacks under Cartesia-First AI Policy"
+              heading="D. Experimental or Planned Integrations"
+              subtitle="Evaluated for roadmap & optional user BYOK — not enabled in core production interviews"
               providers={grouped.experimentalPlanned}
             />
           )}
@@ -155,7 +153,7 @@ export function AIProviderInformationPanel({
             <Info className="w-4 h-4 text-indigo-400 shrink-0 mt-0.5" />
             <div className="space-y-0.5">
               <p>
-                <strong>Technology Integrations Notice:</strong> Live voice interviews and Talk to Your Resume run on Cartesia speech and Cartesia Managed Agents (OpenAI GPT, Anthropic Claude, Google Gemini). Text scoring and ATS rubrics run deterministically unless explicitly unlocked in Founder AI Control. Logos denote technology integrations only and never imply sponsorship or endorsement.
+                <strong>Technology Integrations Notice:</strong> Different AI models power different workflows across Veyrai (voice via Cartesia, live dialogue LLMs via Cartesia Managed Agents, structured JSON evaluation via Google Gemini / Qwen / Mistral). Logos denote integrated technologies only and do not imply corporate sponsorship or endorsement.
               </p>
               <p className="text-emerald-300 flex items-center gap-1 font-medium">
                 <Sparkles className="w-3 h-3 shrink-0" />
