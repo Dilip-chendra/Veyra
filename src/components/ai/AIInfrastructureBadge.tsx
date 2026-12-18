@@ -101,8 +101,8 @@ export function AIInfrastructureBadge({
                 <span className="font-semibold text-white">Conversational Reasoning & Questions:</span>{" "}
                 <span className="text-slate-300">
                   {transportMode === "managed_agent"
-                    ? "Cartesia Managed Agents executing hosted GPT / Claude dialogue models alongside InterviewBrain."
-                    : "Veyrai AIOrchestrator routing Google Gemini, Qwen, and Mistral with InterviewBrain context."}
+                    ? "Cartesia Managed Agents orchestrating verified GPT-5.4 / Claude Sonnet 5 / Gemini Flash models."
+                    : "Deterministic InterviewBrain rubric progression (direct external LLM fallback disabled by Cartesia-first policy)."}
                 </span>
               </div>
             </div>
@@ -110,7 +110,7 @@ export function AIInfrastructureBadge({
               <CheckCircle2 className="w-3.5 h-3.5 text-purple-400 shrink-0 mt-0.5" />
               <div>
                 <span className="font-semibold text-white">Technical Response Analysis:</span>{" "}
-                <span className="text-slate-300">Deterministic AST execution & Rubric v3.0 transcript evidence gating.</span>
+                <span className="text-slate-300">Deterministic AST execution & Rubric v4 transcript evidence gating.</span>
               </div>
             </div>
           </div>

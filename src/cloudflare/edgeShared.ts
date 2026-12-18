@@ -24,6 +24,12 @@ export interface EdgeEnv {
   CARTESIA_AGENT_RECORDING_REDACT_ON_COMPLETE?: string;
   CARTESIA_ELENA_AGENT_ID?: string;
   CARTESIA_MARCUS_AGENT_ID?: string;
+  CARTESIA_AGENT_ID?: string;
+  CARTESIA_AGENT_MODEL_ID?: string;
+  CARTESIA_ADMIN_API_KEY?: string;
+  RESUME_CARTESIA_AGENT?: string;
+  CARTESIA_POLICY_ALLOW_EXTERNAL?: string;
+  CARTESIA_EMERGENCY_KILL_SWITCH?: string;
   DODO_PAYMENTS_API_KEY?: string;
   DODO_PAYMENTS_WEBHOOK_SECRET?: string;
   DODO_PAYMENTS_TEST_MODE?: string;
@@ -48,6 +54,23 @@ export interface EdgeEnv {
   MICROSOFT_CLIENT_ID?: string;
   MICROSOFT_CLIENT_SECRET?: string;
   NODE_ENV?: string;
+}
+
+export async function getOrgMemberRoleSql(
+  sql: (...args: any[]) => Promise<any>,
+  orgId: string | null | undefined,
+  userId: string
+): Promise<string | null> {
+  if (!orgId) return null;
+  try {
+    const rows = (await sql(
+      `SELECT "role" FROM "OrganizationMember" WHERE "orgId" = $1 AND "userId" = $2 LIMIT 1`,
+      [orgId, userId]
+    )) as any[];
+    return rows[0]?.role ? String(rows[0].role).toUpperCase() : null;
+  } catch {
+    return null;
+  }
 }
 
 export interface EdgeExecutionContext {

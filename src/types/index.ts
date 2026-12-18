@@ -584,7 +584,12 @@ export interface InterviewReportData {
   evidenceSufficiency?: any;
   rubricVersion?: string;
   evaluationVersion?: string;
-  evaluationSource?: "AI_PRIMARY" | "AI_SECOND_PASS_VERIFIED" | "RULE_BASED_FALLBACK";
+  evaluationSource?:
+    | "AI_PRIMARY"
+    | "AI_SECOND_PASS_VERIFIED"
+    | "RULE_BASED_FALLBACK"
+    | "DETERMINISTIC_RUBRIC"
+    | "CARTESIA_MANAGED_AGENT";
   fallbackActivated?: boolean;
   fallbackLabel?: string;
   evaluationProvider?: string;

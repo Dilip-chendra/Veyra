@@ -128,6 +128,26 @@ import {
   handleDodoWebhookEdgePost,
   handleOrgBillingEdgeGet,
 } from "./edgeDodo.ts";
+import {
+  handleResumeIntelligenceListGet,
+  handleResumeIntelligenceUploadPost,
+  handleResumeIntelligenceDetailGet,
+  handleResumeIntelligenceDelete,
+  handleResumeIntelligenceAnalyzePost,
+  handleResumeIntelligenceVersionsPost,
+  handleResumeIntelligenceExportPost,
+  handleResumeAdvisorPost,
+  handleResumeAdvisorPatch,
+} from "./edgeResumeIntelligence.ts";
+import {
+  handleOrgResumeAnalyticsGet,
+  handleAdminAiControlGet,
+  handleAdminAiControlPatch,
+  handleOrgPartnerKeysGet,
+  handleOrgPartnerKeysPost,
+  handlePartnerV1ResumeAnalyzePost,
+  handlePartnerV1UsageGet,
+} from "./edgePartnerAndAdminAi.ts";
 
 export type { EdgeEnv, EdgeExecutionContext };
 
@@ -886,6 +906,27 @@ export async function handleEdgeApi(
       return handleInterviewReportDataGet(decodeURIComponent(reportDataMatch[1]), request, env, ctx);
     }
 
+    // Resume Intelligence, Org Analytics, Partner API & Admin AI Control
+    if (pathname === "/api/resume-intelligence") {
+      return handleResumeIntelligenceListGet(request, env, ctx);
+    }
+    const riDetailGetMatch = pathname.match(/^\/api\/resume-intelligence\/([^/]+)$/);
+    if (riDetailGetMatch) {
+      return handleResumeIntelligenceDetailGet(decodeURIComponent(riDetailGetMatch[1]), request, env, ctx);
+    }
+    if (pathname === "/api/org/resume-analytics") {
+      return handleOrgResumeAnalyticsGet(request, env, ctx);
+    }
+    if (pathname === "/api/org/partner-keys") {
+      return handleOrgPartnerKeysGet(request, env, ctx);
+    }
+    if (pathname === "/api/partner/v1/usage") {
+      return handlePartnerV1UsageGet(request, env);
+    }
+    if (pathname === "/api/admin/ai-control") {
+      return handleAdminAiControlGet(request, env, ctx);
+    }
+
     // Jobs APIs
     if (pathname === "/api/jobs") return handleJobsListApiGet(url, env);
     const jobSlugApiMatch = pathname.match(/^\/api\/jobs\/([^/]+)$/);
@@ -1001,6 +1042,26 @@ export async function handleEdgeApi(
     }
     if (pathname === "/api/code/execute") return handleCodeExecutePost(request, env, ctx);
 
+    // Resume Intelligence POST
+    if (pathname === "/api/resume-intelligence") {
+      return handleResumeIntelligenceUploadPost(request, env, ctx);
+    }
+    const riActionPostMatch = pathname.match(
+      /^\/api\/resume-intelligence\/([^/]+)\/(analyze|versions|export|advisor)$/
+    );
+    if (riActionPostMatch) {
+      const docId = decodeURIComponent(riActionPostMatch[1]);
+      const subAction = riActionPostMatch[2];
+      if (subAction === "analyze") return handleResumeIntelligenceAnalyzePost(docId, request, env, ctx);
+      if (subAction === "versions") return handleResumeIntelligenceVersionsPost(docId, request, env, ctx);
+      if (subAction === "export") return handleResumeIntelligenceExportPost(docId, request, env, ctx);
+      if (subAction === "advisor") return handleResumeAdvisorPost(docId, request, env, ctx);
+    }
+
+    // Org Partner Keys & Partner v1 API
+    if (pathname === "/api/org/partner-keys") return handleOrgPartnerKeysPost(request, env, ctx);
+    if (pathname === "/api/partner/v1/resume-analyze") return handlePartnerV1ResumeAnalyzePost(request, env);
+
     if (
       (pathname === "/api/payments/create-order" ||
         pathname.startsWith("/api/admin/")) &&
@@ -1009,6 +1070,11 @@ export async function handleEdgeApi(
       return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
     }
   } else if (method === "PATCH") {
+    const riAdvisorPatchMatch = pathname.match(/^\/api\/resume-intelligence\/([^/]+)\/advisor$/);
+    if (riAdvisorPatchMatch) {
+      return handleResumeAdvisorPatch(decodeURIComponent(riAdvisorPatchMatch[1]), request, env, ctx);
+    }
+    if (pathname === "/api/admin/ai-control") return handleAdminAiControlPatch(request, env, ctx);
     if (pathname === "/api/org/branding") return handleOrgBrandingPatch(request, env, ctx);
     if (pathname === "/api/org/features") return handleOrgFeaturesPatch(request, env, ctx);
     if (pathname === "/api/org/members") return handleOrgMembersEdgePatch(request, env, ctx);
@@ -1018,6 +1084,10 @@ export async function handleEdgeApi(
     if (pathname === "/api/admin/demos") return handleAdminDemosPatch(request, env, ctx);
     if (pathname === "/api/admin/pipeline") return handleAdminPipelinePatch(request, env, ctx);
   } else if (method === "DELETE") {
+    const riDeleteMatch = pathname.match(/^\/api\/resume-intelligence\/([^/]+)$/);
+    if (riDeleteMatch) {
+      return handleResumeIntelligenceDelete(decodeURIComponent(riDeleteMatch[1]), request, env, ctx);
+    }
     if (pathname === "/api/auth/sessions") return handleSessionsDelete(request, env, ctx);
     if (pathname === "/api/org/invitations") return handleOrgInvitationsDelete(request, env, ctx);
   }

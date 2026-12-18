@@ -36,3 +36,8 @@
 - **Deploy staging vs production**:
   - Staging: `npx wrangler deploy --env staging`
   - Production (`veyrai.world`): Only with Founder approval -> verify clean `git status`, `tsc`, tests, `build:cloudflare`, then `npx wrangler deploy --env=""` (and `git push origin main` after committing).
+
+## 5. Cartesia-First AI Policy & Resume Intelligence (Dec 2026)
+- **Strict Cartesia Gateway (`src/lib/ai/cartesiaAIGateway.ts`)**: All external direct text LLMs (`Groq`, direct `Gemini`, `OpenRouter`, `Mistral`, `Cloudflare AI`) are blocked by default (`allowExternalInference = false`) unless explicitly toggled in Founder AI Control Centre (`/admin` -> `/api/admin/ai-control`, persisted in `AIPolicyConfig` + audited to `AIExecutionTrace`). Never label deterministic checks as `AI_PRIMARY`.
+- **Voice & Managed Agents (`API 2026-08-14`)**: `edgeVoice.ts` & `cartesiaManagedAgentProvider.ts` route live interviews and **Talk to Your Resume** across the 14 verified Cartesia models via `config_overrides`. `VoiceController.tsx` and `useCartesiaSTT.ts` enforce strict mute PCM isolation and non-teardown `probing -> managed_agent` transitions.
+- **Veyrai Resume Intelligence (`/resume-intelligence`)**: Deterministic 6-dimension ATS engine + prompt-injection firewall + multi-JD comparison + non-fabricating bullet coach + binary PDF/DOCX/TXT/JSON exporter + tenant cohort analytics (`/api/org/resume-analytics`) + Partner API (`/api/partner/v1/*`, tables created via additive `20261218_veyrai_resume_intelligence/migration.sql`, see `docs/AI_INFRASTRUCTURE_AND_RESUME_GUIDE.md`).

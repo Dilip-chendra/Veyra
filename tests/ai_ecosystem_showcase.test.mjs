@@ -38,14 +38,14 @@ test("1. Supplied Brand Logos Exist Locally with Valid Non-Zero Dimensions", () 
   }
 });
 
-test("2. AIProviderRegistry Separates A/B/C/D Truthfully & Excludes Planned Models from Active Lists", () => {
+test("2. AIProviderRegistry Enforces Cartesia-First Truthfulness & Isolates Disabled External Models", () => {
   assert.equal(AI_PROVIDER_ECOSYSTEM.length, 9);
 
   const grouped = AIProviderRegistry.getProvidersByCategory();
-  assert.ok(grouped.directProviders.length >= 3, "Category A must include direct AI providers");
-  assert.ok(grouped.cartesiaManagedAgents.length >= 2, "Category B must include Managed Agents models");
-  assert.ok(grouped.voiceSpeechInfrastructure.length >= 2, "Category C must include voice/speech infra");
-  assert.ok(grouped.experimentalPlanned.length >= 2, "Category D must explicitly isolate planned/experimental");
+  assert.equal(grouped.directProviders.length, 0, "Direct external bypass providers must be disabled by default under Cartesia-First policy");
+  assert.ok(grouped.cartesiaManagedAgents.length >= 3, "Cartesia Managed Agents must include OpenAI, Claude, and Gemini");
+  assert.ok(grouped.voiceSpeechInfrastructure.length >= 1, "Core voice infra must include Cartesia");
+  assert.ok(grouped.experimentalPlanned.length >= 5, "Policy-disabled & planned providers (Qwen, Mistral, Sarvam, DeepSeek, Moonshot) must be isolated");
 
   const active = AIProviderRegistry.getActiveProviders();
   const orbit = AIProviderRegistry.getOrbitShowcaseProviders();

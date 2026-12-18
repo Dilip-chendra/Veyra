@@ -25,6 +25,7 @@ export type OrgFeatureKey =
   | "LIVE_CODING"
   | "SYSTEM_DESIGN"
   | "SCORE_REPORTS"
+  | "RESUME_INTELLIGENCE"
   | "CUSTOM_BRANDING"
   | "CUSTOM_DOMAIN"
   | "BULK_COHORTS"
@@ -60,6 +61,7 @@ export const ALL_ORG_FEATURES: readonly OrgFeatureKey[] = [
   "LIVE_CODING",
   "SYSTEM_DESIGN",
   "SCORE_REPORTS",
+  "RESUME_INTELLIGENCE",
   "CUSTOM_BRANDING",
   "CUSTOM_DOMAIN",
   "BULK_COHORTS",
@@ -71,6 +73,7 @@ export const DEFAULT_ORG_FEATURES: OrgFeatureKey[] = [
   "LIVE_CODING",
   "SYSTEM_DESIGN",
   "SCORE_REPORTS",
+  "RESUME_INTELLIGENCE",
 ];
 
 export const ORG_FEATURE_LABELS: Record<
@@ -95,6 +98,11 @@ export const ORG_FEATURE_LABELS: Record<
   SCORE_REPORTS: {
     label: "Evidence Scorecards & PDF",
     description: "Claim-linked candidate reports and printable summaries.",
+    defaultTier: "CORE",
+  },
+  RESUME_INTELLIGENCE: {
+    label: "Veyrai Resume Intelligence",
+    description: "Deterministic 6-dimension ATS diagnostics, honest rewrite builder & Cartesia voice resume advisor.",
     defaultTier: "CORE",
   },
   CUSTOM_BRANDING: {
@@ -333,6 +341,7 @@ export function getPlanAllowedFeaturePool(plan: string | null | undefined): OrgF
       "LIVE_CODING",
       "SYSTEM_DESIGN",
       "SCORE_REPORTS",
+      "RESUME_INTELLIGENCE",
       "CUSTOM_BRANDING",
       "BULK_COHORTS",
       "BILLING_MANAGEMENT",
@@ -343,6 +352,7 @@ export function getPlanAllowedFeaturePool(plan: string | null | undefined): OrgF
     "LIVE_CODING",
     "SYSTEM_DESIGN",
     "SCORE_REPORTS",
+    "RESUME_INTELLIGENCE",
     "BILLING_MANAGEMENT",
   ];
 }

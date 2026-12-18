@@ -15,6 +15,7 @@ export interface ManagedAgentSessionInfo {
   interviewerName?: string;
   interviewerGender?: "female" | "male";
   recordingDisclosure?: string;
+  sessionCreatePayload?: Record<string, unknown>;
   fallbackMode?: "standalone_voice";
   reason?: string;
 }
@@ -396,13 +397,15 @@ export function useCartesiaManagedAgent(
             return;
           }
           ws.send(
-            JSON.stringify({
-              type: "session_create",
-              audio: {
-                input_format: "pcm_16000",
-                output_delivery: "speaking_pace",
-              },
-            })
+            JSON.stringify(
+              sessionData.sessionCreatePayload || {
+                type: "session_create",
+                audio: {
+                  input_format: "pcm_16000",
+                  output_delivery: "speaking_pace",
+                },
+              }
+            )
           );
 
           pingIntervalRef.current = setInterval(() => {

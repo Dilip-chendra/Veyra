@@ -190,6 +190,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
 
   // Mode: "avatar" | "coding" | "whiteboard" | "screen"
   const [activeMode, setActiveMode] = useState<"avatar" | "coding" | "whiteboard" | "screen">("avatar");
+  const [voiceTransportMode, setVoiceTransportMode] = useState<"probing" | "managed_agent" | "standalone">("probing");
 
   // Interviewer Persona selection (strictly honor interviewerGender if provided)
   const [gender, setGender] = useState<"female" | "male">(
@@ -1383,7 +1384,10 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
             >
               {roleTitle}
             </span>
-            <AIInfrastructureBadge className="hidden md:block ml-1 shrink-0" />
+            <AIInfrastructureBadge
+              transportMode={voiceTransportMode === "managed_agent" ? "managed_agent" : "standalone"}
+              className="hidden md:block ml-1 shrink-0"
+            />
           </div>
 
           {/* Mobile-Only Row 1 Right: Timer and RED End Button */}
@@ -2493,6 +2497,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
             onManagedAgentModeSwitch={(mode) => {
               setActiveMode(mode);
             }}
+            onTransportModeChange={setVoiceTransportMode}
           />
         </div>
       )}

@@ -31,6 +31,10 @@ import {
   CartesiaModelDiscoveryService,
   type ManagedInterviewProfile,
 } from "./cartesiaModelDiscoveryService.ts";
+import {
+  authorizeExternalLlmExecution,
+  CartesiaPolicyBlockedError,
+} from "../ai/cartesiaAIGateway.ts";
 
 export class AIProviderRouter {
   private static getCircuitBreakers(): Record<string, { failures: number; openUntil: number }> {
@@ -295,6 +299,7 @@ export class AIProviderRouter {
    */
   public static async executeChat(params: {
     task: AITaskType;
+    workflow?: string;
     systemPrompt: string;
     userPrompt: string;
     temperature?: number;
@@ -302,6 +307,25 @@ export class AIProviderRouter {
     jsonMode?: boolean;
   }): Promise<{ content: string; provider: string; model: string; latencyMs: number }> {
     const route = this.selectRoute(params.task);
+    const workflow = params.workflow || params.task || "AI_PROVIDER_ROUTER";
+
+    // Strict Cartesia-First Policy Gate:
+    // Blocks unauthorized external inference (Groq, direct Gemini, OpenRouter, Cloudflare AI, Mistral)
+    // unless explicitly unlocked via AIPolicyConfig / CARTESIA_POLICY_ALLOW_EXTERNAL="true".
+    const policyDecision = authorizeExternalLlmExecution({
+      workflow,
+      requestedProvider: route.provider,
+    });
+    if (!policyDecision.allowed) {
+      throw new CartesiaPolicyBlockedError({
+        code: policyDecision.code || "EXTERNAL_AI_BLOCKED_BY_CARTESIA_POLICY",
+        message: policyDecision.reason,
+        workflow,
+        requestedProvider: route.provider,
+        traceId: policyDecision.traceId,
+      });
+    }
+
     const start = Date.now();
 
     // 1. Try Primary Route

@@ -22,6 +22,7 @@ export interface UseCartesiaSTTOptions {
   onRecordingStateChange?: (state: MicrophoneRecordingState) => void;
   onEnergyChange?: (energy: number) => void;
   isAiSpeaking?: boolean; // when true, detect interruptions & suppress capture
+  isMicActive?: boolean; // when false, halt microphone PCM transmission immediately
   interviewerSpokenText?: string | null; // used to prevent self-interruption from acoustic speaker bleed
   recentQuestions?: string[];
 }
@@ -63,6 +64,7 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
     onRecordingStateChange,
     onEnergyChange,
     isAiSpeaking,
+    isMicActive = true,
     interviewerSpokenText,
   } = options;
 
@@ -78,6 +80,7 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
   const processorRef = useRef<ScriptProcessorNode | null>(null);
   const isConnectedRef = useRef(false);
   const isAiSpeakingRef = useRef(isAiSpeaking ?? false);
+  const isMicActiveRef = useRef(isMicActive !== false);
   const lastAiSpeechEndTimeRef = useRef<number>(0);
   const interviewerSpokenTextRef = useRef<string | null>(interviewerSpokenText ?? null);
   const recentQuestionsRef = useRef<string[]>(options.recentQuestions || []);
@@ -107,6 +110,15 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
   }, [onRecordingStateChange]);
 
   // Track current AI speaking state and spoken text
+  useEffect(() => {
+    isMicActiveRef.current = isMicActive !== false;
+    if (!isMicActiveRef.current) {
+      setAudioEnergy(0);
+      onEnergyChange?.(0);
+      vadRef.current.reset();
+    }
+  }, [isMicActive, onEnergyChange]);
+
   useEffect(() => {
     if (isAiSpeakingRef.current && !isAiSpeaking) {
       lastAiSpeechEndTimeRef.current = Date.now();
@@ -465,6 +477,13 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
 
       processor.onaudioprocess = (e) => {
         if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
+
+        // Hard mute isolation: never transmit microphone PCM bytes while muted
+        if (!isMicActiveRef.current) {
+          setAudioEnergy(0);
+          onEnergyChangeRef.current?.(0);
+          return;
+        }
 
         // Strict audio isolation: drop capture frames while AI interviewer is speaking or during acoustic decay cooldown (now - lastAiSpeechEndTimeRef.current < 1500)
         if (AudioIsolationService.shouldSuppressCapture(isAiSpeakingRef.current, lastAiSpeechEndTimeRef.current, 1500)) {

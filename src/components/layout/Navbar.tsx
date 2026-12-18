@@ -123,6 +123,7 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
       "/projects",
       "/progress",
       "/resumes",
+      "/resume-intelligence",
       "/coding",
       "/system-design",
     ].some((prefix) => pathname.startsWith(prefix));
@@ -497,6 +498,10 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
                       <Link href="/tools" onClick={() => setPublicMenuOpen(null)} className="group block py-1">
                         <div className="text-xs font-bold text-white group-hover:text-[#FFE57F] transition-colors">04 · Browser Compilers</div>
                         <div className="text-[11px] text-slate-400">Java 22, Python 3, C, C++20, JavaScript</div>
+                      </Link>
+                      <Link href="/resume-intelligence" onClick={() => setPublicMenuOpen(null)} className="group block py-1">
+                        <div className="text-xs font-bold text-white group-hover:text-[#FFE57F] transition-colors">05 · Resume Intelligence</div>
+                        <div className="text-[11px] text-slate-400">6-dim ATS scoring &amp; Voice Resume Advisor</div>
                       </Link>
                     </div>
                   </div>

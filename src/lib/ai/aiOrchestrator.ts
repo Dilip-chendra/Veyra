@@ -14,6 +14,7 @@ import { AIProviderRouter, type AITaskType } from "../services/aiProviderRouter.
 import { PromptRegistry, type PromptWorkflowKey } from "./promptRegistry.ts";
 import { AIQualityEvaluator } from "./aiQualityEvaluator.ts";
 import { db } from "../db.ts";
+import { CartesiaPolicyBlockedError } from "./cartesiaAIGateway.ts";
 
 export interface OrchestratedJsonParams<T> {
   workflow: PromptWorkflowKey;
@@ -65,6 +66,7 @@ export class AIOrchestrator {
 
         const aiRes = await AIProviderRouter.executeChat({
           task: params.taskType,
+          workflow: params.workflow,
           systemPrompt,
           userPrompt: effectiveUserPrompt,
           temperature: attempt === 1 ? promptSpec.temperature : 0.05,
@@ -134,6 +136,18 @@ export class AIOrchestrator {
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
         lastIssues = [msg];
+        if (err instanceof CartesiaPolicyBlockedError) {
+          return {
+            success: false,
+            provider: "cartesia-policy-guard",
+            model: "external-inference-blocked",
+            promptVersion: promptSpec.version,
+            latencyMs: Date.now() - startMs,
+            qualityScore: 0,
+            issues: [msg],
+            attempts: attempt,
+          };
+        }
         await AIQualityEvaluator.recordValidationFailure({
           workflow: params.workflow,
           provider: lastProvider,

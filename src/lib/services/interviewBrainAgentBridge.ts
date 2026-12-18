@@ -11,9 +11,6 @@
 
 import { db } from "../db.ts";
 import { AudioIsolationService } from "./audioIsolationService.ts";
-import { ConversationUnderstandingService } from "./conversationUnderstandingService.ts";
-import { InterviewStrategyEngine } from "./interviewStrategyEngine.ts";
-import { ConversationalResponseGenerator } from "./conversationalResponseGenerator.ts";
 import { QuestionAnswerMappingService } from "./questionAnswerMappingService.ts";
 import { InterviewStateMachine } from "./interviewStateMachine.ts";
 import { UniversalAssessmentGuard } from "./universalAssessmentGuard.ts";
@@ -255,81 +252,59 @@ export class InterviewBrainAgentBridge {
           orderBy: { sequence: "asc" },
         });
 
-        const history = existingTurns.flatMap((t) => [
-          { role: "candidate", speaker: "Candidate", text: t.candidateTranscript },
-          { role: "interviewer", speaker: persona.displayName, text: t.assistantResponse },
-        ]);
-
         const elapsed = Math.max(0, input.elapsedSeconds || 0);
         const totalSecs = Math.max(300, (interview.durationMinutes || 30) * 60);
         const timeRemainingSeconds = Math.max(0, totalSecs - elapsed);
 
-        const understanding = await ConversationUnderstandingService.understandUtterance({
+        // Deterministic classification & progression under Cartesia-First policy:
+        // The Cartesia Managed Agent LLM owns conversational wording; InterviewBrain deterministically
+        // owns question state, evidence attribution, stage budget, and probing direction.
+        const utteranceCheck = QuestionAnswerMappingService.classifyUtterance(
           candidateTranscript,
-          conversationHistory: history,
-          candidateProfile: {
-            targetRole: interview.role,
-            claims: interview.claims.map((c) => c.claimText),
-          },
-          currentQuestion: activeQuestionText,
-          interviewType: interview.role,
-        });
-
-        const strategy = InterviewStrategyEngine.decideNextStep(
-          understanding,
-          activeQuestionText,
-          existingTurns.length,
-          timeRemainingSeconds
+          activeQuestionText
         );
+        const wordsCount = candidateTranscript.split(/\s+/).filter(Boolean).length;
+        const lowerUtterance = candidateTranscript.toLowerCase();
 
-        const genResult = await ConversationalResponseGenerator.generateResponse({
-          candidateTranscript,
-          understandingResult: understanding,
-          strategyDecision: strategy,
-          currentQuestion: activeQuestionText,
-          role: interview.role,
-          interviewerName: persona.displayName,
-          interviewerTitle: persona.professionalTitle,
-          interviewerGender: persona.gender,
-          resumeText: interview.resume?.rawText || undefined,
-          history,
-        });
+        const isGreetingOrMeta =
+          utteranceCheck.classification === "INTRODUCTION_ONLY" ||
+          utteranceCheck.classification === "NON_TECHNICAL_INTERACTION" ||
+          /^(hello|hi|hey|repeat|can you repeat|what did you ask)/i.test(lowerUtterance);
+        const isShortAnswer = wordsCount > 0 && wordsCount < 14 && !isGreetingOrMeta;
+        const isTimeNearlyUp = timeRemainingSeconds <= 90 || existingTurns.length >= 16;
 
-        const nonAdvancingIntents = new Set([
-          "greeting",
-          "meta_question",
-          "repeat_request",
-          "pause",
-          "thinking",
-          "clarification",
-          "question_back",
-        ]);
-        const nonAdvancingActions = new Set([
-          "ACKNOWLEDGE_AND_CONTINUE",
-          "ANSWER_META_QUESTION",
-          "REPEAT_QUESTION",
-          "PAUSE",
-          "CLARIFY",
-          "CORRECT_CONTEXT",
-        ]);
+        const intent = isGreetingOrMeta
+          ? "meta_or_greeting"
+          : isShortAnswer
+          ? "brief_answer"
+          : "technical_explanation";
+        const answerCompleteness =
+          utteranceCheck.isTechnicalEvidence && wordsCount >= 28 ? "complete" : "partial";
+        const strategyAction = isTimeNearlyUp
+          ? "END_INTERVIEW"
+          : isGreetingOrMeta
+          ? "ACKNOWLEDGE_AND_CONTINUE"
+          : isShortAnswer
+          ? "PROBE_DEPTH"
+          : "MOVE_TO_NEXT_TOPIC";
 
-        const shouldAdvanceQuestion =
-          !nonAdvancingIntents.has(understanding.intent) &&
-          !nonAdvancingActions.has(strategy.action) &&
-          (understanding.intent === "answer" ||
-            understanding.intent === "knowledge_gap" ||
-            understanding.shouldAdvanceInterview ||
-            strategy.action === "MOVE_TO_NEXT_TOPIC" ||
-            strategy.action === "SCAFFOLD_OR_PIVOT" ||
-            strategy.action === "PROBE_DEPTH" ||
-            strategy.action === "ASK_FOLLOW_UP");
+        const shouldAdvanceQuestion = !isGreetingOrMeta && (utteranceCheck.isTechnicalEvidence || wordsCount >= 14);
+        const targetMode: "avatar" | "coding" | "whiteboard" | null =
+          lowerUtterance.includes("code") || lowerUtterance.includes("editor")
+            ? "coding"
+            : lowerUtterance.includes("diagram") || lowerUtterance.includes("whiteboard")
+            ? "whiteboard"
+            : null;
+
+        const stageNextPrompt = isTimeNearlyUp
+          ? `We are nearing the end of our session for ${interview.role}. Do you have any closing questions before we wrap up?`
+          : strategyAction === "PROBE_DEPTH"
+          ? `Can you go deeper into the exact technical mechanisms, constraints, and failure modes in your ${interview.role} approach?`
+          : `Building on that point for ${interview.role}, how would your design handle production latency spikes, state consistency, and observability?`;
 
         let nextQuestionId = currentQuestion?.id || null;
 
         if (shouldAdvanceQuestion && currentQuestion) {
-          const utteranceCheck = QuestionAnswerMappingService.classifyUtterance(candidateTranscript);
-          const isNonTechnical = !utteranceCheck.isTechnicalEvidence;
-
           await db.interviewAnswer.create({
             data: {
               interviewId: interview.id,
@@ -337,8 +312,8 @@ export class InterviewBrainAgentBridge {
               transcriptText: candidateTranscript,
               durationSeconds: elapsed,
               analysis: JSON.stringify({
-                isTechnicalEvidence: !isNonTechnical,
-                intent: understanding.intent,
+                isTechnicalEvidence: utteranceCheck.isTechnicalEvidence,
+                intent,
                 classification: utteranceCheck.classification,
                 source: "cartesia_managed_agent",
               }),
@@ -349,11 +324,11 @@ export class InterviewBrainAgentBridge {
             data: {
               interviewId: interview.id,
               stageId: currentStage?.id || null,
-              objective: strategy.action.toLowerCase(),
-              questionText: genResult.spokenResponse,
+              objective: strategyAction.toLowerCase(),
+              questionText: stageNextPrompt,
               difficulty: (interview.difficulty === "ADAPTIVE" ? "MEDIUM" : interview.difficulty) || "MEDIUM",
-              followUpReason: strategy.directive,
-              expectedEvidence: JSON.stringify(understanding.entities || []),
+              followUpReason: `Deterministic InterviewBrain directive (${strategyAction})`,
+              expectedEvidence: JSON.stringify([]),
               order: interview.questions.length + 1,
             },
           });
@@ -367,16 +342,16 @@ export class InterviewBrainAgentBridge {
             interviewId: interview.id,
             sequence: nextSequence,
             candidateTranscript,
-            intent: understanding.intent,
-            meaning: understanding.meaning,
-            answerCompleteness: understanding.answerCompleteness,
-            confidence: understanding.confidence,
-            candidateQuery: understanding.candidateQuery || null,
-            strategy: strategy.action,
-            assistantResponse: genResult.spokenResponse,
+            intent,
+            meaning: utteranceCheck.classification,
+            answerCompleteness,
+            confidence: 0.9,
+            candidateQuery: null,
+            strategy: strategyAction,
+            assistantResponse: stageNextPrompt,
             activeQuestionId: currentQuestion?.id || null,
             shouldAdvanceQuestion,
-            shouldAdvanceStage: Boolean(strategy.shouldAdvanceStage),
+            shouldAdvanceStage: strategyAction === "MOVE_TO_NEXT_TOPIC" && existingTurns.length % 4 === 3,
             latencies: JSON.stringify({ elapsedSeconds: elapsed }),
             providerUsed: "cartesia-managed-agent",
           },
@@ -390,13 +365,13 @@ export class InterviewBrainAgentBridge {
               source: "cartesia_managed_agent",
               callId: input.callId || null,
               questionId: currentQuestion?.id || null,
-              intent: understanding.intent,
+              intent,
               timestamp: elapsed,
             }),
           },
         }).catch(() => {});
 
-        if (strategy.action === "END_INTERVIEW") {
+        if (strategyAction === "END_INTERVIEW") {
           await InterviewStateMachine.transition(interview.id, "COMPLETED", {
             reason: "END_INTERVIEW_DECISION",
             callId: input.callId,
@@ -410,16 +385,16 @@ export class InterviewBrainAgentBridge {
         return {
           ok: true,
           toolName: input.toolName,
-          authoritativeSpokenPrompt: genResult.spokenResponse,
+          authoritativeSpokenPrompt: stageNextPrompt,
           activeQuestionId: nextQuestionId,
-          activeQuestionText: genResult.spokenResponse,
+          activeQuestionText: stageNextPrompt,
           stageName: currentStage?.name || "Technical Discussion",
           shouldAdvanceQuestion,
-          shouldSwitchMode: understanding.targetMode || null,
-          isComplete: strategy.action === "END_INTERVIEW",
+          shouldSwitchMode: targetMode,
+          isComplete: strategyAction === "END_INTERVIEW",
           data: {
-            intent: understanding.intent,
-            strategy: strategy.action,
+            intent,
+            strategy: strategyAction,
             questionId: nextQuestionId,
             sequence: nextSequence,
           },

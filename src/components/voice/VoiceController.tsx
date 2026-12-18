@@ -228,6 +228,7 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
     status: sttStatus,
   } = useCartesiaSTT({
     isAiSpeaking,
+    isMicActive,
     interviewerSpokenText: speechEvent?.text || speechTextToPlay || lastSpokenTextRef.current,
     onTurnStart: useCallback(() => {
       if (!isMicActiveRef.current) return;
@@ -404,23 +405,39 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
   }, [disconnectSTT, disconnectManagedAgent, resumeAudio]);
 
   // ── Mutually-Exclusive Voice Transport Lifecycle ─────────────────────
-  // Never runs Managed Agent and standalone Ink+Sonic STT/TTS simultaneously.
-  useEffect(() => {
-    let cancelled = false;
+  // Never runs Managed Agent and standalone Ink+Sonic STT/TTS simultaneously,
+  // and NEVER disconnects the Managed Agent when transitioning probing -> managed_agent!
+  const probeInFlightRef = useRef<boolean>(false);
 
+  // Full teardown ONLY when assessment becomes inactive or component unmounts
+  useEffect(() => {
     if (!isAssessmentActive) {
+      probeInFlightRef.current = false;
       disconnectSTT();
       stopTTS();
       disconnectManagedAgent();
-      return () => {
-        cancelled = true;
-      };
     }
+  }, [isAssessmentActive, disconnectSTT, stopTTS, disconnectManagedAgent]);
 
-    if (interviewId && transportMode === "probing") {
+  useEffect(() => {
+    return () => {
+      disconnectSTT();
+      stopTTS();
+      disconnectManagedAgent();
+    };
+  }, [disconnectSTT, stopTTS, disconnectManagedAgent]);
+
+  // Transport activation step (safe across state transitions)
+  useEffect(() => {
+    let cancelled = false;
+    if (!isAssessmentActive) return;
+
+    if (interviewId && transportMode === "probing" && !probeInFlightRef.current) {
+      probeInFlightRef.current = true;
       connectManagedAgent().then((connected) => {
+        probeInFlightRef.current = false;
         if (cancelled) {
-          disconnectManagedAgent();
+          if (connected) disconnectManagedAgent();
           return;
         }
         if (connected) {
@@ -428,6 +445,7 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
           stopTTS();
           updateTransportMode("managed_agent");
         } else {
+          disconnectManagedAgent();
           updateTransportMode("standalone");
         }
       });
@@ -442,9 +460,6 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
 
     return () => {
       cancelled = true;
-      disconnectSTT();
-      stopTTS();
-      disconnectManagedAgent();
     };
   }, [
     isAssessmentActive,
