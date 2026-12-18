@@ -16,6 +16,9 @@ export default function FounderAiControlPanel() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [newRoleTitle, setNewRoleTitle] = useState("");
+  const [newRoleReq, setNewRoleReq] = useState("");
+  const [newRolePref, setNewRolePref] = useState("");
 
   const loadControlState = async () => {
     setLoading(true);
@@ -328,6 +331,104 @@ export default function FounderAiControlPanel() {
           )}
         </div>
       )}
+
+      {/* Custom Resume Role Taxonomy */}
+      <div className="p-4 rounded-2xl bg-slate-950 border border-white/10 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <div className="font-semibold text-white">Resume Intelligence Role Taxonomy</div>
+            <div className="text-[11px] text-slate-400">
+              Add custom target roles dynamically alongside the {data?.defaultRoleCount ?? 19} built-in roles without modifying frontend code.
+            </div>
+          </div>
+          <span className="text-[10px] font-mono text-slate-400">
+            Custom Roles: {(data?.customResumeRoles || []).length}
+          </span>
+        </div>
+
+        {(data?.customResumeRoles || []).length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {(data.customResumeRoles as any[]).map((role) => (
+              <div
+                key={role.key}
+                className="flex items-center gap-2 px-2.5 py-1 rounded-lg bg-slate-900 border border-white/10 text-[11px] text-slate-200"
+              >
+                <span className="font-medium">{role.title}</span>
+                <span className="text-slate-500">({(role.requiredSkills || []).length} req)</span>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() =>
+                    updatePolicy({
+                      customResumeRoles: (data.customResumeRoles as any[]).filter(
+                        (r) => r.key !== role.key
+                      ),
+                    })
+                  }
+                  className="text-rose-400 hover:text-rose-300 font-mono"
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <input
+            type="text"
+            value={newRoleTitle}
+            onChange={(e) => setNewRoleTitle(e.target.value)}
+            placeholder="Role Title (e.g. Robotics AI Engineer)"
+            className="bg-slate-900 border border-white/10 rounded-lg px-2.5 py-1.5 text-[11px] text-white"
+          />
+          <input
+            type="text"
+            value={newRoleReq}
+            onChange={(e) => setNewRoleReq(e.target.value)}
+            placeholder="Required Skills (comma-separated: Python, C++, ROS2)"
+            className="bg-slate-900 border border-white/10 rounded-lg px-2.5 py-1.5 text-[11px] text-white"
+          />
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={newRolePref}
+              onChange={(e) => setNewRolePref(e.target.value)}
+              placeholder="Preferred Skills (optional)"
+              className="flex-1 bg-slate-900 border border-white/10 rounded-lg px-2.5 py-1.5 text-[11px] text-white"
+            />
+            <button
+              type="button"
+              disabled={saving || !newRoleTitle.trim() || !newRoleReq.trim()}
+              onClick={async () => {
+                const key = newRoleTitle
+                  .trim()
+                  .toLowerCase()
+                  .replace(/[^a-z0-9]+/g, "_")
+                  .replace(/^_|_$/g, "");
+                const nextList = [
+                  ...((data?.customResumeRoles as any[]) || []).filter((r) => r.key !== key),
+                  {
+                    key,
+                    title: newRoleTitle.trim(),
+                    category: "Custom",
+                    requiredSkills: newRoleReq.split(",").map((s) => s.trim()).filter(Boolean),
+                    preferredSkills: newRolePref.split(",").map((s) => s.trim()).filter(Boolean),
+                    recommendedInterviewType: "TECHNICAL",
+                  },
+                ];
+                await updatePolicy({ customResumeRoles: nextList });
+                setNewRoleTitle("");
+                setNewRoleReq("");
+                setNewRolePref("");
+              }}
+              className="px-3 py-1.5 rounded-lg bg-[#FFE57F]/15 border border-[#FFE57F]/30 text-[#FFE57F] font-semibold disabled:opacity-40"
+            >
+              Add Role
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

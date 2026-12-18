@@ -1,16 +1,28 @@
 /**
- * Veyrai Resume Intelligence Engine (Deterministic 6-Dimension ATS & Career Engine)
+ * Veyrai Resume Intelligence Engine — Hybrid 4-Layer Deterministic ATS & Career Engine
  *
  * Architectural Policy Guarantees:
  * - Zero silent external LLM calls (Groq/Gemini/OpenRouter never invoked here).
  * - Transparent attribution (`evaluationSource: "DETERMINISTIC_RUBRIC"`).
- * - Honest bullet rewriting: flags missing metrics explicitly (`[ADD VERIFIED METRIC]`)
- *   and NEVER invents fake employer achievements or statistics.
- * - Supports 3 Evaluation Modes:
- *   1. GENERAL
- *   2. TARGET_ROLE (20 curated technical & product role profiles)
- *   3. MULTI_JD (single or multiple pasted Job Descriptions compared side-by-side)
+ * - Honest bullet & cover letter synthesis: flags missing metrics explicitly (`[ADD REAL METRIC]`)
+ *   and NEVER invents fake employer achievements, percentages, or titles.
+ * - Symbol-preserving technical skill matching & semantic capability evidence extraction.
+ * - Role-switch invariance: document Parseability, Structure, Impact, Timeline, and Clarity
+ *   remain strictly invariant across target role selections, while Role Fit & Keyword Coverage
+ *   recompute accurately per target profile or job description.
  */
+
+import {
+  DEFAULT_ROLE_TAXONOMY,
+  TECHNICAL_SKILL_CATALOG,
+  extractSemanticCapabilitiesFromText,
+  getCombinedRoleTaxonomy,
+  matchTechnicalToken,
+  normalizeResumeTextForMatching,
+  resolveExplicitSkillsFromText,
+  type RoleTaxonomyProfile,
+} from "./taxonomyRegistry.ts";
+import { extractStructuredSections } from "./sectionExtractor.ts";
 
 export type ResumeAnalysisMode = "GENERAL" | "TARGET_ROLE" | "MULTI_JD";
 
@@ -20,192 +32,23 @@ export interface TargetRoleProfile {
   category: string;
   requiredSkills: string[];
   bonusSkills: string[];
+  expectedCapabilities?: string[];
   recommendedInterviewType: "TECHNICAL" | "CODING" | "SYSTEM_DESIGN" | "BEHAVIORAL";
   keyExpectation: string;
+  isCustom?: boolean;
 }
 
-export const RESUME_TARGET_ROLES: readonly TargetRoleProfile[] = [
-  {
-    key: "fullstack",
-    title: "Full-Stack Software Engineer",
-    category: "Software Engineering",
-    requiredSkills: ["typescript", "javascript", "react", "next.js", "node.js", "postgresql", "rest", "git", "docker"],
-    bonusSkills: ["redis", "graphql", "aws", "playwright", "ci/cd", "tailwind", "prisma", "cloudflare"],
-    recommendedInterviewType: "TECHNICAL",
-    keyExpectation: "End-to-end delivery across frontend state, typed APIs, relational data integrity, and deployment.",
-  },
-  {
-    key: "backend",
-    title: "Backend Distributed Systems Engineer",
-    category: "Software Engineering",
-    requiredSkills: ["node.js", "go", "python", "java", "postgresql", "redis", "kafka", "docker", "rest"],
-    bonusSkills: ["grpc", "kubernetes", "rabbitmq", "prometheus", "opentelemetry", "terraform", "sharding", "idempotency"],
-    recommendedInterviewType: "SYSTEM_DESIGN",
-    keyExpectation: "High-throughput APIs, concurrency safety, database indexing, caching, and fault-tolerant messaging.",
-  },
-  {
-    key: "frontend",
-    title: "Frontend & UI Systems Engineer",
-    category: "Software Engineering",
-    requiredSkills: ["typescript", "javascript", "react", "next.js", "css", "html", "accessibility", "state management"],
-    bonusSkills: ["tailwind", "playwright", "web vitals", "webpack", "vite", "testing library", "ssr", "websocket"],
-    recommendedInterviewType: "CODING",
-    keyExpectation: "Responsive accessible interfaces, Core Web Vitals optimization, and clean state orchestration.",
-  },
-  {
-    key: "devops_sre",
-    title: "DevOps & Site Reliability Engineer",
-    category: "Infrastructure & Cloud",
-    requiredSkills: ["docker", "kubernetes", "terraform", "aws", "linux", "ci/cd", "prometheus", "monitoring"],
-    bonusSkills: ["grafana", "ansible", "helm", "slo", "incident", "cloudflare", "nginx", "python"],
-    recommendedInterviewType: "SYSTEM_DESIGN",
-    keyExpectation: "Infrastructure as code, SLO observability, automated rollbacks, and reliability automation.",
-  },
-  {
-    key: "data_engineer",
-    title: "Data & Pipeline Engineer",
-    category: "Data & AI",
-    requiredSkills: ["python", "sql", "spark", "airflow", "postgresql", "etl", "dbt", "snowflake"],
-    bonusSkills: ["kafka", "flink", "bigquery", "parquet", "redshift", "aws", "docker", "data quality"],
-    recommendedInterviewType: "TECHNICAL",
-    keyExpectation: "Fault-tolerant batch & streaming ETL pipelines, warehouse modeling, and SLA lineage.",
-  },
-  {
-    key: "ml_engineer",
-    title: "Machine Learning Engineer",
-    category: "Data & AI",
-    requiredSkills: ["python", "pytorch", "tensorflow", "scikit-learn", "sql", "docker", "mlops", "evaluation"],
-    bonusSkills: ["onnx", "fastapi", "kubernetes", "feature store", "xgboost", "distributed training", "ray"],
-    recommendedInterviewType: "TECHNICAL",
-    keyExpectation: "Production model training, reproducible offline evaluation, serving latency, and drift monitoring.",
-  },
-  {
-    key: "ai_engineer",
-    title: "Applied AI & Voice Agents Engineer",
-    category: "Data & AI",
-    requiredSkills: ["python", "typescript", "llm", "rag", "embeddings", "vector", "evaluation", "api"],
-    bonusSkills: ["websocket", "stt", "tts", "streaming", "guardrails", "prompt", "structured output", "redis"],
-    recommendedInterviewType: "SYSTEM_DESIGN",
-    keyExpectation: "Grounded retrieval/agent architectures, latency budgeting, schema enforcement, and safety guardrails.",
-  },
-  {
-    key: "cloud_architect",
-    title: "Cloud Solutions Architect",
-    category: "Infrastructure & Cloud",
-    requiredSkills: ["aws", "gcp", "azure", "terraform", "kubernetes", "networking", "iam", "architecture"],
-    bonusSkills: ["multi-region", "finops", "cloudflare", "vpc", "disaster recovery", "zero trust", "serverless"],
-    recommendedInterviewType: "SYSTEM_DESIGN",
-    keyExpectation: "Multi-region availability, security boundary isolation, cost optimization, and migration roadmaps.",
-  },
-  {
-    key: "security_engineer",
-    title: "Application & Cloud Security Engineer",
-    category: "Security",
-    requiredSkills: ["owasp", "oauth", "jwt", "rbac", "iam", "tls", "penetration", "vulnerability"],
-    bonusSkills: ["siem", "zero trust", "kms", "soc2", "csp", "csrf", "xss", "threat modeling"],
-    recommendedInterviewType: "TECHNICAL",
-    keyExpectation: "Authentication integrity, tenant isolation, secure SDLC verification, and cryptographic controls.",
-  },
-  {
-    key: "mobile_engineer",
-    title: "Mobile Engineer (iOS / Android / React Native)",
-    category: "Software Engineering",
-    requiredSkills: ["react native", "swift", "kotlin", "flutter", "typescript", "mobile", "rest", "offline"],
-    bonusSkills: ["graphql", "push notifications", "sqlite", "profiling", "app store", "ci/cd", "webrtc"],
-    recommendedInterviewType: "CODING",
-    keyExpectation: "Smooth 60fps UI threads, offline sync persistence, memory profiling, and release reliability.",
-  },
-  {
-    key: "qa_automation",
-    title: "SDET & QA Automation Engineer",
-    category: "Quality Engineering",
-    requiredSkills: ["playwright", "cypress", "selenium", "typescript", "python", "ci/cd", "api testing", "regression"],
-    bonusSkills: ["k6", "jmeter", "contract testing", "docker", "github actions", "accessibility", "fuzzing"],
-    recommendedInterviewType: "CODING",
-    keyExpectation: "Deterministic end-to-end test harnesses, flake elimination, and automated release gates.",
-  },
-  {
-    key: "systems_cpp_rust",
-    title: "Systems Software Engineer (C++ / Rust / Go)",
-    category: "Systems",
-    requiredSkills: ["c++", "rust", "go", "concurrency", "memory", "linux", "tcp", "profiling"],
-    bonusSkills: ["lock-free", "ebpf", "simd", "grpc", "llvm", "asio", "embedded"],
-    recommendedInterviewType: "CODING",
-    keyExpectation: "Predictable memory safety, zero-copy I/O, lock contention control, and systems benchmarking.",
-  },
-  {
-    key: "platform_engineer",
-    title: "Developer Platform Engineer",
-    category: "Infrastructure & Cloud",
-    requiredSkills: ["kubernetes", "terraform", "go", "typescript", "ci/cd", "docker", "observability", "github actions"],
-    bonusSkills: ["backstage", "argocd", "opentelemetry", "service mesh", "helm", "cloudflare workers"],
-    recommendedInterviewType: "SYSTEM_DESIGN",
-    keyExpectation: "Self-service internal tooling, golden deployment paths, and ephemeral environment automation.",
-  },
-  {
-    key: "data_analyst",
-    title: "Product & Business Data Analyst",
-    category: "Data & AI",
-    requiredSkills: ["sql", "python", "tableau", "power bi", "excel", "a/b testing", "funnel", "metrics"],
-    bonusSkills: ["dbt", "snowflake", "pandas", "statistics", "cohort", "looker", "experimentation"],
-    recommendedInterviewType: "TECHNICAL",
-    keyExpectation: "Decision-grade funnel attribution, experiment rigor, and clear executive metric storytelling.",
-  },
-  {
-    key: "product_manager",
-    title: "Technical Product Manager",
-    category: "Product & Leadership",
-    requiredSkills: ["roadmap", "prd", "metrics", "kpi", "experimentation", "stakeholder", "prioritization", "user research"],
-    bonusSkills: ["sql", "b2b saas", "pricing", "retention", "activation", "go-to-market", "api"],
-    recommendedInterviewType: "BEHAVIORAL",
-    keyExpectation: "Outcome-driven prioritization, measurable adoption metrics, and clear engineering trade-off alignment.",
-  },
-  {
-    key: "engineering_manager",
-    title: "Engineering Manager",
-    category: "Product & Leadership",
-    requiredSkills: ["leadership", "mentoring", "architecture", "hiring", "delivery", "roadmap", "incident", "agile"],
-    bonusSkills: ["okr", "cross-functional", "cost optimization", "sre", "retention", "performance reviews"],
-    recommendedInterviewType: "BEHAVIORAL",
-    keyExpectation: "Team velocity, technical bar-raising, incident accountability, and career mentorship outcomes.",
-  },
-  {
-    key: "solutions_architect",
-    title: "Enterprise Solutions Architect",
-    category: "Infrastructure & Cloud",
-    requiredSkills: ["architecture", "api", "cloud", "sso", "security", "integration", "stakeholder", "enterprise"],
-    bonusSkills: ["multi-tenant", "saml", "oauth", "aws", "sla", "webhook", "migration"],
-    recommendedInterviewType: "SYSTEM_DESIGN",
-    keyExpectation: "Enterprise customer discovery, secure integration topology, and executive technical workshops.",
-  },
-  {
-    key: "campus_sde",
-    title: "Software Engineer (New Grad / Internship)",
-    category: "Early Career",
-    requiredSkills: ["data structures", "algorithms", "python", "java", "c++", "javascript", "git", "sql"],
-    bonusSkills: ["react", "node.js", "typescript", "docker", "hackathon", "open source", "projects"],
-    recommendedInterviewType: "CODING",
-    keyExpectation: "Solid CS fundamentals, deployed project ownership, clean coding style, and measurable internship impact.",
-  },
-  {
-    key: "blockchain_web3",
-    title: "Protocol & Smart Contract Engineer",
-    category: "Systems",
-    requiredSkills: ["solidity", "rust", "typescript", "ethereum", "cryptography", "security", "testing", "foundry"],
-    bonusSkills: ["zero-knowledge", "evm", "audit", "gas optimization", "slither", "subgraphs"],
-    recommendedInterviewType: "TECHNICAL",
-    keyExpectation: "Invariant testing, reentrancy/overflow defense, gas profiling, and deterministic state guarantees.",
-  },
-  {
-    key: "embedded_iot",
-    title: "Embedded & Firmware Engineer",
-    category: "Systems",
-    requiredSkills: ["c", "c++", "rtos", "spi", "i2c", "uart", "firmware", "debugging"],
-    bonusSkills: ["rust", "ble", "mqtt", "oscilloscope", "can", "dma", "bootloader"],
-    recommendedInterviewType: "TECHNICAL",
-    keyExpectation: "Real-time interrupt determinism, hardware protocol reliability, and low-power memory discipline.",
-  },
-] as const;
+export const RESUME_TARGET_ROLES: readonly TargetRoleProfile[] = DEFAULT_ROLE_TAXONOMY.map((role) => ({
+  key: role.key,
+  title: role.title,
+  category: role.category,
+  requiredSkills: [...role.requiredSkills],
+  bonusSkills: [...role.preferredSkills],
+  expectedCapabilities: [...role.expectedCapabilities],
+  recommendedInterviewType: role.recommendedInterviewType,
+  keyExpectation: role.keyExpectation,
+  isCustom: role.isCustom,
+}));
 
 export interface DimensionScoreItem {
   key:
@@ -245,13 +88,61 @@ export interface RoadmapMilestone {
   actions: string[];
 }
 
+export interface DetectedRoleCandidate {
+  key: string;
+  title: string;
+  category: string;
+  confidencePercent: number;
+  matchedSkills: string[];
+  missingTopSkills: string[];
+  demonstratedCapabilities: string[];
+  recommendedInterviewType: string;
+  keyExpectation: string;
+}
+
+export interface DemonstratedCapabilityItem {
+  id: string;
+  capabilityName: string;
+  category: string;
+  evidenceQuote: string;
+  summaryDescription: string;
+}
+
+export interface ResumeSubMetricsBreakdown {
+  parseabilityScore: number;
+  structureCompletenessScore: number;
+  keywordCoverageScore: number;
+  semanticSkillAlignmentScore: number;
+  quantifiedImpactScore: number;
+  actionVerbStrengthScore: number;
+  readabilityAndFormattingScore: number;
+  roleSpecificFitScore: number;
+}
+
 export interface ResumeIntelligenceReport {
   overallScore: number;
   gradeLabel: "Executive Ready" | "Strong" | "Competitive" | "Developing" | "Needs Work";
   atsCompatibilityScore: number;
+  roleFitScore: number;
   mode: ResumeAnalysisMode;
   targetRoleKey: string | null;
   targetRoleTitle: string | null;
+  parseability: {
+    score: number;
+    status: "STRONG" | "COMPETITIVE" | "NEEDS_IMPROVEMENT" | "INSUFFICIENT_EVIDENCE";
+    signals: string[];
+  };
+  subMetrics: ResumeSubMetricsBreakdown;
+  detectedRoles: DetectedRoleCandidate[];
+  autoSelectedRole: {
+    key: string;
+    title: string;
+    confidencePercent: number;
+  } | null;
+  explicitSkillsByCategory: Record<string, string[]>;
+  demonstratedCapabilities: DemonstratedCapabilityItem[];
+  insufficientEvidenceFlags: string[];
+  coverLetterDraft: string;
   dimensionScores: DimensionScoreItem[];
   matchedKeywords: string[];
   missingKeywords: {
@@ -281,11 +172,15 @@ export interface ResumeIntelligenceReport {
   attribution: {
     evaluationSource: "DETERMINISTIC_RUBRIC";
     evaluationProvider: "VeyraiResumeEngine";
-    evaluationModel: "deterministic-ats-rubric-v2";
-    rubricVersion: "2026-12-18-v2";
+    evaluationModel: "hybrid-4layer-taxonomy-rubric-v3";
+    rubricVersion: "2026-12-18-v3";
     externalLlmUsed: false;
   };
 }
+
+const CANONICAL_ALIAS_LOOKUP = new Map<string, string[]>(
+  TECHNICAL_SKILL_CATALOG.map((item) => [item.canonical.toLowerCase(), item.aliases])
+);
 
 const STOP_WORDS = new Set([
   "and", "the", "with", "for", "that", "this", "from", "will", "have", "your", "team",
@@ -293,26 +188,24 @@ const STOP_WORDS = new Set([
   "build", "building", "role", "looking", "candidate", "requirements", "preferred", "plus",
   "including", "knowledge", "understanding", "development", "software", "engineering",
   "solutions", "systems", "design", "good", "must", "should", "into", "more", "than",
+  "their", "about", "would", "could", "which", "where", "other", "such", "well", "also",
 ]);
 
-function extractKeywordsFromText(text: string): string[] {
-  const normalized = (text || "").toLowerCase();
-  const knownVocabulary = new Set<string>();
-  for (const role of RESUME_TARGET_ROLES) {
-    for (const s of role.requiredSkills) knownVocabulary.add(s);
-    for (const s of role.bonusSkills) knownVocabulary.add(s);
+function skillMatchesText(normalizedText: string, term: string): boolean {
+  const aliases = CANONICAL_ALIAS_LOOKUP.get(term.toLowerCase());
+  if (aliases && aliases.length > 0) {
+    return aliases.some((alias) => matchTechnicalToken(normalizedText, alias));
   }
+  return matchTechnicalToken(normalizedText, term);
+}
 
-  const hits: string[] = [];
-  for (const term of knownVocabulary) {
-    const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    if (new RegExp(`(?:^|[^a-z0-9+#.])${escaped}(?:$|[^a-z0-9+#.])`, "i").test(normalized)) {
-      hits.push(term);
-    }
-  }
+function extractKeywordsFromJdText(jdText: string): string[] {
+  const normalized = normalizeResumeTextForMatching(jdText || "");
+  const explicit = resolveExplicitSkillsFromText(normalized).map((s) => s.canonical);
+  const hits = new Set<string>(explicit);
 
-  // Also harvest capitalized / technical tokens from JD text
-  const tokens = normalized.match(/[a-z][a-z0-9+#./-]{2,24}/g) || [];
+  // Also check any skill aliases from default/custom roles and frequent meaningful JD terms
+  const tokens = normalized.toLowerCase().match(/[a-z][a-z0-9+#./-]{2,24}/g) || [];
   const freq = new Map<string, number>();
   for (const t of tokens) {
     if (STOP_WORDS.has(t)) continue;
@@ -334,7 +227,7 @@ function classifyScoreStatus(score: number): "STRONG" | "COMPETITIVE" | "NEEDS_I
 }
 
 function buildHonestBulletRewrite(original: string, targetKeywords: string[]): BulletRewriteSuggestion {
-  const trimmed = original.replace(/^[-*•]\s*/, "").trim();
+  const trimmed = original.replace(/^[-*•▪▫▸‣]\s*/, "").trim();
   const lower = trimmed.toLowerCase();
   let issue = "Lacks measurable outcome and verifiable engineering scope.";
   if (/^(?:worked on|helped with|responsible for|assisted)/i.test(lower)) {
@@ -348,17 +241,109 @@ function buildHonestBulletRewrite(original: string, targetKeywords: string[]): B
     .replace(/^(?:worked on|helped with|responsible for|assisted in|assisted with|involved in)\s+/i, "")
     .replace(/\.$/, "");
 
-  const techHint = missingTech ? ` using [ONLY IF TRUE: ${missingTech}]` : "";
+  const techHint = missingTech ? ` using [ONLY IF VERIFIED: ${missingTech}]` : "";
 
   return {
     original: trimmed,
     issue,
-    suggestedTemplate: `Engineered and shipped ${cleanedCore}${techHint}, achieving [ADD REAL METRIC: e.g., X% latency reduction / Y req/s throughput / Z hours saved per week] across [TEAM / SYSTEM SCOPE].`,
+    suggestedTemplate: `Engineered and shipped ${cleanedCore}${techHint}, achieving [ADD REAL METRIC: e.g., X% latency reduction / Y req/s throughput / Z hours saved] for [SYSTEM / USER SCOPE].`,
     placeholdersRequired: [
       "[ADD REAL METRIC: verifiable % or volume]",
-      ...(missingTech ? [`Confirm real experience with ${missingTech} before keeping`] : []),
+      ...(missingTech ? [`Confirm real hands-on experience with ${missingTech} before keeping`] : []),
     ],
   };
+}
+
+function buildHonestCoverLetterDraft(params: {
+  candidateName: string | null;
+  targetTitle: string;
+  matchedSkills: string[];
+  capabilities: DemonstratedCapabilityItem[];
+  experienceCount: number;
+  projectCount: number;
+}): string {
+  const nameLine = params.candidateName || "[YOUR FULL NAME]";
+  const topSkills = params.matchedSkills.slice(0, 6).join(", ") || "[ADD CORE VERIFIED SKILLS]";
+  const capHighlights =
+    params.capabilities.length > 0
+      ? params.capabilities
+          .slice(0, 2)
+          .map((c) => `${c.capabilityName} ("${c.evidenceQuote.slice(0, 95)}")`)
+          .join("; and ")
+      : "[ADD ONE VERIFIED PROJECT OR INTERNSHIP OUTCOME FROM YOUR RESUME]";
+
+  const backgroundSummary =
+    params.experienceCount > 0 || params.projectCount > 0
+      ? `Across ${params.experienceCount} experience/internship role(s) and ${params.projectCount} technical project(s), my hands-on work covers ${topSkills}.`
+      : `My core technical foundation includes ${topSkills}.`;
+
+  return [
+    `Dear Hiring Team at [COMPANY NAME],`,
+    ``,
+    `I am applying for the ${params.targetTitle} role. ${backgroundSummary}`,
+    ``,
+    `Directly evidenced from my work, I have demonstrated ${capHighlights}. In this project/role, this contributed to [ADD VERIFIED OUTCOME METRIC: e.g., latency, reliability, accuracy, or user adoption], and I would welcome the opportunity to bring this execution discipline to [COMPANY NAME]'s ${params.targetTitle} roadmap.`,
+    ``,
+    `Thank you for your time and consideration.`,
+    ``,
+    `Sincerely,`,
+    nameLine,
+  ].join("\n");
+}
+
+function scoreRolesAgainstResume(
+  roles: RoleTaxonomyProfile[],
+  normalizedText: string,
+  capabilityIds: Set<string>,
+  metricCount: number,
+  isVirtuallyEmpty: boolean
+): DetectedRoleCandidate[] {
+  return roles
+    .map((role) => {
+      const reqMatches = role.requiredSkills.filter((r) => skillMatchesText(normalizedText, r));
+      const prefMatches = role.preferredSkills.filter((b) => skillMatchesText(normalizedText, b));
+      const capMatches = role.expectedCapabilities.filter((c) => capabilityIds.has(c));
+      const missingTop = role.requiredSkills.filter((r) => !skillMatchesText(normalizedText, r));
+
+      const reqRatio = reqMatches.length / Math.max(1, role.requiredSkills.length);
+      const prefRatio = prefMatches.length / Math.max(1, role.preferredSkills.length);
+      const capRatio =
+        role.expectedCapabilities.length > 0
+          ? capMatches.length / role.expectedCapabilities.length
+          : 0.4;
+
+      // Boost accuracy when title terms appear directly in summary/header
+      const titleHit = normalizedText.toLowerCase().includes(role.title.toLowerCase()) ? 8 : 0;
+
+      const confidencePercent = isVirtuallyEmpty
+        ? 8
+        : Math.max(
+            5,
+            Math.min(
+              98,
+              Math.round(
+                reqRatio * 56 +
+                  prefRatio * 18 +
+                  capRatio * 18 +
+                  Math.min(8, metricCount * 2) +
+                  titleHit
+              )
+            )
+          );
+
+      return {
+        key: role.key,
+        title: role.title,
+        category: role.category,
+        confidencePercent,
+        matchedSkills: Array.from(new Set([...reqMatches, ...prefMatches])),
+        missingTopSkills: missingTop.slice(0, 5),
+        demonstratedCapabilities: capMatches,
+        recommendedInterviewType: role.recommendedInterviewType,
+        keyExpectation: role.keyExpectation,
+      };
+    })
+    .sort((a, b) => b.confidencePercent - a.confidencePercent);
 }
 
 export function analyzeResumeIntelligence(params: {
@@ -367,146 +352,261 @@ export function analyzeResumeIntelligence(params: {
   mode?: ResumeAnalysisMode;
   targetRoleKey?: string | null;
   jdInputs?: Array<{ jobTitle?: string; companyName?: string; jdText: string }>;
+  customRoles?: RoleTaxonomyProfile[] | null;
 }): ResumeIntelligenceReport {
-  const text = (params.sanitizedText || "").trim();
-  const lower = text.toLowerCase();
+  const normalizedText = normalizeResumeTextForMatching(params.sanitizedText || "");
+  const text = normalizedText.trim();
   const mode: ResumeAnalysisMode = params.mode || "GENERAL";
   const words = text.split(/\s+/).filter(Boolean);
   const wordCount = words.length;
   const lines = text.split(/\n/).map((l) => l.trim()).filter(Boolean);
-
-  // Guard ultra-short / empty resumes cleanly
   const isVirtuallyEmpty = wordCount < 25;
 
-  const targetProfile =
-    RESUME_TARGET_ROLES.find((r) => r.key === params.targetRoleKey) ||
-    RESUME_TARGET_ROLES[0];
+  // Layer A & B: Structured sections + explicit skills + semantic capabilities
+  const sections = extractStructuredSections(text);
+  const explicitSkillEntries = resolveExplicitSkillsFromText(text);
+  const explicitSkillsByCategory: Record<string, string[]> = {};
+  for (const entry of explicitSkillEntries) {
+    if (!explicitSkillsByCategory[entry.category]) explicitSkillsByCategory[entry.category] = [];
+    if (!explicitSkillsByCategory[entry.category].includes(entry.canonical)) {
+      explicitSkillsByCategory[entry.category].push(entry.canonical);
+    }
+  }
+
+  const demonstratedCapabilities = extractSemanticCapabilitiesFromText(text);
+  const capabilityIdSet = new Set(demonstratedCapabilities.map((c) => c.id));
+
+  // Metric & ownership detection (Document-invariant)
+  const metricMatches =
+    text.match(
+      /(?:\d+(?:\.\d+)?\s*(?:%|x|k|m|b|ms|s|sec|users|rps|tps|queries|requests|hours|hrs|tokens)|[$₹€]\s*\d+)/gi
+    ) || [];
+  const ownershipHits =
+    text.match(
+      /\b(?:architected|engineered|built|designed|reduced|increased|scaled|led|migrated|optimized|automated|launched|deployed|orchestrated|evaluated|integrated)\b/gi
+    ) || [];
+
+  // Layer C: Rank ALL taxonomy roles BEFORE selecting target profile
+  const combinedRoles = getCombinedRoleTaxonomy(params.customRoles);
+  const rankedRoles = scoreRolesAgainstResume(
+    combinedRoles,
+    text,
+    capabilityIdSet,
+    metricMatches.length,
+    isVirtuallyEmpty
+  );
+  const detectedRoles = rankedRoles.slice(0, 5);
+  const topAutoRole = rankedRoles[0]
+    ? {
+        key: rankedRoles[0].key,
+        title: rankedRoles[0].title,
+        confidencePercent: rankedRoles[0].confidencePercent,
+      }
+    : null;
+
+  const explicitRequestedRole = params.targetRoleKey
+    ? combinedRoles.find((r) => r.key === params.targetRoleKey) || null
+    : null;
+  const effectiveRoleProfile =
+    explicitRequestedRole ||
+    combinedRoles.find((r) => r.key === topAutoRole?.key) ||
+    combinedRoles[0];
 
   const jdList = (params.jdInputs || []).filter((j) => j.jdText && j.jdText.trim().length > 15);
 
-  // Determine keyword benchmark set
   let criticalTerms: string[] = [];
   let bonusTerms: string[] = [];
 
   if (mode === "MULTI_JD" && jdList.length > 0) {
     const combinedJdKeywords = Array.from(
-      new Set(jdList.flatMap((j) => extractKeywordsFromText(`${j.jobTitle || ""} ${j.jdText}`)))
+      new Set(jdList.flatMap((j) => extractKeywordsFromJdText(`${j.jobTitle || ""} ${j.jdText}`)))
     );
     criticalTerms = combinedJdKeywords.slice(0, 14);
     bonusTerms = combinedJdKeywords.slice(14, 24);
-  } else if (mode === "TARGET_ROLE") {
-    criticalTerms = [...targetProfile.requiredSkills];
-    bonusTerms = [...targetProfile.bonusSkills];
   } else {
-    // GENERAL mode blends core engineering & cross-role standards
-    criticalTerms = ["typescript", "python", "sql", "git", "api", "testing", "architecture", "docker"];
-    bonusTerms = ["react", "node.js", "aws", "kubernetes", "redis", "ci/cd", "monitoring", "security"];
+    // Both TARGET_ROLE (using chosen or auto-detected role) and GENERAL (using auto-detected best-fit role)
+    // evaluate against the candidate's actual technical profile rather than forcing an unrelated default!
+    criticalTerms = [...effectiveRoleProfile.requiredSkills];
+    bonusTerms = [...effectiveRoleProfile.preferredSkills];
   }
 
-  const hasTerm = (term: string): boolean => {
-    const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    return new RegExp(`(?:^|[^a-z0-9+#.])${escaped}(?:$|[^a-z0-9+#.])`, "i").test(lower);
-  };
-
-  const matchedCritical = criticalTerms.filter(hasTerm);
-  const matchedBonus = bonusTerms.filter(hasTerm);
-  const matchedKeywords = Array.from(new Set([...matchedCritical, ...matchedBonus]));
-  const missingCritical = criticalTerms.filter((t) => !hasTerm(t));
-  const missingBonus = bonusTerms.filter((t) => !hasTerm(t));
-
-  // Dimension 1: ATS Structure & Parseability (15%)
-  const hasEmail = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.test(text);
-  const hasLinks = /https?:\/\/|github\.com|linkedin\.com/i.test(text);
-  const sectionHits = ["experience", "project", "skill", "education", "summary"].filter((h) =>
-    new RegExp(`\\b${h}s?\\b`, "i").test(text)
+  const matchedCritical = criticalTerms.filter((t) => skillMatchesText(text, t));
+  const matchedBonus = bonusTerms.filter((t) => skillMatchesText(text, t));
+  const matchedKeywords = Array.from(
+    new Set([
+      ...matchedCritical,
+      ...matchedBonus,
+      ...explicitSkillEntries.map((s) => s.canonical),
+    ])
   );
+  const missingCritical = criticalTerms.filter((t) => !skillMatchesText(text, t));
+  const missingBonus = bonusTerms.filter((t) => !skillMatchesText(text, t));
+
+  // ---------- Strictly Role-Invariant Document Dimensions (1, 3, 5, 6) ----------
+  const hasEmail = Boolean(sections.email);
+  const hasLinks = sections.links.length > 0;
+  const sectionCount = sections.detectedSectionKeys.length;
   const extQual = params.extractionQuality ?? 85;
-  const rawDim1 = isVirtuallyEmpty
+
+  const parseabilitySignals: string[] = [
+    hasEmail ? "Contact email extracted cleanly" : "Missing contact email",
+    hasLinks ? `${sections.links.length} clickable link(s) detected` : "No GitHub/LinkedIn portfolio links found",
+    `${sectionCount} canonical ATS section(s) found (${sections.detectedSectionKeys.join(", ") || "none"})`,
+    ...(sections.structuredSections.brokenOrDuplicateLinks.length > 0
+      ? [`${sections.structuredSections.brokenOrDuplicateLinks.length} duplicate or incomplete link(s) flagged`]
+      : []),
+  ];
+
+  const parseabilityScore = isVirtuallyEmpty
     ? 12
     : Math.min(
         98,
-        Math.round(
-          extQual * 0.42 +
-            (hasEmail ? 16 : 0) +
-            (hasLinks ? 12 : 0) +
-            Math.min(30, sectionHits.length * 7)
+        Math.max(
+          15,
+          Math.round(
+            extQual * 0.42 +
+              (hasEmail ? 15 : 0) +
+              (hasLinks ? 12 : 0) +
+              Math.min(31, sectionCount * 6.5) -
+              Math.min(10, sections.structuredSections.brokenOrDuplicateLinks.length * 4)
+          )
         )
       );
 
-  // Dimension 2: Keyword & Skill Alignment (25%)
-  const critRatio = criticalTerms.length > 0 ? matchedCritical.length / criticalTerms.length : 0;
-  const bonusRatio = bonusTerms.length > 0 ? matchedBonus.length / bonusTerms.length : 0;
-  const rawDim2 = isVirtuallyEmpty
-    ? 5
-    : Math.min(98, Math.round(critRatio * 74 + bonusRatio * 24));
+  const structureCompletenessScore = isVirtuallyEmpty
+    ? 10
+    : Math.min(
+        98,
+        Math.round(
+          (hasEmail ? 15 : 0) +
+            (hasLinks ? 10 : 0) +
+            (sections.detectedSectionKeys.includes("skills") ? 20 : 0) +
+            (sections.experienceCount > 0 ? 20 : 0) +
+            (sections.projectCount > 0 ? 20 : 0) +
+            (sections.educationCount > 0 ? 15 : 0)
+        )
+      );
 
-  // Dimension 3: Impact & Quantification (20%)
-  const metricMatches =
-    text.match(
-      /(?:\d+(?:\.\d+)?\s*(?:%|x|k|m|b|ms|s|sec|users|rps|tps|queries|requests|hours|hrs)|[$₹€]\s*\d+)/gi
-    ) || [];
-  const ownershipHits =
-    text.match(/\b(?:architected|engineered|built|designed|reduced|increased|scaled|led|migrated|optimized|automated|launched)\b/gi) || [];
   const rawDim3 = isVirtuallyEmpty
     ? 4
     : Math.min(
         97,
-        Math.round(14 + Math.min(48, metricMatches.length * 9) + Math.min(35, ownershipHits.length * 5))
+        Math.round(
+          14 +
+            Math.min(48, metricMatches.length * 9) +
+            Math.min(35, ownershipHits.length * 5)
+        )
       );
 
-  // Dimension 4: Project & Engineering Depth (20%)
-  const systemsSignals = [
-    "latency", "throughput", "cache", "index", "transaction", "webhook", "queue",
-    "schema", "auth", "pipeline", "test", "ci/cd", "failover", "observability",
-    "security", "api", "database", "deployment",
-  ].filter((s) => lower.includes(s));
-  const rawDim4 = isVirtuallyEmpty
-    ? 5
-    : Math.min(96, Math.round(12 + Math.min(54, systemsSignals.length * 7) + Math.min(30, matchedKeywords.length * 3)));
-
-  // Dimension 5: Experience & Progression (10%)
   const yearMatches = text.match(/\b(?:20\d{2}|19\d{2})\b/g) || [];
-  const seniorityTerms = ["senior", "lead", "staff", "principal", "intern", "engineer", "developer", "architect", "manager", "mentor"].filter((s) =>
-    lower.includes(s)
-  );
+  const seniorityTerms = [
+    "senior", "lead", "staff", "principal", "intern", "engineer", "developer", "architect", "manager", "mentor",
+  ].filter((s) => matchTechnicalToken(text, s));
   const rawDim5 = isVirtuallyEmpty
     ? 8
-    : Math.min(95, Math.round(16 + Math.min(35, yearMatches.length * 8) + Math.min(44, seniorityTerms.length * 10)));
+    : Math.min(
+        95,
+        Math.round(
+          14 +
+            Math.min(32, yearMatches.length * 7) +
+            Math.min(35, seniorityTerms.length * 8) +
+            Math.min(14, (sections.experienceCount + sections.educationCount) * 5)
+        )
+      );
 
-  // Dimension 6: Clarity & Conciseness (10%)
-  const bulletLines = lines
-    .filter((l) => /^[-*•▪▫▸‣]/.test(l) || (l.split(/\s+/).length >= 6 && l.length <= 220))
-    .map((l) => l.replace(/^[-*•▪▫▸‣]\s*/, "").trim());
-  const weakLines = bulletLines.filter(
-    (b) =>
-      /^(?:worked on|helped with|responsible for|assisted|participated|did )/i.test(b) ||
-      (!/\d/.test(b) && b.split(/\s+/).length < 11)
-  );
+  const bulletLines = sections.bulletLines;
+  const weakLines = sections.weakBullets;
   const weakRatio = bulletLines.length > 0 ? weakLines.length / bulletLines.length : 1;
   const lengthFit =
-    wordCount >= 220 && wordCount <= 900 ? 38 : wordCount >= 120 && wordCount <= 1250 ? 26 : 10;
+    wordCount >= 220 && wordCount <= 950 ? 38 : wordCount >= 110 && wordCount <= 1250 ? 26 : 12;
   const rawDim6 = isVirtuallyEmpty
     ? 10
     : Math.min(96, Math.round(lengthFit + Math.max(8, (1 - weakRatio) * 54)));
 
-  // Keyword-stuffing anti-gaming penalty: lots of keywords with almost zero metrics or bullets
+  // ---------- Role-Dependent Dimensions (2 & 4) ----------
+  const critRatio = criticalTerms.length > 0 ? matchedCritical.length / criticalTerms.length : 0;
+  const bonusRatio = bonusTerms.length > 0 ? matchedBonus.length / bonusTerms.length : 0;
+  const keywordCoverageScore = isVirtuallyEmpty
+    ? 5
+    : Math.min(98, Math.round(critRatio * 74 + bonusRatio * 24));
+
+  const expectedCapIds = effectiveRoleProfile.expectedCapabilities || [];
+  const matchedCapsForRole =
+    expectedCapIds.length > 0
+      ? expectedCapIds.filter((id) => capabilityIdSet.has(id)).length / expectedCapIds.length
+      : Math.min(1, demonstratedCapabilities.length / 3);
+  const semanticSkillAlignmentScore = isVirtuallyEmpty
+    ? 5
+    : Math.min(
+        98,
+        Math.round(matchedCapsForRole * 65 + Math.min(33, demonstratedCapabilities.length * 8))
+      );
+
+  const roleSpecificFitScore = isVirtuallyEmpty
+    ? 5
+    : Math.min(
+        98,
+        Math.round(keywordCoverageScore * 0.65 + semanticSkillAlignmentScore * 0.35)
+      );
+
+  const systemsSignals = [
+    "latency", "throughput", "cache", "index", "transaction", "webhook", "queue",
+    "schema", "auth", "pipeline", "test", "ci/cd", "failover", "observability",
+    "security", "api", "database", "deployment", "rag", "embeddings", "eval", "agent",
+  ].filter((s) => matchTechnicalToken(text, s));
+
+  const rawDim4 = isVirtuallyEmpty
+    ? 5
+    : Math.min(
+        96,
+        Math.round(
+          10 +
+            Math.min(40, systemsSignals.length * 6) +
+            Math.min(28, demonstratedCapabilities.length * 7) +
+            Math.min(18, roleSpecificFitScore * 0.18)
+        )
+      );
+
+  // Anti-stuffing penalty only on Impact/Depth
   const stuffingPenalty =
-    matchedKeywords.length >= 6 && metricMatches.length === 0 && bulletLines.length < 3 ? 16 : 0;
+    explicitSkillEntries.length >= 6 && metricMatches.length === 0 && bulletLines.length < 3 ? 16 : 0;
+
+  // Insufficient evidence guards (Layer C honesty)
+  const insufficientEvidenceFlags: string[] = [];
+  if (sections.experienceCount === 0 && sections.structuredSections.internships.length === 0) {
+    insufficientEvidenceFlags.push(
+      "No formal Experience or Internship entries detected — Experience score reflects absence of verified timeline items."
+    );
+  }
+  if (sections.projectCount === 0) {
+    insufficientEvidenceFlags.push(
+      "No clearly delimited Projects section detected — engineering depth relies on general statements."
+    );
+  }
+  if (metricMatches.length === 0) {
+    insufficientEvidenceFlags.push(
+      "Zero quantified metrics found (%, ms, req/s, users, accuracy, cost) — add verifiable measurements instead of estimates."
+    );
+  }
+  if (!hasLinks) {
+    insufficientEvidenceFlags.push(
+      "No GitHub, LinkedIn, or deployed portfolio URLs extracted."
+    );
+  }
+  if (sections.structuredSections.brokenOrDuplicateLinks.length > 0) {
+    insufficientEvidenceFlags.push(...sections.structuredSections.brokenOrDuplicateLinks);
+  }
 
   const dimensionScores: DimensionScoreItem[] = [
     {
       key: "atsStructureAndParseability",
       label: "ATS Structure & Parseability",
       weightPercent: 15,
-      score: Math.max(0, rawDim1),
-      status: classifyScoreStatus(rawDim1),
-      evidence: [
-        hasEmail ? "Contact email detected cleanly" : "Missing clear contact email",
-        hasLinks ? "Portfolio / GitHub / LinkedIn URL extracted" : "No GitHub/LinkedIn portfolio links found",
-        `${sectionHits.length} standard ATS section headers identified (${sectionHits.join(", ") || "none"})`,
-      ],
+      score: parseabilityScore,
+      status: classifyScoreStatus(parseabilityScore),
+      evidence: parseabilitySignals,
       guidance:
-        rawDim1 >= 75
+        parseabilityScore >= 75
           ? "Standard headings and contact links parse cleanly for Workday/Greenhouse ATS parsers."
           : "Add clear Experience, Projects, Technical Skills, and Education headings without multi-column tables.",
     },
@@ -514,16 +614,17 @@ export function analyzeResumeIntelligence(params: {
       key: "keywordAndSkillAlignment",
       label: "Keyword & Skill Alignment",
       weightPercent: 25,
-      score: Math.max(0, rawDim2),
-      status: classifyScoreStatus(rawDim2),
+      score: keywordCoverageScore,
+      status: classifyScoreStatus(keywordCoverageScore),
       evidence: [
-        `${matchedCritical.length}/${criticalTerms.length} core required skills matched`,
-        `${matchedBonus.length}/${bonusTerms.length} supporting / bonus skills matched`,
+        `${matchedCritical.length}/${criticalTerms.length} core required skills matched for ${effectiveRoleProfile.title}`,
+        `${matchedBonus.length}/${bonusTerms.length} supporting / preferred skills matched`,
+        `${explicitSkillEntries.length} total canonical technical skills verified across resume`,
       ],
       guidance:
         missingCritical.length > 0
-          ? `Close core skill gaps honestly via projects or drills: ${missingCritical.slice(0, 5).join(", ")}.`
-          : "Strong keyword coverage for the selected benchmark.",
+          ? `Close core gaps for ${effectiveRoleProfile.title} only via real work/projects: ${missingCritical.slice(0, 5).join(", ")}.`
+          : `Strong keyword alignment with ${effectiveRoleProfile.title} requirements.`,
     },
     {
       key: "impactAndQuantification",
@@ -537,7 +638,7 @@ export function analyzeResumeIntelligence(params: {
       ],
       guidance:
         metricMatches.length < 3
-          ? "Replace duty-based lines with verifiable latency, reliability, scale, or cost numbers."
+          ? "Replace passive duty lines with verifiable latency, accuracy, throughput, reliability, or cost metrics."
           : "Good density of measurable production impact statements.",
     },
     {
@@ -547,12 +648,13 @@ export function analyzeResumeIntelligence(params: {
       score: Math.max(0, rawDim4 - Math.round(stuffingPenalty * 0.5)),
       status: classifyScoreStatus(rawDim4),
       evidence: [
-        `${systemsSignals.length} systems/architecture signals (${systemsSignals.slice(0, 6).join(", ") || "minimal"})`,
+        `${demonstratedCapabilities.length} semantic capability pattern(s) evidenced (${demonstratedCapabilities.map((c) => c.capabilityName).slice(0, 4).join(", ") || "none"})`,
+        `${systemsSignals.length} systems/architecture signals (${systemsSignals.slice(0, 5).join(", ") || "minimal"})`,
       ],
       guidance:
-        systemsSignals.length < 5
-          ? "Surface database schema decisions, caching, testing, and failure-handling trade-offs."
-          : "Demonstrates credible production architecture and systems reasoning.",
+        demonstratedCapabilities.length < 2
+          ? "Describe architecture choices, evaluation methodology, error handling, and deployment stack inside each project."
+          : "Demonstrates credible applied engineering and system ownership.",
     },
     {
       key: "experienceAndProgression",
@@ -561,11 +663,11 @@ export function analyzeResumeIntelligence(params: {
       score: rawDim5,
       status: classifyScoreStatus(rawDim5),
       evidence: [
-        `${yearMatches.length} timeline marker(s) and ${seniorityTerms.length} role progression term(s)`,
+        `${sections.experienceCount} experience/internship role(s), ${sections.educationCount} education entry, ${yearMatches.length} timeline marker(s)`,
       ],
       guidance:
         yearMatches.length < 2
-          ? "Ensure reverse-chronological dates (YYYY) and role titles appear clearly."
+          ? "Ensure reverse-chronological dates (YYYY) and clear role/internship titles appear clearly."
           : "Clear career timeline and role ownership markers present.",
     },
     {
@@ -576,7 +678,7 @@ export function analyzeResumeIntelligence(params: {
       status: classifyScoreStatus(rawDim6),
       evidence: [
         `${wordCount} total words across ${bulletLines.length} structured bullet/statement lines`,
-        `${weakLines.length} weak/unquantified bullet(s) flagged for rewrite`,
+        `${weakLines.length} weak/unquantified bullet(s) flagged for honest rewrite`,
       ],
       guidance:
         weakLines.length > 0
@@ -585,10 +687,7 @@ export function analyzeResumeIntelligence(params: {
     },
   ];
 
-  const weightedSum = dimensionScores.reduce(
-    (acc, d) => acc + (d.score * d.weightPercent) / 100,
-    0
-  );
+  const weightedSum = dimensionScores.reduce((acc, d) => acc + (d.score * d.weightPercent) / 100, 0);
   const overallScore = Math.max(0, Math.min(100, Math.round(weightedSum)));
 
   const gradeLabel: ResumeIntelligenceReport["gradeLabel"] =
@@ -602,20 +701,18 @@ export function analyzeResumeIntelligence(params: {
       ? "Developing"
       : "Needs Work";
 
-  // Rewrite weak bullets honestly without fabricating numbers
   const weakBulletRewrites = weakLines
-    .slice(0, 5)
+    .slice(0, 6)
     .map((b) => buildHonestBulletRewrite(b, missingCritical));
 
-  // Multi-JD side-by-side matrix
   const multiJdComparisons: MultiJdComparisonRow[] = jdList.map((jd, idx) => {
-    const jdKw = extractKeywordsFromText(`${jd.jobTitle || ""} ${jd.jdText}`);
-    const jdMatched = jdKw.filter(hasTerm);
-    const jdMissing = jdKw.filter((k) => !hasTerm(k));
+    const jdKw = extractKeywordsFromJdText(`${jd.jobTitle || ""} ${jd.jdText}`);
+    const jdMatched = jdKw.filter((k) => skillMatchesText(text, k));
+    const jdMissing = jdKw.filter((k) => !skillMatchesText(text, k));
     const ratio = jdKw.length > 0 ? jdMatched.length / jdKw.length : 0;
     const jdScore = isVirtuallyEmpty
       ? 5
-      : Math.max(10, Math.min(98, Math.round(ratio * 65 + overallScore * 0.35)));
+      : Math.max(10, Math.min(98, Math.round(ratio * 70 + parseabilityScore * 0.3)));
     return {
       index: idx + 1,
       jobTitle: jd.jobTitle?.trim() || `Target Role #${idx + 1}`,
@@ -626,31 +723,13 @@ export function analyzeResumeIntelligence(params: {
     };
   });
 
-  // Fit ranking across all 20 target roles
-  const recommendedRoles = RESUME_TARGET_ROLES.map((role) => {
-    const reqMatches = role.requiredSkills.filter(hasTerm);
-    const bonMatches = role.bonusSkills.filter(hasTerm);
-    const roleMissing = role.requiredSkills.filter((r) => !hasTerm(r));
-    const score = isVirtuallyEmpty
-      ? 10
-      : Math.min(
-          97,
-          Math.round(
-            (reqMatches.length / role.requiredSkills.length) * 65 +
-              (bonMatches.length / Math.max(1, role.bonusSkills.length)) * 15 +
-              Math.min(20, metricMatches.length * 4)
-          )
-        );
-    return {
-      key: role.key,
-      title: role.title,
-      fitScore: score,
-      recommendedInterviewType: role.recommendedInterviewType,
-      missingTopSkills: roleMissing.slice(0, 4),
-    };
-  })
-    .sort((a, b) => b.fitScore - a.fitScore)
-    .slice(0, 5);
+  const recommendedRoles = detectedRoles.map((r) => ({
+    key: r.key,
+    title: r.title,
+    fitScore: r.confidencePercent,
+    recommendedInterviewType: r.recommendedInterviewType,
+    missingTopSkills: r.missingTopSkills.slice(0, 4),
+  }));
 
   const topMissing = missingCritical.slice(0, 4);
   const roadmap = {
@@ -662,9 +741,9 @@ export function analyzeResumeIntelligence(params: {
           ? `Rewrite ${weakBulletRewrites.length} flagged bullet(s) using verifiable metrics without inflating claims.`
           : "Audit top 5 experience bullets so every line opens with a strong ownership verb.",
         hasLinks
-          ? "Verify GitHub repositories have clear README architecture notes."
+          ? "Verify GitHub repositories have clear README architecture notes and demo links."
           : "Add clickable GitHub, LinkedIn, and live portfolio URLs in your resume header.",
-        `Run one mock ${targetProfile.recommendedInterviewType} interview for ${targetProfile.title} to pressure-test every project claim.`,
+        `Run one mock ${effectiveRoleProfile.recommendedInterviewType} interview for ${effectiveRoleProfile.title} to pressure-test every project claim.`,
       ],
     },
     days30: {
@@ -673,7 +752,7 @@ export function analyzeResumeIntelligence(params: {
       actions: [
         topMissing.length > 0
           ? `Ship a measurable project or production PR demonstrating: ${topMissing.join(", ")}.`
-          : `Deepen system-design defense across ${targetProfile.title} scalability and failure modes.`,
+          : `Deepen system-design defense across ${effectiveRoleProfile.title} scalability and failure modes.`,
         "Complete 3 timed coding + system-design sessions on Veyrai to attach verified evidence scorecards.",
       ],
     },
@@ -687,13 +766,50 @@ export function analyzeResumeIntelligence(params: {
     },
   };
 
+  const actionVerbStrengthScore = isVirtuallyEmpty
+    ? 5
+    : Math.min(98, Math.round(20 + Math.min(50, ownershipHits.length * 7) + (1 - weakRatio) * 28));
+
+  const subMetrics: ResumeSubMetricsBreakdown = {
+    parseabilityScore,
+    structureCompletenessScore,
+    keywordCoverageScore,
+    semanticSkillAlignmentScore,
+    quantifiedImpactScore: Math.max(0, Math.min(100, rawDim3 - stuffingPenalty)),
+    actionVerbStrengthScore,
+    readabilityAndFormattingScore: rawDim6,
+    roleSpecificFitScore,
+  };
+
+  const coverLetterDraft = buildHonestCoverLetterDraft({
+    candidateName: sections.candidateName,
+    targetTitle: effectiveRoleProfile.title,
+    matchedSkills: matchedKeywords,
+    capabilities: demonstratedCapabilities,
+    experienceCount: sections.experienceCount,
+    projectCount: sections.projectCount,
+  });
+
   return {
     overallScore,
     gradeLabel,
-    atsCompatibilityScore: rawDim1,
+    atsCompatibilityScore: parseabilityScore,
+    roleFitScore: roleSpecificFitScore,
     mode,
-    targetRoleKey: mode === "TARGET_ROLE" ? targetProfile.key : params.targetRoleKey || null,
-    targetRoleTitle: mode === "TARGET_ROLE" ? targetProfile.title : recommendedRoles[0]?.title || null,
+    targetRoleKey: effectiveRoleProfile.key,
+    targetRoleTitle: effectiveRoleProfile.title,
+    parseability: {
+      score: parseabilityScore,
+      status: isVirtuallyEmpty ? "INSUFFICIENT_EVIDENCE" : classifyScoreStatus(parseabilityScore),
+      signals: parseabilitySignals,
+    },
+    subMetrics,
+    detectedRoles,
+    autoSelectedRole: topAutoRole,
+    explicitSkillsByCategory,
+    demonstratedCapabilities,
+    insufficientEvidenceFlags,
+    coverLetterDraft,
     dimensionScores,
     matchedKeywords,
     missingKeywords: {
@@ -702,13 +818,14 @@ export function analyzeResumeIntelligence(params: {
     },
     weakBulletRewrites,
     verificationSummary: {
-      verifiedClaimsCount: metricMatches.length + ownershipHits.length,
+      verifiedClaimsCount: metricMatches.length + ownershipHits.length + demonstratedCapabilities.length,
       unquantifiedBulletsCount: weakLines.length,
-      skillsDetected: matchedKeywords,
+      skillsDetected: explicitSkillEntries.map((s) => s.canonical),
       warnings: [
         ...(isVirtuallyEmpty ? ["Resume text is too short (<25 words) for meaningful evaluation."] : []),
         ...(stuffingPenalty > 0 ? ["High keyword density detected without supporting production metrics."] : []),
         ...(hasEmail ? [] : ["Contact email missing — add a professional email address at top of document."]),
+        ...insufficientEvidenceFlags,
       ],
     },
     multiJdComparisons,
@@ -717,8 +834,8 @@ export function analyzeResumeIntelligence(params: {
     attribution: {
       evaluationSource: "DETERMINISTIC_RUBRIC",
       evaluationProvider: "VeyraiResumeEngine",
-      evaluationModel: "deterministic-ats-rubric-v2",
-      rubricVersion: "2026-12-18-v2",
+      evaluationModel: "hybrid-4layer-taxonomy-rubric-v3",
+      rubricVersion: "2026-12-18-v3",
       externalLlmUsed: false,
     },
   };

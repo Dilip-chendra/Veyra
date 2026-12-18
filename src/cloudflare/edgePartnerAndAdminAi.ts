@@ -131,6 +131,63 @@ export async function handleOrgResumeAnalyticsGet(
  * - GET /api/admin/ai-control (policy, 14 Cartesia models, task matrix, blocked external traces, honest Wallet A/B status)
  * - PATCH /api/admin/ai-control (update policy, defaultVoiceModel, taskRouting, emergencyKillSwitch, allowExternalInference)
  */
+import {
+  DEFAULT_ROLE_TAXONOMY,
+  getCombinedRoleTaxonomy,
+  type RoleTaxonomyProfile,
+} from "../lib/resume/taxonomyRegistry.ts";
+
+function sanitizeCustomRolesInput(raw: unknown): RoleTaxonomyProfile[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .slice(0, 30)
+    .map((item: any): RoleTaxonomyProfile | null => {
+      const key = String(item?.key || "")
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]+/g, "_");
+      const title = String(item?.title || "").trim().slice(0, 80);
+      if (!key || !title) return null;
+      const toSkillList = (val: unknown) =>
+        Array.isArray(val)
+          ? val.map((s) => String(s).trim()).filter(Boolean).slice(0, 20)
+          : String(val || "")
+              .split(",")
+              .map((s) => s.trim())
+              .filter(Boolean)
+              .slice(0, 20);
+      const recType = String(item?.recommendedInterviewType || "TECHNICAL").toUpperCase();
+      return {
+        key,
+        title,
+        category: String(item?.category || "Custom").trim().slice(0, 50) || "Custom",
+        experienceLevels: Array.isArray(item?.experienceLevels)
+          ? item.experienceLevels.map((s: any) => String(s).trim()).filter(Boolean)
+          : ["Mid-Level", "Senior"],
+        requiredSkills: toSkillList(item?.requiredSkills),
+        preferredSkills: toSkillList(item?.preferredSkills),
+        expectedCapabilities: toSkillList(item?.expectedCapabilities),
+        recommendedInterviewType:
+          recType === "CODING" || recType === "SYSTEM_DESIGN" || recType === "BEHAVIORAL"
+            ? recType
+            : "TECHNICAL",
+        keyExpectation: String(item?.keyExpectation || "Role-aligned production engineering delivery.").slice(0, 200),
+        isCustom: true,
+      };
+    })
+    .filter((r): r is RoleTaxonomyProfile => Boolean(r));
+}
+
+function extractCustomRolesFromPolicy(policy: { taskRouting?: Record<string, any> }): RoleTaxonomyProfile[] {
+  const raw = (policy.taskRouting as any)?._customRolesJson;
+  if (!raw) return [];
+  try {
+    return sanitizeCustomRolesInput(typeof raw === "string" ? JSON.parse(raw) : raw);
+  } catch {
+    return [];
+  }
+}
+
 export async function handleAdminAiControlGet(
   req: Request,
   env: EdgeEnv,
@@ -205,6 +262,8 @@ export async function handleAdminAiControlGet(
       defaultTaskRouting: DEFAULT_TASK_ROUTING,
       verifiedCartesiaModels: CARTESIA_VERIFIED_MODELS,
       featureRoutingMatrix: ModelRegistry.getFeatureRoutingMatrix(),
+      customResumeRoles: extractCustomRolesFromPolicy(policy),
+      defaultRoleCount: DEFAULT_ROLE_TAXONOMY.length,
       walletTelemetry: walletStatus,
       traceSummary,
       recentTraces,
@@ -233,6 +292,7 @@ export async function handleAdminAiControlPatch(
     emergencyKillSwitch?: boolean;
     defaultVoiceModel?: string;
     taskRouting?: Record<string, string>;
+    customResumeRoles?: RoleTaxonomyProfile[];
     approvedExternalProviders?: string[];
     dailySoftBudgetUsd?: number;
     monthlyHardCapUsd?: number;
@@ -244,9 +304,13 @@ export async function handleAdminAiControlPatch(
       ? body.defaultVoiceModel
       : current.defaultVoiceModel;
 
-  const nextRouting = body.taskRouting
+  const nextRouting: Record<string, any> = body.taskRouting
     ? { ...current.taskRouting, ...body.taskRouting }
-    : current.taskRouting;
+    : { ...current.taskRouting };
+
+  if (Array.isArray(body.customResumeRoles)) {
+    nextRouting._customRolesJson = JSON.stringify(sanitizeCustomRolesInput(body.customResumeRoles));
+  }
 
   const nextAllowExternal =
     typeof body.allowExternalInference === "boolean"
@@ -520,12 +584,25 @@ export async function handlePartnerV1ResumeAnalyzePost(
   }
 
   const parsed = await parseResumeDocumentInput({ manualText: body.text });
+  if (!parsed.extractionValid) {
+    return jsonResponse(
+      {
+        error: parsed.extractionDiagnostics.userMessage || "Unreadable resume text",
+        code: parsed.extractionFailureReason || "EXTRACTION_FAILED",
+      },
+      422,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+  const aiPolicy = await loadEdgeAIPolicyConfig(sql, env as Record<string, string | undefined>, auth.keyRec.orgId);
+  const customRoles = extractCustomRolesFromPolicy(aiPolicy);
   const report = analyzeResumeIntelligence({
     sanitizedText: parsed.sanitizedText,
     extractionQuality: parsed.extractionQuality,
     mode: body.mode || (body.targetRoleKey ? "TARGET_ROLE" : "GENERAL"),
     targetRoleKey: body.targetRoleKey || null,
     jdInputs: body.jdText ? [{ jdText: body.jdText }] : [],
+    customRoles,
   });
 
   return jsonResponse(

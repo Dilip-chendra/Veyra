@@ -23,6 +23,49 @@ import {
   type ResumeAnalysisMode,
 } from "../lib/resume/intelligenceEngine.ts";
 import {
+  getCombinedRoleTaxonomy,
+  type RoleTaxonomyProfile,
+} from "../lib/resume/taxonomyRegistry.ts";
+
+async function loadCustomResumeRoles(
+  sql: NonNullable<ReturnType<typeof getSql>>,
+  env: EdgeEnv,
+  orgId?: string | null
+): Promise<RoleTaxonomyProfile[]> {
+  try {
+    const policy = await loadEdgeAIPolicyConfig(
+      sql,
+      env as Record<string, string | undefined>,
+      orgId || null
+    );
+    const raw = (policy.taskRouting as any)?._customRolesJson;
+    if (!raw) return [];
+    const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+async function runWithResumeJsonGuard(
+  label: string,
+  fn: () => Promise<Response>
+): Promise<Response> {
+  try {
+    return await fn();
+  } catch (err: any) {
+    console.error(`[EdgeResumeIntelligence] ${label} failed:`, err?.message || err);
+    return jsonResponse(
+      {
+        error: err?.message || "Resume Intelligence processing failed unexpectedly.",
+        code: "RESUME_PROCESSING_ERROR",
+      },
+      500,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+}
+import {
   generateResumeDocxBytes,
   generateResumePdfBytes,
   renderResumePlainText,
@@ -111,53 +154,63 @@ export async function handleResumeIntelligenceListGet(
   env: EdgeEnv,
   ctx: EdgeExecutionContext
 ): Promise<Response> {
-  const session = await verifyEdgeSession(req, env, ctx);
-  if (!session) {
-    return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
-  }
-  const sql = getSql(env);
-  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+  return runWithResumeJsonGuard("listGet", async () => {
+    const session = await verifyEdgeSession(req, env, ctx);
+    if (!session) {
+      return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+    }
+    const sql = getSql(env);
+    if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
 
-  const docs = await sql(
-    `SELECT d."id", d."title", d."filename", d."mimeType", d."fileSizeBytes", d."extractionMethod",
-            d."extractionQuality", d."promptInjectionFlagsJson", d."parsedSectionsJson", d."createdAt", d."updatedAt",
-            (
-              SELECT row_to_json(a)
-              FROM (
-                SELECT "id", "mode", "targetRoleKey", "targetRoleTitle", "overallScore", "gradeLabel",
-                       "atsCompatibilityScore", "evaluationSource", "evaluationProvider", "evaluationModel",
-                       "rubricVersion", "promptInjectionDetected", "createdAt"
-                FROM "ResumeIntelligenceAnalysis"
-                WHERE "documentId" = d."id"
-                ORDER BY "createdAt" DESC
-                LIMIT 1
-              ) a
-            ) AS "latestAnalysis"
-     FROM "ResumeIntelligenceDocument" d
-     WHERE d."userId" = $1
-     ORDER BY d."createdAt" DESC
-     LIMIT 25`,
-    [session.userId]
-  );
+    const [docs, customRoles] = await Promise.all([
+      sql(
+        `SELECT d."id", d."title", d."filename", d."mimeType", d."fileSizeBytes", d."extractionMethod",
+                d."extractionQuality", d."promptInjectionFlagsJson", d."parsedSectionsJson", d."createdAt", d."updatedAt",
+                (
+                  SELECT row_to_json(a)
+                  FROM (
+                    SELECT "id", "mode", "targetRoleKey", "targetRoleTitle", "overallScore", "gradeLabel",
+                           "atsCompatibilityScore", "evaluationSource", "evaluationProvider", "evaluationModel",
+                           "rubricVersion", "promptInjectionDetected", "createdAt"
+                    FROM "ResumeIntelligenceAnalysis"
+                    WHERE "documentId" = d."id"
+                    ORDER BY "createdAt" DESC
+                    LIMIT 1
+                  ) a
+                ) AS "latestAnalysis"
+         FROM "ResumeIntelligenceDocument" d
+         WHERE d."userId" = $1
+         ORDER BY d."createdAt" DESC
+         LIMIT 25`,
+        [session.userId]
+      ),
+      loadCustomResumeRoles(sql, env, session.orgId),
+    ]);
 
-  return jsonResponse(
-    {
-      documents: docs.map((d: any) => ({
-        ...d,
-        promptInjectionFlags: (() => {
-          try { return JSON.parse(d.promptInjectionFlagsJson || "[]"); } catch { return []; }
-        })(),
-        parsedSections: (() => {
-          try { return JSON.parse(d.parsedSectionsJson || "{}"); } catch { return {}; }
-        })(),
-      })),
-      targetRoles: RESUME_TARGET_ROLES,
-      aiPolicyNote:
-        "ATS scoring and extraction execute deterministically at $0 marginal cost; Talk to Your Resume runs via Cartesia Managed Agents.",
-    },
-    200,
-    PRIVATE_NO_STORE_HEADERS
-  );
+    const combinedTaxonomy = getCombinedRoleTaxonomy(customRoles).map((r) => ({
+      ...r,
+      bonusSkills: r.preferredSkills,
+    }));
+
+    return jsonResponse(
+      {
+        documents: docs.map((d: any) => ({
+          ...d,
+          promptInjectionFlags: (() => {
+            try { return JSON.parse(d.promptInjectionFlagsJson || "[]"); } catch { return []; }
+          })(),
+          parsedSections: (() => {
+            try { return JSON.parse(d.parsedSectionsJson || "{}"); } catch { return {}; }
+          })(),
+        })),
+        targetRoles: combinedTaxonomy.length > 0 ? combinedTaxonomy : RESUME_TARGET_ROLES,
+        aiPolicyNote:
+          "ATS scoring and extraction execute deterministically at $0 marginal cost; Talk to Your Resume runs via Cartesia Managed Agents.",
+      },
+      200,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  });
 }
 
 export async function handleResumeIntelligenceUploadPost(
@@ -165,254 +218,287 @@ export async function handleResumeIntelligenceUploadPost(
   env: EdgeEnv,
   ctx: EdgeExecutionContext
 ): Promise<Response> {
-  const session = await verifyEdgeSession(req, env, ctx);
-  if (!session) {
-    return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
-  }
-  const sql = getSql(env);
-  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
-
-  const startedAt = Date.now();
-  const contentType = (req.headers.get("content-type") || "").toLowerCase();
-
-  let filename = "resume.txt";
-  let mimeType = "text/plain";
-  let rawBuffer: Uint8Array | null = null;
-  let manualText = "";
-  let title = "";
-  let mode: ResumeAnalysisMode = "GENERAL";
-  let targetRoleKey: string | null = "fullstack";
-  let jdInputs: Array<{ jobTitle?: string; companyName?: string; jdText: string }> = [];
-
-  try {
-    if (contentType.includes("multipart/form-data")) {
-      const form = await req.formData();
-      const fileEntry = form.get("file");
-      if (fileEntry && typeof fileEntry !== "string") {
-        const f = fileEntry as File;
-        if (f.size > 5 * 1024 * 1024) {
-          return jsonResponse({ error: "Resume file exceeds 5 MB limit." }, 400, PRIVATE_NO_STORE_HEADERS);
-        }
-        filename = f.name || "uploaded_resume";
-        mimeType = f.type || "application/octet-stream";
-        rawBuffer = new Uint8Array(await f.arrayBuffer());
-      }
-      manualText = String(form.get("text") || "");
-      title = String(form.get("title") || "");
-      const mRaw = String(form.get("mode") || "GENERAL").toUpperCase();
-      if (mRaw === "TARGET_ROLE" || mRaw === "MULTI_JD") mode = mRaw;
-      targetRoleKey = String(form.get("targetRoleKey") || "fullstack") || null;
-      const jdJsonRaw = String(form.get("jdInputs") || "");
-      if (jdJsonRaw) {
-        try { jdInputs = JSON.parse(jdJsonRaw); } catch {}
-      } else {
-        const singleJd = String(form.get("jdText") || "");
-        if (singleJd.trim()) {
-          jdInputs = [{
-            jobTitle: String(form.get("jobTitle") || ""),
-            companyName: String(form.get("companyName") || ""),
-            jdText: singleJd,
-          }];
-        }
-      }
-    } else {
-      const body = (await req.json()) as {
-        filename?: string;
-        mimeType?: string;
-        base64Content?: string;
-        text?: string;
-        title?: string;
-        mode?: ResumeAnalysisMode;
-        targetRoleKey?: string;
-        jdText?: string;
-        jobTitle?: string;
-        companyName?: string;
-        jdInputs?: Array<{ jobTitle?: string; companyName?: string; jdText: string }>;
-      };
-      filename = body.filename || "resume.txt";
-      mimeType = body.mimeType || "text/plain";
-      manualText = body.text || "";
-      title = body.title || "";
-      if (body.base64Content) {
-        const binStr = atob(body.base64Content);
-        const bytes = new Uint8Array(binStr.length);
-        for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
-        rawBuffer = bytes;
-      }
-      if (body.mode === "TARGET_ROLE" || body.mode === "MULTI_JD") mode = body.mode;
-      if (body.targetRoleKey) targetRoleKey = body.targetRoleKey;
-      if (Array.isArray(body.jdInputs)) jdInputs = body.jdInputs;
-      else if (body.jdText?.trim()) {
-        jdInputs = [{ jobTitle: body.jobTitle, companyName: body.companyName, jdText: body.jdText }];
-      }
+  return runWithResumeJsonGuard("uploadPost", async () => {
+    const session = await verifyEdgeSession(req, env, ctx);
+    if (!session) {
+      return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
     }
-  } catch {
-    return jsonResponse({ error: "Invalid resume payload." }, 400, PRIVATE_NO_STORE_HEADERS);
-  }
+    const sql = getSql(env);
+    if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
 
-  const parsed = await parseResumeDocumentInput({
-    filename,
-    mimeType,
-    rawBuffer,
-    manualText,
-  });
+    const startedAt = Date.now();
+    const contentType = (req.headers.get("content-type") || "").toLowerCase();
 
-  if (!parsed.sanitizedText || parsed.sanitizedText.trim().length < 20) {
+    let filename = "resume.txt";
+    let mimeType = "text/plain";
+    let rawBuffer: Uint8Array | null = null;
+    let manualText = "";
+    let title = "";
+    let mode: ResumeAnalysisMode = "GENERAL";
+    let targetRoleKey: string | null = null;
+    let jdInputs: Array<{ jobTitle?: string; companyName?: string; jdText: string }> = [];
+
+    try {
+      if (contentType.includes("multipart/form-data")) {
+        const form = await req.formData();
+        const fileEntry = form.get("file");
+        if (fileEntry && typeof fileEntry !== "string") {
+          const f = fileEntry as File;
+          if (f.size > 5 * 1024 * 1024) {
+            return jsonResponse({ error: "Resume file exceeds 5 MB limit.", code: "FILE_TOO_LARGE" }, 400, PRIVATE_NO_STORE_HEADERS);
+          }
+          filename = f.name || "uploaded_resume";
+          mimeType = f.type || "application/octet-stream";
+          rawBuffer = new Uint8Array(await f.arrayBuffer());
+        }
+        manualText = String(form.get("text") || "");
+        title = String(form.get("title") || "");
+        const mRaw = String(form.get("mode") || "GENERAL").toUpperCase();
+        if (mRaw === "TARGET_ROLE" || mRaw === "MULTI_JD") mode = mRaw;
+        const explicitRole = String(form.get("targetRoleKey") || "").trim();
+        targetRoleKey = explicitRole && explicitRole !== "AUTO" ? explicitRole : null;
+        const jdJsonRaw = String(form.get("jdInputs") || "");
+        if (jdJsonRaw) {
+          try { jdInputs = JSON.parse(jdJsonRaw); } catch {}
+        } else {
+          const singleJd = String(form.get("jdText") || "");
+          if (singleJd.trim()) {
+            jdInputs = [{
+              jobTitle: String(form.get("jobTitle") || ""),
+              companyName: String(form.get("companyName") || ""),
+              jdText: singleJd,
+            }];
+          }
+        }
+      } else {
+        const body = (await req.json()) as {
+          filename?: string;
+          mimeType?: string;
+          base64Content?: string;
+          text?: string;
+          title?: string;
+          mode?: ResumeAnalysisMode;
+          targetRoleKey?: string;
+          jdText?: string;
+          jobTitle?: string;
+          companyName?: string;
+          jdInputs?: Array<{ jobTitle?: string; companyName?: string; jdText: string }>;
+        };
+        filename = body.filename || "resume.txt";
+        mimeType = body.mimeType || "text/plain";
+        manualText = body.text || "";
+        title = body.title || "";
+        if (body.base64Content) {
+          const binStr = atob(body.base64Content);
+          const bytes = new Uint8Array(binStr.length);
+          for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+          rawBuffer = bytes;
+        }
+        if (body.mode === "TARGET_ROLE" || body.mode === "MULTI_JD") mode = body.mode;
+        if (body.targetRoleKey && body.targetRoleKey !== "AUTO") {
+          targetRoleKey = body.targetRoleKey;
+        }
+        if (Array.isArray(body.jdInputs)) jdInputs = body.jdInputs;
+        else if (body.jdText?.trim()) {
+          jdInputs = [{ jobTitle: body.jobTitle, companyName: body.companyName, jdText: body.jdText }];
+        }
+      }
+    } catch {
+      return jsonResponse({ error: "Invalid resume payload.", code: "INVALID_PAYLOAD" }, 400, PRIVATE_NO_STORE_HEADERS);
+    }
+
+    const parsed = await parseResumeDocumentInput({
+      filename,
+      mimeType,
+      rawBuffer,
+      manualText,
+    });
+
+    if (!parsed.extractionValid) {
+      return jsonResponse(
+        {
+          error:
+            parsed.extractionDiagnostics.userMessage ||
+            "Could not extract clean readable text from this resume. Please export a selectable-text PDF, upload DOCX/TXT, or paste resume text directly.",
+          code: parsed.extractionFailureReason || "EXTRACTION_FAILED",
+          extractionValid: false,
+          extractionQuality: parsed.extractionQuality,
+          extractionConfidence: parsed.extractionConfidence,
+          extractionPreview: parsed.extractionPreview,
+          extractionDiagnostics: parsed.extractionDiagnostics,
+          filename: parsed.filename,
+        },
+        422,
+        PRIVATE_NO_STORE_HEADERS
+      );
+    }
+
+    const customRoles = await loadCustomResumeRoles(sql, env, session.orgId);
+
+    const report = analyzeResumeIntelligence({
+      sanitizedText: parsed.sanitizedText,
+      extractionQuality: parsed.extractionQuality,
+      mode,
+      targetRoleKey,
+      jdInputs,
+      customRoles,
+    });
+
+    const docId = generateId("rdoc");
+    const analysisId = generateId("rana");
+    const versionId = generateId("rver");
+    const docTitle = title.trim() || parsed.sections.candidateName || filename.replace(/\.[^.]+$/, "");
+
+    const draft = buildDefaultDraftFromParsed(parsed, session.name);
+    const renderedText = renderResumePlainText(draft, "EXECUTIVE_GOLD");
+
+    const extendedVerificationSummary = {
+      ...report.verificationSummary,
+      multiJdComparisons: report.multiJdComparisons,
+      subMetrics: report.subMetrics,
+      detectedRoles: report.detectedRoles,
+      autoSelectedRole: report.autoSelectedRole,
+      explicitSkillsByCategory: report.explicitSkillsByCategory,
+      demonstratedCapabilities: report.demonstratedCapabilities,
+      insufficientEvidenceFlags: report.insufficientEvidenceFlags,
+      coverLetterDraft: report.coverLetterDraft,
+      parseability: report.parseability,
+      roleFitScore: report.roleFitScore,
+      extractionConfidence: parsed.extractionConfidence,
+      extractionPreview: parsed.extractionPreview,
+    };
+
+    await sql.transaction([
+      sql(
+        `INSERT INTO "ResumeIntelligenceDocument" (
+          "id", "userId", "orgId", "title", "filename", "mimeType", "fileSizeBytes",
+          "extractionMethod", "extractionQuality", "rawText", "sanitizedText",
+          "promptInjectionFlagsJson", "parsedSectionsJson", "sourceHash"
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+        [
+          docId,
+          session.userId,
+          session.orgId || null,
+          docTitle,
+          parsed.filename,
+          parsed.mimeType,
+          parsed.fileSizeBytes,
+          parsed.extractionMethod,
+          parsed.extractionQuality,
+          parsed.rawText,
+          parsed.sanitizedText,
+          JSON.stringify(parsed.promptInjectionFlags),
+          JSON.stringify(parsed.sections),
+          parsed.sourceHash,
+        ]
+      ),
+      sql(
+        `INSERT INTO "ResumeIntelligenceAnalysis" (
+          "id", "documentId", "userId", "orgId", "mode", "targetRoleKey", "targetRoleTitle",
+          "jobTitle", "companyName", "jdText", "overallScore", "gradeLabel", "atsCompatibilityScore",
+          "dimensionScoresJson", "matchedKeywordsJson", "missingKeywordsJson", "weakBulletRewritesJson",
+          "verificationSummaryJson", "roadmapJson", "recommendedRolesJson",
+          "evaluationSource", "evaluationProvider", "evaluationModel", "rubricVersion", "promptInjectionDetected"
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25)`,
+        [
+          analysisId,
+          docId,
+          session.userId,
+          session.orgId || null,
+          report.mode,
+          report.targetRoleKey,
+          report.targetRoleTitle,
+          jdInputs[0]?.jobTitle || null,
+          jdInputs[0]?.companyName || null,
+          jdInputs.map((j) => j.jdText).join("\n---\n") || null,
+          report.overallScore,
+          report.gradeLabel,
+          report.atsCompatibilityScore,
+          JSON.stringify(report.dimensionScores),
+          JSON.stringify(report.matchedKeywords),
+          JSON.stringify(report.missingKeywords),
+          JSON.stringify(report.weakBulletRewrites),
+          JSON.stringify(extendedVerificationSummary),
+          JSON.stringify(report.roadmap),
+          JSON.stringify(report.recommendedRoles),
+          report.attribution.evaluationSource,
+          report.attribution.evaluationProvider,
+          report.attribution.evaluationModel,
+          report.attribution.rubricVersion,
+          parsed.promptInjectionDetected,
+        ]
+      ),
+      sql(
+        `INSERT INTO "ResumeVersionSnapshot" (
+          "id", "documentId", "userId", "orgId", "versionNumber", "label", "templateId",
+          "structuredDataJson", "renderedText", "scoreSnapshot"
+        ) VALUES ($1, $2, $3, $4, 1, 'Initial Extracted Draft', 'EXECUTIVE_GOLD', $5, $6, $7)`,
+        [
+          versionId,
+          docId,
+          session.userId,
+          session.orgId || null,
+          JSON.stringify(draft),
+          renderedText,
+          report.overallScore,
+        ]
+      ),
+    ]);
+
+    const tracePromise = recordExecutionTraceSql(sql, {
+      traceId: createTraceId("res"),
+      taskType: "TEXT_RESUME_SCORING",
+      workflow: "RESUME_INTELLIGENCE_ANALYSIS",
+      userId: session.userId,
+      orgId: session.orgId || null,
+      entityId: analysisId,
+      requestedProvider: "VeyraiResumeEngine",
+      actualProvider: report.attribution.evaluationProvider,
+      actualModel: report.attribution.evaluationModel,
+      evaluationSource: "DETERMINISTIC_RUBRIC",
+      policyOutcome: "ALLOWED_DETERMINISTIC",
+      rubricVersion: report.attribution.rubricVersion,
+      latencyMs: Date.now() - startedAt,
+      estimatedCostUsd: 0,
+    });
+    if (ctx?.waitUntil) ctx.waitUntil(tracePromise);
+
+    const matchedJobs = await fetchMatchedLiveJobs(sql, report.matchedKeywords, 5);
+
     return jsonResponse(
       {
-        error:
-          "Could not extract readable text from resume. Please upload a text-selectable PDF/DOCX or paste resume text directly.",
+        extractionValid: true,
+        document: {
+          id: docId,
+          title: docTitle,
+          filename: parsed.filename,
+          extractionMethod: parsed.extractionMethod,
+          extractionQuality: parsed.extractionQuality,
+          extractionConfidence: parsed.extractionConfidence,
+          extractionDiagnostics: parsed.extractionDiagnostics,
+          extractionPreview: parsed.extractionPreview,
+          promptInjectionDetected: parsed.promptInjectionDetected,
+          promptInjectionFlags: parsed.promptInjectionFlags,
+          sections: parsed.sections,
+          sanitizedText: parsed.sanitizedText,
+        },
+        analysis: {
+          id: analysisId,
+          ...report,
+        },
+        initialVersion: {
+          id: versionId,
+          versionNumber: 1,
+          templateId: "EXECUTIVE_GOLD",
+          draft,
+          renderedText,
+        },
+        matchedJobs,
       },
-      422,
+      201,
       PRIVATE_NO_STORE_HEADERS
     );
-  }
-
-  const report = analyzeResumeIntelligence({
-    sanitizedText: parsed.sanitizedText,
-    extractionQuality: parsed.extractionQuality,
-    mode,
-    targetRoleKey,
-    jdInputs,
   });
-
-  const docId = generateId("rdoc");
-  const analysisId = generateId("rana");
-  const versionId = generateId("rver");
-  const docTitle = title.trim() || parsed.sections.candidateName || filename.replace(/\.[^.]+$/, "");
-
-  const draft = buildDefaultDraftFromParsed(parsed, session.name);
-  const renderedText = renderResumePlainText(draft, "EXECUTIVE_GOLD");
-
-  await sql.transaction([
-    sql(
-      `INSERT INTO "ResumeIntelligenceDocument" (
-        "id", "userId", "orgId", "title", "filename", "mimeType", "fileSizeBytes",
-        "extractionMethod", "extractionQuality", "rawText", "sanitizedText",
-        "promptInjectionFlagsJson", "parsedSectionsJson", "sourceHash"
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
-      [
-        docId,
-        session.userId,
-        session.orgId || null,
-        docTitle,
-        parsed.filename,
-        parsed.mimeType,
-        parsed.fileSizeBytes,
-        parsed.extractionMethod,
-        parsed.extractionQuality,
-        parsed.rawText,
-        parsed.sanitizedText,
-        JSON.stringify(parsed.promptInjectionFlags),
-        JSON.stringify(parsed.sections),
-        parsed.sourceHash,
-      ]
-    ),
-    sql(
-      `INSERT INTO "ResumeIntelligenceAnalysis" (
-        "id", "documentId", "userId", "orgId", "mode", "targetRoleKey", "targetRoleTitle",
-        "jobTitle", "companyName", "jdText", "overallScore", "gradeLabel", "atsCompatibilityScore",
-        "dimensionScoresJson", "matchedKeywordsJson", "missingKeywordsJson", "weakBulletRewritesJson",
-        "verificationSummaryJson", "roadmapJson", "recommendedRolesJson",
-        "evaluationSource", "evaluationProvider", "evaluationModel", "rubricVersion", "promptInjectionDetected"
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25)`,
-      [
-        analysisId,
-        docId,
-        session.userId,
-        session.orgId || null,
-        report.mode,
-        report.targetRoleKey,
-        report.targetRoleTitle,
-        jdInputs[0]?.jobTitle || null,
-        jdInputs[0]?.companyName || null,
-        jdInputs.map((j) => j.jdText).join("\n---\n") || null,
-        report.overallScore,
-        report.gradeLabel,
-        report.atsCompatibilityScore,
-        JSON.stringify(report.dimensionScores),
-        JSON.stringify(report.matchedKeywords),
-        JSON.stringify(report.missingKeywords),
-        JSON.stringify(report.weakBulletRewrites),
-        JSON.stringify({
-          ...report.verificationSummary,
-          multiJdComparisons: report.multiJdComparisons,
-        }),
-        JSON.stringify(report.roadmap),
-        JSON.stringify(report.recommendedRoles),
-        report.attribution.evaluationSource,
-        report.attribution.evaluationProvider,
-        report.attribution.evaluationModel,
-        report.attribution.rubricVersion,
-        parsed.promptInjectionDetected,
-      ]
-    ),
-    sql(
-      `INSERT INTO "ResumeVersionSnapshot" (
-        "id", "documentId", "userId", "orgId", "versionNumber", "label", "templateId",
-        "structuredDataJson", "renderedText", "scoreSnapshot"
-      ) VALUES ($1, $2, $3, $4, 1, 'Initial Extracted Draft', 'EXECUTIVE_GOLD', $5, $6, $7)`,
-      [
-        versionId,
-        docId,
-        session.userId,
-        session.orgId || null,
-        JSON.stringify(draft),
-        renderedText,
-        report.overallScore,
-      ]
-    ),
-  ]);
-
-  const tracePromise = recordExecutionTraceSql(sql, {
-    traceId: createTraceId("res"),
-    taskType: "TEXT_RESUME_SCORING",
-    workflow: "RESUME_INTELLIGENCE_ANALYSIS",
-    userId: session.userId,
-    orgId: session.orgId || null,
-    entityId: analysisId,
-    requestedProvider: "VeyraiResumeEngine",
-    actualProvider: report.attribution.evaluationProvider,
-    actualModel: report.attribution.evaluationModel,
-    evaluationSource: "DETERMINISTIC_RUBRIC",
-    policyOutcome: "ALLOWED_DETERMINISTIC",
-    rubricVersion: report.attribution.rubricVersion,
-    latencyMs: Date.now() - startedAt,
-    estimatedCostUsd: 0,
-  });
-  if (ctx?.waitUntil) ctx.waitUntil(tracePromise);
-
-  const matchedJobs = await fetchMatchedLiveJobs(sql, report.matchedKeywords, 5);
-
-  return jsonResponse(
-    {
-      document: {
-        id: docId,
-        title: docTitle,
-        filename: parsed.filename,
-        extractionMethod: parsed.extractionMethod,
-        extractionQuality: parsed.extractionQuality,
-        promptInjectionDetected: parsed.promptInjectionDetected,
-        promptInjectionFlags: parsed.promptInjectionFlags,
-        sections: parsed.sections,
-        sanitizedText: parsed.sanitizedText,
-      },
-      analysis: {
-        id: analysisId,
-        ...report,
-      },
-      initialVersion: {
-        id: versionId,
-        versionNumber: 1,
-        templateId: "EXECUTIVE_GOLD",
-        draft,
-        renderedText,
-      },
-      matchedJobs,
-    },
-    201,
-    PRIVATE_NO_STORE_HEADERS
-  );
 }
 
 async function loadOwnedDocument(
@@ -445,95 +531,112 @@ export async function handleResumeIntelligenceDetailGet(
   env: EdgeEnv,
   ctx: EdgeExecutionContext
 ): Promise<Response> {
-  const session = await verifyEdgeSession(req, env, ctx);
-  if (!session) return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
-  const sql = getSql(env);
-  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+  return runWithResumeJsonGuard("detailGet", async () => {
+    const session = await verifyEdgeSession(req, env, ctx);
+    if (!session) return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+    const sql = getSql(env);
+    if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
 
-  const owned = await loadOwnedDocument(sql, docId, session);
-  if (owned.errorStatus || !owned.doc) {
+    const owned = await loadOwnedDocument(sql, docId, session);
+    if (owned.errorStatus || !owned.doc) {
+      return jsonResponse(
+        { error: owned.errorStatus === 404 ? "Resume document not found" : "Forbidden" },
+        owned.errorStatus || 403,
+        PRIVATE_NO_STORE_HEADERS
+      );
+    }
+
+    const [analyses, versions, advisorSessions] = await sql.transaction([
+      sql(
+        `SELECT * FROM "ResumeIntelligenceAnalysis" WHERE "documentId" = $1 ORDER BY "createdAt" DESC LIMIT 10`,
+        [docId]
+      ),
+      sql(
+        `SELECT * FROM "ResumeVersionSnapshot" WHERE "documentId" = $1 ORDER BY "versionNumber" DESC LIMIT 15`,
+        [docId]
+      ),
+      sql(
+        `SELECT "id", "agentName", "callId", "llmModel", "transportMode", "consentAccepted",
+                "redactionMode", "status", "durationSeconds", "startedAt", "endedAt", "createdAt"
+         FROM "ResumeAdvisorSession" WHERE "documentId" = $1 ORDER BY "createdAt" DESC LIMIT 10`,
+        [docId]
+      ),
+    ]);
+
+    const latest = (analyses[0] as Record<string, any>) || null;
+    let matchedKeywords: string[] = [];
+    if (latest?.matchedKeywordsJson) {
+      try { matchedKeywords = JSON.parse(latest.matchedKeywordsJson); } catch {}
+    }
+    const matchedJobs = await fetchMatchedLiveJobs(sql, matchedKeywords, 6);
+
     return jsonResponse(
-      { error: owned.errorStatus === 404 ? "Resume document not found" : "Forbidden" },
-      owned.errorStatus || 403,
+      {
+        document: {
+          ...owned.doc,
+          extractionValid: true,
+          extractionConfidence: (() => {
+            const firstVer = analyses[0]?.verificationSummaryJson;
+            try { return JSON.parse(firstVer || "{}")?.extractionConfidence || "HIGH"; } catch { return "HIGH"; }
+          })(),
+          extractionPreview: String(owned.doc.sanitizedText || owned.doc.rawText || "").slice(0, 1200),
+          promptInjectionFlags: (() => {
+            try { return JSON.parse(owned.doc.promptInjectionFlagsJson || "[]"); } catch { return []; }
+          })(),
+          sections: (() => {
+            try { return JSON.parse(owned.doc.parsedSectionsJson || "{}"); } catch { return {}; }
+          })(),
+        },
+        analyses: (analyses as any[]).map((a) => {
+          const verSummary = (() => {
+            try { return JSON.parse(a.verificationSummaryJson || "{}"); } catch { return {}; }
+          })();
+          return {
+            ...a,
+            dimensionScores: (() => {
+              try { return JSON.parse(a.dimensionScoresJson || "[]"); } catch { return []; }
+            })(),
+            matchedKeywords: (() => {
+              try { return JSON.parse(a.matchedKeywordsJson || "[]"); } catch { return []; }
+            })(),
+            missingKeywords: (() => {
+              try { return JSON.parse(a.missingKeywordsJson || "{}"); } catch { return {}; }
+            })(),
+            weakBulletRewrites: (() => {
+              try { return JSON.parse(a.weakBulletRewritesJson || "[]"); } catch { return []; }
+            })(),
+            verificationSummary: verSummary,
+            multiJdComparisons: verSummary.multiJdComparisons || [],
+            subMetrics: verSummary.subMetrics || null,
+            detectedRoles: verSummary.detectedRoles || [],
+            autoSelectedRole: verSummary.autoSelectedRole || null,
+            explicitSkillsByCategory: verSummary.explicitSkillsByCategory || {},
+            demonstratedCapabilities: verSummary.demonstratedCapabilities || [],
+            insufficientEvidenceFlags: verSummary.insufficientEvidenceFlags || [],
+            coverLetterDraft: verSummary.coverLetterDraft || null,
+            parseability: verSummary.parseability || null,
+            roleFitScore: verSummary.roleFitScore ?? a.overallScore,
+            roadmap: (() => {
+              try { return JSON.parse(a.roadmapJson || "{}"); } catch { return {}; }
+            })(),
+            recommendedRoles: (() => {
+              try { return JSON.parse(a.recommendedRolesJson || "[]"); } catch { return []; }
+            })(),
+          };
+        }),
+        versions: (versions as any[]).map((v) => ({
+          ...v,
+          draft: (() => {
+            try { return JSON.parse(v.structuredDataJson || "{}"); } catch { return {}; }
+          })(),
+        })),
+        advisorSessions,
+        matchedJobs,
+      },
+      200,
       PRIVATE_NO_STORE_HEADERS
     );
-  }
-
-  const [analyses, versions, advisorSessions] = await sql.transaction([
-    sql(
-      `SELECT * FROM "ResumeIntelligenceAnalysis" WHERE "documentId" = $1 ORDER BY "createdAt" DESC LIMIT 10`,
-      [docId]
-    ),
-    sql(
-      `SELECT * FROM "ResumeVersionSnapshot" WHERE "documentId" = $1 ORDER BY "versionNumber" DESC LIMIT 15`,
-      [docId]
-    ),
-    sql(
-      `SELECT "id", "agentName", "callId", "llmModel", "transportMode", "consentAccepted",
-              "redactionMode", "status", "durationSeconds", "startedAt", "endedAt", "createdAt"
-       FROM "ResumeAdvisorSession" WHERE "documentId" = $1 ORDER BY "createdAt" DESC LIMIT 10`,
-      [docId]
-    ),
-  ]);
-
-  const latest = (analyses[0] as Record<string, any>) || null;
-  let matchedKeywords: string[] = [];
-  if (latest?.matchedKeywordsJson) {
-    try { matchedKeywords = JSON.parse(latest.matchedKeywordsJson); } catch {}
-  }
-  const matchedJobs = await fetchMatchedLiveJobs(sql, matchedKeywords, 6);
-
-  return jsonResponse(
-    {
-      document: {
-        ...owned.doc,
-        promptInjectionFlags: (() => {
-          try { return JSON.parse(owned.doc.promptInjectionFlagsJson || "[]"); } catch { return []; }
-        })(),
-        sections: (() => {
-          try { return JSON.parse(owned.doc.parsedSectionsJson || "{}"); } catch { return {}; }
-        })(),
-      },
-      analyses: (analyses as any[]).map((a) => {
-        const verSummary = (() => {
-          try { return JSON.parse(a.verificationSummaryJson || "{}"); } catch { return {}; }
-        })();
-        return {
-          ...a,
-          dimensionScores: (() => {
-            try { return JSON.parse(a.dimensionScoresJson || "[]"); } catch { return []; }
-          })(),
-          matchedKeywords: (() => {
-            try { return JSON.parse(a.matchedKeywordsJson || "[]"); } catch { return []; }
-          })(),
-          missingKeywords: (() => {
-            try { return JSON.parse(a.missingKeywordsJson || "{}"); } catch { return {}; }
-          })(),
-          weakBulletRewrites: (() => {
-            try { return JSON.parse(a.weakBulletRewritesJson || "[]"); } catch { return []; }
-          })(),
-          verificationSummary: verSummary,
-          multiJdComparisons: verSummary.multiJdComparisons || [],
-          roadmap: (() => {
-            try { return JSON.parse(a.roadmapJson || "{}"); } catch { return {}; }
-          })(),
-          recommendedRoles: (() => {
-            try { return JSON.parse(a.recommendedRolesJson || "[]"); } catch { return []; }
-          })(),
-        };
-      }),
-      versions: (versions as any[]).map((v) => ({
-        ...v,
-        draft: (() => {
-          try { return JSON.parse(v.structuredDataJson || "{}"); } catch { return {}; }
-        })(),
-      })),
-      advisorSessions,
-      matchedJobs,
-    },
-    200,
-    PRIVATE_NO_STORE_HEADERS
-  );
+  });
 }
 
 export async function handleResumeIntelligenceDelete(
@@ -542,21 +645,23 @@ export async function handleResumeIntelligenceDelete(
   env: EdgeEnv,
   ctx: EdgeExecutionContext
 ): Promise<Response> {
-  const session = await verifyEdgeSession(req, env, ctx);
-  if (!session) return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
-  const sql = getSql(env);
-  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+  return runWithResumeJsonGuard("delete", async () => {
+    const session = await verifyEdgeSession(req, env, ctx);
+    if (!session) return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+    const sql = getSql(env);
+    if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
 
-  const owned = await loadOwnedDocument(sql, docId, session);
-  if (owned.errorStatus || !owned.doc) {
-    return jsonResponse(
-      { error: owned.errorStatus === 404 ? "Not found" : "Forbidden" },
-      owned.errorStatus || 403,
-      PRIVATE_NO_STORE_HEADERS
-    );
-  }
-  await sql(`DELETE FROM "ResumeIntelligenceDocument" WHERE "id" = $1`, [docId]);
-  return jsonResponse({ deleted: true, id: docId }, 200, PRIVATE_NO_STORE_HEADERS);
+    const owned = await loadOwnedDocument(sql, docId, session);
+    if (owned.errorStatus || !owned.doc) {
+      return jsonResponse(
+        { error: owned.errorStatus === 404 ? "Not found" : "Forbidden" },
+        owned.errorStatus || 403,
+        PRIVATE_NO_STORE_HEADERS
+      );
+    }
+    await sql(`DELETE FROM "ResumeIntelligenceDocument" WHERE "id" = $1`, [docId]);
+    return jsonResponse({ deleted: true, id: docId }, 200, PRIVATE_NO_STORE_HEADERS);
+  });
 }
 
 export async function handleResumeIntelligenceAnalyzePost(
@@ -565,81 +670,99 @@ export async function handleResumeIntelligenceAnalyzePost(
   env: EdgeEnv,
   ctx: EdgeExecutionContext
 ): Promise<Response> {
-  const session = await verifyEdgeSession(req, env, ctx);
-  if (!session) return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
-  const sql = getSql(env);
-  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+  return runWithResumeJsonGuard("analyzePost", async () => {
+    const session = await verifyEdgeSession(req, env, ctx);
+    if (!session) return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+    const sql = getSql(env);
+    if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
 
-  const owned = await loadOwnedDocument(sql, docId, session);
-  if (owned.errorStatus || !owned.doc) {
-    return jsonResponse(
-      { error: owned.errorStatus === 404 ? "Resume document not found" : "Forbidden" },
-      owned.errorStatus || 403,
-      PRIVATE_NO_STORE_HEADERS
+    const owned = await loadOwnedDocument(sql, docId, session);
+    if (owned.errorStatus || !owned.doc) {
+      return jsonResponse(
+        { error: owned.errorStatus === 404 ? "Resume document not found" : "Forbidden" },
+        owned.errorStatus || 403,
+        PRIVATE_NO_STORE_HEADERS
+      );
+    }
+
+    const body = (await req.json().catch(() => ({}))) as {
+      mode?: ResumeAnalysisMode;
+      targetRoleKey?: string;
+      jdInputs?: Array<{ jobTitle?: string; companyName?: string; jdText: string }>;
+      overrideText?: string;
+    };
+
+    const mode: ResumeAnalysisMode =
+      body.mode === "TARGET_ROLE" || body.mode === "MULTI_JD" ? body.mode : "GENERAL";
+    const sourceText = body.overrideText?.trim()
+      ? body.overrideText.trim()
+      : String(owned.doc.sanitizedText || owned.doc.rawText || "");
+
+    const customRoles = await loadCustomResumeRoles(sql, env, session.orgId);
+
+    const report = analyzeResumeIntelligence({
+      sanitizedText: sourceText,
+      extractionQuality: Number(owned.doc.extractionQuality || 85),
+      mode,
+      targetRoleKey: body.targetRoleKey && body.targetRoleKey !== "AUTO" ? body.targetRoleKey : null,
+      jdInputs: Array.isArray(body.jdInputs) ? body.jdInputs : [],
+      customRoles,
+    });
+
+    const extendedVerificationSummary = {
+      ...report.verificationSummary,
+      multiJdComparisons: report.multiJdComparisons,
+      subMetrics: report.subMetrics,
+      detectedRoles: report.detectedRoles,
+      autoSelectedRole: report.autoSelectedRole,
+      explicitSkillsByCategory: report.explicitSkillsByCategory,
+      demonstratedCapabilities: report.demonstratedCapabilities,
+      insufficientEvidenceFlags: report.insufficientEvidenceFlags,
+      coverLetterDraft: report.coverLetterDraft,
+      parseability: report.parseability,
+      roleFitScore: report.roleFitScore,
+      extractionConfidence: "HIGH",
+      extractionPreview: sourceText.slice(0, 1200),
+    };
+
+    const analysisId = generateId("rana");
+    await sql(
+      `INSERT INTO "ResumeIntelligenceAnalysis" (
+        "id", "documentId", "userId", "orgId", "mode", "targetRoleKey", "targetRoleTitle",
+        "jdText", "overallScore", "gradeLabel", "atsCompatibilityScore",
+        "dimensionScoresJson", "matchedKeywordsJson", "missingKeywordsJson", "weakBulletRewritesJson",
+        "verificationSummaryJson", "roadmapJson", "recommendedRolesJson",
+        "evaluationSource", "evaluationProvider", "evaluationModel", "rubricVersion", "promptInjectionDetected"
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, false)`,
+      [
+        analysisId,
+        docId,
+        session.userId,
+        session.orgId || null,
+        report.mode,
+        report.targetRoleKey,
+        report.targetRoleTitle,
+        Array.isArray(body.jdInputs) ? body.jdInputs.map((j) => j.jdText).join("\n---\n") : null,
+        report.overallScore,
+        report.gradeLabel,
+        report.atsCompatibilityScore,
+        JSON.stringify(report.dimensionScores),
+        JSON.stringify(report.matchedKeywords),
+        JSON.stringify(report.missingKeywords),
+        JSON.stringify(report.weakBulletRewrites),
+        JSON.stringify(extendedVerificationSummary),
+        JSON.stringify(report.roadmap),
+        JSON.stringify(report.recommendedRoles),
+        report.attribution.evaluationSource,
+        report.attribution.evaluationProvider,
+        report.attribution.evaluationModel,
+        report.attribution.rubricVersion,
+      ]
     );
-  }
 
-  const body = (await req.json().catch(() => ({}))) as {
-    mode?: ResumeAnalysisMode;
-    targetRoleKey?: string;
-    jdInputs?: Array<{ jobTitle?: string; companyName?: string; jdText: string }>;
-    overrideText?: string;
-  };
-
-  const mode: ResumeAnalysisMode =
-    body.mode === "TARGET_ROLE" || body.mode === "MULTI_JD" ? body.mode : "GENERAL";
-  const sourceText = body.overrideText?.trim()
-    ? body.overrideText.trim()
-    : String(owned.doc.sanitizedText || owned.doc.rawText || "");
-
-  const report = analyzeResumeIntelligence({
-    sanitizedText: sourceText,
-    extractionQuality: Number(owned.doc.extractionQuality || 85),
-    mode,
-    targetRoleKey: body.targetRoleKey || null,
-    jdInputs: Array.isArray(body.jdInputs) ? body.jdInputs : [],
+    const matchedJobs = await fetchMatchedLiveJobs(sql, report.matchedKeywords, 6);
+    return jsonResponse({ analysis: { id: analysisId, ...report }, matchedJobs }, 200, PRIVATE_NO_STORE_HEADERS);
   });
-
-  const analysisId = generateId("rana");
-  await sql(
-    `INSERT INTO "ResumeIntelligenceAnalysis" (
-      "id", "documentId", "userId", "orgId", "mode", "targetRoleKey", "targetRoleTitle",
-      "jdText", "overallScore", "gradeLabel", "atsCompatibilityScore",
-      "dimensionScoresJson", "matchedKeywordsJson", "missingKeywordsJson", "weakBulletRewritesJson",
-      "verificationSummaryJson", "roadmapJson", "recommendedRolesJson",
-      "evaluationSource", "evaluationProvider", "evaluationModel", "rubricVersion", "promptInjectionDetected"
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, false)`,
-    [
-      analysisId,
-      docId,
-      session.userId,
-      session.orgId || null,
-      report.mode,
-      report.targetRoleKey,
-      report.targetRoleTitle,
-      Array.isArray(body.jdInputs) ? body.jdInputs.map((j) => j.jdText).join("\n---\n") : null,
-      report.overallScore,
-      report.gradeLabel,
-      report.atsCompatibilityScore,
-      JSON.stringify(report.dimensionScores),
-      JSON.stringify(report.matchedKeywords),
-      JSON.stringify(report.missingKeywords),
-      JSON.stringify(report.weakBulletRewrites),
-      JSON.stringify({
-        ...report.verificationSummary,
-        multiJdComparisons: report.multiJdComparisons,
-      }),
-      JSON.stringify(report.roadmap),
-      JSON.stringify(report.recommendedRoles),
-      report.attribution.evaluationSource,
-      report.attribution.evaluationProvider,
-      report.attribution.evaluationModel,
-      report.attribution.rubricVersion,
-    ]
-  );
-
-  const matchedJobs = await fetchMatchedLiveJobs(sql, report.matchedKeywords, 6);
-  return jsonResponse({ analysis: { id: analysisId, ...report }, matchedJobs }, 200, PRIVATE_NO_STORE_HEADERS);
 }
 
 export async function handleResumeIntelligenceVersionsPost(

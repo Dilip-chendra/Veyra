@@ -39,6 +39,41 @@ import {
 } from "@/lib/resume/resumeExporter";
 
 type WorkspaceTab = "diagnostics" | "builder" | "multi_jd" | "advisor" | "roadmap";
+type PipelineStage =
+  | "IDLE"
+  | "UPLOADING"
+  | "EXTRACTING"
+  | "EXTRACTION_FAILED"
+  | "ANALYZING"
+  | "ANALYSIS_COMPLETED"
+  | "ANALYSIS_FAILED";
+
+async function safeFetchJson(
+  input: RequestInfo | URL,
+  init?: RequestInit
+): Promise<{ ok: boolean; status: number; data: any }> {
+  const res = await fetch(input, init);
+  const ct = (res.headers.get("content-type") || "").toLowerCase();
+  if (!ct.includes("application/json")) {
+    const rawSnippet = (await res.text().catch(() => "")).slice(0, 120).trim();
+    const isHtml = rawSnippet.startsWith("<");
+    return {
+      ok: false,
+      status: res.status,
+      data: {
+        error: isHtml
+          ? `Server returned an unexpected HTML response (HTTP ${res.status}). Please retry or verify the uploaded document format.`
+          : rawSnippet || `Unexpected response format (HTTP ${res.status}).`,
+        code: "NON_JSON_RESPONSE",
+      },
+    };
+  }
+  const data = await res.json().catch(() => ({
+    error: `Malformed JSON response (HTTP ${res.status}).`,
+    code: "INVALID_JSON",
+  }));
+  return { ok: res.ok, status: res.status, data };
+}
 
 const SAMPLE_RESUME_TEXT = `Aarav Mehta
 Senior Full-Stack & Distributed Systems Engineer
@@ -120,19 +155,30 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
 export default function ResumeIntelligenceWorkspace() {
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
   const [documents, setDocuments] = useState<any[]>([]);
+  const [roleOptions, setRoleOptions] = useState<Array<{ key: string; title: string }>>(
+    RESUME_TARGET_ROLES.map((r) => ({ key: r.key, title: r.title }))
+  );
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
   const [activeDoc, setActiveDoc] = useState<any>(null);
   const [analysis, setAnalysis] = useState<(ResumeIntelligenceReport & { id?: string }) | null>(null);
   const [versions, setVersions] = useState<any[]>([]);
   const [matchedJobs, setMatchedJobs] = useState<any[]>([]);
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("diagnostics");
+  const [pipelineStage, setPipelineStage] = useState<PipelineStage>("IDLE");
+  const [extractionFailure, setExtractionFailure] = useState<{
+    error: string;
+    code?: string;
+    preview?: string;
+    filename?: string;
+  } | null>(null);
+  const [showExtractionPreview, setShowExtractionPreview] = useState(false);
 
-  // Upload & analysis inputs
+  // Upload & analysis inputs (Default AUTO detection instead of forcing Full-Stack!)
   const [uploadFilename, setUploadFilename] = useState("My_Resume.txt");
   const [pasteText, setPasteText] = useState("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [mode, setMode] = useState<ResumeAnalysisMode>("TARGET_ROLE");
-  const [targetRoleKey, setTargetRoleKey] = useState("fullstack");
+  const [mode, setMode] = useState<ResumeAnalysisMode>("GENERAL");
+  const [targetRoleKey, setTargetRoleKey] = useState("AUTO");
   const [jdEntries, setJdEntries] = useState<Array<{ jobTitle: string; companyName: string; jdText: string }>>([
     { jobTitle: "Senior Backend Engineer", companyName: "Target Co.", jdText: "" },
   ]);
@@ -174,11 +220,12 @@ export default function ResumeIntelligenceWorkspace() {
 
   const runInstantPreview = useCallback(
     (rawText: string, previewTitle = "Instant Sample Benchmark") => {
+      setExtractionFailure(null);
       const report = analyzeResumeIntelligence({
         sanitizedText: rawText,
         extractionQuality: 96,
         mode,
-        targetRoleKey,
+        targetRoleKey: targetRoleKey && targetRoleKey !== "AUTO" ? targetRoleKey : null,
         jdInputs: mode === "MULTI_JD" ? jdEntries.filter((j) => j.jdText.trim()) : [],
       });
       setActiveDoc({
@@ -186,11 +233,17 @@ export default function ResumeIntelligenceWorkspace() {
         title: previewTitle,
         extractionMethod: "PREVIEW",
         extractionQuality: 96,
+        extractionConfidence: "HIGH",
+        extractionPreview: rawText.slice(0, 1200),
         promptInjectionDetected: false,
         promptInjectionFlags: [],
         sanitizedText: rawText,
       });
       setAnalysis(report);
+      if (report.targetRoleKey && mode === "GENERAL") {
+        setTargetRoleKey(report.targetRoleKey);
+      }
+      setPipelineStage("ANALYSIS_COMPLETED");
       setBuilderDraft(buildClientPreviewDraft(rawText));
       setVersions([]);
       setMatchedJobs([]);
@@ -201,17 +254,17 @@ export default function ResumeIntelligenceWorkspace() {
   const loadDocumentList = useCallback(async () => {
     setLoadingList(true);
     try {
-      const res = await fetch("/api/resume-intelligence", { cache: "no-store" });
-      if (res.status === 401) {
-        setIsAuthenticated(false);
-        return;
-      }
-      if (!res.ok) {
+      const { ok, status, data } = await safeFetchJson("/api/resume-intelligence", {
+        cache: "no-store",
+      });
+      if (status === 401 || !ok) {
         setIsAuthenticated(false);
         return;
       }
       setIsAuthenticated(true);
-      const data = await res.json();
+      if (Array.isArray(data.targetRoles) && data.targetRoles.length > 0) {
+        setRoleOptions(data.targetRoles.map((r: any) => ({ key: r.key, title: r.title })));
+      }
       const list = Array.isArray(data.documents) ? data.documents : [];
       setDocuments(list);
       if (list.length > 0 && !selectedDocId) {
@@ -231,15 +284,15 @@ export default function ResumeIntelligenceWorkspace() {
   const loadDocumentDetail = async (docId: string) => {
     setSelectedDocId(docId);
     setStatusError(null);
+    setExtractionFailure(null);
     try {
-      const res = await fetch(`/api/resume-intelligence/${encodeURIComponent(docId)}`, {
-        cache: "no-store",
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || "Failed to load resume workspace");
+      const { ok, data } = await safeFetchJson(
+        `/api/resume-intelligence/${encodeURIComponent(docId)}`,
+        { cache: "no-store" }
+      );
+      if (!ok) {
+        throw new Error(data.error || "Failed to load resume workspace");
       }
-      const data = await res.json();
       setActiveDoc(data.document);
       const latest = data.analyses?.[0] || null;
       if (latest) {
@@ -248,11 +301,13 @@ export default function ResumeIntelligenceWorkspace() {
           attribution: {
             evaluationSource: latest.evaluationSource || "DETERMINISTIC_RUBRIC",
             evaluationProvider: latest.evaluationProvider || "VeyraiResumeEngine",
-            evaluationModel: latest.evaluationModel || "deterministic-ats-rubric-v2",
-            rubricVersion: latest.rubricVersion || "2026-12-18-v2",
+            evaluationModel: latest.evaluationModel || "hybrid-4layer-taxonomy-rubric-v3",
+            rubricVersion: latest.rubricVersion || "2026-12-18-v3",
             externalLlmUsed: false,
           },
         });
+        if (latest.targetRoleKey) setTargetRoleKey(latest.targetRoleKey);
+        setPipelineStage("ANALYSIS_COMPLETED");
       }
       const verList = Array.isArray(data.versions) ? data.versions : [];
       setVersions(verList);
@@ -263,6 +318,7 @@ export default function ResumeIntelligenceWorkspace() {
       setMatchedJobs(Array.isArray(data.matchedJobs) ? data.matchedJobs : []);
     } catch (err: any) {
       setStatusError(err?.message || "Could not load document.");
+      setPipelineStage("ANALYSIS_FAILED");
     }
   };
 
@@ -273,7 +329,6 @@ export default function ResumeIntelligenceWorkspace() {
       return;
     }
 
-    // If unauthenticated and user pasted text (no binary upload), give instant client-side preview instead of scary red 401
     if (isAuthenticated === false) {
       if (pasteText.trim()) {
         runInstantPreview(pasteText, uploadFilename.replace(/\.[^.]+$/, ""));
@@ -289,49 +344,81 @@ export default function ResumeIntelligenceWorkspace() {
       return;
     }
 
+    // Clear stale results immediately on new upload so an unrelated score never lingers on failure
+    setActiveDoc(null);
+    setAnalysis(null);
+    setSelectedDocId(null);
+    setExtractionFailure(null);
+    setPipelineStage("UPLOADING");
     setSubmitting(true);
     setStatusError(null);
     setStatusNotice(null);
 
+    const reqRoleKey =
+      mode === "TARGET_ROLE" && targetRoleKey !== "AUTO" ? targetRoleKey : "";
+
     try {
-      let res: Response;
+      setPipelineStage("EXTRACTING");
+      let result: { ok: boolean; status: number; data: any };
       if (selectedFile) {
         const form = new FormData();
         form.append("file", selectedFile);
         form.append("mode", mode);
-        form.append("targetRoleKey", targetRoleKey);
+        if (reqRoleKey) form.append("targetRoleKey", reqRoleKey);
         if (pasteText.trim()) form.append("text", pasteText);
         if (mode === "MULTI_JD") {
           form.append("jdInputs", JSON.stringify(jdEntries.filter((j) => j.jdText.trim())));
         }
-        res = await fetch("/api/resume-intelligence", { method: "POST", body: form });
+        result = await safeFetchJson("/api/resume-intelligence", { method: "POST", body: form });
       } else {
-        res = await fetch("/api/resume-intelligence", {
+        result = await safeFetchJson("/api/resume-intelligence", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             filename: uploadFilename,
             text: pasteText,
             mode,
-            targetRoleKey,
+            targetRoleKey: reqRoleKey || undefined,
             jdInputs: mode === "MULTI_JD" ? jdEntries.filter((j) => j.jdText.trim()) : [],
           }),
         });
       }
 
-      if (res.status === 401) {
+      if (result.status === 401) {
         setIsAuthenticated(false);
+        setPipelineStage("IDLE");
         setStatusNotice("Your session expired — sign in to save this analysis to your Vault.");
         if (pasteText.trim()) runInstantPreview(pasteText);
         return;
       }
 
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Resume analysis failed.");
+      if (!result.ok) {
+        const isExtractionErr =
+          result.status === 422 ||
+          result.data?.extractionValid === false ||
+          result.data?.code === "GARBLED_FONT_ENCODING" ||
+          result.data?.code === "SCANNED_OR_IMAGE_ONLY" ||
+          result.data?.code === "EMPTY_DOCUMENT";
+        if (isExtractionErr) {
+          setPipelineStage("EXTRACTION_FAILED");
+          setExtractionFailure({
+            error: result.data?.error || "Resume extraction could not decode readable text.",
+            code: result.data?.code,
+            preview: result.data?.extractionPreview,
+            filename: result.data?.filename || selectedFile?.name,
+          });
+        } else {
+          setPipelineStage("ANALYSIS_FAILED");
+        }
+        throw new Error(result.data?.error || "Resume analysis failed.");
+      }
 
+      setPipelineStage("ANALYZING");
+      const data = result.data;
       setActiveDoc(data.document);
       setSelectedDocId(data.document.id);
       setAnalysis(data.analysis);
+      if (data.analysis?.targetRoleKey) setTargetRoleKey(data.analysis.targetRoleKey);
       setMatchedJobs(data.matchedJobs || []);
       if (data.initialVersion) {
         setVersions([data.initialVersion]);
@@ -340,8 +427,9 @@ export default function ResumeIntelligenceWorkspace() {
       }
       setSelectedFile(null);
       setPasteText("");
+      setPipelineStage("ANALYSIS_COMPLETED");
       setStatusNotice(
-        `Analyzed "${data.document.title}" — ${data.analysis.overallScore}/100 (${data.analysis.gradeLabel}).`
+        `Analyzed "${data.document.title}" as ${data.analysis.targetRoleTitle || "Auto-Detected Role"} — ${data.analysis.overallScore}/100 (${data.analysis.gradeLabel}).`
       );
       await loadDocumentList();
     } catch (err: any) {
@@ -353,19 +441,20 @@ export default function ResumeIntelligenceWorkspace() {
 
   const handleReAnalyzeMode = async (overrideMode?: ResumeAnalysisMode, overrideRole?: string) => {
     const nextMode = overrideMode || mode;
-    const nextRole = overrideRole || targetRoleKey;
+    const nextRoleRaw = overrideRole ?? targetRoleKey;
+    const nextRole = nextRoleRaw && nextRoleRaw !== "AUTO" ? nextRoleRaw : null;
 
     if (!selectedDocId || selectedDocId === "preview" || isAuthenticated === false) {
       if (activeDoc?.sanitizedText) {
         const rep = analyzeResumeIntelligence({
           sanitizedText: activeDoc.sanitizedText,
-          extractionQuality: 96,
+          extractionQuality: activeDoc.extractionQuality ?? 96,
           mode: nextMode,
           targetRoleKey: nextRole,
           jdInputs: nextMode === "MULTI_JD" ? jdEntries.filter((j) => j.jdText.trim()) : [],
         });
         setAnalysis(rep);
-        setStatusNotice(`Updated preview benchmark: ${rep.overallScore}/100.`);
+        setStatusNotice(`Updated benchmark for ${rep.targetRoleTitle}: ${rep.overallScore}/100 (Role Fit ${rep.roleFitScore}/100).`);
       }
       return;
     }
@@ -373,20 +462,24 @@ export default function ResumeIntelligenceWorkspace() {
     setSubmitting(true);
     setStatusError(null);
     try {
-      const res = await fetch(`/api/resume-intelligence/${encodeURIComponent(selectedDocId)}/analyze`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          mode: nextMode,
-          targetRoleKey: nextRole,
-          jdInputs: nextMode === "MULTI_JD" ? jdEntries.filter((j) => j.jdText.trim()) : [],
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Re-analysis failed");
+      const { ok, data } = await safeFetchJson(
+        `/api/resume-intelligence/${encodeURIComponent(selectedDocId)}/analyze`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            mode: nextMode,
+            targetRoleKey: nextRole,
+            jdInputs: nextMode === "MULTI_JD" ? jdEntries.filter((j) => j.jdText.trim()) : [],
+          }),
+        }
+      );
+      if (!ok) throw new Error(data.error || "Re-analysis failed");
       setAnalysis(data.analysis);
       setMatchedJobs(data.matchedJobs || []);
-      setStatusNotice(`Updated ${nextMode} diagnostic score: ${data.analysis.overallScore}/100.`);
+      setStatusNotice(
+        `Updated ${data.analysis.targetRoleTitle || nextMode}: Readiness ${data.analysis.overallScore}/100 • Role Fit ${data.analysis.roleFitScore}/100.`
+      );
     } catch (err: any) {
       setStatusError(err?.message || "Re-analysis failed.");
     } finally {
@@ -402,17 +495,19 @@ export default function ResumeIntelligenceWorkspace() {
     setSavingVersion(true);
     setStatusError(null);
     try {
-      const res = await fetch(`/api/resume-intelligence/${encodeURIComponent(selectedDocId)}/versions`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          templateId,
-          draft: builderDraft,
-          targetRoleKey: mode === "TARGET_ROLE" ? targetRoleKey : undefined,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Could not save draft snapshot.");
+      const { ok, data } = await safeFetchJson(
+        `/api/resume-intelligence/${encodeURIComponent(selectedDocId)}/versions`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            templateId,
+            draft: builderDraft,
+            targetRoleKey: mode === "TARGET_ROLE" && targetRoleKey !== "AUTO" ? targetRoleKey : undefined,
+          }),
+        }
+      );
+      if (!ok) throw new Error(data.error || "Could not save draft snapshot.");
       setVersions((prev) => [data.version, ...prev]);
       if (data.analysis) setAnalysis((prev) => ({ ...(prev || {}), ...data.analysis }));
       setStatusNotice(
@@ -790,8 +885,8 @@ export default function ResumeIntelligenceWorkspace() {
                     onChange={(e) => setMode(e.target.value as ResumeAnalysisMode)}
                     className="w-full rounded-lg bg-black/60 border border-white/15 px-2.5 py-2 text-xs text-white"
                   >
-                    <option value="GENERAL">General Readiness</option>
-                    <option value="TARGET_ROLE">Target Role (20)</option>
+                    <option value="GENERAL">Auto-Detect Role</option>
+                    <option value="TARGET_ROLE">Target Role ({roleOptions.length})</option>
                     <option value="MULTI_JD">Multi-JD Match</option>
                   </select>
                 </div>
@@ -801,11 +896,14 @@ export default function ResumeIntelligenceWorkspace() {
                   </label>
                   <select
                     value={targetRoleKey}
-                    onChange={(e) => setTargetRoleKey(e.target.value)}
-                    disabled={mode === "GENERAL"}
-                    className="w-full rounded-lg bg-black/60 border border-white/15 px-2.5 py-2 text-xs text-white disabled:opacity-45"
+                    onChange={(e) => {
+                      setTargetRoleKey(e.target.value);
+                      if (e.target.value !== "AUTO") setMode("TARGET_ROLE");
+                    }}
+                    className="w-full rounded-lg bg-black/60 border border-white/15 px-2.5 py-2 text-xs text-white"
                   >
-                    {RESUME_TARGET_ROLES.map((r) => (
+                    <option value="AUTO">Auto-Detect From Resume</option>
+                    {roleOptions.map((r) => (
                       <option key={r.key} value={r.key}>
                         {r.title}
                       </option>
@@ -819,7 +917,13 @@ export default function ResumeIntelligenceWorkspace() {
                 disabled={submitting}
                 className="w-full py-3 px-4 rounded-xl bg-white hover:bg-[#FFE57F] text-[#06070d] font-black uppercase tracking-wider text-xs transition-colors cursor-pointer disabled:opacity-50"
               >
-                {submitting ? "Running Audit..." : isAuthenticated === false ? "Run Instant Benchmark" : "Analyze & Save"}
+                {submitting
+                  ? pipelineStage === "EXTRACTING"
+                    ? "Extracting Document..."
+                    : "Evaluating 4-Layer Audit..."
+                  : isAuthenticated === false
+                  ? "Run Instant Benchmark"
+                  : "Analyze & Save"}
               </button>
             </form>
 
@@ -916,7 +1020,37 @@ export default function ResumeIntelligenceWorkspace() {
               })}
             </div>
 
-            {!activeDoc || !analysis ? (
+            {extractionFailure ? (
+              <div className="p-8 sm:p-10 rounded-2xl border border-rose-500/40 bg-rose-950/20 space-y-4">
+                <div className="flex items-start gap-3">
+                  <AlertTriangle className="w-5 h-5 text-rose-300 shrink-0 mt-0.5" />
+                  <div className="space-y-2">
+                    <div className="text-[11px] font-mono uppercase tracking-[0.2em] text-rose-300">
+                      EXTRACTION GUARD • {extractionFailure.code || "EXTRACTION_FAILED"}
+                    </div>
+                    <h3 className="text-xl font-bold text-white">
+                      Could not score &ldquo;{extractionFailure.filename || "uploaded file"}&rdquo;
+                    </h3>
+                    <p className="text-xs sm:text-sm text-rose-100/90 leading-relaxed">
+                      {extractionFailure.error}
+                    </p>
+                  </div>
+                </div>
+                {extractionFailure.preview && (
+                  <div className="p-4 rounded-xl bg-black/60 border border-white/10 space-y-1.5">
+                    <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
+                      Raw Extraction Sample (Refused to Score Incorrectly)
+                    </div>
+                    <pre className="text-[11px] text-slate-400 font-mono whitespace-pre-wrap break-all max-h-32 overflow-y-auto">
+                      {extractionFailure.preview.slice(0, 500)}
+                    </pre>
+                  </div>
+                )}
+                <p className="text-xs text-slate-300">
+                  Tip: Paste your resume text on the left or export a standard UTF-8 PDF / DOCX to generate an accurate scorecard.
+                </p>
+              </div>
+            ) : !activeDoc || !analysis ? (
               <div className="p-10 sm:p-14 rounded-2xl border border-white/10 bg-white/[0.02] text-center space-y-4">
                 <div className="text-[11px] font-mono uppercase tracking-[0.22em] text-[#FFE57F]">
                   AWAITING DOCUMENT
@@ -955,20 +1089,99 @@ export default function ResumeIntelligenceWorkspace() {
                         <div className="mt-2 font-serif italic text-lg text-amber-100">
                           {analysis.gradeLabel}
                         </div>
-                        <div className="mt-3 text-[10px] font-mono text-slate-500">
+                        <div className="mt-3 flex flex-wrap justify-center gap-2 text-[10px] font-mono text-slate-300">
+                          <span className="px-2 py-0.5 rounded bg-white/[0.06] border border-white/10">
+                            Parse: {analysis.parseability?.score ?? analysis.atsCompatibilityScore}%
+                          </span>
+                          <span className="px-2 py-0.5 rounded bg-white/[0.06] border border-white/10">
+                            Role Fit: {analysis.roleFitScore ?? analysis.overallScore}%
+                          </span>
+                        </div>
+                        <div className="mt-2.5 text-[10px] font-mono text-slate-500">
                           {analysis.attribution?.evaluationSource}
                         </div>
                       </div>
 
                       <div className="md:col-span-8 space-y-3.5">
                         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
-                          <h3 className="text-sm font-bold text-white uppercase tracking-wide">
-                            Benchmark: {analysis.targetRoleTitle || analysis.mode}
-                          </h3>
-                          <span className="text-[11px] font-mono text-emerald-300">
-                            ATS Parseability: {analysis.atsCompatibilityScore}%
-                          </span>
+                          <div>
+                            <h3 className="text-sm font-bold text-white uppercase tracking-wide">
+                              Benchmark: {analysis.targetRoleTitle || analysis.mode}
+                            </h3>
+                            {analysis.autoSelectedRole && (
+                              <div className="text-[11px] text-slate-400">
+                                Auto-Detected Best Match: <span className="text-[#FFE57F]">{analysis.autoSelectedRole.title}</span> ({analysis.autoSelectedRole.confidencePercent}% confidence)
+                              </div>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setShowExtractionPreview((v) => !v)}
+                              className="px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-[10px] font-mono text-slate-200 cursor-pointer"
+                            >
+                              {showExtractionPreview ? "Hide Extracted Text" : "Extraction Preview"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const blob = new Blob([JSON.stringify({ document: activeDoc, analysis }, null, 2)], {
+                                  type: "application/json",
+                                });
+                                const url = URL.createObjectURL(blob);
+                                const a = document.createElement("a");
+                                a.href = url;
+                                a.download = `${(activeDoc?.title || "resume_diagnostic").replace(/\s+/g, "_")}_audit.json`;
+                                a.click();
+                                URL.revokeObjectURL(url);
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-[#FFE57F]/15 hover:bg-[#FFE57F]/25 border border-[#FFE57F]/30 text-[10px] font-mono text-[#FFE57F] cursor-pointer"
+                            >
+                              JSON Audit
+                            </button>
+                          </div>
                         </div>
+
+                        {showExtractionPreview && (activeDoc?.extractionPreview || activeDoc?.sanitizedText) && (
+                          <div className="p-3.5 rounded-xl bg-black/60 border border-white/10 space-y-1.5">
+                            <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
+                              <span>EXTRACTED TEXT ({activeDoc.extractionMethod} • {activeDoc.extractionConfidence || "VERIFIED"})</span>
+                              <span>{activeDoc.extractionQuality}% Clarity</span>
+                            </div>
+                            <pre className="text-[11px] text-slate-300 font-mono whitespace-pre-wrap max-h-44 overflow-y-auto">
+                              {activeDoc.extractionPreview || String(activeDoc.sanitizedText || "").slice(0, 1400)}
+                            </pre>
+                          </div>
+                        )}
+
+                        {(analysis.detectedRoles || []).length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400 mr-1">
+                              Confirm / Switch Role:
+                            </span>
+                            {analysis.detectedRoles.slice(0, 4).map((dr) => {
+                              const isCurrent = dr.key === analysis.targetRoleKey;
+                              return (
+                                <button
+                                  key={dr.key}
+                                  type="button"
+                                  onClick={() => {
+                                    setTargetRoleKey(dr.key);
+                                    setMode("TARGET_ROLE");
+                                    handleReAnalyzeMode("TARGET_ROLE", dr.key);
+                                  }}
+                                  className={`px-2.5 py-1 rounded-lg text-[10px] font-mono border transition cursor-pointer ${
+                                    isCurrent
+                                      ? "bg-[#FFE57F]/20 border-[#FFE57F]/50 text-[#FFE57F] font-bold"
+                                      : "bg-black/50 border-white/10 text-slate-300 hover:border-white/30"
+                                  }`}
+                                >
+                                  {dr.title} ({dr.confidencePercent}%)
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
 
                         <div className="space-y-3">
                           {(analysis.dimensionScores || []).map((dim) => (
@@ -1036,6 +1249,64 @@ export default function ResumeIntelligenceWorkspace() {
                         </div>
                       </div>
                     </div>
+
+                    {(analysis.demonstratedCapabilities || []).length > 0 && (
+                      <div className="p-6 rounded-2xl border border-white/10 bg-white/[0.02] space-y-3">
+                        <h4 className="text-[11px] font-mono uppercase tracking-[0.2em] text-[#FFE57F]">
+                          Semantically Demonstrated Capabilities ({analysis.demonstratedCapabilities.length})
+                        </h4>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          {analysis.demonstratedCapabilities.map((cap) => (
+                            <div key={cap.id} className="p-3.5 rounded-xl bg-black/50 border border-white/10 space-y-1.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-bold text-white">{cap.capabilityName}</span>
+                                <span className="text-[10px] font-mono text-emerald-300">{cap.category}</span>
+                              </div>
+                              <p className="text-[11px] text-slate-400">{cap.summaryDescription}</p>
+                              <p className="text-[11px] font-mono text-amber-100/90 border-l-2 border-[#FFE57F]/40 pl-2">
+                                &ldquo;{cap.evidenceQuote}&rdquo;
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {(analysis.insufficientEvidenceFlags || []).length > 0 && (
+                      <div className="p-4 rounded-2xl border border-amber-500/30 bg-amber-950/20 space-y-1.5 text-xs text-amber-100">
+                        <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-[#FFE57F]">
+                          Transparency &amp; Insufficient Evidence Notices
+                        </div>
+                        {analysis.insufficientEvidenceFlags.map((flag, i) => (
+                          <div key={i} className="flex items-start gap-2 text-[11px]">
+                            <AlertTriangle className="w-3.5 h-3.5 text-[#FFE57F] shrink-0 mt-0.5" />
+                            <span>{flag}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {analysis.subMetrics && (
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                        {(
+                          [
+                            ["Parseability", analysis.subMetrics.parseabilityScore],
+                            ["Section Structure", analysis.subMetrics.structureCompletenessScore],
+                            ["Keyword Coverage", analysis.subMetrics.keywordCoverageScore],
+                            ["Semantic Alignment", analysis.subMetrics.semanticSkillAlignmentScore],
+                            ["Quantified Impact", analysis.subMetrics.quantifiedImpactScore],
+                            ["Action Verbs", analysis.subMetrics.actionVerbStrengthScore],
+                            ["Clarity & Format", analysis.subMetrics.readabilityAndFormattingScore],
+                            ["Role-Specific Fit", analysis.subMetrics.roleSpecificFitScore],
+                          ] as const
+                        ).map(([label, val]) => (
+                          <div key={label} className="p-3.5 rounded-xl border border-white/10 bg-black/40">
+                            <div className="text-[10px] font-mono uppercase text-slate-400">{label}</div>
+                            <div className="text-xl font-black text-white mt-1">{val}<span className="text-xs text-slate-500 font-normal">/100</span></div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -1193,6 +1464,34 @@ export default function ResumeIntelligenceWorkspace() {
                         </div>
                       </div>
                     )}
+
+                      {analysis.coverLetterDraft && (
+                        <div className="p-6 rounded-2xl border border-white/10 bg-white/[0.02] space-y-3">
+                          <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+                            <div>
+                              <h3 className="text-sm font-bold text-white uppercase tracking-wide">
+                                Honest Evidence-Based Cover Letter Template
+                              </h3>
+                              <p className="text-[11px] text-slate-400">
+                                Uses only skills and capabilities verified in your resume. Fill bracketed placeholders accurately.
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard?.writeText(analysis.coverLetterDraft);
+                                setStatusNotice("Cover letter template copied to clipboard.");
+                              }}
+                              className="px-3 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/15 text-[11px] font-mono text-white cursor-pointer"
+                            >
+                              Copy Draft
+                            </button>
+                          </div>
+                          <pre className="text-xs text-slate-200 whitespace-pre-wrap font-sans leading-relaxed p-4 rounded-xl bg-black/50 border border-white/10">
+                            {analysis.coverLetterDraft}
+                          </pre>
+                        </div>
+                      )}
                   </div>
                 )}
 
@@ -1217,7 +1516,7 @@ export default function ResumeIntelligenceWorkspace() {
                         }}
                         className="rounded-lg bg-black/60 border border-white/15 px-3 py-2 text-xs text-white"
                       >
-                        {RESUME_TARGET_ROLES.map((r) => (
+                        {roleOptions.map((r) => (
                           <option key={r.key} value={r.key}>
                             {r.title}
                           </option>

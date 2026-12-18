@@ -726,6 +726,32 @@ export async function handleEdgeApi(
   ctx: EdgeExecutionContext
 ): Promise<Response | null> {
   const url = new URL(request.url);
+  const pathname = url.pathname;
+  try {
+    return await handleEdgeApiInner(request, env, ctx, url, pathname);
+  } catch (err: any) {
+    console.error("[EdgeApiRouter] Unhandled exception:", pathname, err?.message || err);
+    if (pathname.startsWith("/api/")) {
+      return jsonResponse(
+        {
+          error: err?.message || "Unexpected Edge API error",
+          code: "EDGE_API_ERROR",
+        },
+        500,
+        PRIVATE_NO_STORE_HEADERS
+      );
+    }
+    throw err;
+  }
+}
+
+async function handleEdgeApiInner(
+  request: Request,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext,
+  url: URL,
+  pathname: string
+): Promise<Response | null> {
   const host = (request.headers.get("host") || url.host || "").toLowerCase().split(":")[0];
 
   if (host === "www.veyrai.world") {
@@ -733,7 +759,6 @@ export async function handleEdgeApi(
   }
 
   const method = request.method.toUpperCase();
-  const pathname = url.pathname;
 
   // Block external access to internal static shell templates unconditionally
   if (

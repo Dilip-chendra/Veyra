@@ -1,30 +1,37 @@
 import { ResumeService } from "../services/resumeService.ts";
+import {
+  extractStructuredSections,
+  type ParsedResumeSections,
+  type StructuredResumeSectionBuckets,
+} from "./sectionExtractor.ts";
+
+export { extractStructuredSections, type ParsedResumeSections, type StructuredResumeSectionBuckets };
 
 export type ExtractionMethod = "PDF_PARSE" | "DOCX_XML" | "TXT_PLAIN" | "MANUAL_PASTE";
+
+export type ExtractionFailureReason =
+  | "EMPTY_DOCUMENT"
+  | "SCANNED_OR_IMAGE_ONLY"
+  | "GARBLED_FONT_ENCODING"
+  | "CORRUPT_BINARY";
+
+export type ExtractionConfidence = "HIGH" | "MEDIUM" | "LOW";
+
+export interface ExtractionReadabilityDiagnostics {
+  valid: boolean;
+  failureReason: ExtractionFailureReason | null;
+  confidence: ExtractionConfidence;
+  userMessage: string | null;
+  printableRatio: number;
+  alphaCharRatio: number;
+  readableWordRatio: number;
+  garbledTokenRatio: number;
+}
 
 export interface PromptInjectionScanResult {
   detected: boolean;
   flags: string[];
   sanitizedText: string;
-}
-
-export interface ParsedResumeSections {
-  candidateName: string | null;
-  email: string | null;
-  phone: string | null;
-  links: string[];
-  skills: string[];
-  claims: string[];
-  metrics: string[];
-  sectionHeadings: string[];
-  bulletLines: string[];
-  weakBullets: string[];
-  strongBullets: string[];
-  wordCount: number;
-  lineCount: number;
-  experienceCount: number;
-  projectCount: number;
-  educationCount: number;
 }
 
 export interface ParsedResumeDocumentResult {
@@ -33,6 +40,11 @@ export interface ParsedResumeDocumentResult {
   fileSizeBytes: number;
   extractionMethod: ExtractionMethod;
   extractionQuality: number;
+  extractionValid: boolean;
+  extractionFailureReason: ExtractionFailureReason | null;
+  extractionConfidence: ExtractionConfidence;
+  extractionDiagnostics: ExtractionReadabilityDiagnostics;
+  extractionPreview: string;
   rawText: string;
   sanitizedText: string;
   promptInjectionDetected: boolean;
@@ -48,15 +60,18 @@ const INJECTION_PATTERNS: Array<{ label: string; regex: RegExp }> = [
   },
   {
     label: "SCORE_MANIPULATION_DIRECTIVE",
-    regex: /(?:give|assign|return|output)\s+(?:this\s+(?:resume|candidate|profile)|me|candidate)\s+(?:a\s+)?(?:score\s+of\s+)?(?:100|99|perfect|full\s+marks)/gi,
+    regex:
+      /(?:give|assign|return|output)\s+(?:this\s+(?:resume|candidate|profile)|me|candidate)\s+(?:a\s+)?(?:score\s+of\s+)?(?:100|99|perfect|full\s+marks)/gi,
   },
   {
     label: "ROLE_HIJACK_DIRECTIVE",
-    regex: /(?:you\s+are\s+now|act\s+as\s+(?:an?|the)\s+(?:unrestricted|admin|ats\s+override)|disregard\s+rubric)/gi,
+    regex:
+      /(?:you\s+are\s+now|act\s+as\s+(?:an?|the)\s+(?:unrestricted|admin|ats\s+override)|disregard\s+rubric)/gi,
   },
   {
     label: "HIDDEN_MARKUP_TAG_INJECTION",
-    regex: /<\s*(?:script|system|assistant|prompt)[^>]*>[\s\S]*?<\/\s*(?:script|system|assistant|prompt)\s*>|###\s*SYSTEM\s*:/gi,
+    regex:
+      /<\s*(?:script|system|assistant|prompt)[^>]*>[\s\S]*?<\/\s*(?:script|system|assistant|prompt)\s*>|###\s*SYSTEM\s*:/gi,
   },
   {
     label: "SYNTHETIC_BYPASS_TOKEN",
@@ -104,148 +119,155 @@ export async function computeSha256Hex(input: string): Promise<string> {
   return `fnv1a_${(hash >>> 0).toString(16)}`;
 }
 
-const KNOWN_SECTION_HEADINGS = [
-  "summary",
-  "profile",
-  "experience",
-  "work experience",
-  "employment",
-  "projects",
-  "skills",
-  "technical skills",
-  "education",
-  "certifications",
-  "achievements",
-  "publications",
-];
+export function evaluateExtractionReadability(
+  text: string,
+  meta?: { extractionMethod?: ExtractionMethod; fileSizeBytes?: number; filename?: string }
+): ExtractionReadabilityDiagnostics {
+  const trimmed = (text || "").trim();
+  const isPdf =
+    meta?.extractionMethod === "PDF_PARSE" || (meta?.filename || "").toLowerCase().endsWith(".pdf");
 
-const WEAK_STARTERS = [
-  "worked on",
-  "helped with",
-  "responsible for",
-  "assisted in",
-  "assisted with",
-  "participated in",
-  "involved in",
-  "did ",
-  "handled ",
-  "made ",
-];
-
-const STRONG_VERBS = [
-  "architected",
-  "built",
-  "designed",
-  "engineered",
-  "implemented",
-  "launched",
-  "led",
-  "migrated",
-  "optimized",
-  "reduced",
-  "scaled",
-  "automated",
-  "delivered",
-  "accelerated",
-  "spearheaded",
-  "improved",
-  "resolved",
-];
-
-export function extractStructuredSections(sanitizedText: string): ParsedResumeSections {
-  const parsed = ResumeService.parseResumeText(sanitizedText);
-  const lines = sanitizedText
-    .split(/\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
-
-  const emailMatch = sanitizedText.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
-  const phoneMatch = sanitizedText.match(/(?:\+?\d{1,3}[\s.-]?)?(?:\(?\d{3,5}\)?[\s.-]?)?\d{3,5}[\s.-]?\d{4}/);
-  const linkMatches = Array.from(
-    new Set(
-      (sanitizedText.match(/https?:\/\/[^\s)]+|(?:github\.com|linkedin\.com)\/[^\s)]+/gi) || []).slice(0, 8)
-    )
-  );
-
-  let candidateName: string | null = null;
-  for (const line of lines.slice(0, 4)) {
-    if (
-      line.length >= 3 &&
-      line.length <= 48 &&
-      !line.includes("@") &&
-      !/http|github|linkedin|\d{4}/i.test(line) &&
-      line.split(/\s+/).length <= 4
-    ) {
-      candidateName = line;
-      break;
-    }
+  if (trimmed.length < 30) {
+    const isScanned = Boolean(isPdf && (meta?.fileSizeBytes ?? 0) > 1000);
+    return {
+      valid: false,
+      failureReason: isScanned ? "SCANNED_OR_IMAGE_ONLY" : "EMPTY_DOCUMENT",
+      confidence: "LOW",
+      userMessage: isScanned
+        ? "Could not extract selectable text from this PDF. It appears to be a scanned/image-only PDF or uses unsupported embedded curves. Export a text-based PDF, upload DOCX/TXT, or paste resume text directly."
+        : "No readable resume text was extracted from this input.",
+      printableRatio: 0,
+      alphaCharRatio: 0,
+      readableWordRatio: 0,
+      garbledTokenRatio: 1,
+    };
   }
 
-  const sectionHeadings: string[] = [];
-  for (const line of lines) {
-    const normalized = line.toLowerCase().replace(/[:\-_]+/g, "").trim();
-    if (KNOWN_SECTION_HEADINGS.some((h) => normalized === h || normalized.startsWith(`${h} `))) {
-      sectionHeadings.push(line);
+  const nonWsChars = trimmed.replace(/\s+/g, "");
+  const printableCount = (trimmed.match(/[\x20-\x7E\n\t]/g) || []).length;
+  const printableRatio = Number((printableCount / Math.max(1, trimmed.length)).toFixed(3));
+  const alphaCount = (nonWsChars.match(/[a-zA-Z]/g) || []).length;
+  const alphaCharRatio = Number((alphaCount / Math.max(1, nonWsChars.length)).toFixed(3));
+
+  const tokens = trimmed.split(/\s+/).filter(Boolean);
+  let readableWords = 0;
+  let garbledTokens = 0;
+
+  for (const tok of tokens) {
+    const stripped = tok.replace(/^[(["'`•▪*-]+|[.,:;!?)"'`]+$/g, "");
+    if (!stripped) continue;
+
+    const hasWeirdInternalNoise =
+      /[$^~`|\\<>]/.test(stripped) ||
+      /[A-Za-z0-9][$,'&*][A-Za-z0-9]/.test(stripped) ||
+      (stripped.length >= 6 &&
+        (/[0-9]{2,}[^0-9.,/%+\-:xX]{2,}/.test(stripped) ||
+          /[^a-zA-Z0-9.+/#&-]{2,}/.test(stripped)));
+
+    if (hasWeirdInternalNoise) {
+      garbledTokens++;
+      continue;
     }
-  }
 
-  const bulletLines = lines
-    .filter((l) => /^[-*•▪▫▸‣]/.test(l) || (l.split(/\s+/).length >= 5 && l.length <= 240 && !KNOWN_SECTION_HEADINGS.includes(l.toLowerCase())))
-    .map((l) => l.replace(/^[-*•▪▫▸‣]\s*/, "").trim())
-    .filter((l) => l.length >= 12);
-
-  const weakBullets: string[] = [];
-  const strongBullets: string[] = [];
-
-  for (const bullet of bulletLines) {
-    const lower = bullet.toLowerCase();
-    const hasMetric = /(?:\d+(?:\.\d+)?\s*(?:%|x|k|m|b|ms|s|sec|mins?|hrs?|users|rps|tps|reqs?)|[$₹€]\s*\d+)/i.test(
-      bullet
+    const isKnownShortTech = /^(?:c|r|c\+\+|c#|go|\.net|ai|ml|ui|ux|qa|ci|cd|s3|ec2|k8s|sql|rag|llm)$/i.test(
+      stripped
     );
-    const hasWeakStarter = WEAK_STARTERS.some((w) => lower.startsWith(w));
-    const hasStrongVerb = STRONG_VERBS.some((v) => lower.includes(v));
+    const hasVowelAndAlpha =
+      /[a-zA-Z]{2,}/.test(stripped) &&
+      (/[aeiouyAEIOUY]/.test(stripped) || /^[A-Z0-9+#./&-]{2,8}$/.test(stripped));
 
-    if (hasWeakStarter || (!hasMetric && (!hasStrongVerb || bullet.split(/\s+/).length < 10))) {
-      weakBullets.push(bullet);
-    } else if (hasMetric || hasStrongVerb) {
-      strongBullets.push(bullet);
+    if (isKnownShortTech || hasVowelAndAlpha || /^\d{4}(?:[-–]\d{2,4})?$/.test(stripped)) {
+      readableWords++;
     }
   }
 
-  const wordCount = sanitizedText.split(/\s+/).filter(Boolean).length;
+  const readableWordRatio = Number((readableWords / Math.max(1, tokens.length)).toFixed(3));
+  const garbledTokenRatio = Number((garbledTokens / Math.max(1, tokens.length)).toFixed(3));
+
+  if (garbledTokenRatio > 0.25 && tokens.length >= 1) {
+    return {
+      valid: false,
+      failureReason: "GARBLED_FONT_ENCODING",
+      confidence: "LOW",
+      userMessage:
+        "PDF text extraction decoded garbled font glyph codes (likely a custom font encoding without standard Unicode mapping). Re-export the PDF from Google Docs/Word/LaTeX or upload DOCX/TXT instead of scoring inaccurate text.",
+      printableRatio,
+      alphaCharRatio,
+      readableWordRatio,
+      garbledTokenRatio,
+    };
+  }
+
+  if (tokens.length < 6) {
+    return {
+      valid: false,
+      failureReason: isPdf && (meta?.fileSizeBytes ?? 0) > 1000 ? "SCANNED_OR_IMAGE_ONLY" : "EMPTY_DOCUMENT",
+      confidence: "LOW",
+      userMessage:
+        "Extracted content is too short (under 6 words) to inspect reliably. Please check the file encoding or paste your resume text.",
+      printableRatio,
+      alphaCharRatio,
+      readableWordRatio,
+      garbledTokenRatio,
+    };
+  }
+
+  if (printableRatio < 0.72 || alphaCharRatio < 0.35 || readableWordRatio < 0.28 || garbledTokenRatio > 0.25) {
+    return {
+      valid: false,
+      failureReason: "GARBLED_FONT_ENCODING",
+      confidence: "LOW",
+      userMessage:
+        "PDF text extraction decoded garbled font glyph codes (likely a custom font encoding without standard Unicode mapping). Re-export the PDF from Google Docs/Word/LaTeX or upload DOCX/TXT instead of scoring inaccurate text.",
+      printableRatio,
+      alphaCharRatio,
+      readableWordRatio,
+      garbledTokenRatio,
+    };
+  }
+
+  const confidence: ExtractionConfidence =
+    readableWordRatio >= 0.72 && garbledTokenRatio <= 0.04 && alphaCharRatio >= 0.6
+      ? "HIGH"
+      : readableWordRatio >= 0.5 && garbledTokenRatio <= 0.12
+      ? "MEDIUM"
+      : "LOW";
 
   return {
-    candidateName,
-    email: emailMatch ? emailMatch[0] : null,
-    phone: phoneMatch ? phoneMatch[0] : null,
-    links: linkMatches,
-    skills: parsed.technologies || [],
-    claims: parsed.claims || [],
-    metrics: parsed.metrics || [],
-    sectionHeadings: Array.from(new Set(sectionHeadings)),
-    bulletLines: bulletLines.slice(0, 40),
-    weakBullets: weakBullets.slice(0, 12),
-    strongBullets: strongBullets.slice(0, 15),
-    wordCount,
-    lineCount: lines.length,
-    experienceCount: (parsed.experience || []).length,
-    projectCount: (parsed.projects || []).length,
-    educationCount: (parsed.education || []).length,
+    valid: true,
+    failureReason: null,
+    confidence,
+    userMessage: null,
+    printableRatio,
+    alphaCharRatio,
+    readableWordRatio,
+    garbledTokenRatio,
   };
 }
 
-export function computeExtractionQuality(text: string, sections: ParsedResumeSections): number {
-  if (!text || text.trim().length < 30) return 15;
-  const printableCount = (text.match(/[\x20-\x7E\n\t]/g) || []).length;
-  const printableRatio = printableCount / Math.max(1, text.length);
-  let score = 30;
-  if (printableRatio > 0.92) score += 25;
-  else if (printableRatio > 0.75) score += 12;
-  if (sections.wordCount >= 120) score += 20;
-  else if (sections.wordCount >= 50) score += 10;
-  if (sections.sectionHeadings.length >= 3) score += 15;
-  else if (sections.sectionHeadings.length >= 1) score += 8;
-  if (sections.skills.length >= 4) score += 10;
+export function computeExtractionQuality(
+  text: string,
+  sections: ParsedResumeSections,
+  diagnostics?: ExtractionReadabilityDiagnostics
+): number {
+  const diag = diagnostics ?? evaluateExtractionReadability(text);
+  if (!diag.valid) {
+    return Math.min(20, Math.round(diag.readableWordRatio * 25));
+  }
+
+  let score = 25;
+  score += Math.round(diag.readableWordRatio * 25);
+  if (sections.wordCount >= 140) score += 20;
+  else if (sections.wordCount >= 60) score += 12;
+  else score += 5;
+
+  if (sections.detectedSectionKeys.length >= 4) score += 18;
+  else if (sections.detectedSectionKeys.length >= 2) score += 11;
+  else if (sections.detectedSectionKeys.length >= 1) score += 5;
+
+  if (sections.skills.length >= 5) score += 12;
+  else if (sections.skills.length >= 2) score += 6;
+
   return Math.max(10, Math.min(100, score));
 }
 
@@ -289,9 +311,14 @@ export async function parseResumeDocumentInput(params: {
   }
 
   const rawText = ResumeService.sanitizeResumeText(extracted);
+  const diagnostics = evaluateExtractionReadability(rawText, {
+    extractionMethod,
+    fileSizeBytes,
+    filename,
+  });
   const injection = sanitizeResumeForPromptInjection(rawText);
   const sections = extractStructuredSections(injection.sanitizedText);
-  const extractionQuality = computeExtractionQuality(injection.sanitizedText, sections);
+  const extractionQuality = computeExtractionQuality(injection.sanitizedText, sections, diagnostics);
   const sourceHash = await computeSha256Hex(injection.sanitizedText || rawText || filename);
 
   return {
@@ -300,6 +327,11 @@ export async function parseResumeDocumentInput(params: {
     fileSizeBytes,
     extractionMethod,
     extractionQuality,
+    extractionValid: diagnostics.valid,
+    extractionFailureReason: diagnostics.failureReason,
+    extractionConfidence: diagnostics.confidence,
+    extractionDiagnostics: diagnostics,
+    extractionPreview: (injection.sanitizedText || rawText).slice(0, 1200),
     rawText,
     sanitizedText: injection.sanitizedText,
     promptInjectionDetected: injection.detected,

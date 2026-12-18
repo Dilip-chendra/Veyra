@@ -244,3 +244,185 @@ test("5. Regression Locks: Voice transport, Mute Isolation, API 2026-08-14, Eval
   assert.ok(ALL_ORG_FEATURES.includes("RESUME_INTELLIGENCE"));
   assert.ok(getPlanAllowedFeaturePool("FREE").includes("RESUME_INTELLIGENCE"));
 });
+
+test("6. PDF /ToUnicode CMap decoder reconstructs +29 shifted TrueType glyphs & TJ spaces cleanly", async () => {
+  const { default: zlib } = await import("node:zlib");
+  const { ResumeService } = await import("../src/lib/services/resumeService.ts");
+
+  // Encode "LLM Application Intern" with +29 ASCII shift (just like real subset TrueType PDFs)
+  const encodeShifted = (plain) =>
+    plain
+      .split("")
+      .map((ch) => {
+        const code = ch.charCodeAt(0) - 29;
+        const c = String.fromCharCode(code);
+        return c === "(" || c === ")" || c === "\\" ? `\\${c}` : c;
+      })
+      .join("");
+
+  const cmapBody = `/CIDInit /ProcSet findresource begin
+begincmap
+1 begincodespacerange
+<01> <7F>
+endcodespacerange
+1 beginbfrange
+<03> <5F> <0020>
+endbfrange
+endcmap`;
+  const compressedCmap = zlib.deflateSync(Buffer.from(cmapBody, "latin1"));
+
+  const line1 = encodeShifted("LLMApplication");
+  const line2 = encodeShifted("EngineeringIntern");
+  const line3 = encodeShifted("Python");
+  const line4 = encodeShifted("FastAPI");
+  const contentStream = `BT
+/F1 12 Tf
+1 0 0 1 40 740 Tm
+[(${line1}) -220 (${line2})] TJ
+T*
+[(${line3}) -240 (${line4})] TJ
+ET`;
+  const compressedContent = zlib.deflateSync(Buffer.from(contentStream, "latin1"));
+
+  const pdfText = Buffer.concat([
+    Buffer.from("%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n", "latin1"),
+    Buffer.from("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n", "latin1"),
+    Buffer.from("3 0 obj\n<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 4 0 R >> >> /Contents 6 0 R >>\nendobj\n", "latin1"),
+    Buffer.from("4 0 obj\n<< /Type /Font /Subtype /TrueType /ToUnicode 5 0 R >>\nendobj\n", "latin1"),
+    Buffer.from(`5 0 obj\n<< /Length ${compressedCmap.length} /Filter /FlateDecode >>\nstream\n`, "latin1"),
+    compressedCmap,
+    Buffer.from("\nendstream\nendobj\n", "latin1"),
+    Buffer.from(`6 0 obj\n<< /Length ${compressedContent.length} /Filter /FlateDecode >>\nstream\n`, "latin1"),
+    compressedContent,
+    Buffer.from("\nendstream\nendobj\n%%EOF\n", "latin1"),
+  ]);
+
+  const extracted = ResumeService.extractTextFromPdfBuffer(pdfText);
+  assert.ok(extracted.includes("LLMApplication EngineeringIntern"), `Got: ${extracted}`);
+  assert.ok(extracted.includes("Python FastAPI"), `Got: ${extracted}`);
+});
+
+test("7. Extraction Quality Gate blocks garbled font encoding & scanned PDFs cleanly (never scores bogus 29/100)", async () => {
+  const unmappedGarbled = `0$'$*$5,',/,3&+(1'5$ //0$SSOLFDWLRQ$,(QJLQHHULQJ,QWHUQ 5$* $JHQWLF:RUN`;
+  const garbledDoc = await parseResumeDocumentInput({
+    filename: "garbled_font_resume.txt",
+    manualText: unmappedGarbled,
+  });
+  assert.equal(garbledDoc.extractionValid, false);
+  assert.equal(garbledDoc.extractionFailureReason, "GARBLED_FONT_ENCODING");
+
+  const fakeScannedPdf = Buffer.from(
+    "%PDF-1.4\n1 0 obj\n<< /Type /Page /Resources << /XObject << /Im1 2 0 R >> >> >>\nendobj\n2 0 obj\n<< /Type /XObject /Subtype /Image /Filter /DCTDecode /Length 2048 >>\nstream\n" +
+      "A".repeat(1600) +
+      "\nendstream\nendobj\n%%EOF",
+    "latin1"
+  );
+  const scannedDoc = await parseResumeDocumentInput({
+    filename: "scanned_resume.pdf",
+    mimeType: "application/pdf",
+    rawBuffer: fakeScannedPdf,
+  });
+  assert.equal(scannedDoc.extractionValid, false);
+  assert.equal(scannedDoc.extractionFailureReason, "SCANNED_OR_IMAGE_ONLY");
+});
+
+test("8. Symbol-preserving skill matching, anti-false-positive boundaries, AI role auto-detection & parseability invariance", async () => {
+  const { resolveExplicitSkillsFromText, normalizeResumeTextForMatching, matchTechnicalToken } = await import(
+    "../src/lib/resume/taxonomyRegistry.ts"
+  );
+
+  // Check Java vs JavaScript & C vs architecture & Go vs Google
+  const norm = normalizeResumeTextForMatching(
+    "Built C++, C#, .NET, ASP.NET, Node.js, Next.js, Vue.js, CI/CD, AI/ML, GPT-4.1, and OAuth 2.0 services inside Google Cloud architecture using JavaScript."
+  );
+  const resolved = resolveExplicitSkillsFromText(norm).map((s) => s.canonical);
+  for (const expected of ["C++", "C#", ".NET", "Node.js", "Next.js", "Vue.js", "CI/CD", "AI/ML", "LLMs", "OAuth 2.0", "JavaScript"]) {
+    assert.ok(resolved.includes(expected), `Expected ${expected} in ${JSON.stringify(resolved)}`);
+  }
+  assert.equal(matchTechnicalToken(norm, "Java"), false, "Must NOT match Java inside JavaScript");
+  assert.equal(matchTechnicalToken(norm, "C"), false, "Must NOT match C inside architecture");
+  assert.equal(matchTechnicalToken(norm, "Go"), false, "Must NOT match Go inside Google");
+
+  // AI / LLM Engineer resume auto-detection without forcing Full-Stack
+  const aiLlmResume = `Dilip Chendra
+LLM Application & Agentic AI Engineer
+dilip@example.test | https://github.com/dilip-ai | https://linkedin.com/in/dilipai
+
+SUMMARY
+Applied AI & LLM Application Engineer experienced in RAG pipelines, multi-agent orchestration with LangGraph, LangChain, Prompt Engineering, FastAPI microservices, and LLM evaluation suites.
+
+EXPERIENCE
+LLM Application Engineering Intern — Veyrai Labs (2025 - Present)
+- Engineered retrieval-augmented generation (RAG) knowledge engine using Python, FastAPI, LangChain, Qdrant vector embeddings, and OpenAI GPT-4.1, reducing hallucination rate by 42% across 5,000 queries.
+- Designed stateful multi-agent tool-calling workflows in LangGraph and REST APIs with automated eval harness and CI/CD gates.
+
+PROJECTS
+Enterprise Document Copilot | Python, LangGraph, FastAPI, PostgreSQL, Docker, AWS
+- Deployed hybrid dense + BM25 vector search with citation verification achieving p95 response latency of 380ms.
+
+TECHNICAL SKILLS
+Python, FastAPI, LangChain, LangGraph, RAG, Prompt Engineering, Vector Databases, LLMs, OpenAI, Hugging Face, PostgreSQL, Docker, CI/CD, Git
+
+EDUCATION
+B.Tech Computer Science & Engineering (2021 - 2025)`;
+
+  const autoReport = analyzeResumeIntelligence({
+    sanitizedText: aiLlmResume,
+    extractionQuality: 95,
+    mode: "GENERAL",
+    targetRoleKey: null,
+  });
+
+  assert.ok(
+    autoReport.autoSelectedRole &&
+      ["llm_application_engineer", "agentic_ai_engineer", "generative_ai_engineer", "ai_engineer"].includes(
+        autoReport.autoSelectedRole.key
+      ),
+    `Expected AI/LLM auto-detected role, got ${JSON.stringify(autoReport.autoSelectedRole)}`
+  );
+  assert.ok(autoReport.demonstratedCapabilities.length >= 3, "Must extract semantic capability evidence");
+  assert.ok(autoReport.coverLetterDraft.includes("[COMPANY NAME]"), "Cover letter uses honest placeholders");
+
+  // Parseability invariant across role switches, while Role Fit updates meaningfully
+  const llmBenchmark = analyzeResumeIntelligence({
+    sanitizedText: aiLlmResume,
+    extractionQuality: 95,
+    mode: "TARGET_ROLE",
+    targetRoleKey: "llm_application_engineer",
+  });
+  const dotnetBenchmark = analyzeResumeIntelligence({
+    sanitizedText: aiLlmResume,
+    extractionQuality: 95,
+    mode: "TARGET_ROLE",
+    targetRoleKey: "dotnet_enterprise",
+  });
+  assert.equal(llmBenchmark.parseability.score, dotnetBenchmark.parseability.score, "Parseability must be role-invariant");
+  assert.ok(
+    llmBenchmark.roleFitScore > dotnetBenchmark.roleFitScore + 25,
+    `LLM Role Fit (${llmBenchmark.roleFitScore}) must clearly exceed .NET Enterprise (${dotnetBenchmark.roleFitScore})`
+  );
+
+  // Dynamic Custom Role Extension via Admin taxonomy
+  const customBenchmark = analyzeResumeIntelligence({
+    sanitizedText: aiLlmResume,
+    extractionQuality: 95,
+    mode: "TARGET_ROLE",
+    targetRoleKey: "custom_rag_eval_architect",
+    customRoles: [
+      {
+        key: "custom_rag_eval_architect",
+        title: "RAG Evaluation Architect",
+        category: "Custom",
+        experienceLevels: ["Mid-Level"],
+        requiredSkills: ["Python", "RAG", "LangGraph", "FastAPI", "PostgreSQL"],
+        preferredSkills: ["Docker", "CI/CD"],
+        expectedCapabilities: ["rag_architecture", "agentic_ai_systems"],
+        recommendedInterviewType: "SYSTEM_DESIGN",
+        keyExpectation: "End-to-end retrieval evaluation.",
+        isCustom: true,
+      },
+    ],
+  });
+  assert.equal(customBenchmark.targetRoleTitle, "RAG Evaluation Architect");
+  assert.ok(customBenchmark.roleFitScore >= 80);
+});
