@@ -1,13 +1,21 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Cpu, ShieldAlert, ShieldCheck, AlertTriangle, RefreshCw } from "lucide-react";
+import { Cpu, ShieldCheck, AlertTriangle, RefreshCw, DollarSign } from "lucide-react";
+
+const FUTURE_EXTERNAL_PROVIDERS = [
+  { id: "groq", label: "Groq LPU (Qwen / Llama)" },
+  { id: "gemini", label: "Google Gemini Direct" },
+  { id: "openrouter", label: "OpenRouter Free Tiers" },
+  { id: "mistral", label: "Mistral AI Direct" },
+];
 
 export default function FounderAiControlPanel() {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
 
   const loadControlState = async () => {
     setLoading(true);
@@ -33,6 +41,7 @@ export default function FounderAiControlPanel() {
   const updatePolicy = async (patch: Record<string, any>) => {
     setSaving(true);
     setError(null);
+    setSyncNotice(null);
     try {
       const res = await fetch("/api/admin/ai-control", {
         method: "PATCH",
@@ -41,6 +50,11 @@ export default function FounderAiControlPanel() {
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Failed to update policy");
+      if (Array.isArray(json.syncedAgents) && json.syncedAgents.length > 0) {
+        setSyncNotice(
+          `Synced model to ${json.syncedAgents.length} Cartesia Managed Agent(s).`
+        );
+      }
       await loadControlState();
     } catch (e: any) {
       setError(e?.message || "Policy update failed.");
@@ -59,6 +73,15 @@ export default function FounderAiControlPanel() {
 
   const policy = data?.policy;
   const wallet = data?.walletTelemetry;
+  const models: any[] = data?.verifiedCartesiaModels || [];
+  const approvedSet = new Set<string>(policy?.approvedExternalProviders || []);
+
+  const toggleFutureProvider = (providerId: string) => {
+    const next = new Set(approvedSet);
+    if (next.has(providerId)) next.delete(providerId);
+    else next.add(providerId);
+    updatePolicy({ approvedExternalProviders: Array.from(next) });
+  };
 
   return (
     <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-5 text-xs">
@@ -66,10 +89,10 @@ export default function FounderAiControlPanel() {
         <div>
           <h3 className="text-sm font-bold text-white flex items-center gap-2">
             <Cpu className="w-4 h-4 text-[#FFE57F]" />
-            <span>Founder AI Control Centre (Cartesia-First Policy &amp; Audit)</span>
+            <span>Founder AI Control Centre (Cartesia-First Policy &amp; Multi-Provider Router)</span>
           </h3>
           <p className="text-[11px] text-slate-400 mt-0.5">
-            Enforces Cartesia-only live voice execution, blocks silent external Groq/Gemini fallbacks, and audits every trace.
+            All ecosystem brand logos remain preserved in UI while backend execution strictly enforces Cartesia-First routing, budget caps, and full request tracing.
           </p>
         </div>
         <button
@@ -88,92 +111,170 @@ export default function FounderAiControlPanel() {
           <span>{error}</span>
         </div>
       )}
+      {syncNotice && (
+        <div className="p-3 rounded-xl bg-emerald-950/60 border border-emerald-700/60 text-emerald-200">
+          {syncNotice}
+        </div>
+      )}
 
       {policy && (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {/* Emergency Kill Switch */}
-          <div className="p-4 rounded-2xl bg-slate-950 border border-white/10 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="font-bold text-white">Emergency AI Kill Switch</span>
-              <span
-                className={`px-2 py-0.5 rounded font-mono text-[10px] ${
+        <>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {/* Emergency Kill Switch */}
+            <div className="p-4 rounded-2xl bg-slate-950 border border-white/10 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-white">Emergency AI Kill Switch</span>
+                <span
+                  className={`px-2 py-0.5 rounded font-mono text-[10px] ${
+                    policy.emergencyKillSwitch
+                      ? "bg-rose-500/20 text-rose-300"
+                      : "bg-emerald-500/20 text-emerald-300"
+                  }`}
+                >
+                  {policy.emergencyKillSwitch ? "ENGAGED" : "OFF"}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-400">
+                Halts Managed Agent session provisioning across live interviews and Voice Resume Advisor.
+              </p>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => updatePolicy({ emergencyKillSwitch: !policy.emergencyKillSwitch })}
+                className={`w-full py-1.5 rounded-lg font-bold cursor-pointer ${
                   policy.emergencyKillSwitch
-                    ? "bg-rose-500/20 text-rose-300"
-                    : "bg-emerald-500/20 text-emerald-300"
+                    ? "bg-emerald-600 text-white"
+                    : "bg-rose-600 text-white"
                 }`}
               >
-                {policy.emergencyKillSwitch ? "ENGAGED" : "OFF"}
-              </span>
+                {policy.emergencyKillSwitch ? "Disengage Kill Switch" : "Engage Kill Switch"}
+              </button>
             </div>
-            <p className="text-[11px] text-slate-400">
-              Immediately halts Managed Agent session provisioning across interviews and Resume Advisor.
-            </p>
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() => updatePolicy({ emergencyKillSwitch: !policy.emergencyKillSwitch })}
-              className={`w-full py-1.5 rounded-lg font-bold cursor-pointer ${
-                policy.emergencyKillSwitch
-                  ? "bg-emerald-600 text-white"
-                  : "bg-rose-600 text-white"
-              }`}
-            >
-              {policy.emergencyKillSwitch ? "Disengage Kill Switch" : "Engage Kill Switch"}
-            </button>
-          </div>
 
-          {/* External Fallback Guard */}
-          <div className="p-4 rounded-2xl bg-slate-950 border border-white/10 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="font-bold text-white">External LLMs (Groq / Gemini)</span>
-              <span
-                className={`px-2 py-0.5 rounded font-mono text-[10px] ${
-                  policy.allowExternalInference
-                    ? "bg-amber-500/20 text-amber-300"
-                    : "bg-emerald-500/20 text-emerald-300"
-                }`}
+            {/* External Inference Gate & Future Provider Activation */}
+            <div className="p-4 rounded-2xl bg-slate-950 border border-white/10 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-white">External Providers Gate</span>
+                <span
+                  className={`px-2 py-0.5 rounded font-mono text-[10px] ${
+                    policy.allowExternalInference
+                      ? "bg-amber-500/20 text-amber-300"
+                      : "bg-emerald-500/20 text-emerald-300"
+                  }`}
+                >
+                  {policy.allowExternalInference ? "OVERRIDE ON" : "CARTESIA-ONLY"}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                {FUTURE_EXTERNAL_PROVIDERS.map((fp) => (
+                  <label
+                    key={fp.id}
+                    className="flex items-center gap-1.5 text-slate-300 cursor-pointer"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={approvedSet.has(fp.id)}
+                      onChange={() => toggleFutureProvider(fp.id)}
+                      className="accent-[#FFE57F]"
+                    />
+                    <span className="truncate">{fp.label}</span>
+                  </label>
+                ))}
+              </div>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() =>
+                  updatePolicy({
+                    allowExternalInference: !policy.allowExternalInference,
+                    cartesiaOnlyMode: policy.allowExternalInference,
+                  })
+                }
+                className="w-full py-1.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] text-white font-semibold cursor-pointer"
               >
-                {policy.allowExternalInference ? "OVERRIDE ENABLED" : "BLOCKED BY POLICY"}
-              </span>
+                {policy.allowExternalInference ? "Restore Strict Cartesia-Only" : "Unlock Approved External Providers"}
+              </button>
             </div>
-            <p className="text-[11px] text-slate-400">
-              Strict Cartesia-First keeps external direct API fallbacks disabled (`allowExternalInference = false`).
-            </p>
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() =>
-                updatePolicy({
-                  allowExternalInference: !policy.allowExternalInference,
-                  cartesiaOnlyMode: policy.allowExternalInference,
-                })
-              }
-              className="w-full py-1.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] text-white font-semibold cursor-pointer"
-            >
-              {policy.allowExternalInference ? "Restore Strict Cartesia-Only" : "Temporarily Unlock Override"}
-            </button>
+
+            {/* Primary / Secondary Model & Budget Limits */}
+            <div className="p-4 rounded-2xl bg-slate-950 border border-white/10 space-y-2">
+              <div className="font-bold text-white">Primary &amp; Fallback Cartesia Models</div>
+              <select
+                value={policy.defaultVoiceModel}
+                disabled={saving}
+                onChange={(e) => updatePolicy({ defaultVoiceModel: e.target.value })}
+                className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-white text-[11px]"
+              >
+                {models.map((m: any) => (
+                  <option key={m.id} value={m.id}>
+                    Primary: {m.displayName} ({m.averageLatencyMs ?? "?"}ms)
+                  </option>
+                ))}
+              </select>
+              <select
+                value={policy.taskRouting?.LOW_LATENCY_FOLLOWUP || "gemini-3.5-flash-lite"}
+                disabled={saving}
+                onChange={(e) =>
+                  updatePolicy({
+                    taskRouting: { ...policy.taskRouting, LOW_LATENCY_FOLLOWUP: e.target.value },
+                  })
+                }
+                className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-slate-300 text-[11px]"
+              >
+                {models.map((m: any) => (
+                  <option key={m.id} value={m.id}>
+                    Secondary: {m.displayName} (~${m.estimated30MinTotalUsd.toFixed(2)}/30m)
+                  </option>
+                ))}
+              </select>
+              <div className="flex items-center justify-between text-[10px] font-mono text-amber-300 pt-1">
+                <span className="flex items-center gap-1">
+                  <DollarSign className="w-3 h-3" />
+                  Cap: ${policy.dailySoftBudgetUsd}/d · ${policy.monthlyHardCapUsd}/mo
+                </span>
+                <span>
+                  {wallet?.status === "LIVE"
+                    ? `Bal $${(wallet.agentCentsRemaining / 100).toFixed(2)}`
+                    : "Admin Key Needed"}
+                </span>
+              </div>
+            </div>
           </div>
 
-          {/* Default Voice Model & Honest Billing */}
+          {/* Task-Specific Routing Matrix */}
           <div className="p-4 rounded-2xl bg-slate-950 border border-white/10 space-y-2">
-            <div className="font-bold text-white">Default Cartesia Voice Model</div>
-            <select
-              value={policy.defaultVoiceModel}
-              disabled={saving}
-              onChange={(e) => updatePolicy({ defaultVoiceModel: e.target.value })}
-              className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-white text-xs"
-            >
-              {(data?.verifiedCartesiaModels || []).map((m: any) => (
-                <option key={m.id} value={m.id}>
-                  {m.displayName} ({m.averageLatencyMs ?? "?"}ms • ~${m.estimated30MinTotalUsd.toFixed(2)}/30m)
-                </option>
+            <div className="font-bold text-slate-200 text-[11px] uppercase tracking-wider font-mono">
+              Task-Specific Cartesia Routing
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {[
+                { key: "LIVE_VOICE_TURN", label: "Standard Voice Interviews" },
+                { key: "TECHNICAL_DEEP_DIVE", label: "System Design & Architecture" },
+                { key: "RESUME_ADVISOR_VOICE", label: "Talk to Your Resume Advisor" },
+              ].map((task) => (
+                <div key={task.key} className="space-y-1">
+                  <label className="block text-[10px] text-slate-400">{task.label}</label>
+                  <select
+                    value={policy.taskRouting?.[task.key] || policy.defaultVoiceModel}
+                    disabled={saving}
+                    onChange={(e) =>
+                      updatePolicy({
+                        taskRouting: { ...policy.taskRouting, [task.key]: e.target.value },
+                      })
+                    }
+                    className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2 py-1.5 text-white text-[11px]"
+                  >
+                    {models.map((m: any) => (
+                      <option key={m.id} value={m.id}>
+                        {m.id} ({m.averageLatencyMs ?? "?"}ms)
+                      </option>
+                    ))}
+                  </select>
+                </div>
               ))}
-            </select>
-            <div className="text-[10px] font-mono text-amber-300 pt-1">
-              Wallet A/B Balance: {wallet?.status === "LIVE" ? `$${(wallet.agentCentsRemaining / 100).toFixed(2)} / ${wallet.speechCreditsRemaining} credits` : "UNAVAILABLE (CARTESIA_ADMIN_API_KEY required)"}
             </div>
           </div>
-        </div>
+        </>
       )}
 
       {/* Trace Audit Stream */}

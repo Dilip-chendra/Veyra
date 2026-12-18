@@ -722,11 +722,15 @@ export class CartesiaManagedAgentProvider {
         headers,
         body: JSON.stringify({
           config_overrides: {
-            llm_model: agent.model.id,
-            tts_voice: agent.voiceId,
-            language: "en",
+            language: { primary: "en" },
             instructions: instructionsOverride,
             initial_message: params.currentQuestion,
+            audio: {
+              output: {
+                voice_id: agent.voiceId,
+                speed: 1.0,
+              },
+            },
           },
           dynamic_variables: {
             veyrai_interview_id: params.interviewId,

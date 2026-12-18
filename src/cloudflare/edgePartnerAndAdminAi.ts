@@ -294,7 +294,59 @@ export async function handleAdminAiControlPatch(
   );
 
   const updated = await loadEdgeAIPolicyConfig(sql, env as Record<string, string | undefined>, null);
-  return jsonResponse({ updated: true, policy: updated }, 200, PRIVATE_NO_STORE_HEADERS);
+
+  // Sync updated Primary Voice Model to active Cartesia Managed Agents via PATCH /v1/agents/{id}
+  const syncedAgents: Array<{ agentId: string; status: number }> = [];
+  const cartesiaKey = getEnvVar(env, "CARTESIA_API_KEY");
+  if (body.defaultVoiceModel && CARTESIA_VERIFIED_MODEL_MAP.has(body.defaultVoiceModel) && cartesiaKey) {
+    const targetModelSpec = CARTESIA_VERIFIED_MODEL_MAP.get(body.defaultVoiceModel)!;
+    const cfgRows = (await sql(
+      `SELECT "settings" FROM "ProviderConfig" WHERE "providerType" = 'VOICE_AGENT' AND "isActive" = true LIMIT 10`
+    )) as any[];
+    const agentIds = new Set<string>();
+    for (const id of [
+      getEnvVar(env, "CARTESIA_ELENA_AGENT_ID"),
+      getEnvVar(env, "CARTESIA_MARCUS_AGENT_ID"),
+      getEnvVar(env, "RESUME_CARTESIA_AGENT"),
+    ]) {
+      if (id) agentIds.add(id);
+    }
+    for (const r of cfgRows) {
+      try {
+        const s = JSON.parse(r.settings || "{}");
+        if (s.agentId) agentIds.add(String(s.agentId));
+      } catch {}
+    }
+
+    for (const aId of agentIds) {
+      try {
+        const patchRes = await fetch(`https://api.cartesia.ai/v1/agents/${encodeURIComponent(aId)}`, {
+          method: "PATCH",
+          headers: {
+            Authorization: `Bearer ${cartesiaKey}`,
+            "Cartesia-Version": CARTESIA_API_VERSION,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            config: {
+              model: {
+                id: targetModelSpec.id,
+                ...(typeof targetModelSpec.fixedTemp === "number"
+                  ? { temperature: targetModelSpec.fixedTemp }
+                  : {}),
+              },
+            },
+          }),
+          signal: AbortSignal.timeout(5000),
+        });
+        syncedAgents.push({ agentId: aId, status: patchRes.status });
+      } catch {
+        syncedAgents.push({ agentId: aId, status: 504 });
+      }
+    }
+  }
+
+  return jsonResponse({ updated: true, policy: updated, syncedAgents }, 200, PRIVATE_NO_STORE_HEADERS);
 }
 
 /**

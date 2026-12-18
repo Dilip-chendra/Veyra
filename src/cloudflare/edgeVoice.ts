@@ -15,7 +15,9 @@ import {
 import { CodeExecutionService } from "../lib/services/codeExecutionService.ts";
 import {
   CARTESIA_API_VERSION as POLICY_CARTESIA_API_VERSION,
+  createTraceId,
   loadEdgeAIPolicyConfig,
+  recordExecutionTraceSql,
   selectCartesiaVoiceModel,
 } from "../lib/ai/cartesiaAIGateway.ts";
 
@@ -519,30 +521,35 @@ export async function handleCartesiaAgentSessionPost(
         if (match?.id) agentId = String(match.id);
       }
 
-      if (!agentId) {
-        const createRes = await fetch(`${CARTESIA_BASE_URL}/v1/agents`, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${apiKey}`,
-            "Cartesia-Version": CARTESIA_API_VERSION,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            name: targetName,
-            description: `Reusable Veyrai ${interviewerName} technical interviewer`,
-            tts_voice: voiceId,
-            llm_model: selectedModelId,
-            language: "en",
-            mode: "audio",
-            allow_interruptions: true,
-          }),
-          signal: AbortSignal.timeout(6000),
-        });
-        if (createRes.ok) {
-          const created: any = await createRes.json();
-          if (created?.id) agentId = String(created.id);
+        if (!agentId) {
+          const createRes = await fetch(`${CARTESIA_BASE_URL}/v1/agents`, {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${apiKey}`,
+              "Cartesia-Version": CARTESIA_API_VERSION,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              name: targetName,
+              description: `Reusable Veyrai ${interviewerName} technical interviewer`,
+              config: {
+                model: {
+                  id: selectedModelId,
+                  ...(typeof taskSelection.model.fixedTemp === "number"
+                    ? { temperature: taskSelection.model.fixedTemp }
+                    : { temperature: 0.35 }),
+                },
+                audio: { output: { voice_id: voiceId, speed: 1.0 } },
+                language: { primary: "en" },
+              },
+            }),
+            signal: AbortSignal.timeout(6000),
+          });
+          if (createRes.ok) {
+            const created: any = await createRes.json();
+            if (created?.id) agentId = String(created.id);
+          }
         }
-      }
 
       if (agentId) {
         const persistPromise = sql(
@@ -585,24 +592,33 @@ export async function handleCartesiaAgentSessionPost(
       input_format: "pcm_16000",
       output_delivery: "speaking_pace",
     },
-    config_overrides: {
-      llm_model: selectedModelId,
-      tts_voice: voiceId,
-      language: "en",
-      instructions: instructionsOverride,
-      initial_message: openingQuestion,
-    },
-    dynamic_variables: {
-      veyrai_interview_id: interviewId,
-      candidate_name: session.name || "Candidate",
-      target_role: interview.role,
-      interview_type: interview.interviewType,
+  };
+
+  const sessionOverrides = {
+    language: { primary: "en" },
+    instructions: instructionsOverride,
+    initial_message: openingQuestion,
+    audio: {
+      output: {
+        voice_id: voiceId,
+        speed: 1.0,
+      },
     },
   };
 
+  const sessionDynamicVars = {
+    veyrai_interview_id: interviewId,
+    candidate_name: session.name || "Candidate",
+    target_role: interview.role,
+    interview_type: interview.interviewType,
+  };
+
   try {
+    const startMs = Date.now();
     let token: string | undefined;
     let wsUrl: string | undefined;
+    let callId: string | undefined;
+    let cartesiaRequestId: string | undefined;
     let tokenType: "single_use_session" | "scoped_agent_token" = "single_use_session";
     let expiresInSeconds = 180;
 
@@ -616,17 +632,21 @@ export async function handleCartesiaAgentSessionPost(
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          config_overrides: sessionCreatePayload.config_overrides,
-          dynamic_variables: sessionCreatePayload.dynamic_variables,
+          config_overrides: sessionOverrides,
+          dynamic_variables: sessionDynamicVars,
         }),
         signal: AbortSignal.timeout(7000),
       }
     );
+    cartesiaRequestId = sessRes.headers.get("x-request-id") || undefined;
 
     if (sessRes.ok) {
       const sData: any = await sessRes.json();
       token = sData.token || sData.access_token;
-      wsUrl = sData.url;
+      callId = sData.call_id;
+      wsUrl = sData.url
+        ? `${sData.url}${sData.url.includes("?") ? "&" : "?"}access_token=${encodeURIComponent(String(token || ""))}&cartesia_version=${encodeURIComponent(CARTESIA_API_VERSION)}`
+        : undefined;
       if (sData.expires_in) expiresInSeconds = Number(sData.expires_in);
     }
 
@@ -660,9 +680,34 @@ export async function handleCartesiaAgentSessionPost(
           [
             generateId("evt"),
             interviewId,
-            JSON.stringify({ agentId, voiceId, modelId: selectedModelId, tokenType, expiresInSeconds }),
+            JSON.stringify({
+              agentId,
+              callId: callId || null,
+              requestId: cartesiaRequestId || null,
+              voiceId,
+              modelId: selectedModelId,
+              tokenType,
+              expiresInSeconds,
+            }),
           ]
         ).catch(() => {})
+      );
+      ctx.waitUntil(
+        recordExecutionTraceSql(sql, {
+          traceId: cartesiaRequestId ? `crt_${cartesiaRequestId.slice(0, 16)}` : createTraceId("crt"),
+          taskType: "LIVE_VOICE_TURN",
+          workflow: "CARTESIA_MANAGED_AGENT_SESSION",
+          userId: session.userId,
+          orgId: interview.orgId || session.orgId || null,
+          entityId: interviewId,
+          requestedProvider: "cartesia_managed_agent",
+          actualProvider: "Cartesia Managed Agents",
+          actualModel: selectedModelId,
+          evaluationSource: "CARTESIA_MANAGED_AGENT",
+          policyOutcome: "ALLOWED_CARTESIA",
+          latencyMs: Date.now() - startMs,
+          estimatedCostUsd: taskSelection.model.estimated30MinTotalUsd,
+        })
       );
     }
 
@@ -670,6 +715,8 @@ export async function handleCartesiaAgentSessionPost(
       {
         managedAgentAvailable: true,
         agentId,
+        callId: callId || null,
+        requestId: cartesiaRequestId || null,
         wsUrl,
         accessToken: token,
         tokenType,

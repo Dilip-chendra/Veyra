@@ -215,9 +215,20 @@ test("5. Regression Locks: Voice transport, Mute Isolation, API 2026-08-14, Eval
 
   const edgeVoice = fs.readFileSync(path.join(ROOT, "src/cloudflare/edgeVoice.ts"), "utf8");
   assert.ok(edgeVoice.includes("config_overrides"), "edgeVoice must send Cartesia 2026-08-14 config_overrides");
+  assert.equal(edgeVoice.includes("llm_model: selectedModelId"), false, "edgeVoice /sessions must NOT send rejected session-level llm_model override");
+
+  const edgeResume = fs.readFileSync(path.join(ROOT, "src/cloudflare/edgeResumeIntelligence.ts"), "utf8");
+  assert.ok(edgeResume.includes("/agents/calls/"), "edgeResumeIntelligence must call Cartesia /agents/calls/{id} path");
+  assert.equal(edgeResume.includes("/v1/agents/calls/"), false);
 
   const edgeInterviews = fs.readFileSync(path.join(ROOT, "src/cloudflare/edgeInterviews.ts"), "utf8");
   assert.equal(edgeInterviews.includes("EvidenceSufficiencyGate") && /evaluationSource:\s*"AI_PRIMARY"[\s\S]{0,120}EvidenceSufficiencyGate/.test(edgeInterviews), false);
+  assert.ok(edgeInterviews.includes("/agents/calls/"), "edgeInterviews must extract Cartesia call summaries from /agents/calls/{id}");
+
+  const providerReg = fs.readFileSync(path.join(ROOT, "src/lib/ai/providerRegistry.ts"), "utf8");
+  for (const pid of ['"cartesia"', '"openai"', '"claude"', '"gemini"', '"qwen"', '"mistral"', '"sarvam"', '"deepseek"', '"moonshot"']) {
+    assert.ok(providerReg.includes(pid), `Permanent AI Ecosystem Policy: ${pid} must remain preserved in providerRegistry.ts`);
+  }
 
   const routerSrc = fs.readFileSync(path.join(ROOT, "src/cloudflare/edgeApiRouter.ts"), "utf8");
   for (const route of [

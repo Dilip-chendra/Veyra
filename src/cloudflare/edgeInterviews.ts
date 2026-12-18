@@ -2246,7 +2246,7 @@ async function executeEdgeEvaluationJob(
   forceRegenerate: boolean
 ): Promise<Record<string, any>> {
 
-  const [ivRows, existingReportRows, qRows, ansRows, turnRows, codeEventRows, flagRows, planRows] =
+  const [ivRows, existingReportRows, qRows, ansRows, turnRows, codeEventRows, flagRows, planRows, agentSessRows] =
     await sql.transaction([
       sql(
         `SELECT i.*, row_to_json(p.*) AS "project"
@@ -2280,6 +2280,10 @@ async function executeEdgeEvaluationJob(
       ),
       sql(
         `SELECT "id" FROM "TrainingPlan" WHERE "interviewId" = $1 ORDER BY "createdAt" ASC LIMIT 1`,
+        [interviewId]
+      ),
+      sql(
+        `SELECT "payload" FROM "InterviewEvent" WHERE "interviewId" = $1 AND "eventType" = 'CARTESIA_AGENT_SESSION_PROVISIONED' ORDER BY "timestamp" DESC LIMIT 1`,
         [interviewId]
       ),
     ]);
@@ -2552,6 +2556,46 @@ ${hasWhiteboardTask ? `\nSystem Design Whiteboard Components (${bp.whiteboardSta
     aiMeta,
   });
 
+  // Extract native Cartesia Managed Agent post-call summary & transcript (if callId was recorded) and redact cleanly
+  let cartesiaPostCallExtraction: Record<string, any> | null = null;
+  const cartesiaKey = getEnvVar(env, "CARTESIA_API_KEY");
+  const agentProvPayload = (() => {
+    try { return JSON.parse((agentSessRows[0] as any)?.payload || "{}"); } catch { return {}; }
+  })();
+  const callIdForExtract = agentProvPayload?.callId ? String(agentProvPayload.callId) : "";
+  if (callIdForExtract && cartesiaKey) {
+    try {
+      const cRes = await fetch(
+        `https://api.cartesia.ai/agents/calls/${encodeURIComponent(callIdForExtract)}`,
+        {
+          headers: { Authorization: `Bearer ${cartesiaKey}`, "Cartesia-Version": "2026-08-14" },
+          signal: AbortSignal.timeout(4500),
+        }
+      );
+      if (cRes.ok) {
+        const cJson: any = await cRes.json();
+        cartesiaPostCallExtraction = {
+          provider: "Cartesia Managed Agents",
+          agentId: agentProvPayload.agentId || cJson.agent_id || null,
+          modelId: agentProvPayload.modelId || null,
+          callId: callIdForExtract,
+          summary: cJson.summary || null,
+          status: cJson.status || null,
+        };
+      }
+      if (getEnvVar(env, "CARTESIA_AGENT_RECORDING_REDACT_ON_COMPLETE") !== "false") {
+        await fetch(
+          `https://api.cartesia.ai/agents/calls/${encodeURIComponent(callIdForExtract)}`,
+          {
+            method: "DELETE",
+            headers: { Authorization: `Bearer ${cartesiaKey}`, "Cartesia-Version": "2026-08-14" },
+            signal: AbortSignal.timeout(4000),
+          }
+        ).catch(() => {});
+      }
+    } catch {}
+  }
+
   const existingRepRow = existingReportRows[0] as Record<string, any> | undefined;
   let regenerationHistory: Array<Record<string, any>> = [];
   if (existingRepRow) {
@@ -2598,6 +2642,7 @@ ${hasWhiteboardTask ? `\nSystem Design Whiteboard Components (${bp.whiteboardSta
 
   const probJson = JSON.stringify({
     ...reportData.problemSolving,
+    ...(cartesiaPostCallExtraction ? { cartesiaPostCallExtraction } : {}),
     rubricScores: reportData.rubricScores,
     evidenceSufficiency: reportData.evidenceSufficiency,
     assessmentStatus: reportData.assessmentStatus,

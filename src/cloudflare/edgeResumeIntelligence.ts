@@ -928,11 +928,16 @@ export async function handleResumeAdvisorPost(
           body: JSON.stringify({
             name: "Veyrai-Resume-Advisor",
             description: "Veyrai honest interactive voice resume coach via Cartesia Managed Agents",
-            tts_voice: voiceId,
-            llm_model: modelSel.model.id,
-            language: "en",
-            mode: "audio",
-            allow_interruptions: true,
+            config: {
+              model: {
+                id: modelSel.model.id,
+                ...(typeof modelSel.model.fixedTemp === "number"
+                  ? { temperature: modelSel.model.fixedTemp }
+                  : { temperature: 0.4 }),
+              },
+              audio: { output: { voice_id: voiceId, speed: 1.0 } },
+              language: { primary: "en" },
+            },
           }),
           signal: AbortSignal.timeout(6000),
         });
@@ -964,21 +969,12 @@ STRICT HONESTY RULE: Never tell the candidate to invent metrics, fake experience
   const sessionCreatePayload = {
     type: "session_create",
     audio: { input_format: "pcm_16000", output_delivery: "speaking_pace" },
-    config_overrides: {
-      llm_model: modelSel.model.id,
-      tts_voice: voiceId,
-      language: "en",
-      instructions: instructionsOverride,
-      initial_message: openingLine,
-    },
-    dynamic_variables: {
-      veyrai_resume_doc_id: docId,
-      candidate_name: session.name || "Candidate",
-    },
   };
 
   let token: string | undefined;
   let wsUrl: string | undefined;
+  let callId: string | undefined;
+  let requestId: string | undefined;
 
   const sessRes = await fetch(
     `${CARTESIA_BASE_URL}/v1/agents/websocket/${encodeURIComponent(agentId)}/sessions`,
@@ -990,17 +986,29 @@ STRICT HONESTY RULE: Never tell the candidate to invent metrics, fake experience
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        config_overrides: sessionCreatePayload.config_overrides,
-        dynamic_variables: sessionCreatePayload.dynamic_variables,
+        config_overrides: {
+          language: { primary: "en" },
+          instructions: instructionsOverride,
+          initial_message: openingLine,
+          audio: { output: { voice_id: voiceId, speed: 1.0 } },
+        },
+        dynamic_variables: {
+          veyrai_resume_doc_id: docId,
+          candidate_name: session.name || "Candidate",
+        },
       }),
       signal: AbortSignal.timeout(7000),
     }
   ).catch(() => null);
 
+  if (sessRes) requestId = sessRes.headers.get("x-request-id") || undefined;
   if (sessRes?.ok) {
     const sData: any = await sessRes.json();
     token = sData.token || sData.access_token;
-    wsUrl = sData.url;
+    callId = sData.call_id;
+    wsUrl = sData.url
+      ? `${sData.url}${sData.url.includes("?") ? "&" : "?"}access_token=${encodeURIComponent(String(token || ""))}&cartesia_version=${encodeURIComponent(CARTESIA_API_VERSION)}`
+      : undefined;
   }
 
   if (!token) {
@@ -1034,9 +1042,9 @@ STRICT HONESTY RULE: Never tell the candidate to invent metrics, fake experience
   const advisorSessionId = generateId("radv");
   await sql(
     `INSERT INTO "ResumeAdvisorSession" (
-      "id", "documentId", "analysisId", "userId", "orgId", "agentId", "agentName",
+      "id", "documentId", "analysisId", "userId", "orgId", "agentId", "agentName", "callId",
       "llmModel", "transportMode", "consentAccepted", "redactionMode", "status", "startedAt"
-    ) VALUES ($1, $2, $3, $4, $5, $6, 'Veyrai Resume Advisor', $7, 'CARTESIA_MANAGED_AGENT', true, true, 'ACTIVE', NOW())`,
+    ) VALUES ($1, $2, $3, $4, $5, $6, 'Veyrai Resume Advisor', $7, $8, 'CARTESIA_MANAGED_AGENT', true, true, 'ACTIVE', NOW())`,
     [
       advisorSessionId,
       docId,
@@ -1044,12 +1052,13 @@ STRICT HONESTY RULE: Never tell the candidate to invent metrics, fake experience
       session.userId,
       session.orgId || null,
       agentId,
+      callId || null,
       modelSel.model.id,
     ]
   );
 
   const tracePromise = recordExecutionTraceSql(sql, {
-    traceId: createTraceId("adv"),
+    traceId: requestId ? `adv_${requestId.slice(0, 16)}` : createTraceId("adv"),
     taskType: "RESUME_ADVISOR_VOICE",
     workflow: "TALK_TO_YOUR_RESUME_ADVISOR",
     userId: session.userId,
@@ -1070,6 +1079,8 @@ STRICT HONESTY RULE: Never tell the candidate to invent metrics, fake experience
       advisorAvailable: true,
       sessionId: advisorSessionId,
       agentId,
+      callId: callId || null,
+      requestId: requestId || null,
       wsUrl,
       modelId: modelSel.model.id,
       modelDisplayName: modelSel.model.displayName,
@@ -1114,30 +1125,65 @@ export async function handleResumeAdvisorPatch(
     return jsonResponse({ error: "sessionId is required" }, 400, PRIVATE_NO_STORE_HEADERS);
   }
 
+  let cartesiaSummary: Record<string, any> = {};
+  let mergedTranscript = Array.isArray(body.transcript) ? body.transcript.slice(0, 100) : [];
+  let redactedRemoteCall = false;
+  const apiKey = getEnvVar(env, "CARTESIA_API_KEY");
+  const shouldRedact = getEnvVar(env, "CARTESIA_AGENT_RECORDING_REDACT_ON_COMPLETE") !== "false";
+
+  if (body.callId && apiKey) {
+    try {
+      // Retrieve Cartesia Managed Agent native post-call summary & transcript BEFORE redacting
+      const callRes = await fetch(
+        `${CARTESIA_BASE_URL}/agents/calls/${encodeURIComponent(body.callId)}`,
+        {
+          headers: { Authorization: `Bearer ${apiKey}`, "Cartesia-Version": CARTESIA_API_VERSION },
+          signal: AbortSignal.timeout(5000),
+        }
+      );
+      if (callRes.ok) {
+        const callJson: any = await callRes.json();
+        cartesiaSummary = {
+          provider: "Cartesia Managed Agents",
+          callId: body.callId,
+          summary: callJson.summary || null,
+          status: callJson.status || null,
+          startTime: callJson.start_time || null,
+          endTime: callJson.end_time || null,
+        };
+        if (Array.isArray(callJson.transcript) && callJson.transcript.length > mergedTranscript.length) {
+          mergedTranscript = callJson.transcript.slice(0, 100).map((t: any) => ({
+            role: String(t.role || "assistant"),
+            text: String(t.text || ""),
+          }));
+        }
+      }
+    } catch {}
+  }
+
   await sql(
     `UPDATE "ResumeAdvisorSession"
      SET "status" = 'COMPLETED',
          "callId" = COALESCE($1, "callId"),
          "transcriptJson" = $2,
-         "durationSeconds" = GREATEST(0, $3::int),
+         "summaryJson" = $3,
+         "durationSeconds" = GREATEST(0, $4::int),
          "endedAt" = NOW()
-     WHERE "id" = $4 AND "documentId" = $5`,
+     WHERE "id" = $5 AND "documentId" = $6`,
     [
       body.callId || null,
-      JSON.stringify(Array.isArray(body.transcript) ? body.transcript.slice(0, 100) : []),
+      JSON.stringify(mergedTranscript),
+      JSON.stringify(cartesiaSummary),
       Math.round(body.durationSeconds || 0),
       body.sessionId,
       docId,
     ]
   );
 
-  let redactedRemoteCall = false;
-  const apiKey = getEnvVar(env, "CARTESIA_API_KEY");
-  const shouldRedact = getEnvVar(env, "CARTESIA_AGENT_RECORDING_REDACT_ON_COMPLETE") !== "false";
   if (body.callId && apiKey && shouldRedact) {
     try {
       const delRes = await fetch(
-        `${CARTESIA_BASE_URL}/v1/agents/calls/${encodeURIComponent(body.callId)}`,
+        `${CARTESIA_BASE_URL}/agents/calls/${encodeURIComponent(body.callId)}`,
         {
           method: "DELETE",
           headers: { Authorization: `Bearer ${apiKey}`, "Cartesia-Version": CARTESIA_API_VERSION },
@@ -1148,5 +1194,9 @@ export async function handleResumeAdvisorPatch(
     } catch {}
   }
 
-  return jsonResponse({ completed: true, redactedRemoteCall }, 200, PRIVATE_NO_STORE_HEADERS);
+  return jsonResponse(
+    { completed: true, redactedRemoteCall, cartesiaSummary },
+    200,
+    PRIVATE_NO_STORE_HEADERS
+  );
 }
