@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { FileText, Upload, Plus, CheckCircle2, ArrowRight } from "lucide-react";
+import Link from "next/link";
+import { FileText, Upload, Plus, CheckCircle2, ArrowRight, Sparkles } from "lucide-react";
 import { AIModelToolbar } from "@/components/ai/AIModelToolbar";
 
 export default function ResumesPage() {
@@ -62,6 +63,24 @@ export default function ResumesPage() {
           title="Document & Claim Verification Stack"
           showCaption={true}
         />
+        <div className="p-4 rounded-2xl bg-[#FFE57F]/10 border border-[#FFE57F]/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-0.5">
+            <div className="text-xs font-bold text-[#FFE57F] flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>New: Veyrai Resume Intelligence Workspace</span>
+            </div>
+            <p className="text-[11px] text-slate-300">
+              Run 6-dimension ATS diagnostics, multi-JD comparison, honest bullet rewrites, PDF/DOCX export &amp; Cartesia Voice Advisor.
+            </p>
+          </div>
+          <Link
+            href="/resume-intelligence"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#FFE57F] text-slate-950 text-xs font-bold shrink-0"
+          >
+            <span>Open Workspace</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
       </div>
 
       {successMessage && (

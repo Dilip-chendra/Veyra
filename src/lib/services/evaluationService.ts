@@ -214,22 +214,20 @@ export class EvaluationService {
       };
     }
 
-    // Dynamic evidence-weighted rating (1..5 scale converted to 0..100 — never fixed 70/76!)
-    const rating =
-      quotes.length >= 3 && totalTechnicalWords >= 70
-        ? 4.5
-        : quotes.length >= 2 && totalTechnicalWords >= 45
-        ? 4
-        : totalTechnicalWords >= 35
-        ? 3.5
-        : 3;
+    const fullCorpus = validTechnicalTurns.map((t) => t.text.toLowerCase()).join(" ");
+    const uniqueKeywordHits = keywords.filter((kw) => fullCorpus.includes(kw.toLowerCase())).length;
+    const keywordCoverageRatio = keywords.length > 0 ? uniqueKeywordHits / keywords.length : 0.4;
+    const quoteScore = Math.min(26, quotes.length * 11);
+    const wordScore = Math.min(18, Math.round(totalTechnicalWords / 5));
+    const breadthScore = Math.min(16, Math.round(keywordCoverageRatio * 48));
+    const computedScore = Math.max(52, Math.min(95, 36 + quoteScore + wordScore + breadthScore));
 
     return {
       dimension,
-      score: Math.round((rating / 5) * 100),
+      score: computedScore,
       status: "DEMONSTRATED",
       evidenceQuotes: quotes,
-      rationale: positiveRationale,
+      rationale: `${positiveRationale} (${uniqueKeywordHits} verified domain signal(s), ${quotes.length} anchored quote(s)).`,
     };
   }
 
@@ -300,7 +298,7 @@ export class EvaluationService {
       await AIEvaluationOrchestrator.recordAuditLog({
         assessmentId: params.assessmentId,
         evaluationVersion: EVALUATION_VERSION,
-        evaluationSource: "AI_PRIMARY",
+        evaluationSource: "DETERMINISTIC_RUBRIC",
         fallbackActivated: false,
         evaluationProvider: "EvidenceSufficiencyGate",
         evaluationModel: "deterministic-insufficiency-gate",

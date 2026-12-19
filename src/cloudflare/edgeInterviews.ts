@@ -20,6 +20,12 @@ import { QuestionAnswerMappingService } from "../lib/services/questionAnswerMapp
 import { RubricBuilder, type RubricCriterion } from "../lib/ai/rubricBuilder.ts";
 import { TrainingEngine } from "../lib/services/trainingEngine.ts";
 import { AudioIsolationService } from "../lib/services/audioIsolationService.ts";
+import {
+  authorizeExternalLlmExecution,
+  loadEdgeAIPolicyConfig,
+  recordExecutionTraceSql,
+  type EdgeParameterizedSql,
+} from "../lib/ai/cartesiaAIGateway.ts";
 import type { InterviewReportData, RubricDimensionResult, RubricScoresV2 } from "../types/index.ts";
 
 const EVALUATION_VERSION = "v4.0-ai-evidence-grounded";
@@ -69,8 +75,51 @@ async function callEdgeLlmJson(
     maxTotalBudgetMs?: number;
     fastTurn?: boolean;
     seed?: number;
+    sql?: EdgeParameterizedSql | null;
+    ctx?: EdgeExecutionContext;
+    workflow?: string;
+    userId?: string | null;
+    orgId?: string | null;
+    entityId?: string | null;
   } = {}
 ): Promise<EdgeLlmResult | null> {
+  const workflow = opts.workflow || "EDGE_INTERVIEW_LLM";
+  const policy = opts.sql
+    ? await loadEdgeAIPolicyConfig(opts.sql, env as Record<string, string | undefined>, opts.orgId)
+    : await loadEdgeAIPolicyConfig(async () => [], env as Record<string, string | undefined>, opts.orgId);
+
+  const authDecision = authorizeExternalLlmExecution({
+    workflow,
+    requestedProvider: "groq/gemini/openrouter",
+    policy,
+  });
+  if (!authDecision.allowed) {
+    if (opts.sql) {
+      const tracePromise = recordExecutionTraceSql(opts.sql, {
+        traceId: authDecision.traceId,
+        taskType: opts.fastTurn ? "FAST_INTERVIEW_TURN" : "DEEP_EVALUATION",
+        workflow,
+        userId: opts.userId || null,
+        orgId: opts.orgId || null,
+        entityId: opts.entityId || null,
+        requestedProvider: "groq/gemini/openrouter",
+        actualProvider: "CartesiaPolicyGuard",
+        actualModel: "external-inference-blocked",
+        evaluationSource: "BLOCKED_EXTERNAL_PROVIDER",
+        policyOutcome: "BLOCKED_EXTERNAL",
+        blockedReason: authDecision.reason,
+        promptVersion: "v1",
+        rubricVersion: EVALUATION_VERSION,
+      });
+      if (opts.ctx?.waitUntil) {
+        opts.ctx.waitUntil(tracePromise);
+      } else {
+        await tracePromise;
+      }
+    }
+    return null;
+  }
+
   const temperature = opts.temperature ?? 0.2;
   const maxTokens = opts.maxTokens ?? 1400;
   const timeoutMs = opts.timeoutMs ?? 8000;
@@ -1254,6 +1303,12 @@ Respond naturally as ${interviewerName}. If the candidate gave specifics, probe 
     timeoutMs: 2600,
     maxTotalBudgetMs: 4800,
     fastTurn: true,
+    sql,
+    ctx,
+    workflow: "EDGE_INTERVIEW_TURN",
+    userId: session.userId,
+    orgId: interview.orgId || session.orgId || null,
+    entityId: interviewId,
   });
 
   let parsedAi: any = null;
@@ -1328,7 +1383,7 @@ Respond naturally as ${interviewerName}. If the candidate gave specifics, probe 
         lastQuestion?.id || null,
         shouldAdvanceQuestion,
         JSON.stringify({ turnElapsedSeconds: elapsedSeconds }),
-        llmRes ? `${llmRes.provider}/${llmRes.model}` : "edge-deterministic-fallback",
+        llmRes ? `${llmRes.provider}/${llmRes.model}` : "veyrai-deterministic-turn",
       ]
     )
   );
@@ -1725,7 +1780,7 @@ export function buildEdgeReportPayload(params: {
       evidenceSufficiency: sufficiency,
       rubricVersion: EVALUATION_VERSION,
       evaluationVersion: EVALUATION_VERSION,
-      evaluationSource: "AI_PRIMARY",
+      evaluationSource: "DETERMINISTIC_RUBRIC",
       fallbackActivated: false,
       evaluationProvider: "EvidenceSufficiencyGate",
       evaluationModel: "deterministic-insufficiency-gate",
@@ -1896,7 +1951,7 @@ export function buildEdgeReportPayload(params: {
       },
       rubricVersion: EVALUATION_VERSION,
       evaluationVersion: EVALUATION_VERSION,
-      evaluationSource: "AI_PRIMARY",
+      evaluationSource: "DETERMINISTIC_RUBRIC",
       fallbackActivated: false,
       evaluationProvider: aiMeta.provider,
       evaluationModel: aiMeta.model,
@@ -2191,7 +2246,7 @@ async function executeEdgeEvaluationJob(
   forceRegenerate: boolean
 ): Promise<Record<string, any>> {
 
-  const [ivRows, existingReportRows, qRows, ansRows, turnRows, codeEventRows, flagRows, planRows] =
+  const [ivRows, existingReportRows, qRows, ansRows, turnRows, codeEventRows, flagRows, planRows, agentSessRows] =
     await sql.transaction([
       sql(
         `SELECT i.*, row_to_json(p.*) AS "project"
@@ -2225,6 +2280,10 @@ async function executeEdgeEvaluationJob(
       ),
       sql(
         `SELECT "id" FROM "TrainingPlan" WHERE "interviewId" = $1 ORDER BY "createdAt" ASC LIMIT 1`,
+        [interviewId]
+      ),
+      sql(
+        `SELECT "payload" FROM "InterviewEvent" WHERE "interviewId" = $1 AND "eventType" = 'CARTESIA_AGENT_SESSION_PROVISIONED' ORDER BY "timestamp" DESC LIMIT 1`,
         [interviewId]
       ),
     ]);
@@ -2443,6 +2502,11 @@ ${hasWhiteboardTask ? `\nSystem Design Whiteboard Components (${bp.whiteboardSta
       maxTokens: 1800,
       timeoutMs: 9500,
       maxTotalBudgetMs: 16500,
+      sql,
+      workflow: "EDGE_INTERVIEW_EVALUATION",
+      userId: session.userId,
+      orgId: interview.orgId || session.orgId || null,
+      entityId: interviewId,
     });
     if (llmRes?.content) {
       const parsed = tryParseEvalJson(llmRes.content);
@@ -2463,6 +2527,11 @@ ${hasWhiteboardTask ? `\nSystem Design Whiteboard Components (${bp.whiteboardSta
           maxTokens: 1600,
           timeoutMs: 7500,
           maxTotalBudgetMs: 11000,
+          sql,
+          workflow: "EDGE_INTERVIEW_EVALUATION",
+          userId: session.userId,
+          orgId: interview.orgId || session.orgId || null,
+          entityId: interviewId,
         }
       );
       if (retryRes?.content) {
@@ -2486,6 +2555,46 @@ ${hasWhiteboardTask ? `\nSystem Design Whiteboard Components (${bp.whiteboardSta
     aiJson,
     aiMeta,
   });
+
+  // Extract native Cartesia Managed Agent post-call summary & transcript (if callId was recorded) and redact cleanly
+  let cartesiaPostCallExtraction: Record<string, any> | null = null;
+  const cartesiaKey = getEnvVar(env, "CARTESIA_API_KEY");
+  const agentProvPayload = (() => {
+    try { return JSON.parse((agentSessRows[0] as any)?.payload || "{}"); } catch { return {}; }
+  })();
+  const callIdForExtract = agentProvPayload?.callId ? String(agentProvPayload.callId) : "";
+  if (callIdForExtract && cartesiaKey) {
+    try {
+      const cRes = await fetch(
+        `https://api.cartesia.ai/agents/calls/${encodeURIComponent(callIdForExtract)}`,
+        {
+          headers: { Authorization: `Bearer ${cartesiaKey}`, "Cartesia-Version": "2026-08-14" },
+          signal: AbortSignal.timeout(4500),
+        }
+      );
+      if (cRes.ok) {
+        const cJson: any = await cRes.json();
+        cartesiaPostCallExtraction = {
+          provider: "Cartesia Managed Agents",
+          agentId: agentProvPayload.agentId || cJson.agent_id || null,
+          modelId: agentProvPayload.modelId || null,
+          callId: callIdForExtract,
+          summary: cJson.summary || null,
+          status: cJson.status || null,
+        };
+      }
+      if (getEnvVar(env, "CARTESIA_AGENT_RECORDING_REDACT_ON_COMPLETE") !== "false") {
+        await fetch(
+          `https://api.cartesia.ai/agents/calls/${encodeURIComponent(callIdForExtract)}`,
+          {
+            method: "DELETE",
+            headers: { Authorization: `Bearer ${cartesiaKey}`, "Cartesia-Version": "2026-08-14" },
+            signal: AbortSignal.timeout(4000),
+          }
+        ).catch(() => {});
+      }
+    } catch {}
+  }
 
   const existingRepRow = existingReportRows[0] as Record<string, any> | undefined;
   let regenerationHistory: Array<Record<string, any>> = [];
@@ -2533,6 +2642,7 @@ ${hasWhiteboardTask ? `\nSystem Design Whiteboard Components (${bp.whiteboardSta
 
   const probJson = JSON.stringify({
     ...reportData.problemSolving,
+    ...(cartesiaPostCallExtraction ? { cartesiaPostCallExtraction } : {}),
     rubricScores: reportData.rubricScores,
     evidenceSufficiency: reportData.evidenceSufficiency,
     assessmentStatus: reportData.assessmentStatus,

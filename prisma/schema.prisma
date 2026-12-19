@@ -1696,6 +1696,178 @@ model FounderPresentationScenario {
   updatedAt       DateTime @default(now()) @updatedAt
 }
 
+// ==============================================================================
+// VEYRAI RESUME INTELLIGENCE & CARTESIA AI POLICY CONTROL PLANE
+// ==============================================================================
+
+model ResumeIntelligenceDocument {
+  id                       String    @id @default(cuid())
+  userId                   String
+  orgId                    String?
+  legacyResumeId           String?
+  title                    String    @default("Untitled Resume")
+  filename                 String    @default("resume.txt")
+  mimeType                 String    @default("text/plain")
+  fileSizeBytes            Int       @default(0)
+  extractionMethod         String    @default("MANUAL_PASTE") // PDF_PARSE, DOCX_XML, TXT_PLAIN, MANUAL_PASTE
+  extractionQuality        Int       @default(100)
+  rawText                  String
+  sanitizedText            String
+  promptInjectionFlagsJson String    @default("[]")
+  parsedSectionsJson       String    @default("{}")
+  sourceHash               String
+  createdAt                DateTime  @default(now())
+  updatedAt                DateTime  @default(now()) @updatedAt
+
+  analyses        ResumeIntelligenceAnalysis[]
+  versions        ResumeVersionSnapshot[]
+  advisorSessions ResumeAdvisorSession[]
+
+  @@index([userId, createdAt])
+  @@index([orgId, createdAt])
+}
+
+model ResumeIntelligenceAnalysis {
+  id                      String   @id @default(cuid())
+  documentId              String
+  document                ResumeIntelligenceDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  userId                  String
+  orgId                   String?
+  mode                    String   @default("GENERAL") // GENERAL, TARGET_ROLE, MULTI_JD
+  targetRoleKey           String?
+  targetRoleTitle         String?
+  jobTitle                String?
+  companyName             String?
+  jdText                  String?
+  overallScore            Int      @default(0)
+  gradeLabel              String   @default("Needs Work")
+  atsCompatibilityScore   Int      @default(0)
+  dimensionScoresJson     String   @default("{}")
+  matchedKeywordsJson     String   @default("[]")
+  missingKeywordsJson     String   @default("[]")
+  weakBulletRewritesJson  String   @default("[]")
+  verificationSummaryJson String   @default("{}")
+  roadmapJson             String   @default("{}")
+  recommendedRolesJson    String   @default("[]")
+  evaluationSource        String   @default("DETERMINISTIC_RUBRIC")
+  evaluationProvider      String   @default("VeyraiResumeEngine")
+  evaluationModel         String   @default("deterministic-ats-rubric-v2")
+  rubricVersion           String   @default("2026-12-18-v2")
+  promptInjectionDetected Boolean  @default(false)
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @default(now()) @updatedAt
+
+  @@index([userId, createdAt])
+  @@index([documentId, createdAt])
+  @@index([orgId, createdAt])
+}
+
+model ResumeVersionSnapshot {
+  id                 String   @id @default(cuid())
+  documentId         String
+  document           ResumeIntelligenceDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  userId             String
+  orgId              String?
+  versionNumber      Int      @default(1)
+  label              String   @default("Draft v1")
+  templateId         String   @default("EXECUTIVE_GOLD") // EXECUTIVE_GOLD, MINIMAL_ATS, TECHNICAL_ENGINEERING
+  structuredDataJson String   @default("{}")
+  renderedText       String
+  scoreSnapshot      Int?
+  createdAt          DateTime @default(now())
+
+  @@index([documentId, versionNumber])
+  @@index([userId, createdAt])
+}
+
+model ResumeAdvisorSession {
+  id              String    @id @default(cuid())
+  documentId      String
+  document        ResumeIntelligenceDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  analysisId      String?
+  userId          String
+  orgId           String?
+  agentId         String?
+  agentName       String    @default("Veyrai Resume Advisor")
+  callId          String?
+  llmModel        String    @default("gpt-5.4-mini")
+  transportMode   String    @default("CARTESIA_MANAGED_AGENT")
+  consentAccepted Boolean   @default(false)
+  redactionMode   Boolean   @default(true)
+  status          String    @default("INITIALIZING") // INITIALIZING, ACTIVE, COMPLETED, FAILED
+  transcriptJson  String    @default("[]")
+  summaryJson     String    @default("{}")
+  durationSeconds Int       @default(0)
+  startedAt       DateTime?
+  endedAt         DateTime?
+  createdAt       DateTime  @default(now())
+
+  @@index([userId, createdAt])
+  @@index([documentId, createdAt])
+}
+
+model AIPolicyConfig {
+  id                            String   @id
+  scopeKey                      String   @unique
+  cartesiaOnlyMode              Boolean  @default(true)
+  allowExternalInference        Boolean  @default(false)
+  emergencyKillSwitch           Boolean  @default(false)
+  defaultVoiceModel             String   @default("gpt-5.4-mini")
+  taskRoutingJson               String   @default("{}")
+  approvedExternalProvidersJson String   @default("[]")
+  dailySoftBudgetUsd            Float    @default(10.0)
+  monthlyHardCapUsd             Float    @default(100.0)
+  updatedByUserId               String?
+  updatedAt                     DateTime @default(now()) @updatedAt
+}
+
+model AIExecutionTrace {
+  id                String   @id @default(cuid())
+  traceId           String   @unique
+  taskType          String
+  workflow          String
+  userId            String?
+  orgId             String?
+  entityId          String?
+  requestedProvider String
+  actualProvider    String
+  actualModel       String
+  evaluationSource  String
+  policyOutcome     String
+  blockedReason     String?
+  promptVersion     String   @default("v1")
+  rubricVersion     String?
+  latencyMs         Int      @default(0)
+  estimatedCostUsd  Float    @default(0.0)
+  createdAt         DateTime @default(now())
+
+  @@index([workflow, createdAt])
+  @@index([policyOutcome, createdAt])
+  @@index([orgId, createdAt])
+}
+
+model PartnerApiKey {
+  id                String    @id @default(cuid())
+  orgId             String
+  name              String
+  keyPrefix         String
+  keyHash           String    @unique
+  scopesJson        String    @default("[\"interviews:read\",\"resume:analyze\"]")
+  status            String    @default("ACTIVE") // ACTIVE, ROTATED, REVOKED
+  webhookUrl        String?
+  webhookSecretHash String?
+  monthlyQuota      Int       @default(1000)
+  monthlyUsed       Int       @default(0)
+  lastUsedAt        DateTime?
+  rotatedFromId     String?
+  createdByUserId   String
+  revokedAt         DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @default(now()) @updatedAt
+
+  @@index([orgId, status])
+}
+
 
 
 

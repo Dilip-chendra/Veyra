@@ -141,6 +141,10 @@ const FEATURE_META: Record<string, { label: string; summary: string }> = {
     label: "Evidence Scorecards & PDF",
     summary: "Claim-linked transcripts and downloadable candidate scorecards.",
   },
+  RESUME_INTELLIGENCE: {
+    label: "Veyrai Resume Intelligence",
+    summary: "6-dimension ATS readiness diagnostics, builder export, and Cartesia Voice Advisor.",
+  },
   CUSTOM_BRANDING: {
     label: "Organisation Branding",
     summary: "Custom display title, palette tokens, interviewer persona, and raster logo.",
@@ -1170,6 +1174,19 @@ export function OrganisationWorkspaceClient() {
                     );
                   })}
                 </div>
+
+                {org.enabledFeatures.includes("RESUME_INTELLIGENCE") && (
+                  <div className="rounded-xl border border-[#FFE57F]/25 bg-[#06070d] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-medium text-[#FFE57F]">
+                        Cohort Resume Intelligence &amp; Partner API Ready
+                      </p>
+                      <p className="text-xs text-slate-400 mt-0.5">
+                        Organization members can benchmark resumes via /resume-intelligence, and admins can pull scoped cohort metrics at /api/org/resume-analytics or manage Partner keys at /api/org/partner-keys.
+                      </p>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 

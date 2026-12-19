@@ -30,11 +30,13 @@
     "jspdf": "4.2.1",
     "lucide-react": "^1.16.0",
     "next": "^15.5.29",
+    "pdfjs-dist": "^6.5.438",
     "puppeteer-core": "^25.12.0",
     "razorpay": "^2.9.8",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "tailwind-merge": "^3.0.2",
+    "tesseract.js": "^7.0.0",
     "three": "^0.174.0",
     "ws": "^8.22.0",
     "zod": "^4.6.7"

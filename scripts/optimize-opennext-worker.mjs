@@ -172,6 +172,7 @@ async function buildEdgeApiModule() {
     format: "esm",
     platform: "browser",
     conditions: ["workerd", "browser", "import"],
+    external: ["node:*", "cloudflare:*"],
     target: "es2022",
     minify: true,
     outfile,

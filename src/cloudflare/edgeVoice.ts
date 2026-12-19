@@ -13,10 +13,17 @@ import {
   generateId,
 } from "./edgeShared.ts";
 import { CodeExecutionService } from "../lib/services/codeExecutionService.ts";
+import {
+  CARTESIA_API_VERSION as POLICY_CARTESIA_API_VERSION,
+  createTraceId,
+  loadEdgeAIPolicyConfig,
+  recordExecutionTraceSql,
+  selectCartesiaVoiceModel,
+} from "../lib/ai/cartesiaAIGateway.ts";
 
 const CARTESIA_BASE_URL = "https://api.cartesia.ai";
 const CARTESIA_WS_BASE_URL = "wss://api.cartesia.ai";
-const CARTESIA_API_VERSION = "2024-06-10";
+const CARTESIA_API_VERSION = POLICY_CARTESIA_API_VERSION;
 const CARTESIA_TTS_MODEL = "sonic-3.6";
 const CARTESIA_STT_MODEL = "ink-2";
 
@@ -452,8 +459,8 @@ export async function handleCartesiaAgentSessionPost(
   const voiceName = isMale ? "Clarkson" : "Morgan";
 
   let agentId = isMale
-    ? getEnvVar(env, "CARTESIA_MARCUS_AGENT_ID") || ""
-    : getEnvVar(env, "CARTESIA_ELENA_AGENT_ID") || "";
+    ? getEnvVar(env, "CARTESIA_MARCUS_AGENT_ID") || getEnvVar(env, "CARTESIA_AGENT_ID") || ""
+    : getEnvVar(env, "CARTESIA_ELENA_AGENT_ID") || getEnvVar(env, "CARTESIA_AGENT_ID") || "";
 
   if (!agentId) {
     for (const row of providerRows as any[]) {
@@ -465,6 +472,99 @@ export async function handleCartesiaAgentSessionPost(
         }
       } catch {}
     }
+  }
+
+  const aiPolicy = await loadEdgeAIPolicyConfig(
+    sql,
+    env as Record<string, string | undefined>,
+    interview.orgId || session.orgId || null
+  );
+  if (aiPolicy.emergencyKillSwitch) {
+    return jsonResponse(
+      {
+        managedAgentAvailable: false,
+        fallbackMode: "standalone_voice",
+        reason: "AI Emergency Kill Switch is active in Founder AI Control Centre.",
+      },
+      200,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  const taskSelection = selectCartesiaVoiceModel({
+    taskType:
+      interview.interviewType === "SYSTEM_DESIGN" || interview.interviewType === "CODING"
+        ? "TECHNICAL_DEEP_DIVE"
+        : "LIVE_VOICE_TURN",
+    overrideModelId: getEnvVar(env, "CARTESIA_AGENT_MODEL_ID") || null,
+    policy: aiPolicy,
+  });
+  const selectedModelId = taskSelection.model.id;
+
+  // Auto-discover or provision reusable persona agent if env & DB lack agentId
+  if (!agentId) {
+    const targetName = isMale
+      ? "Veyrai-Marcus-Vance-Interviewer"
+      : "Veyrai-Elena-Rostova-Interviewer";
+    try {
+      const listRes = await fetch(`${CARTESIA_BASE_URL}/v1/agents`, {
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Cartesia-Version": CARTESIA_API_VERSION,
+        },
+        signal: AbortSignal.timeout(5000),
+      });
+      if (listRes.ok) {
+        const listJson: any = await listRes.json();
+        const items = Array.isArray(listJson) ? listJson : listJson?.data || [];
+        const match = items.find((a: any) => String(a?.name || "") === targetName);
+        if (match?.id) agentId = String(match.id);
+      }
+
+        if (!agentId) {
+          const createRes = await fetch(`${CARTESIA_BASE_URL}/v1/agents`, {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${apiKey}`,
+              "Cartesia-Version": CARTESIA_API_VERSION,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              name: targetName,
+              description: `Reusable Veyrai ${interviewerName} technical interviewer`,
+              config: {
+                model: {
+                  id: selectedModelId,
+                  ...(typeof taskSelection.model.fixedTemp === "number"
+                    ? { temperature: taskSelection.model.fixedTemp }
+                    : { temperature: 0.35 }),
+                },
+                audio: { output: { voice_id: voiceId, speed: 1.0 } },
+                language: { primary: "en" },
+              },
+            }),
+            signal: AbortSignal.timeout(6000),
+          });
+          if (createRes.ok) {
+            const created: any = await createRes.json();
+            if (created?.id) agentId = String(created.id);
+          }
+        }
+
+      if (agentId) {
+        const persistPromise = sql(
+          `INSERT INTO "ProviderConfig" ("id", "providerType", "providerName", "apiKeyMasked", "settings", "isActive", "isHealthy")
+           VALUES ($1, 'VOICE_AGENT', $2, 'cartesia_managed', $3, true, true)
+           ON CONFLICT DO NOTHING`,
+          [
+            generateId("pc"),
+            `Cartesia Agent (${interviewerName})`,
+            JSON.stringify({ agentId, personaKey: isMale ? "marcus" : "elena", voiceId, modelId: selectedModelId }),
+          ]
+        ).catch(() => {});
+        if (ctx?.waitUntil) ctx.waitUntil(persistPromise);
+      }
+    } catch {}
   }
 
   if (!agentId) {
@@ -484,9 +584,41 @@ export async function handleCartesiaAgentSessionPost(
     bp.initialQuestion ||
     `Welcome. Let's discuss your architecture and technical experience for the ${interview.role} position.`;
 
+  const instructionsOverride = `You are ${interviewerName}, Senior Technical Interviewer at Veyrai conducting a ${interview.interviewType} interview for ${interview.role}. Keep responses concise (2-4 spoken sentences), natural, and free of markdown or raw JSON. Call evaluate_turn on Veyrai tools to log answers and advance topics when appropriate.`;
+
+  const sessionCreatePayload = {
+    type: "session_create",
+    audio: {
+      input_format: "pcm_16000",
+      output_delivery: "speaking_pace",
+    },
+  };
+
+  const sessionOverrides = {
+    language: { primary: "en" },
+    instructions: instructionsOverride,
+    initial_message: openingQuestion,
+    audio: {
+      output: {
+        voice_id: voiceId,
+        speed: 1.0,
+      },
+    },
+  };
+
+  const sessionDynamicVars = {
+    veyrai_interview_id: interviewId,
+    candidate_name: session.name || "Candidate",
+    target_role: interview.role,
+    interview_type: interview.interviewType,
+  };
+
   try {
+    const startMs = Date.now();
     let token: string | undefined;
     let wsUrl: string | undefined;
+    let callId: string | undefined;
+    let cartesiaRequestId: string | undefined;
     let tokenType: "single_use_session" | "scoped_agent_token" = "single_use_session";
     let expiresInSeconds = 180;
 
@@ -500,24 +632,21 @@ export async function handleCartesiaAgentSessionPost(
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          initial_message: openingQuestion,
-          language: { primary: "en" },
-          audio: { output: { voice_id: voiceId, speed: 1.0 } },
-          dynamic_variables: {
-            veyrai_interview_id: interviewId,
-            candidate_name: session.name || "Candidate",
-            target_role: interview.role,
-            interview_type: interview.interviewType,
-          },
+          config_overrides: sessionOverrides,
+          dynamic_variables: sessionDynamicVars,
         }),
         signal: AbortSignal.timeout(7000),
       }
     );
+    cartesiaRequestId = sessRes.headers.get("x-request-id") || undefined;
 
     if (sessRes.ok) {
       const sData: any = await sessRes.json();
       token = sData.token || sData.access_token;
-      wsUrl = sData.url;
+      callId = sData.call_id;
+      wsUrl = sData.url
+        ? `${sData.url}${sData.url.includes("?") ? "&" : "?"}access_token=${encodeURIComponent(String(token || ""))}&cartesia_version=${encodeURIComponent(CARTESIA_API_VERSION)}`
+        : undefined;
       if (sData.expires_in) expiresInSeconds = Number(sData.expires_in);
     }
 
@@ -551,9 +680,34 @@ export async function handleCartesiaAgentSessionPost(
           [
             generateId("evt"),
             interviewId,
-            JSON.stringify({ agentId, voiceId, tokenType, expiresInSeconds }),
+            JSON.stringify({
+              agentId,
+              callId: callId || null,
+              requestId: cartesiaRequestId || null,
+              voiceId,
+              modelId: selectedModelId,
+              tokenType,
+              expiresInSeconds,
+            }),
           ]
         ).catch(() => {})
+      );
+      ctx.waitUntil(
+        recordExecutionTraceSql(sql, {
+          traceId: cartesiaRequestId ? `crt_${cartesiaRequestId.slice(0, 16)}` : createTraceId("crt"),
+          taskType: "LIVE_VOICE_TURN",
+          workflow: "CARTESIA_MANAGED_AGENT_SESSION",
+          userId: session.userId,
+          orgId: interview.orgId || session.orgId || null,
+          entityId: interviewId,
+          requestedProvider: "cartesia_managed_agent",
+          actualProvider: "Cartesia Managed Agents",
+          actualModel: selectedModelId,
+          evaluationSource: "CARTESIA_MANAGED_AGENT",
+          policyOutcome: "ALLOWED_CARTESIA",
+          latencyMs: Date.now() - startMs,
+          estimatedCostUsd: taskSelection.model.estimated30MinTotalUsd,
+        })
       );
     }
 
@@ -561,14 +715,19 @@ export async function handleCartesiaAgentSessionPost(
       {
         managedAgentAvailable: true,
         agentId,
+        callId: callId || null,
+        requestId: cartesiaRequestId || null,
         wsUrl,
         accessToken: token,
         tokenType,
         expiresInSeconds,
         voiceId,
         voiceName,
+        modelId: selectedModelId,
+        modelDisplayName: taskSelection.model.displayName,
         interviewerName,
         interviewerGender: gender,
+        sessionCreatePayload,
         recordingDisclosure:
           "Voice dialogue is streamed through Cartesia Managed Agents and redacted from external storage after Veyrai persists your authoritative transcript.",
       },

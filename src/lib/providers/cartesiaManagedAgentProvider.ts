@@ -721,13 +721,15 @@ export class CartesiaManagedAgentProvider {
         method: "POST",
         headers,
         body: JSON.stringify({
-          instructions: instructionsOverride,
-          initial_message: params.currentQuestion,
-          language: { primary: "en" },
-          audio: {
-            output: {
-              voice_id: agent.voiceId,
-              speed: 1.0,
+          config_overrides: {
+            language: { primary: "en" },
+            instructions: instructionsOverride,
+            initial_message: params.currentQuestion,
+            audio: {
+              output: {
+                voice_id: agent.voiceId,
+                speed: 1.0,
+              },
             },
           },
           dynamic_variables: {

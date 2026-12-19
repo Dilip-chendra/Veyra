@@ -32,6 +32,7 @@ import {
   type PresentationScenarioState,
   type PresentationSimulationEvent,
 } from "@/lib/analytics/presentationScenario";
+import FounderAiControlPanel from "@/components/admin/FounderAiControlPanel";
 
 type DashboardTab = "overview" | "customers" | "interviews" | "ai_revenue" | "founding" | "integrity";
 
@@ -1094,6 +1095,8 @@ export default function AdminDashboardPage() {
                   )}
                 </div>
               )}
+
+              <FounderAiControlPanel />
 
               {/* Founder Evaluation Quality & Repeated Score Anomaly Analytics (Part 11) */}
               {intelligence?.evaluationAnalytics && (
