@@ -1,4 +1,4 @@
-import { verifyEdgeSession, issueEdgeSessionForUser } from "./edgeAuth.ts";
+import { verifyEdgeSession, issueEdgeSessionForUser, consumeRateLimit } from "./edgeAuth.ts";
 import { authenticatePartnerBearerKey } from "./edgePartnerAndAdminAi.ts";
 import {
   type EdgeEnv,
@@ -15,10 +15,16 @@ import {
 } from "./edgeShared.ts";
 import {
   BUILT_IN_PARTNER_TEMPLATES,
+  DEFAULT_SELF_SERVICE_FREE_PLAN,
   PARTNER_COMMERCIAL_MODELS,
+  SELF_SERVICE_FREE_PLAN_TEMPLATE_KEY,
+  type SelfServiceFreePlanConfig,
   buildPartnerEmailDraft,
   computeIllustrativePartnerEconomics,
   getBlueprintByKey,
+  normalizeOptionalWebsiteUrl,
+  resolveBlueprintKeyForOrgCategory,
+  sanitizeFreePlanConfig,
 } from "../lib/partner/partnerBlueprints.ts";
 import { parseAndPreviewLearnerCsv, parseQuestionsCsv } from "../lib/partner/csvLearnerParser.ts";
 import {
@@ -88,6 +94,19 @@ async function seedBuiltInTemplatesIfNeeded(sql: NonNullable<ReturnType<typeof g
   } catch (err) {
     if (!isSchemaMissing(err)) throw err;
   }
+}
+
+async function loadSelfServiceFreePlan(sql: NonNullable<ReturnType<typeof getSql>>): Promise<SelfServiceFreePlanConfig> {
+  try {
+    const rows = (await sql(
+      `SELECT "configJson" FROM "PartnerConfigTemplate" WHERE "key" = $1 LIMIT 1`,
+      [SELF_SERVICE_FREE_PLAN_TEMPLATE_KEY]
+    )) as Array<{ configJson?: string }>;
+    if (rows[0]?.configJson) {
+      return sanitizeFreePlanConfig(parseJsonSafe(rows[0].configJson, DEFAULT_SELF_SERVICE_FREE_PLAN));
+    }
+  } catch {}
+  return DEFAULT_SELF_SERVICE_FREE_PLAN;
 }
 
 async function dispatchSignedWebhookEvent(params: {
@@ -229,14 +248,17 @@ export async function handleAdminPartnerStudioOverviewGet(
   if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
 
   await seedBuiltInTemplatesIfNeeded(sql);
+  const freePlanConfig = await loadSelfServiceFreePlan(sql);
 
   const monthKey = new Date().toISOString().slice(0, 7);
-  const [orgs, templates, requests, leads, drafts, aiPolicies] = await Promise.all([
+  const [orgs, templates, requests, leads, drafts, aiPolicies, securityEvents] = await Promise.all([
     sql(
       `SELECT o.*,
               COALESCE((SELECT SUM(u."interviewsCreated") FROM "OrganizationUsageMonthly" u WHERE u."orgId" = o."id" AND u."monthKey" = $1), 0)::int AS "monthInterviewsCreated",
               COALESCE((SELECT SUM(u."interviewsCompleted") FROM "OrganizationUsageMonthly" u WHERE u."orgId" = o."id" AND u."monthKey" = $1), 0)::int AS "monthInterviewsCompleted",
               COALESCE((SELECT SUM(u."voiceSeconds") FROM "OrganizationUsageMonthly" u WHERE u."orgId" = o."id" AND u."monthKey" = $1), 0)::int AS "monthVoiceSeconds",
+              COALESCE((SELECT COUNT(*) FROM "AIExecutionTrace" t WHERE t."orgId" = o."id"), 0)::int AS "aiTraceCount",
+              COALESCE((SELECT SUM(t."estimatedCostUsd") FROM "AIExecutionTrace" t WHERE t."orgId" = o."id"), 0)::float8 AS "aiEstimatedCostUsd",
               (SELECT COUNT(*)::int FROM "OrganizationMember" m WHERE m."orgId" = o."id" AND m."status" = 'ACTIVE') AS "membersCount",
               (SELECT COUNT(*)::int FROM "AssessmentTemplate" a WHERE a."orgId" = o."id" AND a."status" = 'ACTIVE') AS "assessmentCount",
               (SELECT COUNT(*)::int FROM "PartnerCohort" c WHERE c."orgId" = o."id") AS "cohortCount",
@@ -247,11 +269,19 @@ export async function handleAdminPartnerStudioOverviewGet(
        LIMIT 100`,
       [monthKey]
     ),
-    sql(`SELECT * FROM "PartnerConfigTemplate" ORDER BY "isBuiltIn" DESC, "updatedAt" DESC`),
+    sql(`SELECT * FROM "PartnerConfigTemplate" WHERE "key" <> $1 ORDER BY "isBuiltIn" DESC, "updatedAt" DESC`, [SELF_SERVICE_FREE_PLAN_TEMPLATE_KEY]),
     sql(`SELECT * FROM "OrganizationRequest" ORDER BY "createdAt" DESC LIMIT 40`).catch(() => []),
     sql(`SELECT * FROM "CommercialLead" ORDER BY "updatedAt" DESC LIMIT 40`).catch(() => []),
     sql(`SELECT * FROM "PartnerEmailDraftTemplate" ORDER BY "updatedAt" DESC LIMIT 40`).catch(() => []),
     sql(`SELECT "scopeKey", "cartesiaOnlyMode", "allowExternalInference", "emergencyKillSwitch", "defaultVoiceModel" FROM "AIPolicyConfig" WHERE "scopeKey" = 'global' LIMIT 1`).catch(() => []),
+    sql(
+      `SELECT "id", "adminUserId", "action", "targetUserId", "details", "createdAt"
+       FROM "AdminAuditLog"
+       WHERE "action" IN ('ORG_SELF_REGISTERED', 'PARTNER_STUDIO_PROVISIONED', 'PARTNER_FREE_PLAN_UPDATED', 'PARTNER_LIFECYCLE_ACTIVE', 'PARTNER_LIFECYCLE_SUSPENDED', 'PARTNER_LIFECYCLE_UPDATED')
+          OR "action" LIKE 'PARTNER_%'
+          OR "action" LIKE 'ORG_%'
+       ORDER BY "createdAt" DESC LIMIT 30`
+    ).catch(() => []),
   ]);
 
   const parsedTemplates = (templates as Array<Record<string, any>>).map((row) => ({
@@ -262,6 +292,7 @@ export async function handleAdminPartnerStudioOverviewGet(
   return jsonResponse(
     {
       monthKey,
+      freePlanConfig,
       organizations: (orgs as Array<Record<string, any>>).map((o) => ({
         ...o,
         enabledFeatures: parseEnabledFeatures(o.enabledFeaturesJson),
@@ -272,6 +303,7 @@ export async function handleAdminPartnerStudioOverviewGet(
       requests,
       leads,
       emailDrafts: drafts,
+      securityEvents,
       aiPolicy: aiPolicies[0] || {
         scopeKey: "global",
         cartesiaOnlyMode: true,
@@ -285,7 +317,7 @@ export async function handleAdminPartnerStudioOverviewGet(
   );
 }
 
-export async function handleAdminPartnerStudioProvisionPost(
+export async function handleAdminPartnerStudioFreePlanGetOrPatch(
   req: Request,
   env: EdgeEnv,
   ctx: EdgeExecutionContext
@@ -297,139 +329,200 @@ export async function handleAdminPartnerStudioProvisionPost(
   const sql = getSql(env);
   if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
 
-  const body = (await req.json().catch(() => ({}))) as Record<string, any>;
-  const name = String(body.organizationName || body.name || "").trim();
-  if (!name || name.length < 2) {
-    return jsonResponse({ error: "Organization name is required (at least 2 characters)." }, 400, PRIVATE_NO_STORE_HEADERS);
+  if (req.method === "GET") {
+    return jsonResponse({ freePlanConfig: await loadSelfServiceFreePlan(sql) }, 200, PRIVATE_NO_STORE_HEADERS);
   }
 
-  const tpl = getBlueprintByKey(body.templateKey);
-  const rawSlug = slugifySafe(body.slug || name) || `partner-${Date.now().toString(36)}`;
-  const organizationType = String(body.organizationType || tpl.organizationType);
-  const partnerTier = String(body.partnerTier || tpl.partnerTier);
-  const commercialModel = String(body.commercialModel || tpl.commercialModel);
-  const plan = String(body.plan || tpl.defaultPlan);
-  const monthlyInterviewLimit = Math.max(5, Math.min(50000, Number(body.monthlyInterviewLimit || tpl.monthlyInterviewLimit)));
-  const privacyRetentionDays = Math.max(30, Math.min(1825, Number(body.privacyRetentionDays || tpl.privacyRetentionDays)));
-  const enabledFeatures = Array.isArray(body.enabledFeatures) && body.enabledFeatures.length > 0 ? body.enabledFeatures : tpl.enabledFeatures;
-  const primaryColor = /^#[0-9a-fA-F]{3,8}$/.test(String(body.primaryColor || "")) ? String(body.primaryColor) : tpl.primaryColor;
-  const secondaryColor = /^#[0-9a-fA-F]{3,8}$/.test(String(body.secondaryColor || "")) ? String(body.secondaryColor) : tpl.secondaryColor;
-  const aiInterviewerName = String(body.aiInterviewerName || tpl.aiInterviewerName).trim();
-  const displayName = String(body.displayName || name).trim();
-  const welcomeMessage = String(body.welcomeMessage || tpl.welcomeMessage).trim();
-  const pilotStatus = String(body.pilotStatus || (commercialModel === "MODEL_A_PILOT" ? "PILOT_ACTIVE" : "NONE"));
-  const pilotDays = Math.max(7, Math.min(90, Number(body.pilotDays || 14)));
+  const body = (await req.json().catch(() => ({}))) as Partial<SelfServiceFreePlanConfig>;
+  const current = await loadSelfServiceFreePlan(sql);
+  const next = sanitizeFreePlanConfig({ ...current, ...body });
+
+  await sql(
+    `INSERT INTO "PartnerConfigTemplate" (
+      "id", "key", "name", "category", "version", "isBuiltIn", "description", "configJson", "createdByUserId", "updatedAt"
+    ) VALUES ($1, $2, 'Self-Service Free Plan Limits', 'SYSTEM_CONFIG', 1, false, 'Central Founder-configurable limits for automated self-service B2B onboarding', $3, $4, NOW())
+    ON CONFLICT ("key") DO UPDATE SET
+      "configJson" = EXCLUDED."configJson",
+      "version" = "PartnerConfigTemplate"."version" + 1,
+      "updatedAt" = NOW()`,
+    [generateId("ptpl"), SELF_SERVICE_FREE_PLAN_TEMPLATE_KEY, JSON.stringify(next), session.userId]
+  );
+
+  await sql(
+    `INSERT INTO "AdminAuditLog" ("id", "adminUserId", "action", "targetUserId", "details")
+     VALUES ($1, $2, 'PARTNER_FREE_PLAN_UPDATED', $3, $4)`,
+    [
+      generateId("aal"),
+      session.userId,
+      SELF_SERVICE_FREE_PLAN_TEMPLATE_KEY,
+      `Updated self-service free plan: ${next.monthlyInterviewLimit} interviews/mo, ${next.apiKeyMonthlyQuota} API calls/mo, rate=${next.registrationRateLimitPerHour}/hr`,
+    ]
+  ).catch(() => {});
+
+  return jsonResponse({ updated: true, freePlanConfig: next }, 200, PRIVATE_NO_STORE_HEADERS);
+}
+
+async function provisionOrganizationWorkspace(params: {
+  sql: NonNullable<ReturnType<typeof getSql>>;
+  baseAppUrl: string;
+  actorUserId: string;
+  name: string;
+  slug?: string;
+  templateKey?: string;
+  organizationType?: string;
+  partnerTier?: string;
+  commercialModel?: string;
+  plan?: string;
+  monthlyInterviewLimit?: number;
+  apiKeyMonthlyQuota?: number;
+  privacyRetentionDays?: number;
+  enabledFeatures?: string[];
+  displayName?: string;
+  logoUrl?: string | null;
+  primaryColor?: string;
+  secondaryColor?: string;
+  aiInterviewerName?: string;
+  welcomeMessage?: string;
+  customDomain?: string | null;
+  pilotStatus?: string;
+  pilotDays?: number;
+  currency?: string;
+  ownerEmail?: string | null;
+  ownerName?: string | null;
+  initialCohortName?: string;
+  requestId?: string | null;
+  issueSandboxKey?: boolean;
+  defaultAssessment?: any;
+  websiteUrl?: string | null;
+  country?: string | null;
+  expectedLearners?: string | null;
+  onboardingSource: "FOUNDER_PROVISIONED" | "SELF_SERVICE";
+  auditAction: "PARTNER_STUDIO_PROVISIONED" | "ORG_SELF_REGISTERED";
+  wizardState?: Record<string, any>;
+}) {
+  const { sql, baseAppUrl, actorUserId, name } = params;
+  const tpl = getBlueprintByKey(params.templateKey);
+  const rawSlug = slugifySafe(params.slug || name) || `partner-${Date.now().toString(36)}`;
+  const organizationType = String(params.organizationType || tpl.organizationType);
+  const partnerTier = String(params.partnerTier || tpl.partnerTier);
+  const commercialModel = String(params.commercialModel || tpl.commercialModel);
+  const plan = String(params.plan || tpl.defaultPlan);
+  const monthlyInterviewLimit = Math.max(1, Math.min(50000, Number(params.monthlyInterviewLimit || tpl.monthlyInterviewLimit)));
+  const apiKeyMonthlyQuota = Math.max(10, Math.min(200000, Number(params.apiKeyMonthlyQuota || monthlyInterviewLimit * 3)));
+  const privacyRetentionDays = Math.max(30, Math.min(1825, Number(params.privacyRetentionDays || tpl.privacyRetentionDays)));
+  const enabledFeatures =
+    Array.isArray(params.enabledFeatures) && params.enabledFeatures.length > 0
+      ? params.enabledFeatures
+      : tpl.enabledFeatures;
+  const primaryColor = /^#[0-9a-fA-F]{3,8}$/.test(String(params.primaryColor || "")) ? String(params.primaryColor) : tpl.primaryColor;
+  const secondaryColor = /^#[0-9a-fA-F]{3,8}$/.test(String(params.secondaryColor || "")) ? String(params.secondaryColor) : tpl.secondaryColor;
+  const aiInterviewerName = String(params.aiInterviewerName || tpl.aiInterviewerName).trim();
+  const displayName = String(params.displayName || name).trim();
+  const welcomeMessage = String(params.welcomeMessage || tpl.welcomeMessage).trim();
+  const pilotStatus = String(params.pilotStatus || (commercialModel === "MODEL_A_PILOT" ? "PILOT_ACTIVE" : "NONE"));
+  const pilotDays = Math.max(7, Math.min(365, Number(params.pilotDays || 14)));
   const pilotEndsAt = pilotStatus === "PILOT_ACTIVE" ? new Date(Date.now() + pilotDays * 86400_000).toISOString() : null;
 
-  const baseAppUrl = (getEnvVar(env, "APP_URL") || new URL(req.url).origin).replace(/\/$/, "");
+  const assessmentInput = params.defaultAssessment || tpl.defaultAssessment;
   const economics = computeIllustrativePartnerEconomics({
     monthlyAssessments: monthlyInterviewLimit,
-    avgDurationMinutes: Number(body.defaultAssessment?.durationMinutes || tpl.defaultAssessment.durationMinutes),
+    avgDurationMinutes: Number(assessmentInput.durationMinutes || tpl.defaultAssessment.durationMinutes),
     commercialModel: commercialModel as any,
-    currency: body.currency === "USD" ? "USD" : "INR",
+    currency: params.currency === "USD" ? "USD" : "INR",
   });
 
-  // Check if slug already exists or if requestId was already idempotently provisioned
-  if (body.requestId) {
-    const existingReq = (await sql(
-      `SELECT r."provisionedOrgId", o."slug", o."name", o."status"
-       FROM "OrganizationRequest" r
-       LEFT JOIN "Organization" o ON o."id" = r."provisionedOrgId"
-       WHERE r."id" = $1 LIMIT 1`,
-      [String(body.requestId)]
-    )) as Array<Record<string, any>>;
-    if (existingReq[0]?.provisionedOrgId) {
-      return jsonResponse(
-        {
-          idempotentReplay: true,
-          organization: {
-            id: existingReq[0].provisionedOrgId,
-            slug: existingReq[0].slug,
-            name: existingReq[0].name,
-            status: existingReq[0].status,
-            portalUrl: `${baseAppUrl}/p/${existingReq[0].slug}`,
-          },
-          economics,
-        },
-        200,
-        PRIVATE_NO_STORE_HEADERS
-      );
-    }
-  }
-
   const existingBySlug = (await sql(`SELECT "id", "slug" FROM "Organization" WHERE "slug" = $1 LIMIT 1`, [rawSlug])) as Array<Record<string, any>>;
-  if (body.previewOnly) {
-    return jsonResponse(
-      {
-        previewOnly: true,
-        slugAvailable: existingBySlug.length === 0,
-        resolvedSlug: existingBySlug.length === 0 ? rawSlug : `${rawSlug}-${Date.now().toString(36).slice(-4)}`,
-        portalUrl: `${baseAppUrl}/p/${existingBySlug.length === 0 ? rawSlug : `${rawSlug}-${Date.now().toString(36).slice(-4)}`}`,
-        template: tpl.name,
-        enabledFeatures,
-        commercialModel,
-        economics,
-      },
-      200,
-      PRIVATE_NO_STORE_HEADERS
-    );
-  }
-
   const finalSlug = existingBySlug.length === 0 ? rawSlug : `${rawSlug}-${Math.random().toString(36).slice(2, 6)}`;
   const orgId = generateId("org");
   const partnerConfig = {
     templateKey: tpl.key,
-    customDomainStatus: body.customDomain ? "DNS_PENDING_VERIFICATION" : "SUBPATH_ACTIVE",
-    supportEmail: String(body.supportEmail || body.ownerEmail || "").trim().toLowerCase() || null,
-    wizardVersion: 1,
+    customDomainStatus: params.customDomain ? "DNS_PENDING_VERIFICATION" : "SUBPATH_ACTIVE",
+    supportEmail: String(params.ownerEmail || "").trim().toLowerCase() || null,
+    onboardingSource: params.onboardingSource,
+    wizardVersion: 2,
   };
 
-  await sql(
-    `INSERT INTO "Organization" (
-      "id", "name", "slug", "plan", "organizationType", "status",
-      "displayName", "logoUrl", "primaryColor", "secondaryColor",
-      "aiInterviewerName", "welcomeMessage", "customDomain",
-      "enabledFeaturesJson", "monthlyInterviewLimit",
-      "partnerTier", "commercialModel", "pilotStatus", "pilotEndsAt",
-      "privacyRetentionDays", "configTemplateKey", "partnerConfigJson",
-      "approvedByUserId", "approvedAt"
-    ) VALUES (
-      $1, $2, $3, $4, $5, 'ACTIVE',
-      $6, $7, $8, $9,
-      $10, $11, $12,
-      $13, $14,
-      $15, $16, $17, $18::timestamptz,
-      $19, $20, $21,
-      $22, NOW()
-    )`,
-    [
-      orgId,
-      name,
-      finalSlug,
-      plan,
-      organizationType,
-      displayName,
-      body.logoUrl?.trim() || null,
-      primaryColor,
-      secondaryColor,
-      aiInterviewerName,
-      welcomeMessage,
-      body.customDomain?.trim() || null,
-      JSON.stringify(enabledFeatures),
-      monthlyInterviewLimit,
-      partnerTier,
-      commercialModel,
-      pilotStatus,
-      pilotEndsAt,
-      privacyRetentionDays,
-      tpl.key,
-      JSON.stringify(partnerConfig),
-      session.userId,
-    ]
-  );
+  try {
+    await sql(
+      `INSERT INTO "Organization" (
+        "id", "name", "slug", "plan", "organizationType", "status",
+        "displayName", "logoUrl", "primaryColor", "secondaryColor",
+        "aiInterviewerName", "welcomeMessage", "customDomain",
+        "enabledFeaturesJson", "monthlyInterviewLimit",
+        "partnerTier", "commercialModel", "pilotStatus", "pilotEndsAt",
+        "privacyRetentionDays", "configTemplateKey", "partnerConfigJson",
+        "websiteUrl", "country", "expectedLearners", "onboardingSource",
+        "approvedByUserId", "approvedAt"
+      ) VALUES (
+        $1, $2, $3, $4, $5, 'ACTIVE',
+        $6, $7, $8, $9,
+        $10, $11, $12,
+        $13, $14,
+        $15, $16, $17, $18::timestamptz,
+        $19, $20, $21,
+        $22, $23, $24, $25,
+        $26, NOW()
+      )`,
+      [
+        orgId,
+        name,
+        finalSlug,
+        plan,
+        organizationType,
+        displayName,
+        params.logoUrl?.trim() || null,
+        primaryColor,
+        secondaryColor,
+        aiInterviewerName,
+        welcomeMessage,
+        params.customDomain?.trim() || null,
+        JSON.stringify(enabledFeatures),
+        monthlyInterviewLimit,
+        partnerTier,
+        commercialModel,
+        pilotStatus,
+        pilotEndsAt,
+        privacyRetentionDays,
+        tpl.key,
+        JSON.stringify(partnerConfig),
+        params.websiteUrl || null,
+        params.country || null,
+        params.expectedLearners || null,
+        params.onboardingSource,
+        actorUserId,
+      ]
+    );
+  } catch (err) {
+    // Graceful fallback if newly added columns have not yet migrated in an offline env
+    if (!isSchemaMissing(err)) throw err;
+    await sql(
+      `INSERT INTO "Organization" (
+        "id", "name", "slug", "plan", "organizationType", "status",
+        "displayName", "logoUrl", "primaryColor", "secondaryColor",
+        "aiInterviewerName", "welcomeMessage", "customDomain",
+        "enabledFeaturesJson", "monthlyInterviewLimit",
+        "partnerTier", "commercialModel", "pilotStatus", "pilotEndsAt",
+        "privacyRetentionDays", "configTemplateKey", "partnerConfigJson",
+        "approvedByUserId", "approvedAt"
+      ) VALUES (
+        $1, $2, $3, $4, $5, 'ACTIVE',
+        $6, $7, $8, $9,
+        $10, $11, $12,
+        $13, $14,
+        $15, $16, $17, $18::timestamptz,
+        $19, $20, $21,
+        $22, NOW()
+      )`,
+      [
+        orgId, name, finalSlug, plan, organizationType, displayName, params.logoUrl?.trim() || null,
+        primaryColor, secondaryColor, aiInterviewerName, welcomeMessage, params.customDomain?.trim() || null,
+        JSON.stringify(enabledFeatures), monthlyInterviewLimit, partnerTier, commercialModel, pilotStatus, pilotEndsAt,
+        privacyRetentionDays, tpl.key, JSON.stringify(partnerConfig), actorUserId,
+      ]
+    );
+  }
 
-  // Add provisioning Founder or target owner as ORG_OWNER when matched
-  const ownerEmail = String(body.ownerEmail || "").trim().toLowerCase();
+  const ownerEmail = String(params.ownerEmail || "").trim().toLowerCase();
   let inviteTokenOnce: string | null = null;
   if (ownerEmail) {
     const foundUser = (await sql(`SELECT "id" FROM "User" WHERE LOWER("email") = $1 LIMIT 1`, [ownerEmail])) as Array<{ id: string }>;
@@ -438,7 +531,7 @@ export async function handleAdminPartnerStudioProvisionPost(
         `INSERT INTO "OrganizationMember" ("id", "orgId", "userId", "orgRole", "status", "invitedByUserId", "updatedAt")
          VALUES ($1, $2, $3, 'ORG_OWNER', 'ACTIVE', $4, NOW())
          ON CONFLICT ("orgId", "userId") DO UPDATE SET "orgRole" = 'ORG_OWNER', "status" = 'ACTIVE', "updatedAt" = NOW()`,
-        [generateId("omb"), orgId, foundUser[0].id, session.userId]
+        [generateId("omb"), orgId, foundUser[0].id, actorUserId]
       );
     } else {
       inviteTokenOnce = generateOpaqueSecret("oinv_", 16);
@@ -447,13 +540,11 @@ export async function handleAdminPartnerStudioProvisionPost(
         `INSERT INTO "OrganizationInvitation" (
           "id", "orgId", "email", "orgRole", "tokenHash", "invitedByUserId", "expiresAt", "cohortGroup"
         ) VALUES ($1, $2, $3, 'ORG_OWNER', $4, $5, NOW() + INTERVAL '14 days', 'Partner Admin')`,
-        [generateId("inv"), orgId, ownerEmail, tokenHash, session.userId]
+        [generateId("inv"), orgId, ownerEmail, tokenHash, actorUserId]
       );
     }
   }
 
-  // Seed default AssessmentTemplate
-  const assessmentInput = body.defaultAssessment || tpl.defaultAssessment;
   const assessId = generateId("asmt");
   const assessSlug = slugifySafe(assessmentInput.title || "default-assessment") || "default-assessment";
   await sql(
@@ -479,21 +570,19 @@ export async function handleAdminPartnerStudioProvisionPost(
       JSON.stringify(assessmentInput.codingChallenges || tpl.defaultAssessment.codingChallenges || []),
       JSON.stringify(assessmentInput.systemDesignPrompt || tpl.defaultAssessment.systemDesignPrompt || {}),
       String(assessmentInput.proctoringMode || tpl.defaultAssessment.proctoringMode || "STANDARD"),
-      session.userId,
+      actorUserId,
     ]
   );
 
-  // Seed initial PartnerCohort
   const cohortId = generateId("chrt");
-  const cohortName = String(body.initialCohortName || tpl.defaultCohortName).trim();
+  const cohortName = String(params.initialCohortName || tpl.defaultCohortName).trim();
   const cohortCode = slugifySafe(cohortName).toUpperCase().replace(/-/g, "_") || "COHORT_1";
   await sql(
     `INSERT INTO "PartnerCohort" ("id", "orgId", "name", "code", "assessmentTemplateId", "status", "createdByUserId")
      VALUES ($1, $2, $3, $4, $5, 'ACTIVE', $6)`,
-    [cohortId, orgId, cohortName, cohortCode, assessId, session.userId]
+    [cohortId, orgId, cohortName, cohortCode, assessId, actorUserId]
   );
 
-  // Store OrganizationProvisioningBlueprint
   await sql(
     `INSERT INTO "OrganizationProvisioningBlueprint" (
       "id", "orgId", "requestId", "templateKey", "wizardStateJson", "commercialAgreementJson", "provisionedByUserId"
@@ -501,18 +590,17 @@ export async function handleAdminPartnerStudioProvisionPost(
     [
       generateId("opb"),
       orgId,
-      body.requestId ? String(body.requestId) : null,
+      params.requestId ? String(params.requestId) : null,
       tpl.key,
-      JSON.stringify(body),
+      JSON.stringify(params.wizardState || { onboardingSource: params.onboardingSource }),
       JSON.stringify({ commercialModel, plan, monthlyInterviewLimit, illustrativeEconomics: economics }),
-      session.userId,
+      actorUserId,
     ]
   );
 
-  // Optional immediate Sandbox API Key
   let sandboxApiKeyOnce: string | null = null;
   let sandboxKeyPrefix: string | null = null;
-  if (body.issueSandboxKey !== false) {
+  if (params.issueSandboxKey !== false) {
     sandboxApiKeyOnce = generateOpaqueSecret("vyk_test_", 24);
     sandboxKeyPrefix = sandboxApiKeyOnce.slice(0, 16);
     const keyHash = await sha256Hex(sandboxApiKeyOnce);
@@ -527,13 +615,12 @@ export async function handleAdminPartnerStudioProvisionPost(
         sandboxKeyPrefix,
         keyHash,
         JSON.stringify(tpl.apiScopes),
-        monthlyInterviewLimit * 3,
-        session.userId,
+        apiKeyMonthlyQuota,
+        actorUserId,
       ]
     );
   }
 
-  // Create BillingAgreement row cleanly
   await sql(
     `INSERT INTO "BillingAgreement" ("id", "orgId", "provider", "billingMode", "currency", "status", "notes")
      VALUES ($1, $2, 'MANUAL_AGREEMENT', $3, $4, 'ACTIVE', $5)
@@ -542,17 +629,16 @@ export async function handleAdminPartnerStudioProvisionPost(
       generateId("bag"),
       orgId,
       commercialModel,
-      body.currency === "USD" ? "USD" : "INR",
-      `Provisioned via Partner Studio (${commercialModel})`,
+      params.currency === "USD" ? "USD" : "INR",
+      `Provisioned via ${params.onboardingSource} (${commercialModel})`,
     ]
   ).catch(() => {});
 
-  // Seed initial non-spammy welcome email draft
   const portalUrl = `${baseAppUrl}/p/${finalSlug}`;
   const draft = buildPartnerEmailDraft({
     templateKey: "ONBOARDING_WELCOME",
     partnerName: displayName,
-    contactName: body.ownerName || null,
+    contactName: params.ownerName || null,
     portalUrl,
     developerDocsUrl: `${baseAppUrl}/developers`,
     pilotEndDateIso: pilotEndsAt,
@@ -560,55 +646,390 @@ export async function handleAdminPartnerStudioProvisionPost(
   await sql(
     `INSERT INTO "PartnerEmailDraftTemplate" ("id", "orgId", "templateKey", "subject", "bodyMarkdown", "stage", "status", "updatedByUserId")
      VALUES ($1, $2, $3, $4, $5, 'ONBOARDING', 'DRAFT', $6)`,
-    [generateId("ped"), orgId, draft.templateKey, draft.subject, draft.bodyMarkdown, session.userId]
+    [generateId("ped"), orgId, draft.templateKey, draft.subject, draft.bodyMarkdown, actorUserId]
   );
 
-  // If linked to OrganizationRequest, mark APPROVED cleanly
-  if (body.requestId) {
+  if (params.requestId) {
     await sql(
       `UPDATE "OrganizationRequest" SET "status" = 'APPROVED', "reviewedByUserId" = $2, "reviewedAt" = NOW(), "provisionedOrgId" = $3, "updatedAt" = NOW()
        WHERE "id" = $1`,
-      [String(body.requestId), session.userId, orgId]
+      [String(params.requestId), actorUserId, orgId]
     ).catch(() => {});
   }
 
-  // Audit Log
   await sql(
     `INSERT INTO "AdminAuditLog" ("id", "adminUserId", "action", "targetUserId", "details")
-     VALUES ($1, $2, 'PARTNER_STUDIO_PROVISIONED', $3, $4)`,
+     VALUES ($1, $2, $3, $4, $5)`,
     [
       generateId("aal"),
-      session.userId,
+      actorUserId,
+      params.auditAction,
       orgId,
-      `Provisioned ${displayName} (${finalSlug}) with template ${tpl.key}, model ${commercialModel}, limit ${monthlyInterviewLimit}`,
+      `${params.onboardingSource}: ${displayName} (${finalSlug}), template=${tpl.key}, plan=${plan}, limit=${monthlyInterviewLimit}`,
     ]
   ).catch(() => {});
 
+  return {
+    organization: {
+      id: orgId,
+      name,
+      displayName,
+      slug: finalSlug,
+      status: "ACTIVE",
+      plan,
+      onboardingSource: params.onboardingSource,
+      partnerTier,
+      commercialModel,
+      pilotStatus,
+      pilotEndsAt,
+      monthlyInterviewLimit,
+      apiKeyMonthlyQuota,
+      portalUrl,
+    },
+    assessmentTemplateId: assessId,
+    cohortId,
+    sandboxApiKeyOnce,
+    sandboxKeyPrefix,
+    ownerInviteUrl: inviteTokenOnce ? `${baseAppUrl}/org?invite=${encodeURIComponent(inviteTokenOnce)}` : null,
+    emailDraft: draft,
+    economics,
+  };
+}
+
+export async function handleAdminPartnerStudioProvisionPost(
+  req: Request,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext
+): Promise<Response> {
+  const session = await verifyEdgeSession(req, env, ctx);
+  if (!session || !isFounderActor(session)) {
+    return jsonResponse({ error: "Forbidden: Founder access required" }, 403, PRIVATE_NO_STORE_HEADERS);
+  }
+  const sql = getSql(env);
+  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+
+  const body = (await req.json().catch(() => ({}))) as Record<string, any>;
+  const name = String(body.organizationName || body.name || "").trim();
+  if (!name || name.length < 2) {
+    return jsonResponse({ error: "Organization name is required (at least 2 characters)." }, 400, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  const tpl = getBlueprintByKey(body.templateKey);
+  const rawSlug = slugifySafe(body.slug || name) || `partner-${Date.now().toString(36)}`;
+  const baseAppUrl = (getEnvVar(env, "APP_URL") || new URL(req.url).origin).replace(/\/$/, "");
+
+  if (body.requestId) {
+    const existingReq = (await sql(
+      `SELECT r."provisionedOrgId", o."slug", o."name", o."status"
+       FROM "OrganizationRequest" r
+       LEFT JOIN "Organization" o ON o."id" = r."provisionedOrgId"
+       WHERE r."id" = $1 LIMIT 1`,
+      [String(body.requestId)]
+    )) as Array<Record<string, any>>;
+    if (existingReq[0]?.provisionedOrgId) {
+      return jsonResponse(
+        {
+          idempotentReplay: true,
+          organization: {
+            id: existingReq[0].provisionedOrgId,
+            slug: existingReq[0].slug,
+            name: existingReq[0].name,
+            status: existingReq[0].status,
+            portalUrl: `${baseAppUrl}/p/${existingReq[0].slug}`,
+          },
+        },
+        200,
+        PRIVATE_NO_STORE_HEADERS
+      );
+    }
+  }
+
+  if (body.previewOnly) {
+    const existingBySlug = (await sql(`SELECT "id", "slug" FROM "Organization" WHERE "slug" = $1 LIMIT 1`, [rawSlug])) as Array<Record<string, any>>;
+    const resolvedSlug = existingBySlug.length === 0 ? rawSlug : `${rawSlug}-${Date.now().toString(36).slice(-4)}`;
+    return jsonResponse(
+      {
+        previewOnly: true,
+        slugAvailable: existingBySlug.length === 0,
+        resolvedSlug,
+        portalUrl: `${baseAppUrl}/p/${resolvedSlug}`,
+        template: tpl.name,
+        enabledFeatures: Array.isArray(body.enabledFeatures) && body.enabledFeatures.length > 0 ? body.enabledFeatures : tpl.enabledFeatures,
+        commercialModel: String(body.commercialModel || tpl.commercialModel),
+      },
+      200,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  const provisioned = await provisionOrganizationWorkspace({
+    sql,
+    baseAppUrl,
+    actorUserId: session.userId,
+    name,
+    slug: body.slug,
+    templateKey: body.templateKey,
+    organizationType: body.organizationType,
+    partnerTier: body.partnerTier,
+    commercialModel: body.commercialModel,
+    plan: body.plan,
+    monthlyInterviewLimit: body.monthlyInterviewLimit,
+    privacyRetentionDays: body.privacyRetentionDays,
+    enabledFeatures: body.enabledFeatures,
+    displayName: body.displayName,
+    logoUrl: body.logoUrl,
+    primaryColor: body.primaryColor,
+    secondaryColor: body.secondaryColor,
+    aiInterviewerName: body.aiInterviewerName,
+    welcomeMessage: body.welcomeMessage,
+    customDomain: body.customDomain,
+    pilotStatus: body.pilotStatus,
+    pilotDays: body.pilotDays,
+    currency: body.currency,
+    ownerEmail: body.ownerEmail,
+    ownerName: body.ownerName,
+    initialCohortName: body.initialCohortName,
+    requestId: body.requestId,
+    issueSandboxKey: body.issueSandboxKey,
+    defaultAssessment: body.defaultAssessment,
+    onboardingSource: "FOUNDER_PROVISIONED",
+    auditAction: "PARTNER_STUDIO_PROVISIONED",
+    wizardState: body,
+  });
+
+  return jsonResponse(provisioned, 201, PRIVATE_NO_STORE_HEADERS);
+}
+
+/**
+ * GET /api/org/self-register
+ * Publicly exposes configurable free onboarding limits plus optional authenticated user org summary.
+ */
+export async function handleOrgSelfRegisterConfigGet(
+  req: Request,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext
+): Promise<Response> {
+  const sql = getSql(env);
+  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+
+  const freePlan = await loadSelfServiceFreePlan(sql);
+  const session = await verifyEdgeSession(req, env, ctx);
+  let userSummary: Record<string, any> | null = null;
+  if (session) {
+    const memberships = (await sql(
+      `SELECT m."orgId", m."orgRole", o."name", o."slug", o."plan", o."status", o."onboardingSource"
+       FROM "OrganizationMember" m
+       JOIN "Organization" o ON o."id" = m."orgId"
+       WHERE m."userId" = $1 AND m."status" = 'ACTIVE'
+       ORDER BY m."joinedAt" DESC`,
+      [session.userId]
+    ).catch(() => [])) as Array<Record<string, any>>;
+
+    userSummary = {
+      userId: session.userId,
+      email: session.email,
+      name: session.name,
+      emailVerified: Boolean(session.emailVerified),
+      organizations: memberships,
+      adminOrg: memberships.find((m) => m.status === "ACTIVE" && ["ORG_OWNER", "ORG_ADMIN", "TRAINER_RECRUITER"].includes(String(m.orgRole || ""))) || null,
+    };
+  }
+
+  return jsonResponse({ freePlan, userSummary }, 200, PRIVATE_NO_STORE_HEADERS);
+}
+
+/**
+ * POST /api/org/self-register
+ * Automated, zero-wait self-service B2B organization provisioning with verified email,
+ * rate limiting, duplicate protection, free starter quota caps, and instant Sandbox API credentials.
+ */
+export async function handleOrgSelfRegisterPost(
+  req: Request,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext
+): Promise<Response> {
+  const session = await verifyEdgeSession(req, env, ctx);
+  if (!session) {
+    return jsonResponse(
+      { error: "Please verify your work email before creating an organization.", code: "AUTH_REQUIRED" },
+      401,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+  const sql = getSql(env);
+  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+
+  const userRows = (await sql(
+    `SELECT "id", "email", "name", "role", "emailVerified", "trustState" FROM "User" WHERE "id" = $1 LIMIT 1`,
+    [session.userId]
+  )) as Array<Record<string, any>>;
+  const dbUser = userRows[0];
+  const isVerified = Boolean(dbUser?.emailVerified) || ["EMAIL_VERIFIED", "TRUSTED_ACTIVE"].includes(String(dbUser?.trustState || ""));
+  if (!dbUser || !isVerified) {
+    return jsonResponse(
+      { error: "Email verification is required prior to automatic organization provisioning.", code: "EMAIL_VERIFICATION_REQUIRED" },
+      403,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  const freePlan = await loadSelfServiceFreePlan(sql);
+  const clientIp = getClientIp(req);
+  const ipOk = await consumeRateLimit(sql, `org_self_reg:ip:${clientIp}`, 15, 3600);
+  const userOk = await consumeRateLimit(sql, `org_self_reg:user:${session.userId}`, freePlan.registrationRateLimitPerHour, 3600);
+  if (!ipOk || !userOk) {
+    return jsonResponse(
+      { error: "Organization registration rate limit reached. Please try again later.", code: "REGISTRATION_RATE_LIMITED" },
+      429,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  const body = (await req.json().catch(() => ({}))) as Record<string, any>;
+  const organizationName = String(body.organizationName || "").trim();
+  const adminName = String(body.adminName || dbUser.name || "").trim();
+  const country = String(body.country || "").trim().slice(0, 80);
+  const expectedLearners = String(body.expectedLearners || "1-25").trim().slice(0, 60);
+
+  if (organizationName.length < 2 || organizationName.length > 100) {
+    return jsonResponse({ error: "Organization name must be between 2 and 100 characters." }, 400, PRIVATE_NO_STORE_HEADERS);
+  }
+  if (adminName.length < 2 || adminName.length > 80) {
+    return jsonResponse({ error: "Administrator name is required (2–80 characters)." }, 400, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  const siteCheck = normalizeOptionalWebsiteUrl(body.websiteUrl);
+  if (!siteCheck.valid) {
+    return jsonResponse({ error: siteCheck.error }, 400, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  // Duplicate organization & abuse cap checks
+  const existingOwned = (await sql(
+    `SELECT o."id", o."name", o."slug", o."status"
+     FROM "OrganizationMember" m
+     JOIN "Organization" o ON o."id" = m."orgId"
+     WHERE m."userId" = $1 AND m."orgRole" = 'ORG_OWNER'`,
+    [session.userId]
+  )) as Array<Record<string, any>>;
+
+  const sameNameMatch = existingOwned.find((o) => String(o.name || "").trim().toLowerCase() === organizationName.toLowerCase());
+  if (sameNameMatch) {
+    return jsonResponse(
+      {
+        error: `You already created an organization named "${sameNameMatch.name}" (/p/${sameNameMatch.slug}). Open your Organization Workspace directly.`,
+        code: "DUPLICATE_ORGANIZATION",
+        existingOrganization: sameNameMatch,
+      },
+      409,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  if (existingOwned.length >= 3 && !isFounderActor(session)) {
+    return jsonResponse(
+      {
+        error: "Self-service accounts may create up to 3 free organizations. Contact sales if you operate a multi-brand reseller network.",
+        code: "SELF_SERVICE_ORG_LIMIT_REACHED",
+      },
+      403,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  const templateKey = resolveBlueprintKeyForOrgCategory(body.organizationType);
+  const blueprint = getBlueprintByKey(templateKey);
+  const requestedServices = Array.isArray(body.requiredServices) && body.requiredServices.length > 0
+    ? parseEnabledFeatures(body.requiredServices).filter((f) => freePlan.defaultEnabledFeatures.includes(f) || f === "CUSTOM_BRANDING")
+    : freePlan.defaultEnabledFeatures;
+  const enabledFeatures = requestedServices.length > 0 ? requestedServices : freePlan.defaultEnabledFeatures;
+
+  const baseAppUrl = (getEnvVar(env, "APP_URL") || new URL(req.url).origin).replace(/\/$/, "");
+  const provisioned = await provisionOrganizationWorkspace({
+    sql,
+    baseAppUrl,
+    actorUserId: session.userId,
+    name: organizationName,
+    slug: body.requestedSlug,
+    templateKey,
+    organizationType: blueprint.organizationType,
+    partnerTier: blueprint.partnerTier,
+    commercialModel: "MODEL_A_PILOT",
+    plan: "FREE",
+    monthlyInterviewLimit: freePlan.monthlyInterviewLimit,
+    apiKeyMonthlyQuota: freePlan.apiKeyMonthlyQuota,
+    enabledFeatures,
+    displayName: body.displayName || organizationName,
+    logoUrl: body.logoUrl,
+    primaryColor: body.primaryColor,
+    secondaryColor: body.secondaryColor,
+    welcomeMessage: body.welcomeMessage,
+    pilotStatus: "PILOT_ACTIVE",
+    pilotDays: freePlan.freeAccessDays,
+    currency: country.toLowerCase().includes("india") || country === "IN" ? "INR" : "USD",
+    ownerEmail: dbUser.email,
+    ownerName: adminName,
+    issueSandboxKey: true,
+    websiteUrl: siteCheck.value,
+    country: country || null,
+    expectedLearners,
+    onboardingSource: "SELF_SERVICE",
+    auditAction: "ORG_SELF_REGISTERED",
+    wizardState: {
+      adminName,
+      country,
+      expectedLearners,
+      websiteUrl: siteCheck.value,
+      requiredServices: enabledFeatures,
+    },
+  });
+
+  // Bind caller's User record to their newly created Organization & refresh session cookie immediately
+  await sql(
+    `UPDATE "User" SET "orgId" = $2, "name" = COALESCE(NULLIF("name", ''), $3), "updatedAt" = NOW() WHERE "id" = $1`,
+    [session.userId, provisioned.organization.id, adminName]
+  ).catch(() => {});
+
+  const authSecret = getAuthSecret(env);
+  let sessionCookieHeader: string | null = null;
+  if (authSecret) {
+    const issued = await issueEdgeSessionForUser({
+      req,
+      sql,
+      authSecret,
+      user: {
+        id: session.userId,
+        email: dbUser.email,
+        name: adminName || dbUser.name,
+        role: String(dbUser.role || "CANDIDATE"),
+        orgId: provisioned.organization.id,
+        emailVerified: dbUser.emailVerified,
+      },
+      clientIp,
+      userAgent: (req.headers.get("user-agent") || "").slice(0, 250),
+    });
+    sessionCookieHeader = issued.cookieHeader;
+  }
+
+  const headers: Record<string, string> = { ...PRIVATE_NO_STORE_HEADERS };
+  if (sessionCookieHeader) {
+    headers["Set-Cookie"] = sessionCookieHeader;
+  }
+
   return jsonResponse(
     {
-      organization: {
-        id: orgId,
-        name,
-        displayName,
-        slug: finalSlug,
-        status: "ACTIVE",
-        partnerTier,
-        commercialModel,
-        pilotStatus,
-        pilotEndsAt,
-        monthlyInterviewLimit,
-        portalUrl,
+      ...provisioned,
+      freePlanApplied: {
+        planName: freePlan.planName,
+        monthlyInterviewLimit: freePlan.monthlyInterviewLimit,
+        apiKeyMonthlyQuota: freePlan.apiKeyMonthlyQuota,
+        maxCohorts: freePlan.maxCohorts,
+        maxAssessmentTemplates: freePlan.maxAssessmentTemplates,
+        maxWebhooks: freePlan.maxWebhooks,
+        freeAccessDays: freePlan.freeAccessDays,
       },
-      assessmentTemplateId: assessId,
-      cohortId,
-      sandboxApiKeyOnce,
-      sandboxKeyPrefix,
-      ownerInviteUrl: inviteTokenOnce ? `${baseAppUrl}/org?invite=${encodeURIComponent(inviteTokenOnce)}` : null,
-      emailDraft: draft,
-      economics,
     },
     201,
-    PRIVATE_NO_STORE_HEADERS
+    headers
   );
 }
 
@@ -807,13 +1228,83 @@ async function requireOrgStaffSession(
   if (org.status !== "ACTIVE" && !isFounderActor(session)) {
     return { error: jsonResponse({ error: "Organization is suspended or inactive.", code: "ORGANIZATION_SUSPENDED" }, 403, PRIVATE_NO_STORE_HEADERS) };
   }
-
   const orgRole = await getOrgMemberRoleSql(sql, requestedOrgId, session.userId);
   if (!allowedRoles.has(String(orgRole || "")) && !isFounderActor(session)) {
     return { error: jsonResponse({ error: "Forbidden: Organization staff permissions required." }, 403, PRIVATE_NO_STORE_HEADERS) };
   }
 
   return { session, sql, org, orgRole: orgRole || (isFounderActor(session) ? "FOUNDER_OVERRIDE" : "") };
+}
+
+export async function handleOrgLaunchPost(
+  req: Request,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext
+): Promise<Response> {
+  const auth = await requireOrgStaffSession(req, env, ctx);
+  if (auth.error) return auth.error;
+  const { sql, org } = auth;
+
+  const body = (await req.json().catch(() => ({}))) as {
+    learnerEmail?: string;
+    learnerName?: string;
+    assessmentTemplateId?: string;
+    cohortId?: string;
+    expiresInMinutes?: number;
+  };
+  const learnerEmail = String(body.learnerEmail || "").trim().toLowerCase();
+  if (!learnerEmail || !learnerEmail.includes("@")) {
+    return jsonResponse({ error: "Valid learnerEmail is required." }, 400, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  if (body.assessmentTemplateId) {
+    const tplCheck = (await sql(
+      `SELECT "id" FROM "AssessmentTemplate" WHERE "id" = $1 AND "orgId" = $2 LIMIT 1`,
+      [body.assessmentTemplateId, org.id]
+    )) as Array<{ id: string }>;
+    if (!tplCheck[0]) {
+      return jsonResponse({ error: "Assessment template not found for this organization." }, 404, PRIVATE_NO_STORE_HEADERS);
+    }
+  }
+
+  const rawToken = generateOpaqueSecret("vlch_", 24);
+  const tokenHash = await sha256Hex(rawToken);
+  const expiresMins = Math.max(5, Math.min(10080, Number(body.expiresInMinutes || 1440)));
+  const expiresAtIso = new Date(Date.now() + expiresMins * 60_000).toISOString();
+  const sessionId = generateId("pas");
+
+  await sql(
+    `INSERT INTO "PartnerAssessmentSession" (
+      "id", "orgId", "assessmentTemplateId", "cohortId", "learnerEmail", "learnerName",
+      "launchTokenHash", "launchExpiresAt", "status", "metadataJson"
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::timestamptz, 'INVITED', $9)`,
+    [
+      sessionId,
+      org.id,
+      body.assessmentTemplateId || null,
+      body.cohortId || null,
+      learnerEmail,
+      body.learnerName?.trim() || null,
+      tokenHash,
+      expiresAtIso,
+      JSON.stringify({ issuedVia: "ORG_DASHBOARD", environment: "SANDBOX" }),
+    ]
+  );
+
+  const baseAppUrl = (getEnvVar(env, "APP_URL") || new URL(req.url).origin).replace(/\/$/, "");
+  const launchUrl = `${baseAppUrl}/p/${org.slug}/launch?token=${encodeURIComponent(rawToken)}`;
+
+  return jsonResponse(
+    {
+      sessionId,
+      orgSlug: org.slug,
+      learnerEmail,
+      launchUrl,
+      expiresAt: expiresAtIso,
+    },
+    201,
+    PRIVATE_NO_STORE_HEADERS
+  );
 }
 
 export async function handleOrgPartnerStudioGet(
@@ -843,6 +1334,8 @@ export async function handleOrgPartnerStudioGet(
     ? Math.round((completedSessions.reduce((a, b) => a + Number(b.score || 0), 0) / completedSessions.length) * 10) / 10
     : null;
 
+  const freePlanConfig = await loadSelfServiceFreePlan(sql);
+
   return jsonResponse(
     {
       organization: {
@@ -852,6 +1345,7 @@ export async function handleOrgPartnerStudioGet(
         displayName: org.displayName || org.name,
         status: org.status,
         plan: org.plan,
+        onboardingSource: org.onboardingSource || "FOUNDER_PROVISIONED",
         partnerTier: org.partnerTier,
         commercialModel: org.commercialModel,
         pilotStatus: org.pilotStatus,
@@ -859,6 +1353,7 @@ export async function handleOrgPartnerStudioGet(
         monthlyInterviewLimit: org.monthlyInterviewLimit,
         enabledFeatures: parseEnabledFeatures(org.enabledFeaturesJson),
       },
+      freePlanConfig,
       assessments: (assessments as Array<Record<string, any>>).map((a) => ({
         ...a,
         rubric: parseJsonSafe(a.rubricJson, {}),
@@ -950,6 +1445,23 @@ export async function handleOrgAssessmentsPost(
   }
 
   const id = generateId("asmt");
+  if (String(org.plan || "").toUpperCase() === "FREE" && !isFounderActor(session)) {
+    const freePlan = await loadSelfServiceFreePlan(sql);
+    const activeCountRows = (await sql(
+      `SELECT COUNT(*)::int AS cnt FROM "AssessmentTemplate" WHERE "orgId" = $1 AND "status" = 'ACTIVE'`,
+      [org.id]
+    ).catch(() => [])) as Array<{ cnt: number }>;
+    if (Number(activeCountRows[0]?.cnt || 0) >= freePlan.maxAssessmentTemplates) {
+      return jsonResponse(
+        {
+          error: `Free onboarding plan allows up to ${freePlan.maxAssessmentTemplates} active assessment templates. Delete or edit an existing template, or request an upgrade.`,
+          code: "FREE_PLAN_TEMPLATE_LIMIT_REACHED",
+        },
+        403,
+        PRIVATE_NO_STORE_HEADERS
+      );
+    }
+  }
   const slug = `${slugifySafe(title) || "assessment"}-${Math.random().toString(36).slice(2, 6)}`;
   await sql(
     `INSERT INTO "AssessmentTemplate" (
@@ -997,6 +1509,23 @@ export async function handleOrgCohortsAndCsvPost(
     const name = String(body.name || "").trim();
     if (!name) return jsonResponse({ error: "Cohort name is required." }, 400, PRIVATE_NO_STORE_HEADERS);
     const code = (slugifySafe(body.code || name) || "COHORT").toUpperCase().replace(/-/g, "_");
+    if (String(org.plan || "").toUpperCase() === "FREE" && !isFounderActor(session)) {
+      const existingCohort = (await sql(`SELECT "id" FROM "PartnerCohort" WHERE "orgId" = $1 AND "code" = $2 LIMIT 1`, [org.id, code])) as Array<{ id: string }>;
+      if (!existingCohort[0]) {
+        const freePlan = await loadSelfServiceFreePlan(sql);
+        const cohortCount = (await sql(`SELECT COUNT(*)::int AS cnt FROM "PartnerCohort" WHERE "orgId" = $1`, [org.id]).catch(() => [])) as Array<{ cnt: number }>;
+        if (Number(cohortCount[0]?.cnt || 0) >= freePlan.maxCohorts) {
+          return jsonResponse(
+            {
+              error: `Free onboarding plan supports up to ${freePlan.maxCohorts} cohorts. Upgrade or contact sales to expand cohort capacity.`,
+              code: "FREE_PLAN_COHORT_LIMIT_REACHED",
+            },
+            403,
+            PRIVATE_NO_STORE_HEADERS
+          );
+        }
+      }
+    }
     const id = generateId("chrt");
     await sql(
       `INSERT INTO "PartnerCohort" ("id", "orgId", "name", "code", "description", "assessmentTemplateId", "status", "createdByUserId")
@@ -1141,6 +1670,24 @@ export async function handleOrgWebhooksPost(
   const urlCheck = validateWebhookEndpointUrl(String(body.url || ""));
   if (!urlCheck.valid) {
     return jsonResponse({ error: urlCheck.reason, code: "WEBHOOK_SSRF_BLOCKED" }, 400, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  if (String(org.plan || "").toUpperCase() === "FREE" && !isFounderActor(session)) {
+    const freePlan = await loadSelfServiceFreePlan(sql);
+    const whCount = (await sql(
+      `SELECT COUNT(*)::int AS cnt FROM "PartnerWebhookEndpoint" WHERE "orgId" = $1 AND "status" = 'ACTIVE'`,
+      [org.id]
+    ).catch(() => [])) as Array<{ cnt: number }>;
+    if (Number(whCount[0]?.cnt || 0) >= freePlan.maxWebhooks) {
+      return jsonResponse(
+        {
+          error: `Free starter plan allows up to ${freePlan.maxWebhooks} active webhook endpoints.`,
+          code: "FREE_PLAN_WEBHOOK_LIMIT_REACHED",
+        },
+        403,
+        PRIVATE_NO_STORE_HEADERS
+      );
+    }
   }
 
   const rawSecret = generateOpaqueSecret("whsec_", 24);

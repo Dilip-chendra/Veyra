@@ -410,6 +410,25 @@ export default function DashboardPage() {
                   Draw multi-tier microservices and test resilience under 10x traffic bursts.
                 </p>
               </Link>
+
+              <Link
+                href="/resume-intelligence"
+                className="p-5 rounded-2xl sm:col-span-2 bg-slate-900/60 border border-amber-500/25 hover:border-[#FFE57F]/50 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3 group"
+              >
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-2">
+                    <FileText className="w-5 h-5 text-[#FFE57F]" />
+                    <span className="text-xs font-bold text-white">Resume Intelligence</span>
+                  </div>
+                  <p className="text-[11px] text-slate-400">
+                    ATS analysis, role matching &amp; AI career guidance — upload PDF/DOCX, compare JDs, and practice with the Voice Advisor.
+                  </p>
+                </div>
+                <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#FFE57F]/15 text-[#FFE57F] text-xs font-bold shrink-0 group-hover:bg-[#FFE57F] group-hover:text-slate-950 transition-colors">
+                  <span>Analyze Your Resume</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </span>
+              </Link>
             </div>
           </div>
 

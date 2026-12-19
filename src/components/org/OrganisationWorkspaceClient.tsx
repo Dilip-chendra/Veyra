@@ -188,11 +188,30 @@ export function OrganisationWorkspaceClient() {
   const searchParams = useSearchParams();
   const inviteTokenParam = searchParams.get("inviteToken");
   const orgIdParam = searchParams.get("orgId");
+  const tabParam = searchParams.get("tab") as WorkspaceTab | null;
+  const createdParam = searchParams.get("created");
 
-  const [tab, setTab] = useState<WorkspaceTab>("overview");
+  const validTabs: WorkspaceTab[] = [
+    "overview",
+    "members",
+    "cohorts",
+    "assessments",
+    "branding",
+    "features",
+    "interviews",
+    "developers",
+    "billing",
+  ];
+  const [tab, setTab] = useState<WorkspaceTab>(
+    tabParam && validTabs.includes(tabParam) ? tabParam : "overview"
+  );
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [statusBanner, setStatusBanner] = useState<string | null>(null);
+  const [statusBanner, setStatusBanner] = useState<string | null>(
+    createdParam === "1"
+      ? "Organization workspace provisioned and active. Your starter assessment template, cohort, and sandbox API key are ready."
+      : null
+  );
   const [workspace, setWorkspace] = useState<WorkspaceResponse | null>(null);
   const [unauthenticated, setUnauthenticated] = useState(false);
 
@@ -627,79 +646,44 @@ export function OrganisationWorkspaceClient() {
         {/* No active organisation membership yet */}
         {!org && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div className="rounded-2xl border border-white/10 bg-[#0b0d17] p-7 space-y-4">
+            <div className="rounded-2xl border border-[#FFE57F]/30 bg-[#0b0d17] p-7 space-y-4">
               <Sparkles className="w-6 h-6 text-[#FFE57F]" />
-              <h2 className="text-xl font-semibold">No Organisation Workspace Active</h2>
+              <h2 className="text-xl font-semibold">Launch Your Organization Immediately</h2>
               <p className="text-sm text-slate-300 leading-relaxed">
-                Your personal Veyrai account remains active for individual practice and scorecards. To launch a campus, training institute, or company workspace on Veyrai, submit an onboarding request for Founder review or open your invitation link.
+                Your personal Veyrai account remains active for individual practice and scorecards. Create a self-service organization workspace right now to unlock your isolated branded portal, starter assessments, cohort onboarding, and Sandbox API keys with zero manual approval wait.
+              </p>
+              <div className="pt-2 flex flex-wrap gap-3">
+                <Link
+                  href="/create-organization"
+                  className="min-h-[44px] inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-[#FFE57F] text-[#06070d] font-bold text-sm hover:opacity-90 transition"
+                >
+                  <span>Create Organization</span>
+                  <ArrowRight className="w-4 h-4" />
+                </Link>
+                <Link
+                  href="/developers"
+                  className="min-h-[44px] inline-flex items-center px-4 py-2.5 rounded-xl border border-white/15 text-sm text-white hover:border-[#FFE57F]/50 transition"
+                >
+                  Explore Developer Docs
+                </Link>
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-white/10 bg-[#0b0d17] p-7 space-y-4">
+              <Building2 className="w-6 h-6 text-indigo-400" />
+              <h2 className="text-lg font-semibold">Optional Enterprise Consultation</h2>
+              <p className="text-sm text-slate-300 leading-relaxed">
+                Already invited to an institution or team? Open your invitation link to join automatically. Need custom volume licensing, dedicated SLAs, or high-concurrency live production keys? Our team is happy to help.
               </p>
               <div className="pt-2 flex flex-wrap gap-3">
                 <Link
                   href="/book-demo"
                   className="min-h-[44px] inline-flex items-center px-5 py-2.5 rounded-xl border border-white/15 text-sm text-white hover:border-[#FFE57F]/50 transition"
                 >
-                  Open Commercial Consultation
+                  Talk to Our Team / Request Demo
                 </Link>
               </div>
             </div>
-
-            <form
-              onSubmit={handleSubmitOrgRequest}
-              className="rounded-2xl border border-white/10 bg-[#0b0d17] p-7 space-y-4"
-            >
-              <h2 className="text-lg font-semibold">Request Organisation Activation</h2>
-              <div>
-                <label className="block text-xs text-slate-300 mb-1.5">Organisation Name</label>
-                <input
-                  required
-                  value={reqOrgName}
-                  onChange={(e) => setReqOrgName(e.target.value)}
-                  placeholder="e.g. Horizon Institute of Technology"
-                  className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#06070d] border border-white/15 text-sm text-white"
-                />
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs text-slate-300 mb-1.5">Organisation Type</label>
-                  <select
-                    value={reqOrgType}
-                    onChange={(e) => setReqOrgType(e.target.value)}
-                    className="w-full min-h-[44px] px-3 rounded-xl bg-[#06070d] border border-white/15 text-sm text-white"
-                  >
-                    <option value="UNIVERSITY_COLLEGE">University / College</option>
-                    <option value="TRAINING_INSTITUTE">Training Institute</option>
-                    <option value="RECRUITMENT_AGENCY">Recruitment Agency</option>
-                    <option value="BUSINESS_COMPANY">Business / Company</option>
-                    <option value="RESELLER_PARTNER">Partner / Reseller</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs text-slate-300 mb-1.5">Estimated Volume</label>
-                  <input
-                    value={reqTeamSize}
-                    onChange={(e) => setReqTeamSize(e.target.value)}
-                    className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#06070d] border border-white/15 text-sm text-white"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs text-slate-300 mb-1.5">Notes for Founder Approval</label>
-                <textarea
-                  rows={3}
-                  value={reqMessage}
-                  onChange={(e) => setReqMessage(e.target.value)}
-                  placeholder="Describe your placement cohort or hiring goals…"
-                  className="w-full p-3.5 rounded-xl bg-[#06070d] border border-white/15 text-sm text-white"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={submittingReq}
-                className="min-h-[44px] px-6 py-2.5 rounded-xl bg-white text-[#06070d] font-semibold text-sm hover:bg-[#FFE57F] transition disabled:opacity-50"
-              >
-                {submittingReq ? "Submitting…" : "Submit for Founder Approval"}
-              </button>
-            </form>
           </div>
         )}
 

@@ -18,6 +18,7 @@ import {
   buildPartnerOpenApiSpec,
 } from "@/lib/partner/openApiSpec";
 import { Footer } from "@/components/layout/Footer";
+import { AuthAwareOrgLink } from "@/components/navigation/AuthAwareOrgLink";
 
 const ENDPOINT_PRESETS = [
   {
@@ -157,13 +158,19 @@ export function DeveloperPortalClient() {
               Integrate AI Interviews, Assessments &amp; Scorecards Into Any Platform
             </h1>
             <p className="text-sm sm:text-base text-slate-400 mt-3 leading-relaxed">
-              Versioned REST API (`/api/partner/v1/*`), short-lived replay-protected hosted launch URLs, SSRF-safe HMAC-SHA256 webhooks, and OpenAPI 3.1 SDK bundles.
+              Self-service Sandbox onboarding via <code className="text-slate-200">/create-organization</code> (no Founder approval required once email-verified), versioned REST API (<code className="text-slate-200">/api/partner/v1/*</code>), short-lived replay-protected hosted launch URLs, SSRF-safe HMAC-SHA256 webhooks, and OpenAPI 3.1 SDK bundles.
             </p>
           </div>
           <div className="flex flex-wrap gap-2.5">
+            <AuthAwareOrgLink
+              href="/create-organization?type=EDTECH_API&focus=api"
+              label="Get API Access"
+              focus="api"
+              className="px-4 py-2.5 rounded-xl bg-[#FFE57F] text-slate-950 font-bold text-xs inline-flex items-center gap-1.5 hover:bg-amber-200 transition-colors"
+            />
             <a
               href={`/api/partner/v1/package?format=zip&orgName=${encodeURIComponent(customOrg)}&orgSlug=${encodeURIComponent(customSlug)}`}
-              className="px-4 py-2.5 rounded-xl bg-[#FFE57F] text-slate-950 font-semibold text-xs inline-flex items-center gap-1.5"
+              className="px-4 py-2.5 rounded-xl border border-[#FFE57F]/40 bg-[#FFE57F]/10 text-[#FFE57F] font-semibold text-xs inline-flex items-center gap-1.5"
             >
               <Download className="w-4 h-4" /> Download Integration Kit (ZIP)
             </a>
@@ -179,7 +186,7 @@ export function DeveloperPortalClient() {
               href="/org"
               className="px-4 py-2.5 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-medium"
             >
-              Partner Workspace
+              Organization Workspace
             </Link>
           </div>
         </div>

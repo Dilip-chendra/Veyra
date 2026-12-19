@@ -35,7 +35,7 @@ function toCleanSlug(raw: string): string {
 function mapLabelToOrgType(label: string): string {
   const lower = label.toLowerCase();
   if (lower.includes("training")) return "TRAINING_INSTITUTE";
-  if (lower.includes("college") || lower.includes("university")) return "COLLEGE_UNIVERSITY";
+  if (lower.includes("college") || lower.includes("university")) return "UNIVERSITY_COLLEGE";
   if (lower.includes("recruitment") || lower.includes("staffing")) return "RECRUITMENT_AGENCY";
   if (lower.includes("startup") || lower.includes("entrepreneur")) return "ENTREPRENEUR_RESELLER";
   return "BUSINESS_COMPANY";
@@ -216,13 +216,13 @@ export const StudioPlatformRequestPanel: React.FC = () => {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-1.5">
           <div className="text-[11px] font-mono uppercase tracking-[0.22em] text-[#FFE57F]">
-            LAUNCH REQUEST · DIRECT PROVISIONING
+            INSTANT SELF-SERVICE WORKSPACE · ZERO WAIT
           </div>
           <h3 className="text-2xl sm:text-3xl font-black uppercase tracking-tight text-white">
-            Reserve <span className="font-serif italic font-normal text-[#FFE57F]">{orgName || "Your Brand"}</span> at /p/{cleanSlug}
+            Launch <span className="font-serif italic font-normal text-[#FFE57F]">{orgName || "Your Brand"}</span> at /p/{cleanSlug}
           </h3>
           <p className="text-sm text-slate-300 font-light max-w-2xl">
-            Signed-in accounts go straight to the Founder provisioning queue with your chosen logo palette, welcome message, and modules preserved.
+            Your chosen brand name, palette, and welcome banner transfer directly into self-service organization creation — instant activation with zero approval wait.
           </p>
         </div>
 
@@ -383,7 +383,7 @@ export const StudioPlatformRequestPanel: React.FC = () => {
           <div className="md:col-span-12 flex flex-wrap items-center justify-between gap-4 pt-2">
             <div className="flex items-center gap-2 text-xs text-slate-400">
               <Sparkles className="w-3.5 h-3.5 text-[#FFE57F]" />
-              <span>No surprise fees · Manual agreement &amp; Founder onboarding support</span>
+              <span>Free starter allocation · Instant Sandbox API key &amp; portal setup</span>
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
@@ -391,29 +391,19 @@ export const StudioPlatformRequestPanel: React.FC = () => {
                 href="/book-demo?source=studio-request"
                 className="px-5 py-3 rounded-xl text-xs font-mono uppercase tracking-wider text-slate-200 border border-white/20 hover:border-white/40 hover:text-white transition-colors"
               >
-                Book Architecture Call
+                Talk to Our Team
               </Link>
-              <button
-                type="submit"
-                disabled={submitting}
-                className="min-h-[44px] inline-flex items-center gap-2 px-6 py-3 rounded-xl text-xs font-black uppercase tracking-wider text-white shadow-lg transition-transform hover:scale-[1.01] disabled:opacity-60 cursor-pointer"
+              <Link
+                href={`/create-organization?type=${encodeURIComponent(mapLabelToOrgType(orgTypeLabel))}&focus=brand`}
+                className="min-h-[44px] inline-flex items-center gap-2 px-6 py-3 rounded-xl text-xs font-black uppercase tracking-wider text-white shadow-lg transition-transform hover:scale-[1.01]"
                 style={{
                   background: `linear-gradient(135deg, ${primaryColor}, ${secondaryColor})`,
                   textShadow: "0 1px 2px rgba(0,0,0,0.45)",
                 }}
               >
-                {submitting ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Submitting Request...</span>
-                  </>
-                ) : (
-                  <>
-                    <span>Submit Platform Request</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </>
-                )}
-              </button>
+                <span>Create Your Platform</span>
+                <ArrowRight className="w-4 h-4" />
+              </Link>
             </div>
           </div>
         </form>

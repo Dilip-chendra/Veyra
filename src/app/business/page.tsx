@@ -17,9 +17,10 @@ export default function BusinessPage() {
       headline="SCALE ENGINEERING SCREENING WITHOUT LOWERING"
       italicWord="YOUR TECHNICAL BAR."
       subheadline="Automate structured first-round voice interviews, verify coding fluency inside real browser sandboxes, and shortlist candidates using verbatim transcript evidence."
-      primaryCta={{ label: "Book Business Session", href: "/book-demo" }}
+      primaryCta={{ label: "Get Started Free", href: "/create-organization?type=BUSINESS_COMPANY" }}
       secondaryCta={{ label: "Put Your Brand On It", href: "/white-label/demo" }}
-      statusNotice="Employer portal live at /company · Dedicated business & batch pilots onboarded via consultation."
+      tertiaryCta={{ label: "Request Demo", href: "/book-demo" }}
+      statusNotice="Self-service onboarding live · Free initial usage allocation, dedicated workspace & automated Sandbox API credentials."
       capabilitiesTitle="BUILT FOR TECHNICAL HIRING TEAMS."
       capabilitiesSubtitle="Consistent depth across hundreds of applicants—zero scheduling friction."
       capabilities={[

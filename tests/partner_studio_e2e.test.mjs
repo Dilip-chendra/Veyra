@@ -144,3 +144,79 @@ test("Migration SQL & rollback exist cleanly and Partner Studio routes do not ex
   assert.ok(edgeSrc.includes("WEBHOOK_SSRF_BLOCKED"));
   assert.ok(edgeSrc.includes("LAUNCH_TOKEN_ALREADY_USED"));
 });
+
+import {
+  DEFAULT_SELF_SERVICE_FREE_PLAN,
+  normalizeOptionalWebsiteUrl,
+  resolveBlueprintKeyForOrgCategory,
+  sanitizeFreePlanConfig,
+} from "../src/lib/partner/partnerBlueprints.ts";
+import {
+  AUTH_PREP_LINKS,
+  SELF_SERVICE_ORG_CTAS,
+  resolveAuthAwareOrgCta,
+} from "../src/lib/navigation/navRegistry.ts";
+
+test("Self-service onboarding free-plan config, category mapping & optional website URL firewall work cleanly", () => {
+  const sanitized = sanitizeFreePlanConfig({
+    monthlyInterviewLimit: 999999,
+    apiKeyMonthlyQuota: 1,
+    registrationRateLimitPerHour: -5,
+    sandboxOnlyApiKeys: true,
+  });
+  assert.equal(sanitized.monthlyInterviewLimit, 5000);
+  assert.equal(sanitized.apiKeyMonthlyQuota, 10);
+  assert.equal(sanitized.registrationRateLimitPerHour, 1);
+  assert.equal(DEFAULT_SELF_SERVICE_FREE_PLAN.sandboxOnlyApiKeys, true);
+
+  assert.equal(resolveBlueprintKeyForOrgCategory("UNIVERSITY_COLLEGE"), "UNIVERSITY_PLACEMENT");
+  assert.equal(resolveBlueprintKeyForOrgCategory("TRAINING_INSTITUTE"), "CODING_BOOTCAMP");
+  assert.equal(resolveBlueprintKeyForOrgCategory("RECRUITMENT_AGENCY"), "STAFFING_SCREENING");
+  assert.equal(resolveBlueprintKeyForOrgCategory("EDTECH_API"), "EDTECH_API_PARTNER");
+  assert.equal(resolveBlueprintKeyForOrgCategory("ENTREPRENEUR_RESELLER"), "EDTECH_API_PARTNER");
+  assert.equal(resolveBlueprintKeyForOrgCategory("BUSINESS_COMPANY"), "CORPORATE_HIRING");
+
+  assert.equal(normalizeOptionalWebsiteUrl("").valid, true);
+  assert.equal(normalizeOptionalWebsiteUrl("").value, null);
+  assert.equal(normalizeOptionalWebsiteUrl("example.edu").valid, true);
+  assert.equal(normalizeOptionalWebsiteUrl("https://127.0.0.1/admin").valid, false);
+});
+
+test("Centralized navigation & organization CTA registry includes Resume Intelligence & removes wait-request barriers", () => {
+  const ri = AUTH_PREP_LINKS.find((item) => item.href === "/resume-intelligence");
+  assert.ok(ri, "Resume Intelligence must be registered in authenticated Interview Prep menu");
+  assert.equal(ri.label, "Resume Intelligence");
+  assert.equal(ri.desc, "ATS analysis, role matching & AI career guidance.");
+
+  assert.equal(SELF_SERVICE_ORG_CTAS.education.primaryLabel, "Get Started Free");
+  assert.equal(SELF_SERVICE_ORG_CTAS.training.primaryLabel, "Create Your Academy Workspace");
+  assert.equal(SELF_SERVICE_ORG_CTAS.recruitment.primaryLabel, "Start Assessing Candidates");
+  assert.equal(SELF_SERVICE_ORG_CTAS.enterprise.primaryLabel, "Create Organization");
+  assert.equal(SELF_SERVICE_ORG_CTAS.partners.primaryLabel, "Become a Partner");
+  assert.equal(SELF_SERVICE_ORG_CTAS.whitelabel.primaryLabel, "Create Your Platform");
+  assert.equal(SELF_SERVICE_ORG_CTAS.developers.primaryLabel, "Get API Access");
+  assert.equal(SELF_SERVICE_ORG_CTAS.business.primaryLabel, "Get Started Free");
+
+  const anonRes = resolveAuthAwareOrgCta({
+    baseHref: SELF_SERVICE_ORG_CTAS.education.href,
+    defaultLabel: SELF_SERVICE_ORG_CTAS.education.primaryLabel,
+    sessionUser: null,
+  });
+  assert.equal(anonRes.href, "/create-organization?type=UNIVERSITY_COLLEGE");
+  assert.equal(anonRes.label, "Get Started Free");
+
+  const orgAdminApi = resolveAuthAwareOrgCta({
+    baseHref: SELF_SERVICE_ORG_CTAS.developers.href,
+    defaultLabel: SELF_SERVICE_ORG_CTAS.developers.primaryLabel,
+    focus: "api",
+    sessionUser: { orgId: "org_123", orgRole: "ORG_OWNER" },
+  });
+  assert.equal(orgAdminApi.href, "/org?tab=developers");
+  assert.equal(orgAdminApi.label, "API and Integration Dashboard");
+
+  const navSrc = fs.readFileSync("src/components/layout/Navbar.tsx", "utf8");
+  const dashSrc = fs.readFileSync("src/app/dashboard/page.tsx", "utf8");
+  assert.ok(navSrc.includes("AUTH_PREP_LINKS"));
+  assert.ok(dashSrc.includes("/resume-intelligence"));
+  assert.ok(dashSrc.includes("Analyze Your Resume"));
+});

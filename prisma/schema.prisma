@@ -98,6 +98,10 @@ model Organization {
   privacyRetentionDays  Int       @default(365)
   configTemplateKey     String?
   partnerConfigJson     String    @default("{}")
+  websiteUrl            String?
+  country               String?
+  expectedLearners      String?
+  onboardingSource      String    @default("FOUNDER_PROVISIONED")
   approvedByUserId      String?
   approvedAt            DateTime?
   createdAt             DateTime  @default(now())

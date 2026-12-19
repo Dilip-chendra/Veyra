@@ -22,8 +22,9 @@ export default function TrainingSolutionPage() {
         width: 1024,
         height: 768,
       }}
-      primaryCta={{ label: "Book Training Academy Session", href: "/book-demo?type=Training%20Academy" }}
+      primaryCta={{ label: "Create Your Academy Workspace", href: "/create-organization?type=TRAINING_INSTITUTE" }}
       secondaryCta={{ label: "Open Brand Studio", href: "/white-label/demo" }}
+      tertiaryCta={{ label: "Request Demo", href: "/book-demo?type=Training%20Academy" }}
       capabilitiesTitle="Designed for Coding Bootcamps & Placement Academies"
       capabilitiesSubtitle="Scale mentor bandwidth with consistent AI technical evaluation."
       capabilities={[
@@ -43,22 +44,22 @@ export default function TrainingSolutionPage() {
           description: "Scorecards pinpoint weak concepts so instructors know exactly which topics require coaching.",
         },
       ]}
-      workflowsTitle="Rollout for Training Centers"
+      workflowsTitle="Self-Service Rollout for Training Centers"
       workflows={[
         {
           step: "01",
-          title: "Curriculum Alignment",
-          detail: "Select backend, full-stack, DSA, or ML tracks matching your active syllabus.",
+          title: "Create Academy Workspace Free",
+          detail: "Provision your dedicated academy workspace, branded portal, and starter assessment templates immediately with zero approval delay.",
         },
         {
           step: "02",
-          title: "Branded Preview & Proposal",
-          detail: "Configure your institute identity in the Branding Studio and share monthly learner seats.",
+          title: "Import Batches & Customize Assessments",
+          detail: "Upload student cohorts via CSV, tune coding & voice questions in Assessment Studio, and generate hosted assessment links.",
         },
         {
           step: "03",
-          title: "Cohort Activation",
-          detail: "Launch supervised practice sprints and graduate to custom branded portal deployments.",
+          title: "Integrate API & Monitor Progress",
+          detail: "Use automated Sandbox API credentials and developer docs to embed mock rounds straight inside your LMS.",
         },
       ]}
     />

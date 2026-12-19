@@ -154,6 +154,10 @@ import {
   handleAdminPartnerStudioTemplatesPost,
   handleAdminPartnerStudioLifecyclePatch,
   handleAdminPartnerStudioEmailDraftsPost,
+  handleAdminPartnerStudioFreePlanGetOrPatch,
+  handleOrgSelfRegisterConfigGet,
+  handleOrgSelfRegisterPost,
+  handleOrgLaunchPost,
   handleOrgPartnerStudioGet,
   handleOrgAssessmentsPost,
   handleOrgCohortsAndCsvPost,
@@ -999,11 +1003,17 @@ async function handleEdgeApiInner(
     if (pathname === "/api/partner/v1/package") {
       return handlePartnerV1OpenApiOrPackageGet(request, env, "package");
     }
+    if (pathname === "/api/org/self-register") {
+      return handleOrgSelfRegisterConfigGet(request, env, ctx);
+    }
     if (pathname === "/api/org/partner-studio") {
       return handleOrgPartnerStudioGet(request, env, ctx);
     }
     if (pathname === "/api/admin/partner-studio") {
       return handleAdminPartnerStudioOverviewGet(request, env, ctx);
+    }
+    if (pathname === "/api/admin/partner-studio/free-plan") {
+      return handleAdminPartnerStudioFreePlanGetOrPatch(request, env, ctx);
     }
     const pubLaunchGetMatch = pathname.match(/^\/api\/org\/public\/([^/]+)\/launch$/);
     if (pubLaunchGetMatch) {
@@ -1145,8 +1155,10 @@ async function handleEdgeApiInner(
     }
 
     // Org Partner Keys, Partner Studio & Partner v1 API
+    if (pathname === "/api/org/self-register") return handleOrgSelfRegisterPost(request, env, ctx);
     if (pathname === "/api/org/partner-keys") return handleOrgPartnerKeysPost(request, env, ctx);
     if (pathname === "/api/org/partner-studio/assessments") return handleOrgAssessmentsPost(request, env, ctx);
+    if (pathname === "/api/org/partner-studio/launch") return handleOrgLaunchPost(request, env, ctx);
     if (pathname === "/api/org/partner-studio/cohorts") return handleOrgCohortsAndCsvPost(request, env, ctx, "cohorts");
     if (pathname === "/api/org/partner-studio/learners/import") return handleOrgCohortsAndCsvPost(request, env, ctx, "learners-import");
     if (pathname === "/api/org/partner-studio/webhooks") return handleOrgWebhooksPost(request, env, ctx);
@@ -1179,6 +1191,7 @@ async function handleEdgeApiInner(
     }
     if (pathname === "/api/admin/ai-control") return handleAdminAiControlPatch(request, env, ctx);
     if (pathname === "/api/admin/partner-studio/lifecycle") return handleAdminPartnerStudioLifecyclePatch(request, env, ctx);
+    if (pathname === "/api/admin/partner-studio/free-plan") return handleAdminPartnerStudioFreePlanGetOrPatch(request, env, ctx);
     if (pathname === "/api/org/branding") return handleOrgBrandingPatch(request, env, ctx);
     if (pathname === "/api/org/features") return handleOrgFeaturesPatch(request, env, ctx);
     if (pathname === "/api/org/members") return handleOrgMembersEdgePatch(request, env, ctx);

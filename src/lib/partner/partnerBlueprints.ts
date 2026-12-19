@@ -611,3 +611,125 @@ export function buildPartnerEmailDraft(input: {
     ].join("\n"),
   };
 }
+
+export const SELF_SERVICE_FREE_PLAN_TEMPLATE_KEY = "__SELF_SERVICE_FREE_PLAN__";
+
+export interface SelfServiceFreePlanConfig {
+  planName: string;
+  monthlyInterviewLimit: number;
+  apiKeyMonthlyQuota: number;
+  maxCohorts: number;
+  maxAssessmentTemplates: number;
+  maxWebhooks: number;
+  maxTeamMembers: number;
+  freeAccessDays: number;
+  registrationRateLimitPerHour: number;
+  sandboxOnlyApiKeys: boolean;
+  defaultEnabledFeatures: string[];
+}
+
+export const DEFAULT_SELF_SERVICE_FREE_PLAN: SelfServiceFreePlanConfig = {
+  planName: "Free Starter Sandbox",
+  monthlyInterviewLimit: 15,
+  apiKeyMonthlyQuota: 100,
+  maxCohorts: 3,
+  maxAssessmentTemplates: 5,
+  maxWebhooks: 2,
+  maxTeamMembers: 5,
+  freeAccessDays: 30,
+  registrationRateLimitPerHour: 3,
+  sandboxOnlyApiKeys: true,
+  defaultEnabledFeatures: [
+    "VOICE_INTERVIEWS",
+    "LIVE_CODING",
+    "SYSTEM_DESIGN",
+    "SCORE_REPORTS",
+    "RESUME_INTELLIGENCE",
+  ],
+};
+
+export function sanitizeFreePlanConfig(input: Partial<SelfServiceFreePlanConfig> | null | undefined): SelfServiceFreePlanConfig {
+  const raw = input || {};
+  const clamp = (val: unknown, fallback: number, min: number, max: number) => {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(min, Math.min(max, Math.round(n)));
+  };
+  const allowedFeatures = new Set([
+    "VOICE_INTERVIEWS",
+    "LIVE_CODING",
+    "SYSTEM_DESIGN",
+    "SCORE_REPORTS",
+    "RESUME_INTELLIGENCE",
+    "CUSTOM_BRANDING",
+  ]);
+  const features = Array.isArray(raw.defaultEnabledFeatures)
+    ? raw.defaultEnabledFeatures.map((f) => String(f)).filter((f) => allowedFeatures.has(f))
+    : DEFAULT_SELF_SERVICE_FREE_PLAN.defaultEnabledFeatures;
+
+  return {
+    planName:
+      typeof raw.planName === "string" && raw.planName.trim().length >= 3
+        ? raw.planName.trim().slice(0, 60)
+        : DEFAULT_SELF_SERVICE_FREE_PLAN.planName,
+    monthlyInterviewLimit: clamp(raw.monthlyInterviewLimit, DEFAULT_SELF_SERVICE_FREE_PLAN.monthlyInterviewLimit, 1, 5000),
+    apiKeyMonthlyQuota: clamp(raw.apiKeyMonthlyQuota, DEFAULT_SELF_SERVICE_FREE_PLAN.apiKeyMonthlyQuota, 10, 50000),
+    maxCohorts: clamp(raw.maxCohorts, DEFAULT_SELF_SERVICE_FREE_PLAN.maxCohorts, 1, 200),
+    maxAssessmentTemplates: clamp(raw.maxAssessmentTemplates, DEFAULT_SELF_SERVICE_FREE_PLAN.maxAssessmentTemplates, 1, 100),
+    maxWebhooks: clamp(raw.maxWebhooks, DEFAULT_SELF_SERVICE_FREE_PLAN.maxWebhooks, 0, 25),
+    maxTeamMembers: clamp(raw.maxTeamMembers, DEFAULT_SELF_SERVICE_FREE_PLAN.maxTeamMembers, 1, 100),
+    freeAccessDays: clamp(raw.freeAccessDays, DEFAULT_SELF_SERVICE_FREE_PLAN.freeAccessDays, 7, 365),
+    registrationRateLimitPerHour: clamp(raw.registrationRateLimitPerHour, DEFAULT_SELF_SERVICE_FREE_PLAN.registrationRateLimitPerHour, 1, 25),
+    sandboxOnlyApiKeys:
+      typeof raw.sandboxOnlyApiKeys === "boolean"
+        ? raw.sandboxOnlyApiKeys
+        : DEFAULT_SELF_SERVICE_FREE_PLAN.sandboxOnlyApiKeys,
+    defaultEnabledFeatures: features.length > 0 ? features : DEFAULT_SELF_SERVICE_FREE_PLAN.defaultEnabledFeatures,
+  };
+}
+
+export function resolveBlueprintKeyForOrgCategory(rawType?: string | null): string {
+  const norm = String(rawType || "").trim().toUpperCase();
+  if (norm === "UNIVERSITY_COLLEGE" || norm.includes("UNIVERSIT") || norm.includes("COLLEGE")) {
+    return "UNIVERSITY_PLACEMENT";
+  }
+  if (norm === "TRAINING_INSTITUTE" || norm.includes("TRAINING") || norm.includes("COACHING") || norm.includes("BOOTCAMP") || norm.includes("ACADEMY")) {
+    return "CODING_BOOTCAMP";
+  }
+  if (norm === "RECRUITMENT_AGENCY" || norm.includes("RECRUIT") || norm.includes("STAFFING") || norm.includes("TALENT")) {
+    return "STAFFING_SCREENING";
+  }
+  if (
+    norm === "EDTECH_API" ||
+    norm === "ENTREPRENEUR_RESELLER" ||
+    norm === "RESELLER_PARTNER" ||
+    norm.includes("API") ||
+    norm.includes("DEVELOPER") ||
+    norm.includes("LMS") ||
+    norm.includes("RESELLER") ||
+    norm.includes("PARTNER") ||
+    norm.includes("WHITE")
+  ) {
+    return "EDTECH_API_PARTNER";
+  }
+  return "CORPORATE_HIRING";
+}
+
+export function normalizeOptionalWebsiteUrl(raw?: string | null): { valid: boolean; value: string | null; error?: string } {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return { valid: true, value: null };
+  const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const u = new URL(candidate);
+    if (!["http:", "https:"].includes(u.protocol) || !u.hostname.includes(".")) {
+      return { valid: false, value: null, error: "Website must be a valid domain URL (e.g. https://example.edu)." };
+    }
+    const lowerHost = u.hostname.toLowerCase();
+    if (lowerHost === "localhost" || lowerHost.startsWith("127.") || lowerHost.startsWith("10.") || lowerHost.startsWith("192.168.")) {
+      return { valid: false, value: null, error: "Private or localhost URLs cannot be used as an organization website." };
+    }
+    return { valid: true, value: u.toString().slice(0, 240) };
+  } catch {
+    return { valid: false, value: null, error: "Website must be a valid URL." };
+  }
+}

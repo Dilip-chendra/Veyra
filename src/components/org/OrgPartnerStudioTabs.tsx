@@ -51,6 +51,14 @@ export function OrgPartnerStudioTabs({ orgId, orgSlug, orgName, activeSubTab }: 
   const [csvPreview, setCsvPreview] = useState<any>(null);
   const [selectedCohortId, setSelectedCohortId] = useState("");
 
+  // Direct Hosted Launch Link State
+  const [launchEmail, setLaunchEmail] = useState("");
+  const [launchName, setLaunchName] = useState("");
+  const [launchTemplateId, setLaunchTemplateId] = useState("");
+  const [launchCohortId, setLaunchCohortId] = useState("");
+  const [generatedLaunchUrl, setGeneratedLaunchUrl] = useState<string | null>(null);
+  const [launchingLink, setLaunchingLink] = useState(false);
+
   // API Keys & Webhooks State
   const [keyName, setKeyName] = useState("");
   const [keyEnv, setKeyEnv] = useState<"SANDBOX" | "LIVE">("SANDBOX");
@@ -206,6 +214,38 @@ export function OrgPartnerStudioTabs({ orgId, orgSlug, orgName, activeSubTab }: 
     await loadData();
   };
 
+  const handleGenerateHostedLaunch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setGeneratedLaunchUrl(null);
+    setLaunchingLink(true);
+    try {
+      const res = await fetch("/api/org/partner-studio/launch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          learnerEmail: launchEmail.trim(),
+          learnerName: launchName.trim() || undefined,
+          assessmentTemplateId: launchTemplateId || studio?.assessments?.[0]?.id || undefined,
+          cohortId: launchCohortId || undefined,
+          expiresInMinutes: 1440,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setErrorMsg(json.error || "Unable to generate hosted launch link.");
+        return;
+      }
+      setGeneratedLaunchUrl(json.launchUrl);
+      setLaunchEmail("");
+      setLaunchName("");
+      setStatusMsg(`Single-use hosted assessment link generated for ${json.learnerEmail}.`);
+      await loadData();
+    } finally {
+      setLaunchingLink(false);
+    }
+  };
+
   const handleRegisterWebhook = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
@@ -321,6 +361,81 @@ export function OrgPartnerStudioTabs({ orgId, orgSlug, orgName, activeSubTab }: 
           </form>
 
           <div className="lg:col-span-7 space-y-4">
+            {/* Hosted Assessment Link Generator */}
+            <form onSubmit={handleGenerateHostedLaunch} className="p-5 rounded-2xl border border-[#FFE57F]/30 bg-[#0b0d17] space-y-3">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <h3 className="text-sm font-semibold flex items-center gap-2 text-[#FFE57F]">
+                  <Send className="w-4 h-4" /> Generate Single-Use Hosted Assessment Link
+                </h3>
+                {studio?.organization?.plan === "FREE" && studio?.freePlanConfig && (
+                  <span className="text-[11px] font-mono text-slate-400">
+                    {studio.organization.plan}: {studio.assessments?.length || 0}/{studio.freePlanConfig.maxAssessmentTemplates} templates · {studio.organization.monthlyInterviewLimit} ivw/mo
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <input
+                  type="email"
+                  required
+                  value={launchEmail}
+                  onChange={(e) => setLaunchEmail(e.target.value)}
+                  placeholder="candidate@example.com"
+                  className="px-3 py-2 rounded-xl bg-[#06070d] border border-white/15 text-xs"
+                />
+                <input
+                  value={launchName}
+                  onChange={(e) => setLaunchName(e.target.value)}
+                  placeholder="Candidate name (optional)"
+                  className="px-3 py-2 rounded-xl bg-[#06070d] border border-white/15 text-xs"
+                />
+                <select
+                  value={launchTemplateId}
+                  onChange={(e) => setLaunchTemplateId(e.target.value)}
+                  className="px-3 py-2 rounded-xl bg-[#06070d] border border-white/15 text-xs"
+                >
+                  <option value="">Default assessment template</option>
+                  {(studio?.assessments || []).map((a: any) => (
+                    <option key={a.id} value={a.id}>
+                      {a.title} ({a.mode})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <select
+                  value={launchCohortId}
+                  onChange={(e) => setLaunchCohortId(e.target.value)}
+                  className="px-3 py-1.5 rounded-xl bg-[#06070d] border border-white/15 text-xs"
+                >
+                  <option value="">No specific cohort</option>
+                  {(studio?.cohorts || []).map((c: any) => (
+                    <option key={c.id} value={c.id}>
+                      Cohort: {c.name} ({c.code})
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="submit"
+                  disabled={launchingLink}
+                  className="px-4 py-2 rounded-xl bg-[#FFE57F] text-slate-950 font-semibold text-xs inline-flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  <Send className="w-3.5 h-3.5" /> {launchingLink ? "Generating…" : "Generate Launch Link"}
+                </button>
+              </div>
+              {generatedLaunchUrl && (
+                <div className="p-3 rounded-xl bg-[#06070d] border border-emerald-500/40 text-xs font-mono text-emerald-200 break-all flex items-center justify-between gap-2">
+                  <span>{generatedLaunchUrl}</span>
+                  <button
+                    type="button"
+                    onClick={() => navigator.clipboard?.writeText(generatedLaunchUrl)}
+                    className="px-2 py-1 rounded bg-white/10 text-white shrink-0"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+            </form>
+
             <div className="p-5 rounded-2xl border border-white/10 bg-[#0b0d17] space-y-3">
               <div className="flex items-center justify-between">
                 <h3 className="text-base font-semibold">Active Assessment Templates ({studio?.assessments?.length || 0})</h3>

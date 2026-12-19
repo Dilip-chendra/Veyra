@@ -493,6 +493,47 @@ export async function handleOrgPartnerKeysPost(
   }
 
   const environment: "SANDBOX" | "LIVE" = body.environment === "SANDBOX" ? "SANDBOX" : "LIVE";
+  const orgRows = await sql(
+    `SELECT "plan", "onboardingSource", "monthlyInterviewLimit", "partnerTier" FROM "Organization" WHERE "id" = $1 LIMIT 1`,
+    [session.orgId]
+  ).catch(() => []) as Array<Record<string, any>>;
+  const orgRec = orgRows[0] || {};
+  const isFreeSelfService =
+    String(orgRec.plan || "").toUpperCase() === "FREE" &&
+    String(orgRec.onboardingSource || "FOUNDER_PROVISIONED") === "SELF_SERVICE";
+
+  if (environment === "LIVE" && isFreeSelfService && !isFounderActor(session)) {
+    return jsonResponse(
+      {
+        error: "Free onboarding organizations include instant Sandbox API keys (vyk_test_). Request commercial activation or an account upgrade before minting Live production keys (vyk_live_).",
+        code: "LIVE_KEY_UPGRADE_REQUIRED",
+      },
+      403,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  if (isFreeSelfService && body.action !== "rotate") {
+    const activeKeys = (await sql(
+      `SELECT COUNT(*)::int AS cnt FROM "PartnerApiKey" WHERE "orgId" = $1 AND "status" = 'ACTIVE'`,
+      [session.orgId]
+    ).catch(() => [])) as Array<{ cnt: number }>;
+    if (Number(activeKeys[0]?.cnt || 0) >= 5) {
+      return jsonResponse(
+        {
+          error: "Free starter plan allows up to 5 active sandbox API keys. Rotate or revoke an unused key first.",
+          code: "FREE_PLAN_KEY_LIMIT_REACHED",
+        },
+        403,
+        PRIVATE_NO_STORE_HEADERS
+      );
+    }
+  }
+
+  const maxAllowedQuota = isFreeSelfService
+    ? Math.max(50, Number(orgRec.monthlyInterviewLimit || 15) * 10)
+    : 100000;
+  const requestedQuota = Math.max(50, Math.min(maxAllowedQuota, Number(body.monthlyQuota || (isFreeSelfService ? 100 : 1000))));
   const prefixTag = environment === "SANDBOX" ? "vyk_test_" : "vyk_live_";
 
   const rawBytes = new Uint8Array(24);
@@ -527,7 +568,7 @@ export async function handleOrgPartnerKeysPost(
       keyHash,
       JSON.stringify(body.scopes || ["learners:write", "cohorts:write", "assessments:launch", "results:read", "interviews:read", "resume:analyze", "usage:read"]),
       normalizedWebhook,
-      Math.max(50, Math.min(100000, Number(body.monthlyQuota || 1000))),
+      requestedQuota,
       body.action === "rotate" ? body.keyId || null : null,
       session.userId,
     ]

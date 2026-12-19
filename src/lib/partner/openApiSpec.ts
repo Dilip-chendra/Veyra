@@ -168,10 +168,20 @@ export function buildIntegrationGuideMarkdown(params: {
 ## Overview
 Embed Veyrai's voice interviews, live coding checks, system design evaluations, and Resume Intelligence directly inside your LMS, ATS, campus portal, or HR SaaS platform using our versioned REST API, short-lived single-use hosted launch links, and HMAC-SHA256 webhooks.
 
+- **Self-Service Onboarding**: \`${host}/create-organization\` (sign in, verify your email via 6-digit OTP or verified OAuth, and get an instant isolated workspace + Free Starter Sandbox \`vyk_test_...\` key without waiting for manual approval)
+- **Partner Admin Portal**: \`${host}/org\` (manage cohorts, CSV imports, assessment templates, hosted launch links, API keys, and webhooks)
 - **Base URL**: \`${host}\`
 - **Portal Slug**: \`${host}/p/${slugLabel}\`
-- **Key Prefix**: \`${prefixLabel}\` (Sandbox \`vyk_test_...\` or Live \`vyk_live_...\`)
+- **Key Prefix**: \`${prefixLabel}\` (Sandbox \`vyk_test_...\` on Free Starter Sandbox; Live \`vyk_live_...\` unlocked on upgraded paid tiers)
 - **OpenAPI Spec**: \`${host}/api/partner/v1/openapi.json\`
+
+---
+
+## 0. Self-Service Onboarding & Free Starter Sandbox
+1. Visit \`${host}/create-organization\` (optionally pass \`?type=COLLEGE_UNIVERSITY\`, \`TRAINING_ACADEMY\`, \`RECRUITMENT_AGENCY\`, \`CORPORATE_HIRING\`, or \`EDTECH_API_PARTNER\`).
+2. Authenticate and verify your administrator email (mandatory OTP / verified OAuth check; no domain website required for early-stage teams).
+3. Your isolated \`/org\` workspace, branded portal \`/p/${slugLabel}\`, default assessment templates, and first Sandbox key (\`vyk_test_...\`) are provisioned automatically under Free Starter Sandbox quotas.
+4. Upgrade from Free Starter Sandbox when ready to unlock Production \`vyk_live_...\` API keys and higher monthly assessment volumes.
 
 ---
 
