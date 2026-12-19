@@ -32,61 +32,72 @@ export interface ResumeBuilderDraft {
 }
 
 export function renderResumePlainText(
-  draft: ResumeBuilderDraft,
+  draft: Partial<ResumeBuilderDraft>,
   templateId: ResumeTemplateId = "EXECUTIVE_GOLD"
 ): string {
+  const safeDraft = draft && typeof draft === "object" ? draft : {};
+  const skills = Array.isArray(safeDraft.skills) ? safeDraft.skills.filter(Boolean) : [];
+  const experience = Array.isArray(safeDraft.experience) ? safeDraft.experience : [];
+  const projects = Array.isArray(safeDraft.projects) ? safeDraft.projects : [];
+  const education = Array.isArray(safeDraft.education) ? safeDraft.education.filter(Boolean) : [];
+  const links = Array.isArray(safeDraft.links) ? safeDraft.links.filter(Boolean) : [];
+
   const lines: string[] = [];
   const divider = templateId === "MINIMAL_ATS" ? "----------------------------------------" : "========================================";
 
-  lines.push((draft.fullName || "CANDIDATE RESUME").toUpperCase());
-  if (draft.headline) lines.push(draft.headline);
-  const contactParts = [draft.email, draft.phone, ...(draft.links || [])].filter(Boolean);
+  lines.push((safeDraft.fullName || "CANDIDATE RESUME").toUpperCase());
+  if (safeDraft.headline) lines.push(safeDraft.headline);
+  const contactParts = [safeDraft.email, safeDraft.phone, ...links].filter(Boolean);
   if (contactParts.length > 0) lines.push(contactParts.join(" | "));
   lines.push(divider);
 
-  if (draft.summary?.trim()) {
+  if (safeDraft.summary?.trim()) {
     lines.push("SUMMARY");
-    lines.push(draft.summary.trim());
+    lines.push(safeDraft.summary.trim());
     lines.push("");
   }
 
-  if (templateId === "TECHNICAL_ENGINEERING" && draft.skills.length > 0) {
+  if (templateId === "TECHNICAL_ENGINEERING" && skills.length > 0) {
     lines.push("TECHNICAL SKILLS");
-    lines.push(draft.skills.join(", "));
+    lines.push(skills.join(", "));
     lines.push("");
   }
 
-  if (draft.experience.length > 0) {
+  if (experience.length > 0) {
     lines.push("EXPERIENCE");
-    for (const exp of draft.experience) {
-      lines.push(`${exp.role} — ${exp.company}${exp.period ? ` (${exp.period})` : ""}`);
-      for (const b of exp.bullets.filter(Boolean)) {
+    for (const exp of experience) {
+      if (!exp || typeof exp !== "object") continue;
+      lines.push(`${exp.role || "Role"} — ${exp.company || "Company"}${exp.period ? ` (${exp.period})` : ""}`);
+      const bullets = Array.isArray(exp.bullets) ? exp.bullets.filter(Boolean) : [];
+      for (const b of bullets) {
         lines.push(`- ${b}`);
       }
       lines.push("");
     }
   }
 
-  if (draft.projects.length > 0) {
+  if (projects.length > 0) {
     lines.push("PROJECTS");
-    for (const proj of draft.projects) {
-      lines.push(`${proj.name}${proj.stack ? ` | ${proj.stack}` : ""}`);
-      for (const b of proj.bullets.filter(Boolean)) {
+    for (const proj of projects) {
+      if (!proj || typeof proj !== "object") continue;
+      lines.push(`${proj.name || "Project"}${proj.stack ? ` | ${proj.stack}` : ""}`);
+      const bullets = Array.isArray(proj.bullets) ? proj.bullets.filter(Boolean) : [];
+      for (const b of bullets) {
         lines.push(`- ${b}`);
       }
       lines.push("");
     }
   }
 
-  if (templateId !== "TECHNICAL_ENGINEERING" && draft.skills.length > 0) {
+  if (templateId !== "TECHNICAL_ENGINEERING" && skills.length > 0) {
     lines.push("TECHNICAL SKILLS");
-    lines.push(draft.skills.join(", "));
+    lines.push(skills.join(", "));
     lines.push("");
   }
 
-  if (draft.education.length > 0) {
+  if (education.length > 0) {
     lines.push("EDUCATION");
-    for (const edu of draft.education.filter(Boolean)) {
+    for (const edu of education) {
       lines.push(`- ${edu}`);
     }
   }
