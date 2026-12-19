@@ -158,7 +158,7 @@ export function DeveloperPortalClient() {
               Integrate AI Interviews, Assessments &amp; Scorecards Into Any Platform
             </h1>
             <p className="text-sm sm:text-base text-slate-400 mt-3 leading-relaxed">
-              Versioned REST API (`/api/partner/v1/*`), short-lived replay-protected hosted launch URLs, SSRF-safe HMAC-SHA256 webhooks, and OpenAPI 3.1 SDK bundles.
+              Self-service Sandbox onboarding via <code className="text-slate-200">/create-organization</code> (no Founder approval required once email-verified), versioned REST API (<code className="text-slate-200">/api/partner/v1/*</code>), short-lived replay-protected hosted launch URLs, SSRF-safe HMAC-SHA256 webhooks, and OpenAPI 3.1 SDK bundles.
             </p>
           </div>
           <div className="flex flex-wrap gap-2.5">
