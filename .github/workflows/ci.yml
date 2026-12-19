@@ -13,6 +13,7 @@ on:
       - feat/final-release-closure
       - feat/cartesia-ai-and-resume-intelligence
       - feat/universal-partner-studio
+      - feat/self-service-partner-onboarding
   pull_request:
     branches:
       - main

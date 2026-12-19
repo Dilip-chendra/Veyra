@@ -22,8 +22,9 @@ export default function EnterpriseSolutionPage() {
         width: 1024,
         height: 768,
       }}
-      primaryCta={{ label: "Request Enterprise Architecture Review", href: "/book-demo?type=Engineering%20Organization&category=ENTERPRISE" }}
-      secondaryCta={{ label: "Review Custom Brand Architecture", href: "/white-label" }}
+      primaryCta={{ label: "Create Organization", href: "/create-organization?type=BUSINESS_COMPANY" }}
+      secondaryCta={{ label: "Developer Portal & API", href: "/developers" }}
+      tertiaryCta={{ label: "Contact Sales", href: "/book-demo?type=Engineering%20Organization&category=ENTERPRISE" }}
       capabilitiesTitle="Enterprise Capabilities & Governance Posture"
       capabilitiesSubtitle="Engineered for fast response times, clear reporting, and separate organisation access."
       capabilities={[

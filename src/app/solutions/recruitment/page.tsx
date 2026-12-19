@@ -22,9 +22,10 @@ export default function RecruitmentSolutionPage() {
         width: 1024,
         height: 768,
       }}
-      primaryCta={{ label: "Schedule Recruitment Walkthrough", href: "/book-demo?type=Recruitment%20Agency" }}
+      primaryCta={{ label: "Start Assessing Candidates", href: "/create-organization?type=RECRUITMENT_AGENCY" }}
       secondaryCta={{ label: "Explore Employer Hub", href: "/company" }}
-      statusNotice="Veyrai Employer Portal (/company) is active for listing roles and reviewing structured workflows."
+      tertiaryCta={{ label: "Request Demo", href: "/book-demo?type=Recruitment%20Agency" }}
+      statusNotice="Self-service onboarding active with free initial assessments, candidate cohort management, and instant Sandbox API credentials."
       capabilitiesTitle="Built for High-Volume & Boutique Technical Recruiting"
       capabilitiesSubtitle="Filter shallow keyword resumes from genuinely capable engineers."
       capabilities={[

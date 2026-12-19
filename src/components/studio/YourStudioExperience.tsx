@@ -9,6 +9,7 @@ import { EditorialReveal, ScrollWordReveal } from "@/components/motion/GsapEdito
 import { trackAnalyticsEvent } from "@/lib/analytics";
 import { StudioPlatformRequestPanel } from "@/components/whitelabel/StudioPlatformRequestPanel";
 import { StartupProgramSupporters } from "@/components/trust/StartupProgramSupporters";
+import { AuthAwareOrgLink } from "@/components/navigation/AuthAwareOrgLink";
 
 const InteractiveBrandingStudio = dynamic(
   () =>
@@ -267,17 +268,30 @@ export const YourStudioExperience: React.FC = () => {
               </div>
 
               <div className="pt-1 sm:pt-2 flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-3">
-                <a
-                  href="#brand-studio"
+                <AuthAwareOrgLink
+                  href="/create-organization?type=ENTREPRENEUR_RESELLER&focus=brand"
+                  label="Create Your Platform"
+                  focus="brand"
                   className="group inline-flex items-center justify-center gap-2.5 px-6 sm:px-7 py-3.5 sm:py-4 rounded-xl font-black uppercase tracking-wider text-xs bg-white text-[#06070d] hover:bg-[#FFE57F] transition-colors min-h-[44px]"
                 >
-                  <span>Create Your Platform</span>
-                  <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
+                  {(resolved) => (
+                    <>
+                      <span>{resolved.label}</span>
+                      <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
+                    </>
+                  )}
+                </AuthAwareOrgLink>
+
+                <a
+                  href="#brand-studio"
+                  className="inline-flex items-center justify-center gap-2 px-5 py-3.5 sm:py-4 rounded-xl text-xs font-mono uppercase tracking-wider text-amber-200 hover:text-white border border-amber-400/25 hover:border-amber-300/50 transition-colors min-h-[44px]"
+                >
+                  <span>Preview Brand Studio</span>
                 </a>
 
                 <Link
                   href="/book-demo"
-                  className="inline-flex items-center justify-center gap-2 px-6 py-3.5 sm:py-4 rounded-xl text-xs font-mono uppercase tracking-wider text-slate-200 hover:text-white border border-white/25 hover:border-white/45 transition-colors min-h-[44px]"
+                  className="inline-flex items-center justify-center gap-2 px-5 py-3.5 sm:py-4 rounded-xl text-xs font-mono uppercase tracking-wider text-slate-200 hover:text-white border border-white/25 hover:border-white/45 transition-colors min-h-[44px]"
                 >
                   <span>Talk to Our Team</span>
                 </Link>
@@ -708,13 +722,19 @@ export const YourStudioExperience: React.FC = () => {
             Bring AI-powered interviews, assessments and career development to your audience under your own brand. Start by exploring what your platform could look like.
           </p>
           <div className="pt-3 flex flex-wrap items-center gap-4">
-            <a
-              href="#brand-studio"
+            <AuthAwareOrgLink
+              href="/create-organization?type=ENTREPRENEUR_RESELLER&focus=brand"
+              label="Create Your Platform"
+              focus="brand"
               className="group inline-flex items-center gap-2.5 px-7 py-4 rounded-xl font-black uppercase tracking-wider text-xs bg-white text-[#06070d] hover:bg-[#FFE57F] transition-colors"
             >
-              <span>Create Your Platform</span>
-              <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
-            </a>
+              {(resolved) => (
+                <>
+                  <span>{resolved.label}</span>
+                  <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
+                </>
+              )}
+            </AuthAwareOrgLink>
             <Link
               href="/book-demo"
               className="inline-flex items-center gap-2 px-6 py-4 rounded-xl text-xs font-mono uppercase tracking-wider text-slate-200 hover:text-white border border-white/20 hover:border-white/40 transition-colors"

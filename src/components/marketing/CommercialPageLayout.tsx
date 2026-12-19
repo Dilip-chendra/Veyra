@@ -8,6 +8,7 @@ import { Footer } from "@/components/layout/Footer";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { EditorialReveal, ScrollWordReveal } from "@/components/motion/GsapEditorialPrimitives";
 import { StartupProgramSupporters } from "@/components/trust/StartupProgramSupporters";
+import { AuthAwareOrgLink } from "@/components/navigation/AuthAwareOrgLink";
 
 export interface CommercialSectionCard {
   title: string;
@@ -26,8 +27,9 @@ export interface CommercialPageProps {
     width?: number;
     height?: number;
   };
-  primaryCta: { label: string; href: string };
+  primaryCta: { label: string; href: string; focus?: "api" | "brand" | "assessments" };
   secondaryCta?: { label: string; href: string };
+  tertiaryCta?: { label: string; href: string };
   statusNotice?: string;
   capabilitiesTitle: string;
   capabilitiesSubtitle: string;
@@ -47,6 +49,7 @@ export const CommercialPageLayout: React.FC<CommercialPageProps> = ({
   heroVisual,
   primaryCta,
   secondaryCta,
+  tertiaryCta,
   statusNotice,
   capabilitiesTitle,
   capabilitiesSubtitle,
@@ -109,19 +112,33 @@ export const CommercialPageLayout: React.FC<CommercialPageProps> = ({
                 )}
 
                 <div className="pt-2 flex flex-wrap items-center gap-4">
-                  <Link
+                  <AuthAwareOrgLink
                     href={primaryCta.href}
+                    label={primaryCta.label}
+                    focus={primaryCta.focus}
                     className="group inline-flex items-center gap-2.5 px-6 sm:px-7 py-3.5 sm:py-4 rounded-xl font-black uppercase tracking-wider text-xs bg-white text-[#06070d] hover:bg-[#FFE57F] transition-colors"
                   >
-                    <span>{primaryCta.label}</span>
-                    <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
-                  </Link>
+                    {(resolved) => (
+                      <>
+                        <span>{resolved.label}</span>
+                        <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
+                      </>
+                    )}
+                  </AuthAwareOrgLink>
                   {secondaryCta && (
                     <Link
                       href={secondaryCta.href}
                       className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-slate-300 hover:text-white underline underline-offset-8 decoration-white/25 hover:decoration-amber-300 py-3 transition-colors"
                     >
                       {secondaryCta.label}
+                    </Link>
+                  )}
+                  {tertiaryCta && (
+                    <Link
+                      href={tertiaryCta.href}
+                      className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-slate-400 hover:text-white underline underline-offset-8 decoration-white/20 hover:decoration-white/50 py-3 transition-colors"
+                    >
+                      {tertiaryCta.label}
                     </Link>
                   )}
                 </div>
@@ -215,19 +232,33 @@ export const CommercialPageLayout: React.FC<CommercialPageProps> = ({
               )}
 
               <div className="pt-3 flex flex-wrap items-center gap-4">
-                <Link
+                <AuthAwareOrgLink
                   href={primaryCta.href}
+                  label={primaryCta.label}
+                  focus={primaryCta.focus}
                   className="group inline-flex items-center gap-2.5 px-7 py-4 rounded-xl font-black uppercase tracking-wider text-xs bg-white text-[#06070d] hover:bg-[#FFE57F] transition-colors"
                 >
-                  <span>{primaryCta.label}</span>
-                  <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
-                </Link>
+                  {(resolved) => (
+                    <>
+                      <span>{resolved.label}</span>
+                      <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
+                    </>
+                  )}
+                </AuthAwareOrgLink>
                 {secondaryCta && (
                   <Link
                     href={secondaryCta.href}
                     className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-slate-300 hover:text-white underline underline-offset-8 decoration-white/25 hover:decoration-amber-300 py-3 transition-colors"
                   >
                     {secondaryCta.label}
+                  </Link>
+                )}
+                {tertiaryCta && (
+                  <Link
+                    href={tertiaryCta.href}
+                    className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-slate-400 hover:text-white underline underline-offset-8 decoration-white/20 hover:decoration-white/50 py-3 transition-colors"
+                  >
+                    {tertiaryCta.label}
                   </Link>
                 )}
               </div>

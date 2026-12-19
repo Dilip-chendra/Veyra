@@ -30,6 +30,12 @@ import {
 import { UserSession } from "@/types";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { FoundingAccessAnnouncementBar } from "@/components/promotions/FoundingAccessAnnouncementBar";
+import {
+  AUTH_PREP_ACTIVE_PREFIXES,
+  AUTH_PREP_LINKS,
+  AUTH_PRIMARY_LINKS,
+  type AuthenticatedNavItem,
+} from "@/lib/navigation/navRegistry";
 
 export interface NavbarProps {
   initialSession?: UserSession | null;
@@ -193,22 +199,31 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
     return null;
   }
 
-  const primaryLinks = [
-    { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-    { href: "/jobs", label: "Jobs & Internships", icon: Briefcase, isNew: true },
-    { href: "/refer-and-earn", label: "Refer & Earn", icon: Gift },
-  ];
+  const iconMap: Record<AuthenticatedNavItem["iconName"], typeof LayoutDashboard> = {
+    "layout-dashboard": LayoutDashboard,
+    briefcase: Briefcase,
+    gift: Gift,
+    history: History,
+    code: Code,
+    terminal: Terminal,
+    layers: Layers,
+    "file-text": FileText,
+    users: Users,
+    "trending-up": TrendingUp,
+    "building-2": Building2,
+  };
 
-  const prepLinks = [
-    { href: "/sessions", label: "Mock Sessions", desc: "Past & active interview sessions", icon: History },
-    { href: "/coding", label: "Live Coding IDE", desc: "Algorithms & data structures", icon: Code },
-    { href: "/tools", label: "Online Compilers", desc: "Fast browser sandbox (Java, C, Python, JS, C++)", icon: Terminal },
-    { href: "/system-design", label: "System Design", desc: "Interactive architectural whiteboard", icon: Layers },
-    { href: "/panel", label: "Interview Panel", desc: "Behavioral & HR rounds", icon: Users },
-    { href: "/progress", label: "Readiness Tracker", desc: "Skill benchmark radar", icon: TrendingUp },
-  ];
+  const primaryLinks = AUTH_PRIMARY_LINKS.map((item) => ({
+    ...item,
+    icon: iconMap[item.iconName],
+  }));
 
-  const isPrepActive = ["/sessions", "/coding", "/system-design", "/panel", "/progress"].some((p) =>
+  const prepLinks = AUTH_PREP_LINKS.map((item) => ({
+    ...item,
+    icon: iconMap[item.iconName],
+  }));
+
+  const isPrepActive = AUTH_PREP_ACTIVE_PREFIXES.some((p) =>
     pathname.startsWith(p)
   );
 
@@ -319,17 +334,17 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
                 )}
               </div>
 
-              {/* Employer Link */}
+              {/* Employer & Organization Link */}
               <Link
-                href="/company"
+                href={session.orgId ? "/org" : "/company"}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap ${
-                  pathname.startsWith("/company")
+                  pathname.startsWith("/company") || pathname.startsWith("/org")
                     ? "bg-slate-800 text-white border border-slate-700/80 shadow-sm"
                     : "text-slate-400 hover:text-white hover:bg-slate-900"
                 }`}
               >
                 <Building2 className="w-3.5 h-3.5" />
-                <span>Employer</span>
+                <span>{session.orgId ? "Organization" : "Employer"}</span>
               </Link>
 
               {/* Founder & Co-Founder Leadership Hub Dropdown */}
@@ -402,6 +417,20 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
                             <div>
                               <div className="font-bold text-white">Member Announcements</div>
                               <div className="text-[10px] text-slate-400">Bulk email campaign console</div>
+                            </div>
+                          </Link>
+
+                          <Link
+                            href="/admin/partner-studio"
+                            onClick={() => setAdminMenuOpen(false)}
+                            className="flex items-center gap-2.5 p-2 rounded-xl text-xs text-[#FFE57F] hover:bg-amber-950/40 transition"
+                          >
+                            <div className="p-1.5 rounded-lg bg-amber-950/80 border border-amber-700 text-[#FFE57F] shrink-0">
+                              <Sparkles className="w-3.5 h-3.5" />
+                            </div>
+                            <div>
+                              <div className="font-bold text-white">Partner Studio</div>
+                              <div className="text-[10px] text-slate-400">Free limits, telemetry &amp; partners</div>
                             </div>
                           </Link>
 
@@ -741,12 +770,12 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
                   </Link>
                 ))}
                 <Link
-                  href="/company"
+                  href={session.orgId ? "/org" : "/company"}
                   onClick={() => setMobileMenuOpen(false)}
                   className="flex items-center gap-2.5 px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 rounded-lg"
                 >
                   <Building2 className="w-4 h-4 text-indigo-400" />
-                  <span>Employer</span>
+                  <span>{session.orgId ? "Organization" : "Employer"}</span>
                 </Link>
               </div>
 

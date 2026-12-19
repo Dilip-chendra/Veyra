@@ -35,6 +35,7 @@ const PUBLIC_STATIC_HTML_ALLOWLIST = new Set([
   "coding-interview.html",
   "company.html",
   "contact.html",
+  "create-organization.html",
   "developers.html",
   "faq.html",
   "features.html",

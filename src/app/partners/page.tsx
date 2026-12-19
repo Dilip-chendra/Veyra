@@ -23,8 +23,9 @@ export default function PartnersPage() {
         width: 1448,
         height: 1086,
       }}
-      primaryCta={{ label: "Apply To Partner Program", href: "/book-demo?category=PARTNER_PROGRAM" }}
-      secondaryCta={{ label: "Explore Brand Studio", href: "/white-label/demo" }}
+      primaryCta={{ label: "Become a Partner", href: "/create-organization?type=ENTREPRENEUR_RESELLER" }}
+      secondaryCta={{ label: "Developer Portal & API", href: "/developers" }}
+      tertiaryCta={{ label: "Contact Sales", href: "/book-demo?category=PARTNER_PROGRAM" }}
       capabilitiesTitle="WHY AGENCIES PARTNER WITH VEYRAI."
       capabilitiesSubtitle="Focus on client relationships and outcomes while Veyrai powers core AI reliability."
       capabilities={[
@@ -44,22 +45,22 @@ export default function PartnersPage() {
           description: "Direct support for both Indian institutional volumes (INR / Razorpay) and upcoming international rollout.",
         },
       ]}
-      workflowsTitle="Partner Onboarding Track"
+      workflowsTitle="Self-Service Partner Track"
       workflows={[
         {
           step: "01",
-          title: "Submit Partner Scope",
-          detail: "Share your client vertical, geography, and target monthly interview volume via our commercial intake.",
+          title: "Register Partner Organization Instantly",
+          detail: "Create your partner organization with free starter assessments, isolated workspace, and Sandbox API keys (`vyk_test_...`) immediately.",
         },
         {
           step: "02",
-          title: "Co-Brand Strategy Session",
-          detail: "Review live demo accounts, custom brand milestones, and commercial seat tiers.",
+          title: "Configure Branding & Assessment Templates",
+          detail: "Set up your custom brand palette, invite team members, and test hosted learner launches.",
         },
         {
           step: "03",
-          title: "Launch First Client Cohort",
-          detail: "Deliver structured technical assessments backed by dedicated founder support.",
+          title: "Integrate REST API & Scale Clients",
+          detail: "Use our downloadable OpenAPI 3.1 kit and optional commercial consultation when scaling client volume.",
         },
       ]}
     />

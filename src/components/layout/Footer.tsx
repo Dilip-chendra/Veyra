@@ -108,6 +108,7 @@ export const Footer: React.FC = () => {
               <li><Link href="/students" className="text-cyan-300 hover:text-white font-medium transition-colors">For Individuals</Link></li>
               <li><Link href="/business" className="text-emerald-300 hover:text-white font-medium transition-colors">For Business</Link></li>
               <li><Link href="/white-label" className="text-amber-300 hover:text-white font-medium transition-colors">Your Own Branded Platform</Link></li>
+              <li><Link href="/create-organization" className="text-white hover:text-[#FFE57F] font-medium transition-colors">Create Organization Free</Link></li>
               <li><Link href="/white-label/demo" className="hover:text-white transition-colors">Brand Studio Preview</Link></li>
               <li><Link href="/solutions/education" className="hover:text-white transition-colors">Universities &amp; Colleges</Link></li>
               <li><Link href="/solutions/recruitment" className="hover:text-white transition-colors">Recruitment Teams</Link></li>

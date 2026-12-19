@@ -258,12 +258,26 @@ export async function handleSessionGet(
   }
 
   const sql = getSql(env);
-  if (sql && !verified.email.toLowerCase().endsWith("@example.test")) {
-    await emitEdgeAnalyticsEvents(
-      sql,
-      [{ eventType: "USER_ACTIVITY", entityId: verified.userId, userId: verified.userId }],
-      ctx
-    );
+  let orgRole: string | null = null;
+  if (sql) {
+    if (verified.orgId) {
+      const mRows = (await sql(
+        `SELECT m."orgRole"
+         FROM "OrganizationMember" m
+         JOIN "Organization" o ON o."id" = m."orgId"
+         WHERE m."userId" = $1 AND m."orgId" = $2 AND m."status" = 'ACTIVE' AND o."status" = 'ACTIVE'
+         LIMIT 1`,
+        [verified.userId, verified.orgId]
+      ).catch(() => [])) as Array<{ orgRole: string }>;
+      orgRole = mRows[0]?.orgRole || null;
+    }
+    if (!verified.email.toLowerCase().endsWith("@example.test")) {
+      await emitEdgeAnalyticsEvents(
+        sql,
+        [{ eventType: "USER_ACTIVITY", entityId: verified.userId, userId: verified.userId }],
+        ctx
+      );
+    }
   }
 
   return jsonResponse(
@@ -275,6 +289,7 @@ export async function handleSessionGet(
         name: verified.name,
         role: verified.role,
         orgId: verified.orgId,
+        orgRole,
         emailVerified: verified.emailVerified,
         trustState: verified.trustState,
       },
@@ -707,7 +722,7 @@ export async function handleOAuthCallback(
   }
 }
 
-async function consumeRateLimit(
+export async function consumeRateLimit(
   sql: ReturnType<typeof getSql>,
   key: string,
   maxRequests: number,

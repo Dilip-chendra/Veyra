@@ -28,8 +28,10 @@ import {
 } from "@/lib/partner/partnerBlueprints";
 
 export function FounderPartnerStudioClient() {
-  const [section, setSection] = useState<"portfolio" | "wizard" | "templates" | "calculator" | "emails">("portfolio");
+  const [section, setSection] = useState<"portfolio" | "wizard" | "templates" | "calculator" | "emails" | "free_plan">("portfolio");
   const [loading, setLoading] = useState(true);
+  const [freePlanEdit, setFreePlanEdit] = useState<any>(null);
+  const [savingFreePlan, setSavingFreePlan] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [data, setData] = useState<any>(null);
@@ -101,6 +103,7 @@ export function FounderPartnerStudioClient() {
         return;
       }
       setData(json);
+      if (json.freePlanConfig) setFreePlanEdit(json.freePlanConfig);
     } catch {
       setErrorMsg("Unable to load Partner Studio overview.");
     } finally {
@@ -305,6 +308,7 @@ export function FounderPartnerStudioClient() {
         <div className="flex flex-wrap gap-2">
           {[
             { id: "portfolio", label: "Partner Portfolio & Kill-Switch", icon: Building2 },
+            { id: "free_plan", label: "Free Plan & Security", icon: KeyRound },
             { id: "wizard", label: "10-Step Partner Wizard", icon: Sparkles },
             { id: "templates", label: "6 Config Templates", icon: Layers },
             { id: "calculator", label: "Commercial Simulator (Models A–G)", icon: Calculator },
@@ -396,8 +400,16 @@ export function FounderPartnerStudioClient() {
                     {(data?.organizations || []).map((org: any) => (
                       <tr key={org.id} className="hover:bg-white/[0.02]">
                         <td className="px-4 py-3">
-                          <div className="font-medium text-white">{org.displayName || org.name}</div>
+                          <div className="font-medium text-white flex items-center gap-1.5 flex-wrap">
+                            {org.displayName || org.name}
+                            <span className={`px-1.5 py-0.5 rounded text-[9px] font-mono ${
+                              org.onboardingSource === "SELF_SERVICE" ? "bg-indigo-500/20 text-indigo-300" : "bg-white/10 text-slate-300"
+                            }`}>
+                              {org.onboardingSource === "SELF_SERVICE" ? "SELF-SERVICE" : "FOUNDER"}
+                            </span>
+                          </div>
                           <div className="text-slate-400 font-mono text-[11px]">/p/{org.slug} · {org.organizationType}</div>
+                          {org.country && <div className="text-[10px] text-slate-500">{org.country}{org.expectedLearners ? ` · ${org.expectedLearners}` : ""}</div>}
                           <span className={`inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-semibold ${
                             org.status === "ACTIVE" ? "bg-emerald-500/20 text-emerald-300" : "bg-red-500/20 text-red-300"
                           }`}>
@@ -410,7 +422,7 @@ export function FounderPartnerStudioClient() {
                         </td>
                         <td className="px-4 py-3 text-slate-300 font-mono">
                           {org.monthInterviewsCreated || 0} / {org.monthlyInterviewLimit} ivw
-                          <div className="text-[11px] text-slate-500">{org.monthVoiceSeconds || 0}s Cartesia</div>
+                          <div className="text-[11px] text-slate-500">{org.monthVoiceSeconds || 0}s Cartesia · ${Number(org.aiEstimatedCostUsd || 0).toFixed(2)} AI est</div>
                         </td>
                         <td className="px-4 py-3 text-slate-300">
                           {org.assessmentCount || 0} assessments · {org.cohortCount || 0} cohorts · {org.activeKeysCount || 0} keys
@@ -452,6 +464,101 @@ export function FounderPartnerStudioClient() {
                     ))}
                   </tbody>
                 </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* FREE PLAN LIMITS & SECURITY EVENTS */}
+        {section === "free_plan" && freePlanEdit && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setSavingFreePlan(true);
+                setErrorMsg(null);
+                setStatusMsg(null);
+                try {
+                  const res = await fetch("/api/admin/partner-studio/free-plan", {
+                    method: "PATCH",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(freePlanEdit),
+                  });
+                  const json = await res.json();
+                  if (!res.ok) {
+                    setErrorMsg(json.error || "Failed to update Free Plan limits.");
+                    return;
+                  }
+                  setFreePlanEdit(json.freePlanConfig);
+                  setStatusMsg("Self-Service Free Plan limits saved and enforced immediately across new signups & starter workspaces.");
+                  await loadStudio();
+                } finally {
+                  setSavingFreePlan(false);
+                }
+              }}
+              className="lg:col-span-6 p-6 rounded-2xl border border-white/10 bg-[#0b0d17] space-y-4"
+            >
+              <div>
+                <h2 className="text-base font-semibold text-[#FFE57F]">Central Free Starter Plan Limits</h2>
+                <p className="text-xs text-slate-400 mt-1">
+                  Adjust self-service onboarding allowances without a code change or redeploy.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div>
+                  <label className="block text-slate-400 mb-1">Plan Display Name</label>
+                  <input value={freePlanEdit.planName || ""} onChange={(e) => setFreePlanEdit({ ...freePlanEdit, planName: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#06070d] border border-white/15" />
+                </div>
+                <div>
+                  <label className="block text-slate-400 mb-1">Monthly Interviews Limit</label>
+                  <input type="number" value={freePlanEdit.monthlyInterviewLimit} onChange={(e) => setFreePlanEdit({ ...freePlanEdit, monthlyInterviewLimit: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl bg-[#06070d] border border-white/15" />
+                </div>
+                <div>
+                  <label className="block text-slate-400 mb-1">Sandbox API Calls / Month</label>
+                  <input type="number" value={freePlanEdit.apiKeyMonthlyQuota} onChange={(e) => setFreePlanEdit({ ...freePlanEdit, apiKeyMonthlyQuota: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl bg-[#06070d] border border-white/15" />
+                </div>
+                <div>
+                  <label className="block text-slate-400 mb-1">Free Window (Days)</label>
+                  <input type="number" value={freePlanEdit.freeAccessDays} onChange={(e) => setFreePlanEdit({ ...freePlanEdit, freeAccessDays: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl bg-[#06070d] border border-white/15" />
+                </div>
+                <div>
+                  <label className="block text-slate-400 mb-1">Max Cohorts / Org</label>
+                  <input type="number" value={freePlanEdit.maxCohorts} onChange={(e) => setFreePlanEdit({ ...freePlanEdit, maxCohorts: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl bg-[#06070d] border border-white/15" />
+                </div>
+                <div>
+                  <label className="block text-slate-400 mb-1">Max Assessment Templates</label>
+                  <input type="number" value={freePlanEdit.maxAssessmentTemplates} onChange={(e) => setFreePlanEdit({ ...freePlanEdit, maxAssessmentTemplates: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl bg-[#06070d] border border-white/15" />
+                </div>
+                <div>
+                  <label className="block text-slate-400 mb-1">Max Active Webhooks</label>
+                  <input type="number" value={freePlanEdit.maxWebhooks} onChange={(e) => setFreePlanEdit({ ...freePlanEdit, maxWebhooks: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl bg-[#06070d] border border-white/15" />
+                </div>
+                <div>
+                  <label className="block text-slate-400 mb-1">Reg Rate Limit / User / Hr</label>
+                  <input type="number" value={freePlanEdit.registrationRateLimitPerHour} onChange={(e) => setFreePlanEdit({ ...freePlanEdit, registrationRateLimitPerHour: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl bg-[#06070d] border border-white/15" />
+                </div>
+              </div>
+              <button type="submit" disabled={savingFreePlan} className="px-5 py-2.5 rounded-xl bg-[#FFE57F] text-slate-950 font-semibold text-xs disabled:opacity-50">
+                {savingFreePlan ? "Saving…" : "Save Central Free Plan Limits"}
+              </button>
+            </form>
+
+            <div className="lg:col-span-6 p-6 rounded-2xl border border-white/10 bg-[#0b0d17] space-y-3">
+              <h2 className="text-base font-semibold">Recent Onboarding &amp; Security Events</h2>
+              <p className="text-xs text-slate-400">Live audit stream of self-registered organizations, quota changes, and suspensions.</p>
+              <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
+                {(data?.securityEvents || []).map((ev: any) => (
+                  <div key={ev.id} className="p-3 rounded-xl bg-[#06070d] border border-white/10 text-xs space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono font-semibold text-[#FFE57F]">{ev.action}</span>
+                      <span className="text-[10px] text-slate-500">{ev.createdAt ? new Date(ev.createdAt).toLocaleString() : ""}</span>
+                    </div>
+                    <p className="text-slate-300">{ev.details}</p>
+                  </div>
+                ))}
+                {(!data?.securityEvents || data.securityEvents.length === 0) && (
+                  <p className="text-xs text-slate-400">No partner security events recorded yet.</p>
+                )}
               </div>
             </div>
           </div>
@@ -855,6 +962,101 @@ export function FounderPartnerStudioClient() {
                   <p className="text-xs text-slate-400">Illustrative Margin Buffer</p>
                   <p className="text-lg font-semibold text-emerald-400 mt-1">{economics.estimatedGrossMarginPct}%</p>
                 </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* FREE PLAN LIMITS & SECURITY EVENTS */}
+        {section === "free_plan" && freePlanEdit && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setSavingFreePlan(true);
+                setErrorMsg(null);
+                setStatusMsg(null);
+                try {
+                  const res = await fetch("/api/admin/partner-studio/free-plan", {
+                    method: "PATCH",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(freePlanEdit),
+                  });
+                  const json = await res.json();
+                  if (!res.ok) {
+                    setErrorMsg(json.error || "Failed to update Free Plan limits.");
+                    return;
+                  }
+                  setFreePlanEdit(json.freePlanConfig);
+                  setStatusMsg("Self-Service Free Plan limits saved and enforced immediately across new signups & starter workspaces.");
+                  await loadStudio();
+                } finally {
+                  setSavingFreePlan(false);
+                }
+              }}
+              className="lg:col-span-6 p-6 rounded-2xl border border-white/10 bg-[#0b0d17] space-y-4"
+            >
+              <div>
+                <h2 className="text-base font-semibold text-[#FFE57F]">Central Free Starter Plan Limits</h2>
+                <p className="text-xs text-slate-400 mt-1">
+                  Adjust self-service onboarding allowances without a code change or redeploy.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div>
+                  <label className="block text-slate-400 mb-1">Plan Display Name</label>
+                  <input value={freePlanEdit.planName || ""} onChange={(e) => setFreePlanEdit({ ...freePlanEdit, planName: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#06070d] border border-white/15" />
+                </div>
+                <div>
+                  <label className="block text-slate-400 mb-1">Monthly Interviews Limit</label>
+                  <input type="number" value={freePlanEdit.monthlyInterviewLimit} onChange={(e) => setFreePlanEdit({ ...freePlanEdit, monthlyInterviewLimit: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl bg-[#06070d] border border-white/15" />
+                </div>
+                <div>
+                  <label className="block text-slate-400 mb-1">Sandbox API Calls / Month</label>
+                  <input type="number" value={freePlanEdit.apiKeyMonthlyQuota} onChange={(e) => setFreePlanEdit({ ...freePlanEdit, apiKeyMonthlyQuota: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl bg-[#06070d] border border-white/15" />
+                </div>
+                <div>
+                  <label className="block text-slate-400 mb-1">Free Window (Days)</label>
+                  <input type="number" value={freePlanEdit.freeAccessDays} onChange={(e) => setFreePlanEdit({ ...freePlanEdit, freeAccessDays: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl bg-[#06070d] border border-white/15" />
+                </div>
+                <div>
+                  <label className="block text-slate-400 mb-1">Max Cohorts / Org</label>
+                  <input type="number" value={freePlanEdit.maxCohorts} onChange={(e) => setFreePlanEdit({ ...freePlanEdit, maxCohorts: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl bg-[#06070d] border border-white/15" />
+                </div>
+                <div>
+                  <label className="block text-slate-400 mb-1">Max Assessment Templates</label>
+                  <input type="number" value={freePlanEdit.maxAssessmentTemplates} onChange={(e) => setFreePlanEdit({ ...freePlanEdit, maxAssessmentTemplates: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl bg-[#06070d] border border-white/15" />
+                </div>
+                <div>
+                  <label className="block text-slate-400 mb-1">Max Active Webhooks</label>
+                  <input type="number" value={freePlanEdit.maxWebhooks} onChange={(e) => setFreePlanEdit({ ...freePlanEdit, maxWebhooks: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl bg-[#06070d] border border-white/15" />
+                </div>
+                <div>
+                  <label className="block text-slate-400 mb-1">Reg Rate Limit / User / Hr</label>
+                  <input type="number" value={freePlanEdit.registrationRateLimitPerHour} onChange={(e) => setFreePlanEdit({ ...freePlanEdit, registrationRateLimitPerHour: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl bg-[#06070d] border border-white/15" />
+                </div>
+              </div>
+              <button type="submit" disabled={savingFreePlan} className="px-5 py-2.5 rounded-xl bg-[#FFE57F] text-slate-950 font-semibold text-xs disabled:opacity-50">
+                {savingFreePlan ? "Saving…" : "Save Central Free Plan Limits"}
+              </button>
+            </form>
+
+            <div className="lg:col-span-6 p-6 rounded-2xl border border-white/10 bg-[#0b0d17] space-y-3">
+              <h2 className="text-base font-semibold">Recent Onboarding &amp; Security Events</h2>
+              <p className="text-xs text-slate-400">Live audit stream of self-registered organizations, quota changes, and suspensions.</p>
+              <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
+                {(data?.securityEvents || []).map((ev: any) => (
+                  <div key={ev.id} className="p-3 rounded-xl bg-[#06070d] border border-white/10 text-xs space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono font-semibold text-[#FFE57F]">{ev.action}</span>
+                      <span className="text-[10px] text-slate-500">{ev.createdAt ? new Date(ev.createdAt).toLocaleString() : ""}</span>
+                    </div>
+                    <p className="text-slate-300">{ev.details}</p>
+                  </div>
+                ))}
+                {(!data?.securityEvents || data.securityEvents.length === 0) && (
+                  <p className="text-xs text-slate-400">No partner security events recorded yet.</p>
+                )}
               </div>
             </div>
           </div>

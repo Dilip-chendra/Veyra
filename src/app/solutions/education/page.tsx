@@ -22,8 +22,9 @@ export default function EducationSolutionPage() {
         width: 1024,
         height: 768,
       }}
-      primaryCta={{ label: "Request Campus Pilot", href: "/book-demo?type=University%20%2F%20College" }}
+      primaryCta={{ label: "Get Started Free", href: "/create-organization?type=UNIVERSITY_COLLEGE" }}
       secondaryCta={{ label: "Preview University Brand Portal", href: "/white-label/demo" }}
+      tertiaryCta={{ label: "Request Demo", href: "/book-demo?type=University%20%2F%20College" }}
       capabilitiesTitle="Campus Placement Capabilities"
       capabilitiesSubtitle="Engineered for training & placement departments, deans, and technical clubs."
       capabilities={[
@@ -58,22 +59,22 @@ export default function EducationSolutionPage() {
           description: "Students can also access curated engineering job listings and preparation tools across mobile and desktop.",
         },
       ]}
-      workflowsTitle="University Onboarding Sequence"
+      workflowsTitle="Self-Service University Onboarding"
       workflows={[
         {
           step: "01",
-          title: "Batch Sizing & Track Mapping",
-          detail: "Confirm student headcount, target placement roles, and preferred faculty visibility structure.",
+          title: "Instant Workspace Creation",
+          detail: "Register your institution in under two minutes with automated Sandbox API credentials and a free starter batch allowance — no manual approval wait.",
         },
         {
           step: "02",
-          title: "Pilot Assessment Sprint",
-          detail: "Run a structured baseline mock cycle across selected final-year students to measure readiness gaps.",
+          title: "Cohort CSV Import & Launch",
+          detail: "Import placement students via CSV or mint single-use hosted interview links under your own branded portal.",
         },
         {
           step: "03",
-          title: "Full Cohort & Brand Expansion",
-          detail: "Roll out department-wide training or plan your custom university-branded interview hub.",
+          title: "Track Scorecards & Scale",
+          detail: "Review technical depth scorecards, code playback, and upgrade seamlessly when departmental volume grows.",
         },
       ]}
     />
