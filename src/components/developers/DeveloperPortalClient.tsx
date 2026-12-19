@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   CheckCircle2,
@@ -96,7 +96,12 @@ export function DeveloperPortalClient() {
     [selectedId]
   );
 
-  const originUrl = typeof window !== "undefined" ? window.location.origin : "https://veyrai.world";
+  const [originUrl, setOriginUrl] = useState("https://veyrai.world");
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      setOriginUrl(window.location.origin);
+    }
+  }, []);
   const spec = useMemo(() => buildPartnerOpenApiSpec(originUrl), [originUrl]);
   const guideMd = useMemo(
     () => buildIntegrationGuideMarkdown({ baseUrl: originUrl, orgName: customOrg, orgSlug: customSlug }),
@@ -277,7 +282,7 @@ export function DeveloperPortalClient() {
                 <input value={customSlug} onChange={(e) => setCustomSlug(e.target.value)} placeholder="your-org-slug" className="px-3 py-2 rounded-xl bg-[#06070d] border border-white/15 text-xs font-mono" />
               </div>
               <div className="relative">
-                <pre className="p-4 rounded-xl bg-[#06070d] border border-white/10 text-xs font-mono overflow-x-auto text-slate-200">{snippet}</pre>
+                <pre className="p-4 pr-20 rounded-xl bg-[#06070d] border border-white/10 text-xs font-mono overflow-x-auto text-slate-200">{snippet}</pre>
                 <button
                   onClick={() => navigator.clipboard?.writeText(snippet)}
                   className="absolute top-3 right-3 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-[11px] inline-flex items-center gap-1"
