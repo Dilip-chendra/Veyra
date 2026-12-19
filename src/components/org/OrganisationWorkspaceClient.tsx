@@ -18,9 +18,12 @@ import {
   ArrowRight,
   Lock,
   Sparkles,
+  Layers,
+  Code2,
 } from "lucide-react";
 import { OrgActivationWizardAndSuccess } from "./OrgActivationWizardAndSuccess";
 import { BulkInviteCsvPanel } from "./BulkInviteCsvPanel";
+import { OrgPartnerStudioTabs } from "./OrgPartnerStudioTabs";
 import { PaymentMethodsVisibilitySection } from "../checkout/PaymentMethodsVisibilitySection";
 import { GlobalMonetisationPreviewSection } from "../checkout/GlobalMonetisationPreviewSection";
 import { resolveFeatureControls } from "@/lib/config/featureControls";
@@ -28,9 +31,12 @@ import { resolveFeatureControls } from "@/lib/config/featureControls";
 type WorkspaceTab =
   | "overview"
   | "members"
+  | "cohorts"
+  | "assessments"
   | "branding"
   | "features"
   | "interviews"
+  | "developers"
   | "billing";
 
 interface WorkspaceResponse {
@@ -717,11 +723,14 @@ export function OrganisationWorkspaceClient() {
               {(
                 [
                   { id: "overview", label: "Overview", icon: Building2, visible: true },
-                  { id: "members", label: "Invite My Team & Candidates", icon: Users, visible: canViewMembers },
-                  { id: "branding", label: "Update My Brand", icon: Palette, visible: canViewBranding },
+                  { id: "assessments", label: "Assessment Studio", icon: Layers, visible: canViewFeatures },
+                  { id: "cohorts", label: "Cohorts & CSV", icon: Users, visible: canViewMembers },
+                  { id: "members", label: "Team & Invites", icon: Users, visible: canViewMembers },
+                  { id: "branding", label: "Branding", icon: Palette, visible: canViewBranding },
                   { id: "features", label: "Features & Usage", icon: Sliders, visible: canViewFeatures },
-                  { id: "interviews", label: "View Interview Results", icon: FileCheck2, visible: true },
-                  { id: "billing", label: "Your Billing", icon: CreditCard, visible: canViewBilling },
+                  { id: "interviews", label: "Results", icon: FileCheck2, visible: true },
+                  { id: "developers", label: "Developers & API", icon: Code2, visible: canViewBranding },
+                  { id: "billing", label: "Billing", icon: CreditCard, visible: canViewBilling },
                 ] as const
               )
                 .filter((item) => item.visible)
@@ -1275,6 +1284,16 @@ export function OrganisationWorkspaceClient() {
                   <GlobalMonetisationPreviewSection orgId={workspace.organization?.id ?? null} compact />
                 )}
               </div>
+            )}
+
+            {/* PARTNER STUDIO SUB-TABS: ASSESSMENTS, COHORTS/CSV, DEVELOPERS & WEBHOOKS */}
+            {(tab === "assessments" || tab === "cohorts" || tab === "developers") && workspace.organization && (
+              <OrgPartnerStudioTabs
+                orgId={workspace.organization.id}
+                orgSlug={workspace.organization.slug}
+                orgName={workspace.organization.displayName || workspace.organization.name}
+                activeSubTab={tab}
+              />
             )}
           </>
         )}

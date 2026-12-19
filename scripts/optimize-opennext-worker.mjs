@@ -35,6 +35,7 @@ const PUBLIC_STATIC_HTML_ALLOWLIST = new Set([
   "coding-interview.html",
   "company.html",
   "contact.html",
+  "developers.html",
   "faq.html",
   "features.html",
   "forgot-password.html",
@@ -97,6 +98,7 @@ const AUTH_SHELL_ALLOWLIST = new Set([
   "admin/jobs.html",
   "admin/referrals.html",
   "admin/organisations.html",
+  "admin/partner-studio.html",
   "org.html",
 ]);
 

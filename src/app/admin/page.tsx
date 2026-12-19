@@ -415,6 +415,13 @@ export default function AdminDashboardPage() {
             </button>
           );
         })}
+        <Link
+          href="/admin/partner-studio"
+          className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition bg-[#FFE57F]/15 border border-[#FFE57F]/40 text-[#FFE57F] hover:bg-[#FFE57F]/25"
+        >
+          <Sparkles className="w-3.5 h-3.5" />
+          <span>Partner Studio</span>
+        </Link>
       </div>
 
       {loading && !intelligence ? (

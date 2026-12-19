@@ -208,7 +208,7 @@ test("4. Real PDF and OOXML DOCX Exporters generate valid binaries that round-tr
 test("5. Regression Locks: Voice transport, Mute Isolation, API 2026-08-14, Evaluation Labels & Tenant Wiring", () => {
   const voiceCtrl = fs.readFileSync(path.join(ROOT, "src/components/voice/VoiceController.tsx"), "utf8");
   assert.ok(voiceCtrl.includes("probeInFlightRef"), "VoiceController must keep probe separate soManaged Agent does not self-disconnect");
-  assert.ok(voiceCtrl.includes("isMicActive,\n"), "VoiceController must forward isMicActive to useCartesiaSTT");
+  assert.ok(/isMicActive,\r?\n/.test(voiceCtrl), "VoiceController must forward isMicActive to useCartesiaSTT");
 
   const sttHook = fs.readFileSync(path.join(ROOT, "src/hooks/useCartesiaSTT.ts"), "utf8");
   assert.ok(sttHook.includes("if (!isMicActiveRef.current)"), "useCartesiaSTT must halt audio PCM transmission while muted");

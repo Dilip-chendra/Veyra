@@ -90,6 +90,14 @@ model Organization {
   setupSkippedStepsJson String    @default("[]")
   enabledFeaturesJson   String    @default("[\"VOICE_INTERVIEWS\",\"LIVE_CODING\",\"SYSTEM_DESIGN\",\"SCORE_REPORTS\"]")
   monthlyInterviewLimit Int       @default(50)
+  partnerTier           String    @default("STANDARD")
+  commercialModel       String    @default("MODEL_C_SEAT_SUBSCRIPTION")
+  pilotStatus           String    @default("NONE")
+  pilotEndsAt           DateTime?
+  lifecycleReason       String?
+  privacyRetentionDays  Int       @default(365)
+  configTemplateKey     String?
+  partnerConfigJson     String    @default("{}")
   approvedByUserId      String?
   approvedAt            DateTime?
   createdAt             DateTime  @default(now())
@@ -1850,6 +1858,7 @@ model PartnerApiKey {
   id                String    @id @default(cuid())
   orgId             String
   name              String
+  environment       String    @default("LIVE")
   keyPrefix         String
   keyHash           String    @unique
   scopesJson        String    @default("[\"interviews:read\",\"resume:analyze\"]")
@@ -1866,6 +1875,181 @@ model PartnerApiKey {
   updatedAt         DateTime  @default(now()) @updatedAt
 
   @@index([orgId, status])
+}
+
+model PartnerConfigTemplate {
+  id              String   @id @default(cuid())
+  key             String   @unique
+  name            String
+  category        String
+  version         Int      @default(1)
+  isBuiltIn       Boolean  @default(false)
+  description     String   @default("")
+  configJson      String   @default("{}")
+  createdByUserId String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @default(now()) @updatedAt
+}
+
+model AssessmentTemplate {
+  id                     String   @id @default(cuid())
+  orgId                  String
+  slug                   String
+  title                  String
+  roleTitle              String   @default("Software Engineer")
+  category               String   @default("TECHNICAL_INTERVIEW")
+  mode                   String   @default("MIXED")
+  difficulty             String   @default("MID_LEVEL")
+  durationMinutes        Int      @default(30)
+  passingThreshold       Int      @default(65)
+  rubricJson             String   @default("{}")
+  questionsJson          String   @default("[]")
+  codingChallengesJson   String   @default("[]")
+  systemDesignPromptJson String   @default("{}")
+  proctoringMode         String   @default("STANDARD")
+  status                 String   @default("ACTIVE")
+  version                Int      @default(1)
+  isPublicPortalListed   Boolean  @default(true)
+  createdByUserId        String?
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @default(now()) @updatedAt
+
+  @@unique([orgId, slug])
+  @@index([orgId, status])
+}
+
+model PartnerCohort {
+  id                   String    @id @default(cuid())
+  orgId                String
+  name                 String
+  code                 String
+  description          String?
+  assessmentTemplateId String?
+  startsAt             DateTime?
+  endsAt               DateTime?
+  status               String    @default("ACTIVE")
+  learnerCount         Int       @default(0)
+  createdByUserId      String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @default(now()) @updatedAt
+
+  @@unique([orgId, code])
+  @@index([orgId, status])
+}
+
+model PartnerAssessmentSession {
+  id                   String    @id @default(cuid())
+  orgId                String
+  assessmentTemplateId String?
+  cohortId             String?
+  learnerEmail         String
+  learnerName          String?
+  userId               String?
+  interviewId          String?
+  externalLearnerId    String?
+  externalReferenceId  String?
+  callbackUrl          String?
+  launchTokenHash      String?   @unique
+  launchExpiresAt      DateTime?
+  launchConsumedAt     DateTime?
+  status               String    @default("INVITED")
+  score                Float?
+  gradeLabel           String?
+  metadataJson         String    @default("{}")
+  completedAt          DateTime?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @default(now()) @updatedAt
+
+  @@index([orgId, createdAt])
+  @@index([orgId, externalReferenceId])
+  @@index([orgId, learnerEmail])
+}
+
+model PartnerWebhookEndpoint {
+  id              String    @id @default(cuid())
+  orgId           String
+  environment     String    @default("LIVE")
+  url             String
+  eventsJson      String    @default("[\"assessment.completed\",\"assessment.launched\",\"learner.onboarded\"]")
+  secretHash      String
+  encryptedSecret String?
+  secretHint      String    @default("whsec_****")
+  status          String    @default("ACTIVE")
+  failureCount    Int       @default(0)
+  lastDeliveredAt DateTime?
+  createdByUserId String
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @default(now()) @updatedAt
+
+  @@index([orgId, status])
+}
+
+model PartnerWebhookDelivery {
+  id              String    @id @default(cuid())
+  endpointId      String
+  orgId           String
+  eventType       String
+  eventId         String    @unique
+  payloadJson     String
+  signatureHeader String
+  httpStatus      Int?
+  attemptCount    Int       @default(1)
+  maxAttempts     Int       @default(3)
+  status          String    @default("PENDING")
+  responseSnippet String?
+  nextRetryAt     DateTime?
+  deliveredAt     DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @default(now()) @updatedAt
+
+  @@index([orgId, createdAt])
+}
+
+model PartnerOnboardingImport {
+  id              String   @id @default(cuid())
+  orgId           String
+  cohortId        String?
+  idempotencyKey  String?
+  filename        String   @default("learners.csv")
+  totalRows       Int      @default(0)
+  validRows       Int      @default(0)
+  duplicateRows   Int      @default(0)
+  invalidRows     Int      @default(0)
+  status          String   @default("COMPLETED")
+  summaryJson     String   @default("{}")
+  createdByUserId String
+  createdAt       DateTime @default(now())
+
+  @@unique([orgId, idempotencyKey])
+}
+
+model OrganizationProvisioningBlueprint {
+  id                      String   @id @default(cuid())
+  orgId                   String   @unique
+  requestId               String?
+  templateKey             String?
+  wizardStateJson         String   @default("{}")
+  commercialAgreementJson String   @default("{}")
+  status                  String   @default("PROVISIONED")
+  provisionedByUserId     String
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @default(now()) @updatedAt
+}
+
+model PartnerEmailDraftTemplate {
+  id              String   @id @default(cuid())
+  orgId           String?
+  leadId          String?
+  templateKey     String
+  subject         String
+  bodyMarkdown    String
+  stage           String   @default("ONBOARDING")
+  status          String   @default("DRAFT")
+  updatedByUserId String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @default(now()) @updatedAt
+
+  @@index([orgId, stage])
 }
 
 
