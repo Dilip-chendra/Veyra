@@ -148,6 +148,26 @@ import {
   handlePartnerV1ResumeAnalyzePost,
   handlePartnerV1UsageGet,
 } from "./edgePartnerAndAdminAi.ts";
+import {
+  handleAdminPartnerStudioOverviewGet,
+  handleAdminPartnerStudioProvisionPost,
+  handleAdminPartnerStudioTemplatesPost,
+  handleAdminPartnerStudioLifecyclePatch,
+  handleAdminPartnerStudioEmailDraftsPost,
+  handleOrgPartnerStudioGet,
+  handleOrgAssessmentsPost,
+  handleOrgCohortsAndCsvPost,
+  handleOrgWebhooksPost,
+  handlePartnerV1CapabilitiesGet,
+  handlePartnerV1Learners,
+  handlePartnerV1Cohorts,
+  handlePartnerV1AssessmentTemplates,
+  handlePartnerV1AssessmentsOrLaunch,
+  handlePartnerV1ResultsGet,
+  handlePartnerV1Webhooks,
+  handlePartnerV1OpenApiOrPackageGet,
+  handlePublicPortalLaunch,
+} from "./edgePartnerStudio.ts";
 
 export type { EdgeEnv, EdgeExecutionContext };
 
@@ -948,6 +968,47 @@ async function handleEdgeApiInner(
     if (pathname === "/api/partner/v1/usage") {
       return handlePartnerV1UsageGet(request, env);
     }
+    if (pathname === "/api/partner/v1/capabilities") {
+      return handlePartnerV1CapabilitiesGet(request, env);
+    }
+    if (pathname === "/api/partner/v1/learners") {
+      return handlePartnerV1Learners(request, env);
+    }
+    if (pathname === "/api/partner/v1/cohorts") {
+      return handlePartnerV1Cohorts(request, env);
+    }
+    if (pathname === "/api/partner/v1/assessment-templates") {
+      return handlePartnerV1AssessmentTemplates(request, env);
+    }
+    if (pathname === "/api/partner/v1/assessments") {
+      return handlePartnerV1AssessmentsOrLaunch(request, env, "assessments");
+    }
+    if (pathname === "/api/partner/v1/results") {
+      return handlePartnerV1ResultsGet(request, env, null);
+    }
+    const partnerResultMatch = pathname.match(/^\/api\/partner\/v1\/results\/([^/]+)$/);
+    if (partnerResultMatch) {
+      return handlePartnerV1ResultsGet(request, env, decodeURIComponent(partnerResultMatch[1]));
+    }
+    if (pathname === "/api/partner/v1/webhooks") {
+      return handlePartnerV1Webhooks(request, env);
+    }
+    if (pathname === "/api/partner/v1/openapi.json") {
+      return handlePartnerV1OpenApiOrPackageGet(request, env, "openapi");
+    }
+    if (pathname === "/api/partner/v1/package") {
+      return handlePartnerV1OpenApiOrPackageGet(request, env, "package");
+    }
+    if (pathname === "/api/org/partner-studio") {
+      return handleOrgPartnerStudioGet(request, env, ctx);
+    }
+    if (pathname === "/api/admin/partner-studio") {
+      return handleAdminPartnerStudioOverviewGet(request, env, ctx);
+    }
+    const pubLaunchGetMatch = pathname.match(/^\/api\/org\/public\/([^/]+)\/launch$/);
+    if (pubLaunchGetMatch) {
+      return handlePublicPortalLaunch(decodeURIComponent(pubLaunchGetMatch[1]), request, env, ctx);
+    }
     if (pathname === "/api/admin/ai-control") {
       return handleAdminAiControlGet(request, env, ctx);
     }
@@ -1083,9 +1144,26 @@ async function handleEdgeApiInner(
       if (subAction === "advisor") return handleResumeAdvisorPost(docId, request, env, ctx);
     }
 
-    // Org Partner Keys & Partner v1 API
+    // Org Partner Keys, Partner Studio & Partner v1 API
     if (pathname === "/api/org/partner-keys") return handleOrgPartnerKeysPost(request, env, ctx);
+    if (pathname === "/api/org/partner-studio/assessments") return handleOrgAssessmentsPost(request, env, ctx);
+    if (pathname === "/api/org/partner-studio/cohorts") return handleOrgCohortsAndCsvPost(request, env, ctx, "cohorts");
+    if (pathname === "/api/org/partner-studio/learners/import") return handleOrgCohortsAndCsvPost(request, env, ctx, "learners-import");
+    if (pathname === "/api/org/partner-studio/webhooks") return handleOrgWebhooksPost(request, env, ctx);
+    if (pathname === "/api/admin/partner-studio/provision") return handleAdminPartnerStudioProvisionPost(request, env, ctx);
+    if (pathname === "/api/admin/partner-studio/templates") return handleAdminPartnerStudioTemplatesPost(request, env, ctx);
+    if (pathname === "/api/admin/partner-studio/email-drafts") return handleAdminPartnerStudioEmailDraftsPost(request, env, ctx);
     if (pathname === "/api/partner/v1/resume-analyze") return handlePartnerV1ResumeAnalyzePost(request, env);
+    if (pathname === "/api/partner/v1/learners") return handlePartnerV1Learners(request, env);
+    if (pathname === "/api/partner/v1/cohorts") return handlePartnerV1Cohorts(request, env);
+    if (pathname === "/api/partner/v1/assessment-templates") return handlePartnerV1AssessmentTemplates(request, env);
+    if (pathname === "/api/partner/v1/assessments") return handlePartnerV1AssessmentsOrLaunch(request, env, "assessments");
+    if (pathname === "/api/partner/v1/launch") return handlePartnerV1AssessmentsOrLaunch(request, env, "launch");
+    if (pathname === "/api/partner/v1/webhooks") return handlePartnerV1Webhooks(request, env);
+    const pubLaunchPostMatch = pathname.match(/^\/api\/org\/public\/([^/]+)\/launch$/);
+    if (pubLaunchPostMatch) {
+      return handlePublicPortalLaunch(decodeURIComponent(pubLaunchPostMatch[1]), request, env, ctx);
+    }
 
     if (
       (pathname === "/api/payments/create-order" ||
@@ -1100,6 +1178,7 @@ async function handleEdgeApiInner(
       return handleResumeAdvisorPatch(decodeURIComponent(riAdvisorPatchMatch[1]), request, env, ctx);
     }
     if (pathname === "/api/admin/ai-control") return handleAdminAiControlPatch(request, env, ctx);
+    if (pathname === "/api/admin/partner-studio/lifecycle") return handleAdminPartnerStudioLifecyclePatch(request, env, ctx);
     if (pathname === "/api/org/branding") return handleOrgBrandingPatch(request, env, ctx);
     if (pathname === "/api/org/features") return handleOrgFeaturesPatch(request, env, ctx);
     if (pathname === "/api/org/members") return handleOrgMembersEdgePatch(request, env, ctx);

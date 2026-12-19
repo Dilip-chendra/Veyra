@@ -64,10 +64,10 @@ export async function getOrgMemberRoleSql(
   if (!orgId) return null;
   try {
     const rows = (await sql(
-      `SELECT "role" FROM "OrganizationMember" WHERE "orgId" = $1 AND "userId" = $2 LIMIT 1`,
+      `SELECT "orgRole" FROM "OrganizationMember" WHERE "orgId" = $1 AND "userId" = $2 AND "status" = 'ACTIVE' LIMIT 1`,
       [orgId, userId]
     )) as any[];
-    return rows[0]?.role ? String(rows[0].role).toUpperCase() : null;
+    return rows[0]?.orgRole ? String(rows[0].orgRole).toUpperCase() : null;
   } catch {
     return null;
   }

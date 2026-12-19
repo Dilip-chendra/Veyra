@@ -25,6 +25,7 @@ import {
   isFounderActor,
   parseEnabledFeatures,
 } from "../lib/services/tenantAccessService.ts";
+import { validateWebhookEndpointUrl } from "../lib/partner/webhookSecurity.ts";
 
 /**
  * GET /api/org/resume-analytics
@@ -431,7 +432,7 @@ export async function handleOrgPartnerKeysGet(
   }
 
   const keys = await sql(
-    `SELECT "id", "name", "keyPrefix", "scopesJson", "status", "webhookUrl",
+    `SELECT "id", "name", "environment", "keyPrefix", "scopesJson", "status", "webhookUrl",
             "monthlyQuota", "monthlyUsed", "lastUsedAt", "revokedAt", "createdAt"
      FROM "PartnerApiKey"
      WHERE "orgId" = $1
@@ -455,10 +456,19 @@ export async function handleOrgPartnerKeysPost(
     return jsonResponse({ error: "Forbidden" }, 403, PRIVATE_NO_STORE_HEADERS);
   }
 
+  const orgCheck = (await sql(
+    `SELECT "status" FROM "Organization" WHERE "id" = $1 LIMIT 1`,
+    [session.orgId]
+  )) as Array<{ status: string }>;
+  if (!orgCheck[0] || orgCheck[0].status !== "ACTIVE") {
+    return jsonResponse({ error: "Organization is suspended or inactive.", code: "ORGANIZATION_SUSPENDED" }, 403, PRIVATE_NO_STORE_HEADERS);
+  }
+
   const body = (await req.json().catch(() => ({}))) as {
     action?: "create" | "rotate" | "revoke";
     keyId?: string;
     name?: string;
+    environment?: "SANDBOX" | "LIVE";
     scopes?: string[];
     webhookUrl?: string;
     monthlyQuota?: number;
@@ -473,12 +483,24 @@ export async function handleOrgPartnerKeysPost(
     return jsonResponse({ revoked: true, keyId: body.keyId }, 200, PRIVATE_NO_STORE_HEADERS);
   }
 
+  let normalizedWebhook: string | null = null;
+  if (body.webhookUrl?.trim()) {
+    const check = validateWebhookEndpointUrl(body.webhookUrl.trim());
+    if (!check.valid) {
+      return jsonResponse({ error: check.reason, code: "WEBHOOK_SSRF_BLOCKED" }, 400, PRIVATE_NO_STORE_HEADERS);
+    }
+    normalizedWebhook = check.normalizedUrl;
+  }
+
+  const environment: "SANDBOX" | "LIVE" = body.environment === "SANDBOX" ? "SANDBOX" : "LIVE";
+  const prefixTag = environment === "SANDBOX" ? "vyk_test_" : "vyk_live_";
+
   const rawBytes = new Uint8Array(24);
   globalThis.crypto.getRandomValues(rawBytes);
   const rawSecret = Array.from(rawBytes)
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
-  const plaintextKey = `vyk_live_${rawSecret}`;
+  const plaintextKey = `${prefixTag}${rawSecret}`;
   const keyPrefix = plaintextKey.slice(0, 16);
   const keyHash = await sha256Hex(plaintextKey);
   const newId = generateId("pak");
@@ -493,17 +515,18 @@ export async function handleOrgPartnerKeysPost(
 
   await sql(
     `INSERT INTO "PartnerApiKey" (
-      "id", "orgId", "name", "keyPrefix", "keyHash", "scopesJson", "status",
+      "id", "orgId", "name", "environment", "keyPrefix", "keyHash", "scopesJson", "status",
       "webhookUrl", "monthlyQuota", "rotatedFromId", "createdByUserId"
-    ) VALUES ($1, $2, $3, $4, $5, $6, 'ACTIVE', $7, $8, $9, $10)`,
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'ACTIVE', $8, $9, $10, $11)`,
     [
       newId,
       session.orgId,
-      body.name?.trim() || "Partner Integration Key",
+      body.name?.trim() || (environment === "SANDBOX" ? "Sandbox API Key" : "Partner Live API Key"),
+      environment,
       keyPrefix,
       keyHash,
-      JSON.stringify(body.scopes || ["interviews:read", "resume:analyze"]),
-      body.webhookUrl?.trim() || null,
+      JSON.stringify(body.scopes || ["learners:write", "cohorts:write", "assessments:launch", "results:read", "interviews:read", "resume:analyze", "usage:read"]),
+      normalizedWebhook,
       Math.max(50, Math.min(100000, Number(body.monthlyQuota || 1000))),
       body.action === "rotate" ? body.keyId || null : null,
       session.userId,
@@ -513,6 +536,7 @@ export async function handleOrgPartnerKeysPost(
   return jsonResponse(
     {
       id: newId,
+      environment,
       keyPrefix,
       apiKeyOnce: plaintextKey,
       warning: "Store this API key securely now — Veyrai persists only its SHA-256 digest and never displays it again.",
@@ -523,9 +547,9 @@ export async function handleOrgPartnerKeysPost(
 }
 
 /**
- * Reusable Partner API (`/api/partner/v1/resume-analyze` and `/api/partner/v1/usage`)
+ * Reusable Partner API Key authenticator shared across all `/api/partner/v1/*` routes.
  */
-async function authenticatePartnerBearerKey(
+export async function authenticatePartnerBearerKey(
   req: Request,
   sql: NonNullable<ReturnType<typeof getSql>>,
   requiredScope: string
@@ -537,13 +561,23 @@ async function authenticatePartnerBearerKey(
   }
   const digest = await sha256Hex(rawToken);
   const rows = await sql(
-    `SELECT * FROM "PartnerApiKey" WHERE "keyHash" = $1 LIMIT 1`,
+    `SELECT k.*, o."status" AS "orgStatus", o."slug" AS "orgSlug", o."name" AS "orgName",
+            o."displayName" AS "orgDisplayName", o."enabledFeaturesJson" AS "orgEnabledFeaturesJson",
+            o."monthlyInterviewLimit" AS "orgMonthlyInterviewLimit", o."partnerTier" AS "orgPartnerTier",
+            o."commercialModel" AS "orgCommercialModel", o."pilotStatus" AS "orgPilotStatus"
+     FROM "PartnerApiKey" k
+     JOIN "Organization" o ON o."id" = k."orgId"
+     WHERE k."keyHash" = $1
+     LIMIT 1`,
     [digest]
   );
   const keyRec = rows[0] as Record<string, any> | undefined;
   if (!keyRec) return { errorStatus: 401 as const, error: "Invalid API key." };
   if (keyRec.status !== "ACTIVE") {
     return { errorStatus: 403 as const, error: `API key is ${keyRec.status}.` };
+  }
+  if (keyRec.orgStatus !== "ACTIVE") {
+    return { errorStatus: 403 as const, error: "Organization account is suspended or inactive." };
   }
   const scopes: string[] = (() => {
     try { return JSON.parse(keyRec.scopesJson || "[]"); } catch { return []; }
