@@ -7,14 +7,20 @@ const nextConfig = {
     if (process.env.DISABLE_WEBPACK_CACHE === "1" || process.env.DISABLE_WEBPACK_CACHE === "true") {
       config.cache = false;
     }
-    if (isServer) {
-      config.resolve = config.resolve || {};
-      config.resolve.alias = {
-        ...config.resolve.alias,
-        jspdf: false,
-        three: false,
-      };
-    }
+    config.resolve = config.resolve || {};
+    config.resolve.alias = {
+      ...config.resolve.alias,
+      "@napi-rs/canvas": false,
+      canvas: false,
+      ...(isServer
+        ? {
+            jspdf: false,
+            three: false,
+            "pdfjs-dist": false,
+            "tesseract.js": false,
+          }
+        : {}),
+    };
     return config;
   },
   experimental: {
@@ -29,6 +35,8 @@ const nextConfig = {
       "node_modules/webpack",
       "node_modules/typescript",
       "node_modules/puppeteer-core/**",
+      "node_modules/pdfjs-dist/**",
+      "node_modules/tesseract.js/**",
       "node_modules/razorpay/**",
       ...(process.env.BUILD_STANDALONE === "true"
         ? []
@@ -43,6 +51,9 @@ const nextConfig = {
       "scripts/**",
       "public/avatars/videos/**",
       "public/videos/**",
+      "public/vendor/pdfjs/**",
+      "node_modules/pdfjs-dist/legacy/**",
+      "node_modules/@napi-rs/**",
     ],
   },
   images: {

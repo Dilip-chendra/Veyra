@@ -426,3 +426,165 @@ B.Tech Computer Science & Engineering (2021 - 2025)`;
   assert.equal(customBenchmark.targetRoleTitle, "RAG Evaluation Architect");
   assert.ok(customBenchmark.roleFitScore >= 80);
 });
+
+test("9. Character-spaced PDF recovery & VISION 2030 Cloud Counselage Company Profile classification", async () => {
+  const { processDocumentIntelligence } = await import("../src/lib/resume/documentIntelligenceService.ts");
+
+  // Reproduce character-by-character Tm positioning + wide TJ tracking (-180)
+  const ops = ["BT", "/F1 12 Tf"];
+  ops.push("1 0 0 1 72 740 Tm [(V) -180 (I) -180 (S) -180 (I) -180 (O) -180 (N) -420 (2) -180 (0) -180 (3) -180 (0)] TJ");
+  const lines = [
+    "Cloud Counselage Pvt. Ltd. has launched VISION 2030 to bridge the academia industry gap.",
+    "Our mission is empowering youth through industry readiness, partner universities, and global talent ecosystem.",
+    "About Us: We aim to build career readiness programs and corporate training for our clients worldwide.",
+  ];
+  let y = 710;
+  for (const line of lines) {
+    let x = 72;
+    for (const ch of line) {
+      if (ch === " ") {
+        x += 5.5;
+        continue;
+      }
+      const esc = ch === "(" || ch === ")" || ch === "\\" ? `\\${ch}` : ch;
+      ops.push(`1 0 0 1 ${x} ${y} Tm (${esc}) Tj`);
+      x += 7.5;
+    }
+    y -= 20;
+  }
+  ops.push("ET");
+  const stream = ops.join("\n");
+  const pdf = Buffer.from(
+    `%PDF-1.4\n1 0 obj\n<< /Length ${stream.length} >>\nstream\n${stream}\nendstream\nendobj\n%%EOF`,
+    "latin1"
+  );
+
+  const intel = await processDocumentIntelligence({
+    filename: "VISION 2030 - Cloud Counselage Pvt Ltd .pdf",
+    mimeType: "application/pdf",
+    rawBuffer: pdf,
+  });
+
+  assert.equal(intel.validationStatus, "VALID");
+  assert.ok(!intel.sanitizedText.includes("C l o u d"), `Must reconstruct spaced glyphs cleanly: ${intel.sanitizedText}`);
+  assert.ok(intel.sanitizedText.includes("Cloud Counselage Pvt. Ltd."), `Got: ${intel.sanitizedText}`);
+  assert.equal(intel.documentType, "COMPANY_PROFILE");
+  assert.equal(
+    intel.nonResumeNotice,
+    "This document appears to be a company profile rather than a résumé. Please upload a résumé or CV for career-readiness analysis."
+  );
+});
+
+test("10. Document Intelligence handles diverse classes, multi-page header dedup, international UTF-8 & password PDFs", async () => {
+  const { processDocumentIntelligence } = await import("../src/lib/resume/documentIntelligenceService.ts");
+  const { reconstructExtractedText } = await import("../src/lib/resume/textReconstructor.ts");
+
+  // Multi-page header/footer dedup + ligatures + hyphen wrap + international UTF-8
+  const recon = reconstructExtractedText({
+    pageTexts: [
+      "CONFIDENTIAL RESUME\nJosé García — Software En-\ngineer (ﬁnancial pipelines)\nC++, C#, .NET, Node.js, CI/CD\nPage 1 of 3",
+      "CONFIDENTIAL RESUME\nBuilt scalable REST APIs and OAuth 2.0 services.\nPage 2 of 3",
+      "CONFIDENTIAL RESUME\nPublished research in DevOps.\nPage 3 of 3",
+    ],
+  });
+  assert.ok(recon.text.includes("financial pipelines"), `Ligature failed: ${recon.text}`);
+  assert.ok(recon.text.includes("Engineer"), `Hyphen unwrap failed: ${recon.text}`);
+  assert.ok(recon.recoveryApplied.includes("HEADER_FOOTER_DEDUP"));
+  assert.equal((recon.text.match(/CONFIDENTIAL RESUME/g) || []).length, 1);
+  assert.ok(recon.text.includes("José García") && recon.text.includes("C++") && recon.text.includes(".NET"));
+
+  // Job Description classification -> offers USE_AS_TARGET_JD
+  const jdIntel = await processDocumentIntelligence({
+    filename: "Senior_AI_JD.txt",
+    manualText: `About the Role\nWe are looking for a Senior Applied AI Engineer.\nKey Responsibilities\n- Architect RAG pipelines and FastAPI services.\nRequired Qualifications\n- 4+ years Python, LangGraph, PostgreSQL, Docker.\nApply now — hybrid role with competitive compensation and benefits.`,
+  });
+  assert.equal(jdIntel.validationStatus, "VALID");
+  assert.equal(jdIntel.documentType, "JOB_DESCRIPTION");
+  assert.equal(jdIntel.recommendedAction, "USE_AS_TARGET_JD");
+
+  // Cover Letter, Certificate, Academic classifications
+  const coverIntel = await processDocumentIntelligence({
+    filename: "cover.txt",
+    manualText:
+      "Dear Hiring Manager,\nI am writing to express my strong interest in the Backend Engineer role. Attached please find my resume highlighting FastAPI and PostgreSQL systems.\nSincerely,\nAnanya Verma",
+  });
+  assert.equal(coverIntel.documentType, "COVER_LETTER");
+
+  const certIntel = await processDocumentIntelligence({
+    filename: "cert.txt",
+    manualText:
+      "Certificate of Completion\nThis certifies that Rohan Kumar has successfully completed the Cloud Architecture Specialization. Credential ID: AWS-99421. Authorized Signature.",
+  });
+  assert.equal(certIntel.documentType, "CERTIFICATE");
+
+  // Password-protected /Encrypt PDF detection
+  const encryptedPdf = Buffer.from(
+    "%PDF-1.6\n1 0 obj\n<< /Filter /Standard /V 4 /R 4 >>\nendobj\n2 0 obj\n<< /Root 3 0 R /Encrypt 1 0 R >>\nendobj\n%%EOF",
+    "latin1"
+  );
+  const encIntel = await processDocumentIntelligence({
+    filename: "locked_resume.pdf",
+    mimeType: "application/pdf",
+    rawBuffer: encryptedPdf,
+  });
+  assert.equal(encIntel.validationStatus, "PASSWORD_PROTECTED");
+  assert.equal(encIntel.isEncrypted, true);
+});
+
+test("11. Cross-generator jsPDF binary extraction & Cloudflare security locks", async () => {
+  const { jsPDF } = await import("jspdf");
+  const { processDocumentIntelligence } = await import("../src/lib/resume/documentIntelligenceService.ts");
+
+  const doc = new jsPDF();
+  doc.text("Priya Nair", 20, 20);
+  doc.text("priya.nair@example.test | https://github.com/priyanair", 20, 30);
+  doc.text("SUMMARY", 20, 42);
+  doc.text("Backend & AI Engineer building Python, C++, C#, .NET, Node.js, CI/CD, and GPT-4.1 services.", 20, 50);
+  doc.text("EXPERIENCE", 20, 62);
+  doc.text("Software Engineer - CloudStack (2022 - Present)", 20, 70);
+  doc.text("- Engineered PostgreSQL and FastAPI pipelines cutting latency by 45%.", 20, 78);
+  doc.text("EDUCATION", 20, 90);
+  doc.text("B.Tech Computer Science (2018 - 2022)", 20, 98);
+  const pdfArrayBuf = doc.output("arraybuffer");
+
+  const intel = await processDocumentIntelligence({
+    filename: "Priya_Nair_Resume.pdf",
+    mimeType: "application/pdf",
+    rawBuffer: Buffer.from(pdfArrayBuf),
+  });
+  assert.equal(intel.validationStatus, "VALID");
+  assert.equal(intel.documentType, "RESUME_OR_CV");
+  assert.ok(intel.sections.skills.includes("C++") && intel.sections.skills.includes(".NET") && intel.sections.skills.includes("CI/CD"));
+
+  // Security & Cloudflare Zero-Cost Bundle Locks
+  const nextCfg = fs.readFileSync(path.join(ROOT, "next.config.mjs"), "utf8");
+  assert.ok(nextCfg.includes('"pdfjs-dist": false') && nextCfg.includes('"tesseract.js": false'));
+  const browserExt = fs.readFileSync(path.join(ROOT, "src/lib/browser/browserDocumentExtractor.ts"), "utf8");
+  assert.ok(browserExt.includes("isEvalSupported: false"), "PDF.js must disable embedded PDF JS eval");
+  assert.ok(fs.existsSync(path.join(ROOT, "public/vendor/pdfjs/pdf.worker.min.mjs")), "Static PDF.js worker asset must exist");
+
+  // Adaptive two-column PDF geometry reading order test (35/65 split with Y-offset baselines)
+  const { reconstructLinesFromPositionedRuns } = await import("../src/lib/browser/browserDocumentExtractor.ts");
+  const twoColText = reconstructLinesFromPositionedRuns(
+    [
+      { str: "Dilip Chendra", x: 18, y: 792.4, width: 117, height: 18 },
+      { str: "dilip@example.test", x: 18, y: 762.4, width: 101.6, height: 12 },
+      { str: "TECHNICAL SKILLS", x: 18, y: 706.9, width: 134.6, height: 14 },
+      { str: "Python, FastAPI, C++", x: 18, y: 679.2, width: 122.7, height: 12 },
+      { str: "EDUCATION", x: 18, y: 595.2, width: 82.4, height: 14 },
+      { str: "B.Tech CS (2021-2025)", x: 18, y: 566.7, width: 130, height: 12 },
+      { str: "SUMMARY", x: 236, y: 796.9, width: 72, height: 14 },
+      { str: "Applied AI Engineer", x: 236, y: 769.2, width: 120, height: 12 },
+      { str: "EXPERIENCE", x: 236, y: 712.2, width: 90.5, height: 14 },
+      { str: "LLM Intern - Veyrai Labs", x: 236, y: 683.7, width: 150, height: 12 },
+    ],
+    595.9
+  );
+  assert.ok(twoColText.indexOf("EDUCATION") < twoColText.indexOf("SUMMARY"), `Columns must not interleave:\n${twoColText}`);
+  assert.equal(twoColText.includes("Dilip Chendra SUMMARY"), false);
+
+  // Single Supported-by layout lock in ResumeIntelligenceWorkspace.tsx
+  const wsSrc = fs.readFileSync(path.join(ROOT, "src/components/resume/ResumeIntelligenceWorkspace.tsx"), "utf8");
+  assert.equal(wsSrc.includes("StartupProgramSupporters"), false, "Footer already renders StartupProgramSupporters; workspace must not duplicate it");
+  assert.ok(wsSrc.includes("includePlanned={true}"), "AIModelToolbar must render all 9 ecosystem models cleanly");
+});

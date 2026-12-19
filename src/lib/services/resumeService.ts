@@ -1,5 +1,6 @@
 import type { ParsedResume, ExtractedProject } from "../../types/index.ts";
 import zlib from "node:zlib";
+import { reconstructExtractedText } from "../resume/textReconstructor.ts";
 
 export class ResumeService {
   /**
@@ -353,14 +354,15 @@ export class ResumeService {
     ) {
       return null;
     }
+    const maxOutputLength = 8 * 1024 * 1024;
     try {
-      return zlib.inflateSync(streamRaw).toString("latin1");
+      return zlib.inflateSync(streamRaw, { maxOutputLength }).toString("latin1");
     } catch {
       try {
-        return zlib.inflateRawSync(streamRaw).toString("latin1");
+        return zlib.inflateRawSync(streamRaw, { maxOutputLength }).toString("latin1");
       } catch {
         if (!/\/Filter\s*\//.test(dict)) {
-          return streamRaw.toString("latin1");
+          return streamRaw.subarray(0, maxOutputLength).toString("latin1");
         }
         return null;
       }
@@ -368,7 +370,8 @@ export class ResumeService {
   }
 
   /**
-   * Linear O(n) tokenizer/extractor for a PDF content stream (`BT ... ET`) with font CMap & TJ kerning awareness.
+   * Linear O(n) tokenizer/extractor for a PDF content stream (`BT ... ET`) with font-size,
+   * CMap, glyph-advance geometry (`Tm`/`Td`), and tracked-character `TJ` awareness.
    */
   private static extractLinesFromContentStream(
     content: string,
@@ -379,8 +382,11 @@ export class ResumeService {
     let currentLine = "";
     let activeCMap: { byteLength: 1 | 2; map: Map<number, string> } | null = null;
     let inTextObject = false;
+    let fontSizePt = 11;
+    let tmScale = 1;
     let lastTmX: number | null = null;
     let lastTmY: number | null = null;
+    let lastDrawnChars = 0;
     const operandStack: Array<
       | { kind: "str"; raw: string }
       | { kind: "arr"; items: Array<{ kind: "str"; raw: string } | { kind: "num"; value: number }> }
@@ -388,22 +394,30 @@ export class ResumeService {
       | { kind: "name"; value: string }
     > = [];
 
+    const effectiveFontSize = () =>
+      Math.max(4, Math.min(96, Math.abs(fontSizePt || 11) * (Math.abs(fontSizePt) <= 2.5 ? tmScale : 1)));
+
     const flushLine = () => {
-      const cleaned = currentLine.replace(/[ \t]+/g, " ").trim();
+      // Preserve double spaces temporarily so Stage B repairExcessiveCharacterSpacing
+      // can distinguish true word gaps from intra-word glyph spacing.
+      const cleaned = currentLine.trim();
       if (cleaned.length > 0) {
         lines.push(cleaned);
       }
       currentLine = "";
+      lastDrawnChars = 0;
     };
 
     const appendText = (chunk: string) => {
       if (!chunk) return;
       currentLine += chunk;
+      lastDrawnChars += chunk.length;
     };
 
     const appendSpaceIfNeeded = () => {
       if (currentLine.length > 0 && !/\s$/.test(currentLine)) {
         currentLine += " ";
+        lastDrawnChars = 0;
       }
     };
 
@@ -559,8 +573,10 @@ export class ResumeService {
 
       if (op === "BT") {
         inTextObject = true;
+        tmScale = 1;
         lastTmX = null;
         lastTmY = null;
+        lastDrawnChars = 0;
         operandStack.length = 0;
       } else if (op === "ET") {
         flushLine();
@@ -569,6 +585,10 @@ export class ResumeService {
       } else if (op === "Tf") {
         // /FontName size Tf
         const fontOp = operandStack.length >= 2 ? operandStack[operandStack.length - 2] : null;
+        const sizeOp = operandStack.length >= 1 ? operandStack[operandStack.length - 1] : null;
+        if (sizeOp && sizeOp.kind === "num" && sizeOp.value !== 0) {
+          fontSizePt = sizeOp.value;
+        }
         if (fontOp && fontOp.kind === "name") {
           activeCMap = fontMap.get(fontOp.value) ?? fallbackFontMap.get(fontOp.value) ?? null;
         }
@@ -585,13 +605,32 @@ export class ResumeService {
       } else if (inTextObject && op === "TJ") {
         const arrOp = operandStack[operandStack.length - 1];
         if (arrOp && arrOp.kind === "arr") {
+          const decodedChunks: Array<{ isNum: boolean; num?: number; text?: string }> = [];
+          let strCount = 0;
+          let strCharTotal = 0;
           for (const item of arrOp.items) {
             if (item.kind === "num") {
-              if (item.value <= -135) {
+              decodedChunks.push({ isNum: true, num: item.value });
+            } else {
+              const t = ResumeService.decodePdfTokenWithCMap(item.raw, activeCMap);
+              if (t) {
+                strCount++;
+                strCharTotal += t.length;
+                decodedChunks.push({ isNum: false, text: t });
+              }
+            }
+          }
+          const avgChunkLen = strCount > 0 ? strCharTotal / strCount : 4;
+          // Tracked single-glyph TJ runs (e.g. Canva / Figma headers) use negative kerning up to ~ -280
+          // between adjacent glyphs, while word spaces exceed -340.
+          const tjSpaceThreshold = avgChunkLen <= 1.5 && strCount >= 4 ? -320 : -210;
+          for (const c of decodedChunks) {
+            if (c.isNum) {
+              if ((c.num ?? 0) <= tjSpaceThreshold) {
                 appendSpaceIfNeeded();
               }
-            } else {
-              appendText(ResumeService.decodePdfTokenWithCMap(item.raw, activeCMap));
+            } else if (c.text) {
+              appendText(c.text);
             }
           }
         }
@@ -599,10 +638,21 @@ export class ResumeService {
       } else if (inTextObject && (op === "Td" || op === "TD")) {
         const ty = operandStack[operandStack.length - 1];
         const tx = operandStack[operandStack.length - 2];
-        if (ty?.kind === "num" && Math.abs(ty.value) > 2) {
+        const fsSize = effectiveFontSize();
+        if (ty?.kind === "num" && Math.abs(ty.value) > Math.max(2, fsSize * 0.25)) {
           flushLine();
-        } else if (tx?.kind === "num" && tx.value > 3) {
-          appendSpaceIfNeeded();
+        } else if (tx?.kind === "num" && currentLine.length > 0) {
+          const expectedWidth = lastDrawnChars * fsSize * 0.56;
+          const visualGap = tx.value - expectedWidth;
+          if (visualGap > fsSize * 0.75) {
+            if (!/\s{2}$/.test(currentLine)) {
+              currentLine = currentLine.replace(/ +$/, "") + "  ";
+              lastDrawnChars = 0;
+            }
+          } else if (visualGap > fsSize * 0.24) {
+            appendSpaceIfNeeded();
+          }
+          lastDrawnChars = 0;
         }
         operandStack.length = 0;
       } else if (inTextObject && op === "T*") {
@@ -611,14 +661,32 @@ export class ResumeService {
       } else if (inTextObject && op === "Tm" && operandStack.length >= 6) {
         const y = operandStack[operandStack.length - 1];
         const x = operandStack[operandStack.length - 2];
+        const b = operandStack[operandStack.length - 5];
+        const a = operandStack[operandStack.length - 6];
+        if (a?.kind === "num" && b?.kind === "num") {
+          const nextScale = Math.hypot(a.value, b.value);
+          if (nextScale > 0.1) tmScale = nextScale;
+        }
+        const fsSize = effectiveFontSize();
         if (y?.kind === "num" && x?.kind === "num") {
-          if (lastTmY !== null && Math.abs(y.value - lastTmY) > 2) {
+          if (lastTmY !== null && Math.abs(y.value - lastTmY) > Math.max(2, fsSize * 0.25)) {
             flushLine();
-          } else if (lastTmX !== null && x.value - lastTmX > 3 && currentLine.length > 0) {
-            appendSpaceIfNeeded();
+          } else if (lastTmX !== null && currentLine.length > 0) {
+            const dx = x.value - lastTmX;
+            const expectedWidth = lastDrawnChars * fsSize * 0.56;
+            const visualGap = dx - expectedWidth;
+            if (visualGap > fsSize * 0.75) {
+              if (!/\s{2}$/.test(currentLine)) {
+                currentLine = currentLine.replace(/ +$/, "") + "  ";
+                lastDrawnChars = 0;
+              }
+            } else if (visualGap > fsSize * 0.24) {
+              appendSpaceIfNeeded();
+            }
           }
           lastTmX = x.value;
           lastTmY = y.value;
+          lastDrawnChars = 0;
         }
         operandStack.length = 0;
       } else {
@@ -635,21 +703,33 @@ export class ResumeService {
    * `/ToUnicode` CMap decoding (1-byte & 2-byte UTF-16BE), `/ObjStm` support, and TJ kerning spacing.
    * Returns an empty string rather than raw binary bytes if no readable text streams can be decoded.
    */
-  public static extractTextFromPdfBuffer(rawBuffer: Buffer): string {
+  /**
+   * Rich PDF extraction returning page-level slices, encryption status, and Stage B reconstruction audit.
+   */
+  public static extractPdfWithDiagnostics(rawBuffer: Buffer): {
+    text: string;
+    pageTexts: string[];
+    pageCount: number;
+    isEncrypted: boolean;
+    recoveryApplied: string[];
+  } {
     if (!rawBuffer || rawBuffer.length === 0) {
-      return "";
+      return { text: "", pageTexts: [], pageCount: 0, isEncrypted: false, recoveryApplied: [] };
     }
 
     try {
       const rawStr = rawBuffer.toString("latin1");
       if (!rawStr.slice(0, 2048).includes("%PDF-")) {
-        return "";
+        return { text: "", pageTexts: [], pageCount: 0, isEncrypted: false, recoveryApplied: [] };
       }
+      const isEncrypted = /\/Encrypt\s+(?:\d+\s+\d+\s+R|<<)/.test(rawStr);
 
       // 1. Linear scan of indirect PDF objects: <num> <gen> obj ... [stream...endstream] ... endobj
       const objects = new Map<string, { dict: string; decompressed: string | null }>();
       const objHeaderRegex = /(?:^|[\r\n])(\d+)\s+(\d+)\s+obj\b/g;
       let objMatch: RegExpExecArray | null;
+      let totalDecompressedBytes = 0;
+      const MAX_TOTAL_DECOMPRESSED = 24 * 1024 * 1024;
 
       while ((objMatch = objHeaderRegex.exec(rawStr)) !== null) {
         const objId = `${objMatch[1]} ${objMatch[2]}`;
@@ -657,7 +737,6 @@ export class ResumeService {
         const nextEndObj = rawStr.indexOf("endobj", bodyStart);
         if (nextEndObj === -1) break;
 
-        // Check if this object owns a stream before nextEndObj
         const headerSlice = rawStr.slice(bodyStart, nextEndObj);
         const streamTagMatch = /\bstream(?:\r\n|\n|\r)/.exec(headerSlice);
         if (streamTagMatch) {
@@ -669,7 +748,11 @@ export class ResumeService {
             if (rawStr[streamDataEnd - 1] === "\n") streamDataEnd--;
             if (rawStr[streamDataEnd - 1] === "\r") streamDataEnd--;
             const streamBuf = rawBuffer.subarray(streamDataStart, Math.max(streamDataStart, streamDataEnd));
-            const decompressed = ResumeService.decompressPdfStream(dict, streamBuf);
+            const decompressed =
+              totalDecompressedBytes < MAX_TOTAL_DECOMPRESSED
+                ? ResumeService.decompressPdfStream(dict, streamBuf)
+                : null;
+            if (decompressed) totalDecompressedBytes += decompressed.length;
             objects.set(objId, { dict, decompressed });
             const postEndObj = rawStr.indexOf("endobj", endStreamIdx + 9);
             objHeaderRegex.lastIndex = postEndObj !== -1 ? postEndObj + 6 : endStreamIdx + 9;
@@ -726,7 +809,7 @@ export class ResumeService {
         }
       }
 
-      // 4. Resolve Font dictionaries (/Font << /F1 8 0 R >> or /Font 7 0 R) -> CMap maps
+      // 4. Resolve Font dictionaries (/Font << /F1 8 0 R >> or /Font 7 0 R) -> CMap maps & page groups
       const resolveFontTable = (dict: string): Map<string, { byteLength: 1 | 2; map: Map<number, string> }> => {
         const resolved = new Map<string, { byteLength: 1 | 2; map: Map<number, string> }>();
         const assignPairs = (fontBody: string) => {
@@ -750,10 +833,9 @@ export class ResumeService {
 
       const globalFontMap = new Map<string, { byteLength: 1 | 2; map: Map<number, string> }>();
       const streamFontMaps = new Map<string, Map<string, { byteLength: 1 | 2; map: Map<number, string> }>>();
-      const pageStreamOrder: string[] = [];
+      const pageContentGroups: string[][] = [];
 
       for (const [, obj] of objects.entries()) {
-        // Resolve own inline or referenced /Resources
         let resourceDict = obj.dict;
         const resRef = /\/Resources\s+(\d+)\s+(\d+)\s+R\b/.exec(obj.dict);
         if (resRef) {
@@ -765,7 +847,6 @@ export class ResumeService {
           if (!globalFontMap.has(fName)) globalFontMap.set(fName, cmap);
         }
 
-        // Link Page /Contents streams to this Page's font map & reading order
         if (/\/Type\s*\/Page\b/.test(obj.dict)) {
           const arrContents = /\/Contents\s*\[([\s\S]*?)\]/.exec(obj.dict);
           const singleContents = /\/Contents\s+(\d+)\s+(\d+)\s+R\b/.exec(obj.dict);
@@ -779,49 +860,74 @@ export class ResumeService {
           } else if (singleContents) {
             contentIds.push(`${singleContents[1]} ${singleContents[2]}`);
           }
-          for (const cid of contentIds) {
-            if (!streamFontMaps.has(cid)) {
-              streamFontMaps.set(cid, localFonts);
-              pageStreamOrder.push(cid);
+          if (contentIds.length > 0) {
+            pageContentGroups.push(contentIds);
+            for (const cid of contentIds) {
+              if (!streamFontMaps.has(cid)) streamFontMaps.set(cid, localFonts);
             }
           }
         }
       }
 
-      // 5. Extract text lines in page order first, then any remaining BT..ET content streams
-      const extractedLines: string[] = [];
+      // 5. Extract text per page in order, then any remaining orphan BT..ET content streams
+      const rawPageTexts: string[] = [];
       const visitedStreams = new Set<string>();
 
-      const processContentStream = (streamId: string, content: string) => {
-        if (visitedStreams.has(streamId)) return;
+      const extractStream = (streamId: string, content: string): string[] => {
+        if (visitedStreams.has(streamId)) return [];
         visitedStreams.add(streamId);
-        if (!content.includes("BT") || !content.includes("ET")) return;
+        if (!content.includes("BT") || !content.includes("ET")) return [];
         const fMap = streamFontMaps.get(streamId) ?? globalFontMap;
-        const lines = ResumeService.extractLinesFromContentStream(content, fMap, globalFontMap);
-        extractedLines.push(...lines);
+        return ResumeService.extractLinesFromContentStream(content, fMap, globalFontMap);
       };
 
-      for (const cid of pageStreamOrder) {
-        const streamObj = objects.get(cid);
-        if (streamObj?.decompressed) {
-          processContentStream(cid, streamObj.decompressed);
+      for (const group of pageContentGroups.slice(0, 200)) {
+        const pageLines: string[] = [];
+        for (const cid of group) {
+          const streamObj = objects.get(cid);
+          if (streamObj?.decompressed) {
+            pageLines.push(...extractStream(cid, streamObj.decompressed));
+          }
+        }
+        if (pageLines.length > 0) {
+          rawPageTexts.push(pageLines.join("\n"));
         }
       }
 
+      const orphanLines: string[] = [];
       for (const [objId, obj] of objects.entries()) {
         if (obj.decompressed && !/\/Type\s*\/ObjStm\b/.test(obj.dict) && !/begincmap/.test(obj.decompressed)) {
-          processContentStream(objId, obj.decompressed);
+          orphanLines.push(...extractStream(objId, obj.decompressed));
         }
       }
-
-      if (extractedLines.length > 0) {
-        return ResumeService.sanitizeResumeText(extractedLines.join("\n"));
+      if (orphanLines.length > 0) {
+        rawPageTexts.push(orphanLines.join("\n"));
       }
+
+      const reconstructed = reconstructExtractedText({
+        pageTexts: rawPageTexts,
+      });
+
+      return {
+        text: ResumeService.sanitizeResumeText(reconstructed.text),
+        pageTexts: reconstructed.pageTexts,
+        pageCount: Math.max(pageContentGroups.length, rawPageTexts.length),
+        isEncrypted,
+        recoveryApplied: reconstructed.recoveryApplied,
+      };
     } catch (e: any) {
       console.warn("[ResumeService] PDF stream/CMap extraction failed:", e?.message || e);
+      return { text: "", pageTexts: [], pageCount: 0, isEncrypted: false, recoveryApplied: [] };
     }
+  }
 
-    return "";
+  /**
+   * Extracts clean text from PDF buffers using linear O(n) object parsing,
+   * `/ToUnicode` CMap decoding (1-byte & 2-byte UTF-16BE), `/ObjStm` support,
+   * geometry-aware Tm/Td/TJ spacing, and Stage B text reconstruction.
+   */
+  public static extractTextFromPdfBuffer(rawBuffer: Buffer): string {
+    return ResumeService.extractPdfWithDiagnostics(rawBuffer).text;
   }
 
   /**

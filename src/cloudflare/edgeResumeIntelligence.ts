@@ -16,7 +16,11 @@ import {
   recordExecutionTraceSql,
   selectCartesiaVoiceModel,
 } from "../lib/ai/cartesiaAIGateway.ts";
-import { parseResumeDocumentInput } from "../lib/resume/documentParser.ts";
+import {
+  parseResumeDocumentInput,
+  type ExtractionMethod,
+} from "../lib/resume/documentParser.ts";
+import { processDocumentIntelligence } from "../lib/resume/documentIntelligenceService.ts";
 import {
   RESUME_TARGET_ROLES,
   analyzeResumeIntelligence,
@@ -237,6 +241,14 @@ export async function handleResumeIntelligenceUploadPost(
     let mode: ResumeAnalysisMode = "GENERAL";
     let targetRoleKey: string | null = null;
     let jdInputs: Array<{ jobTitle?: string; companyName?: string; jdText: string }> = [];
+    let clientPreExtractedText = "";
+    let clientExtractionMethod: ExtractionMethod | undefined = undefined;
+    let clientPageCount: number | undefined = undefined;
+    let clientPageTexts: string[] = [];
+    let clientRecoveryApplied: string[] = [];
+    let clientOcrUsed = false;
+    let clientProcessingMs = 0;
+    let forceResumeScore = false;
 
     try {
       if (contentType.includes("multipart/form-data")) {
@@ -253,6 +265,25 @@ export async function handleResumeIntelligenceUploadPost(
         }
         manualText = String(form.get("text") || "");
         title = String(form.get("title") || "");
+        clientPreExtractedText = String(form.get("clientExtractedText") || "");
+        const cMethod = String(form.get("clientExtractionMethod") || "").trim();
+        if (cMethod === "BROWSER_PDFJS" || cMethod === "BROWSER_PDFJS_OCR") {
+          clientExtractionMethod = cMethod;
+        }
+        const cPages = Number(form.get("clientPageCount") || 0);
+        if (cPages > 0) clientPageCount = cPages;
+        try {
+          const pArr = JSON.parse(String(form.get("clientPageTexts") || "[]"));
+          if (Array.isArray(pArr)) clientPageTexts = pArr.map(String);
+        } catch {}
+        try {
+          const rArr = JSON.parse(String(form.get("clientRecoveryApplied") || "[]"));
+          if (Array.isArray(rArr)) clientRecoveryApplied = rArr.map(String);
+        } catch {}
+        clientOcrUsed = String(form.get("clientOcrUsed") || "") === "true";
+        clientProcessingMs = Number(form.get("clientProcessingMs") || 0) || 0;
+        forceResumeScore = String(form.get("forceResumeScore") || "") === "true";
+
         const mRaw = String(form.get("mode") || "GENERAL").toUpperCase();
         if (mRaw === "TARGET_ROLE" || mRaw === "MULTI_JD") mode = mRaw;
         const explicitRole = String(form.get("targetRoleKey") || "").trim();
@@ -283,11 +314,28 @@ export async function handleResumeIntelligenceUploadPost(
           jobTitle?: string;
           companyName?: string;
           jdInputs?: Array<{ jobTitle?: string; companyName?: string; jdText: string }>;
+          clientExtractedText?: string;
+          clientExtractionMethod?: ExtractionMethod;
+          clientPageCount?: number;
+          clientPageTexts?: string[];
+          clientRecoveryApplied?: string[];
+          clientOcrUsed?: boolean;
+          clientProcessingMs?: number;
+          forceResumeScore?: boolean;
         };
         filename = body.filename || "resume.txt";
         mimeType = body.mimeType || "text/plain";
         manualText = body.text || "";
         title = body.title || "";
+        clientPreExtractedText = body.clientExtractedText || "";
+        clientExtractionMethod = body.clientExtractionMethod;
+        clientPageCount = body.clientPageCount;
+        clientPageTexts = Array.isArray(body.clientPageTexts) ? body.clientPageTexts : [];
+        clientRecoveryApplied = Array.isArray(body.clientRecoveryApplied) ? body.clientRecoveryApplied : [];
+        clientOcrUsed = Boolean(body.clientOcrUsed);
+        clientProcessingMs = Number(body.clientProcessingMs || 0) || 0;
+        forceResumeScore = Boolean(body.forceResumeScore);
+
         if (body.base64Content) {
           const binStr = atob(body.base64Content);
           const bytes = new Uint8Array(binStr.length);
@@ -307,31 +355,86 @@ export async function handleResumeIntelligenceUploadPost(
       return jsonResponse({ error: "Invalid resume payload.", code: "INVALID_PAYLOAD" }, 400, PRIVATE_NO_STORE_HEADERS);
     }
 
-    const parsed = await parseResumeDocumentInput({
+    const docIntel = await processDocumentIntelligence({
       filename,
       mimeType,
       rawBuffer,
       manualText,
+      clientPreExtractedText,
+      clientExtractionMethod,
+      clientPageCount,
+      clientPageTexts,
+      clientRecoveryApplied,
+      clientOcrUsed,
+      clientProcessingMs,
     });
 
-    if (!parsed.extractionValid) {
+    if (docIntel.validationStatus !== "VALID") {
       return jsonResponse(
         {
           error:
-            parsed.extractionDiagnostics.userMessage ||
-            "Could not extract clean readable text from this resume. Please export a selectable-text PDF, upload DOCX/TXT, or paste resume text directly.",
-          code: parsed.extractionFailureReason || "EXTRACTION_FAILED",
+            docIntel.nonResumeNotice ||
+            "Could not extract clean readable text from this document.",
+          code: docIntel.validationStatus,
           extractionValid: false,
-          extractionQuality: parsed.extractionQuality,
-          extractionConfidence: parsed.extractionConfidence,
-          extractionPreview: parsed.extractionPreview,
-          extractionDiagnostics: parsed.extractionDiagnostics,
-          filename: parsed.filename,
+          extractionQuality: docIntel.extractionQuality,
+          extractionConfidence: docIntel.extractionConfidence,
+          extractionPreview: docIntel.extractionPreview,
+          documentIntelligence: docIntel,
+          filename: docIntel.filename,
         },
         422,
         PRIVATE_NO_STORE_HEADERS
       );
     }
+
+    // Separate Document Extraction & Classification from Resume ATS Scoring:
+    // Non-résumé documents (Company Profiles, Job Descriptions, Cover Letters, etc.) succeed extraction
+    // and return clear guidance without assigning bogus résumé ATS scores.
+    if (docIntel.documentType !== "RESUME_OR_CV" && !forceResumeScore) {
+      return jsonResponse(
+        {
+          extractionValid: true,
+          isNonResumeDocument: true,
+          documentIntelligence: docIntel,
+          filename: docIntel.filename,
+        },
+        200,
+        PRIVATE_NO_STORE_HEADERS
+      );
+    }
+
+    const parsed = {
+      filename: docIntel.filename,
+      mimeType: docIntel.mimeType,
+      fileSizeBytes: docIntel.fileSizeBytes,
+      extractionMethod: docIntel.extractionMethod,
+      extractionQuality: docIntel.extractionQuality,
+      extractionValid: true,
+      extractionFailureReason: null,
+      extractionConfidence: docIntel.extractionConfidence,
+      extractionDiagnostics: {
+        valid: true,
+        failureReason: null,
+        confidence: docIntel.extractionConfidence,
+        userMessage: null,
+        printableRatio: 1,
+        alphaCharRatio: 1,
+        readableWordRatio: 1,
+        garbledTokenRatio: 0,
+      },
+      extractionPreview: docIntel.extractionPreview,
+      pageCount: docIntel.pageCount,
+      pageTexts: docIntel.pageResults.map(() => docIntel.sanitizedText),
+      isEncrypted: docIntel.isEncrypted,
+      recoveryApplied: docIntel.recoveryAttempted,
+      rawText: docIntel.extractedText,
+      sanitizedText: docIntel.sanitizedText,
+      promptInjectionDetected: docIntel.promptInjectionDetected,
+      promptInjectionFlags: docIntel.promptInjectionFlags,
+      sourceHash: docIntel.sourceHash,
+      sections: docIntel.sections,
+    };
 
     const customRoles = await loadCustomResumeRoles(sql, env, session.orgId);
 
@@ -468,6 +571,8 @@ export async function handleResumeIntelligenceUploadPost(
     return jsonResponse(
       {
         extractionValid: true,
+        isNonResumeDocument: false,
+        documentIntelligence: docIntel,
         document: {
           id: docId,
           title: docTitle,

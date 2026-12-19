@@ -4,15 +4,23 @@ import {
   type ParsedResumeSections,
   type StructuredResumeSectionBuckets,
 } from "./sectionExtractor.ts";
+import { reconstructExtractedText } from "./textReconstructor.ts";
 
 export { extractStructuredSections, type ParsedResumeSections, type StructuredResumeSectionBuckets };
 
-export type ExtractionMethod = "PDF_PARSE" | "DOCX_XML" | "TXT_PLAIN" | "MANUAL_PASTE";
+export type ExtractionMethod =
+  | "BROWSER_PDFJS"
+  | "BROWSER_PDFJS_OCR"
+  | "PDF_PARSE"
+  | "DOCX_XML"
+  | "TXT_PLAIN"
+  | "MANUAL_PASTE";
 
 export type ExtractionFailureReason =
   | "EMPTY_DOCUMENT"
   | "SCANNED_OR_IMAGE_ONLY"
   | "GARBLED_FONT_ENCODING"
+  | "PASSWORD_PROTECTED"
   | "CORRUPT_BINARY";
 
 export type ExtractionConfidence = "HIGH" | "MEDIUM" | "LOW";
@@ -45,6 +53,10 @@ export interface ParsedResumeDocumentResult {
   extractionConfidence: ExtractionConfidence;
   extractionDiagnostics: ExtractionReadabilityDiagnostics;
   extractionPreview: string;
+  pageCount: number;
+  pageTexts: string[];
+  isEncrypted: boolean;
+  recoveryApplied: string[];
   rawText: string;
   sanitizedText: string;
   promptInjectionDetected: boolean;
@@ -121,21 +133,42 @@ export async function computeSha256Hex(input: string): Promise<string> {
 
 export function evaluateExtractionReadability(
   text: string,
-  meta?: { extractionMethod?: ExtractionMethod; fileSizeBytes?: number; filename?: string }
+  meta?: {
+    extractionMethod?: ExtractionMethod;
+    fileSizeBytes?: number;
+    filename?: string;
+    isEncrypted?: boolean;
+  }
 ): ExtractionReadabilityDiagnostics {
+  if (meta?.isEncrypted && (!text || text.trim().length < 30)) {
+    return {
+      valid: false,
+      failureReason: "PASSWORD_PROTECTED",
+      confidence: "LOW",
+      userMessage:
+        "This PDF is password-protected or encrypted. Unlock the PDF (Save/Print without password) and re-upload.",
+      printableRatio: 0,
+      alphaCharRatio: 0,
+      readableWordRatio: 0,
+      garbledTokenRatio: 0,
+    };
+  }
+
   const trimmed = (text || "").trim();
   const isPdf =
-    meta?.extractionMethod === "PDF_PARSE" || (meta?.filename || "").toLowerCase().endsWith(".pdf");
+    meta?.extractionMethod === "PDF_PARSE" ||
+    meta?.extractionMethod === "BROWSER_PDFJS" ||
+    (meta?.filename || "").toLowerCase().endsWith(".pdf");
 
-  if (trimmed.length < 30) {
+  if (trimmed.length < 25) {
     const isScanned = Boolean(isPdf && (meta?.fileSizeBytes ?? 0) > 1000);
     return {
       valid: false,
       failureReason: isScanned ? "SCANNED_OR_IMAGE_ONLY" : "EMPTY_DOCUMENT",
       confidence: "LOW",
       userMessage: isScanned
-        ? "Could not extract selectable text from this PDF. It appears to be a scanned/image-only PDF or uses unsupported embedded curves. Export a text-based PDF, upload DOCX/TXT, or paste resume text directly."
-        : "No readable resume text was extracted from this input.",
+        ? "Could not extract selectable text from this PDF. It appears to be scanned or image-only; automatic client-side OCR or manual paste can recover it."
+        : "No readable text was extracted from this document.",
       printableRatio: 0,
       alphaCharRatio: 0,
       readableWordRatio: 0,
@@ -144,39 +177,45 @@ export function evaluateExtractionReadability(
   }
 
   const nonWsChars = trimmed.replace(/\s+/g, "");
-  const printableCount = (trimmed.match(/[\x20-\x7E\n\t]/g) || []).length;
+  // Allow valid Unicode letters/punctuation while rejecting C0 controls & U+FFFD replacement chars
+  const printableCount = (trimmed.match(/[^\x00-\x08\x0B\x0C\x0E-\x1F\x7F\uFFFD]/g) || []).length;
   const printableRatio = Number((printableCount / Math.max(1, trimmed.length)).toFixed(3));
-  const alphaCount = (nonWsChars.match(/[a-zA-Z]/g) || []).length;
+  const alphaCount = (nonWsChars.match(/\p{L}/gu) || []).length;
   const alphaCharRatio = Number((alphaCount / Math.max(1, nonWsChars.length)).toFixed(3));
 
   const tokens = trimmed.split(/\s+/).filter(Boolean);
   let readableWords = 0;
   let garbledTokens = 0;
+  let singleLetterAlphaTokens = 0;
 
   for (const tok of tokens) {
     const stripped = tok.replace(/^[(["'`•▪*-]+|[.,:;!?)"'`]+$/g, "");
     if (!stripped) continue;
 
     const hasWeirdInternalNoise =
-      /[$^~`|\\<>]/.test(stripped) ||
+      /[$^~`|\\<>\uFFFD]/.test(stripped) ||
       /[A-Za-z0-9][$,'&*][A-Za-z0-9]/.test(stripped) ||
       (stripped.length >= 6 &&
         (/[0-9]{2,}[^0-9.,/%+\-:xX]{2,}/.test(stripped) ||
-          /[^a-zA-Z0-9.+/#&-]{2,}/.test(stripped)));
+          /[^\p{L}\p{N}.+/#&-]{2,}/u.test(stripped)));
 
     if (hasWeirdInternalNoise) {
       garbledTokens++;
       continue;
     }
 
+    if (/^\p{L}$/u.test(stripped)) {
+      singleLetterAlphaTokens++;
+    }
+
     const isKnownShortTech = /^(?:c|r|c\+\+|c#|go|\.net|ai|ml|ui|ux|qa|ci|cd|s3|ec2|k8s|sql|rag|llm)$/i.test(
       stripped
     );
-    const hasVowelAndAlpha =
-      /[a-zA-Z]{2,}/.test(stripped) &&
-      (/[aeiouyAEIOUY]/.test(stripped) || /^[A-Z0-9+#./&-]{2,8}$/.test(stripped));
+    const hasUnicodeWord =
+      /\p{L}{2,}/u.test(stripped) &&
+      (/[aeiouyAEIOUY]/.test(stripped) || /[^\x00-\x7F]/.test(stripped) || /^[A-Z0-9+#./&-]{2,10}$/.test(stripped));
 
-    if (isKnownShortTech || hasVowelAndAlpha || /^\d{4}(?:[-–]\d{2,4})?$/.test(stripped)) {
+    if (isKnownShortTech || hasUnicodeWord || /^\d{1,4}(?:[-–]\d{2,4})?$/.test(stripped)) {
       readableWords++;
     }
   }
@@ -184,13 +223,13 @@ export function evaluateExtractionReadability(
   const readableWordRatio = Number((readableWords / Math.max(1, tokens.length)).toFixed(3));
   const garbledTokenRatio = Number((garbledTokens / Math.max(1, tokens.length)).toFixed(3));
 
-  if (garbledTokenRatio > 0.25 && tokens.length >= 1) {
+  if (garbledTokenRatio > 0.28 && tokens.length >= 1) {
     return {
       valid: false,
       failureReason: "GARBLED_FONT_ENCODING",
       confidence: "LOW",
       userMessage:
-        "PDF text extraction decoded garbled font glyph codes (likely a custom font encoding without standard Unicode mapping). Re-export the PDF from Google Docs/Word/LaTeX or upload DOCX/TXT instead of scoring inaccurate text.",
+        "Font glyphs decoded into unreadable symbol codes. Try running browser PDF.js/OCR recovery or inspect the extraction preview.",
       printableRatio,
       alphaCharRatio,
       readableWordRatio,
@@ -198,13 +237,17 @@ export function evaluateExtractionReadability(
     };
   }
 
-  if (tokens.length < 6) {
+  // Handle clean spaced single characters if any remain: NOT corrupted font encoding!
+  const isCleanSpacedLetters =
+    garbledTokenRatio <= 0.08 && alphaCharRatio >= 0.55 && singleLetterAlphaTokens >= 6;
+
+  if (tokens.length < 4 && trimmed.length < 30) {
     return {
       valid: false,
       failureReason: isPdf && (meta?.fileSizeBytes ?? 0) > 1000 ? "SCANNED_OR_IMAGE_ONLY" : "EMPTY_DOCUMENT",
       confidence: "LOW",
       userMessage:
-        "Extracted content is too short (under 6 words) to inspect reliably. Please check the file encoding or paste your resume text.",
+        "Extracted content is too short to inspect reliably. Run browser extraction/OCR or paste the text directly.",
       printableRatio,
       alphaCharRatio,
       readableWordRatio,
@@ -212,13 +255,16 @@ export function evaluateExtractionReadability(
     };
   }
 
-  if (printableRatio < 0.72 || alphaCharRatio < 0.35 || readableWordRatio < 0.28 || garbledTokenRatio > 0.25) {
+  if (
+    !isCleanSpacedLetters &&
+    (printableRatio < 0.72 || alphaCharRatio < 0.3 || (readableWordRatio < 0.24 && tokens.length >= 6))
+  ) {
     return {
       valid: false,
       failureReason: "GARBLED_FONT_ENCODING",
       confidence: "LOW",
       userMessage:
-        "PDF text extraction decoded garbled font glyph codes (likely a custom font encoding without standard Unicode mapping). Re-export the PDF from Google Docs/Word/LaTeX or upload DOCX/TXT instead of scoring inaccurate text.",
+        "Extracted PDF text had low readability. Automatic fallback extraction or OCR recovery is recommended.",
       printableRatio,
       alphaCharRatio,
       readableWordRatio,
@@ -227,9 +273,9 @@ export function evaluateExtractionReadability(
   }
 
   const confidence: ExtractionConfidence =
-    readableWordRatio >= 0.72 && garbledTokenRatio <= 0.04 && alphaCharRatio >= 0.6
+    !isCleanSpacedLetters && readableWordRatio >= 0.68 && garbledTokenRatio <= 0.05 && alphaCharRatio >= 0.52
       ? "HIGH"
-      : readableWordRatio >= 0.5 && garbledTokenRatio <= 0.12
+      : isCleanSpacedLetters || (readableWordRatio >= 0.42 && garbledTokenRatio <= 0.14)
       ? "MEDIUM"
       : "LOW";
 
@@ -276,6 +322,11 @@ export async function parseResumeDocumentInput(params: {
   mimeType?: string;
   rawBuffer?: Buffer | Uint8Array | null;
   manualText?: string;
+  clientPreExtractedText?: string;
+  clientExtractionMethod?: ExtractionMethod;
+  clientPageCount?: number;
+  clientPageTexts?: string[];
+  clientRecoveryApplied?: string[];
 }): Promise<ParsedResumeDocumentResult> {
   const filename = (params.filename || "resume.txt").trim() || "resume.txt";
   const lowerName = filename.toLowerCase();
@@ -287,34 +338,64 @@ export async function parseResumeDocumentInput(params: {
       ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
       : "text/plain");
 
-  let extractionMethod: ExtractionMethod = "MANUAL_PASTE";
+  let extractionMethod: ExtractionMethod = params.clientExtractionMethod || "MANUAL_PASTE";
   let extracted = "";
   let fileSizeBytes = 0;
+  let pageCount = params.clientPageCount || 1;
+  let pageTexts: string[] = Array.isArray(params.clientPageTexts) ? params.clientPageTexts : [];
+  let isEncrypted = false;
+  let recoveryApplied: string[] = Array.isArray(params.clientRecoveryApplied)
+    ? [...params.clientRecoveryApplied]
+    : [];
 
   if (params.rawBuffer && params.rawBuffer.byteLength > 0) {
+    fileSizeBytes = params.rawBuffer.byteLength;
+  } else if (params.clientPreExtractedText) {
+    fileSizeBytes = new TextEncoder().encode(params.clientPreExtractedText).byteLength;
+  } else {
+    fileSizeBytes = new TextEncoder().encode(String(params.manualText || "")).byteLength;
+  }
+
+  if (params.clientPreExtractedText && params.clientPreExtractedText.trim().length > 0) {
+    extracted = params.clientPreExtractedText;
+    extractionMethod = params.clientExtractionMethod || "BROWSER_PDFJS";
+  } else if (params.rawBuffer && params.rawBuffer.byteLength > 0) {
     const buf = Buffer.isBuffer(params.rawBuffer)
       ? params.rawBuffer
       : Buffer.from(params.rawBuffer);
-    fileSizeBytes = buf.byteLength;
-    extracted = ResumeService.extractTextFromFileBuffer(filename, buf);
     if (lowerName.endsWith(".pdf") || mimeType.includes("pdf")) {
       extractionMethod = "PDF_PARSE";
+      const pdfDiag = ResumeService.extractPdfWithDiagnostics(buf);
+      extracted = pdfDiag.text;
+      pageCount = pdfDiag.pageCount || 1;
+      pageTexts = pdfDiag.pageTexts;
+      isEncrypted = pdfDiag.isEncrypted;
+      recoveryApplied = Array.from(new Set([...recoveryApplied, ...pdfDiag.recoveryApplied]));
     } else if (lowerName.endsWith(".docx") || mimeType.includes("wordprocessingml")) {
       extractionMethod = "DOCX_XML";
+      extracted = ResumeService.extractTextFromDocxBuffer(buf);
     } else {
       extractionMethod = "TXT_PLAIN";
+      extracted = ResumeService.extractTextFromFileBuffer(filename, buf);
     }
   } else {
     extracted = String(params.manualText || "");
-    fileSizeBytes = new TextEncoder().encode(extracted).byteLength;
     extractionMethod = "MANUAL_PASTE";
   }
 
-  const rawText = ResumeService.sanitizeResumeText(extracted);
+  // Stage B reconstruction guarantee on all paths
+  const reconstructed = reconstructExtractedText({
+    rawText: ResumeService.sanitizeResumeText(extracted),
+    pageTexts: pageTexts.length > 0 ? pageTexts : undefined,
+  });
+  recoveryApplied = Array.from(new Set([...recoveryApplied, ...reconstructed.recoveryApplied]));
+
+  const rawText = ResumeService.sanitizeResumeText(reconstructed.text);
   const diagnostics = evaluateExtractionReadability(rawText, {
     extractionMethod,
     fileSizeBytes,
     filename,
+    isEncrypted,
   });
   const injection = sanitizeResumeForPromptInjection(rawText);
   const sections = extractStructuredSections(injection.sanitizedText);
@@ -331,7 +412,11 @@ export async function parseResumeDocumentInput(params: {
     extractionFailureReason: diagnostics.failureReason,
     extractionConfidence: diagnostics.confidence,
     extractionDiagnostics: diagnostics,
-    extractionPreview: (injection.sanitizedText || rawText).slice(0, 1200),
+    extractionPreview: (injection.sanitizedText || rawText).slice(0, 2400),
+    pageCount,
+    pageTexts: reconstructed.pageTexts,
+    isEncrypted,
+    recoveryApplied,
     rawText,
     sanitizedText: injection.sanitizedText,
     promptInjectionDetected: injection.detected,

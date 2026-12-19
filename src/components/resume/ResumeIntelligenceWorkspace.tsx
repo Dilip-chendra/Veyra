@@ -24,7 +24,6 @@ import {
   Lock,
 } from "lucide-react";
 import { Footer } from "@/components/layout/Footer";
-import { StartupProgramSupporters } from "@/components/trust/StartupProgramSupporters";
 import { AIModelToolbar } from "@/components/ai/AIModelToolbar";
 import {
   RESUME_TARGET_ROLES,
@@ -37,6 +36,13 @@ import {
   type ResumeBuilderDraft,
   type ResumeTemplateId,
 } from "@/lib/resume/resumeExporter";
+import { extractStructuredSections } from "@/lib/resume/sectionExtractor";
+import {
+  classifyExtractedDocument,
+  detectDocumentLanguage,
+} from "@/lib/resume/documentClassifier";
+import { reconstructExtractedText } from "@/lib/resume/textReconstructor";
+import type { BrowserExtractionProgress } from "@/lib/browser/browserDocumentExtractor";
 
 type WorkspaceTab = "diagnostics" | "builder" | "multi_jd" | "advisor" | "roadmap";
 type PipelineStage =
@@ -171,7 +177,12 @@ export default function ResumeIntelligenceWorkspace() {
     preview?: string;
     filename?: string;
   } | null>(null);
+  const [nonResumeDoc, setNonResumeDoc] = useState<any>(null);
+  const [extractionProgress, setExtractionProgress] = useState<BrowserExtractionProgress | null>(null);
+  const [ocrLanguage, setOcrLanguage] = useState("eng");
+  const [editableExtractedText, setEditableExtractedText] = useState("");
   const [showExtractionPreview, setShowExtractionPreview] = useState(false);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   // Upload & analysis inputs (Default AUTO detection instead of forcing Full-Stack!)
   const [uploadFilename, setUploadFilename] = useState("My_Resume.txt");
@@ -219,11 +230,60 @@ export default function ResumeIntelligenceWorkspace() {
   }, [advisorMuted]);
 
   const runInstantPreview = useCallback(
-    (rawText: string, previewTitle = "Instant Sample Benchmark") => {
+    (
+      rawText: string,
+      previewTitle = "Instant Sample Benchmark",
+      extraMeta?: {
+        filename?: string;
+        extractionMethod?: string;
+        pageCount?: number;
+        ocrUsed?: boolean;
+        recoveryApplied?: string[];
+        forceResumeScore?: boolean;
+      }
+    ) => {
       setExtractionFailure(null);
+      setNonResumeDoc(null);
+      const recon = reconstructExtractedText({ rawText });
+      const cleanText = recon.text || rawText;
+      const sections = extractStructuredSections(cleanText);
+      const classification = classifyExtractedDocument({
+        text: cleanText,
+        filename: extraMeta?.filename || previewTitle,
+        sections,
+      });
+
+      if (classification.documentType !== "RESUME_OR_CV" && !extraMeta?.forceResumeScore) {
+        setActiveDoc(null);
+        setAnalysis(null);
+        setNonResumeDoc({
+          filename: extraMeta?.filename || previewTitle,
+          extractedText: cleanText,
+          sanitizedText: cleanText,
+          extractionPreview: cleanText.slice(0, 2400),
+          documentType: classification.documentType,
+          documentTypeLabel: classification.documentTypeLabel,
+          classificationConfidence: classification.confidence,
+          classificationSignals: classification.signals,
+          nonResumeNotice: classification.nonResumeNotice,
+          recommendedAction: classification.recommendedAction,
+          pageCount: extraMeta?.pageCount || 1,
+          detectedLanguage: detectDocumentLanguage(cleanText),
+          extractionMethod: extraMeta?.extractionMethod || "MANUAL_PASTE",
+          extractionConfidence: extraMeta?.ocrUsed ? "MEDIUM" : "HIGH",
+          recoveryAttempted: Array.from(
+            new Set([...(extraMeta?.recoveryApplied || []), ...recon.recoveryApplied])
+          ),
+          ocrUsed: Boolean(extraMeta?.ocrUsed),
+        });
+        setEditableExtractedText(cleanText);
+        setPipelineStage("ANALYSIS_COMPLETED");
+        return;
+      }
+
       const report = analyzeResumeIntelligence({
-        sanitizedText: rawText,
-        extractionQuality: 96,
+        sanitizedText: cleanText,
+        extractionQuality: extraMeta?.ocrUsed ? 78 : 96,
         mode,
         targetRoleKey: targetRoleKey && targetRoleKey !== "AUTO" ? targetRoleKey : null,
         jdInputs: mode === "MULTI_JD" ? jdEntries.filter((j) => j.jdText.trim()) : [],
@@ -231,20 +291,25 @@ export default function ResumeIntelligenceWorkspace() {
       setActiveDoc({
         id: "preview",
         title: previewTitle,
-        extractionMethod: "PREVIEW",
-        extractionQuality: 96,
-        extractionConfidence: "HIGH",
-        extractionPreview: rawText.slice(0, 1200),
+        extractionMethod: extraMeta?.extractionMethod || "PREVIEW",
+        extractionQuality: extraMeta?.ocrUsed ? 78 : 96,
+        extractionConfidence: extraMeta?.ocrUsed ? "MEDIUM" : "HIGH",
+        extractionPreview: cleanText.slice(0, 2400),
+        ocrUsed: Boolean(extraMeta?.ocrUsed),
+        recoveryApplied: extraMeta?.recoveryApplied || recon.recoveryApplied,
+        pageCount: extraMeta?.pageCount || 1,
+        detectedLanguage: detectDocumentLanguage(cleanText),
         promptInjectionDetected: false,
         promptInjectionFlags: [],
-        sanitizedText: rawText,
+        sanitizedText: cleanText,
       });
+      setEditableExtractedText(cleanText);
       setAnalysis(report);
       if (report.targetRoleKey && mode === "GENERAL") {
         setTargetRoleKey(report.targetRoleKey);
       }
       setPipelineStage("ANALYSIS_COMPLETED");
-      setBuilderDraft(buildClientPreviewDraft(rawText));
+      setBuilderDraft(buildClientPreviewDraft(cleanText));
       setVersions([]);
       setMatchedJobs([]);
     },
@@ -322,63 +387,172 @@ export default function ResumeIntelligenceWorkspace() {
     }
   };
 
-  const handleUploadAnalyze = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedFile && !pasteText.trim()) {
-      setStatusError("Upload a PDF/DOCX/TXT file or paste resume text below to benchmark.");
+  const handleCancelExtraction = () => {
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+    setSubmitting(false);
+    setExtractionProgress(null);
+    setPipelineStage("IDLE");
+    setStatusNotice("Document processing cancelled cleanly.");
+  };
+
+  const handleUploadAnalyze = async (e?: React.FormEvent, overrideOptions?: { forceResumeScore?: boolean; customText?: string }) => {
+    e?.preventDefault();
+    const effectivePaste = overrideOptions?.customText ?? pasteText;
+    if (!selectedFile && !effectivePaste.trim()) {
+      setStatusError("Upload a PDF/DOCX/TXT file or paste text below to analyze.");
       return;
     }
 
-    if (isAuthenticated === false) {
-      if (pasteText.trim()) {
-        runInstantPreview(pasteText, uploadFilename.replace(/\.[^.]+$/, ""));
-        setStatusNotice(
-          "Interactive ATS benchmark preview ready. Sign in to save snapshots, export PDF/DOCX files, and unlock Cartesia Voice Coaching."
-        );
-        return;
-      }
-      setStatusError(null);
-      setStatusNotice(
-        "Please sign in first to parse and store uploaded PDF/DOCX files securely in your Resume Vault, or paste text below for an instant preview."
-      );
-      return;
-    }
-
-    // Clear stale results immediately on new upload so an unrelated score never lingers on failure
+    // Clear stale results immediately on new upload so an unrelated score never lingers
     setActiveDoc(null);
     setAnalysis(null);
     setSelectedDocId(null);
     setExtractionFailure(null);
-    setPipelineStage("UPLOADING");
-    setSubmitting(true);
+    setNonResumeDoc(null);
     setStatusError(null);
     setStatusNotice(null);
+    setPipelineStage("UPLOADING");
+    setSubmitting(true);
+    setExtractionProgress({
+      stage: "READING_PDF",
+      message: selectedFile ? `Inspecting "${selectedFile.name}"...` : "Preparing document pipeline...",
+      percent: 5,
+    });
 
-    const reqRoleKey =
-      mode === "TARGET_ROLE" && targetRoleKey !== "AUTO" ? targetRoleKey : "";
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    let browserExtractResult: any = null;
+    const isPdfFile =
+      selectedFile &&
+      (selectedFile.name.toLowerCase().endsWith(".pdf") ||
+        selectedFile.type.toLowerCase().includes("pdf"));
+    const isPlainTextFile =
+      selectedFile &&
+      (selectedFile.name.toLowerCase().endsWith(".txt") ||
+        selectedFile.name.toLowerCase().endsWith(".md"));
 
     try {
-      setPipelineStage("EXTRACTING");
+      // Stage A + B + D (Browser PDF.js + Intelligent Text Reconstruction + Lazy Tesseract OCR)
+      if (isPdfFile && selectedFile && !overrideOptions?.customText) {
+        const { extractDocumentInBrowser } = await import("@/lib/browser/browserDocumentExtractor");
+        browserExtractResult = await extractDocumentInBrowser(selectedFile, {
+          signal: controller.signal,
+          ocrLanguage,
+          onProgress: (p) => {
+            setExtractionProgress(p);
+            if (p.stage === "EXTRACTING_TEXT" || p.stage === "RECONSTRUCTING_TEXT" || p.stage === "OCR_FALLBACK") {
+              setPipelineStage("EXTRACTING");
+            }
+          },
+        });
+
+        if (browserExtractResult?.cancelled) {
+          setPipelineStage("IDLE");
+          setExtractionProgress(null);
+          return;
+        }
+        if (browserExtractResult?.isEncrypted) {
+          setPipelineStage("EXTRACTION_FAILED");
+          setExtractionFailure({
+            error:
+              browserExtractResult.errorMessage ||
+              "This PDF is password-protected or encrypted. Export an unlocked PDF and re-upload.",
+            code: "PASSWORD_PROTECTED",
+            filename: selectedFile.name,
+          });
+          setStatusError("Password-protected PDF cannot be read without unlocking first.");
+          return;
+        }
+      } else if (isPlainTextFile && selectedFile && isAuthenticated === false) {
+        const txtContent = await selectedFile.text();
+        runInstantPreview(txtContent, selectedFile.name, {
+          filename: selectedFile.name,
+          extractionMethod: "TXT_PLAIN",
+          forceResumeScore: overrideOptions?.forceResumeScore,
+        });
+        setExtractionProgress(null);
+        return;
+      }
+
+      // Unauthenticated instant client-side preview (works for BOTH PDF.js/OCR extracted PDFs and pasted text!)
+      if (isAuthenticated === false) {
+        if (browserExtractResult?.success && browserExtractResult.text) {
+          runInstantPreview(browserExtractResult.text, selectedFile?.name || "PDF Document", {
+            filename: selectedFile?.name,
+            extractionMethod: browserExtractResult.method,
+            pageCount: browserExtractResult.pageCount,
+            ocrUsed: browserExtractResult.ocrUsed,
+            recoveryApplied: browserExtractResult.recoveryApplied,
+            forceResumeScore: overrideOptions?.forceResumeScore,
+          });
+          setExtractionProgress(null);
+          return;
+        }
+        if (effectivePaste.trim()) {
+          runInstantPreview(effectivePaste, uploadFilename.replace(/\.[^.]+$/, ""), {
+            filename: uploadFilename,
+            forceResumeScore: overrideOptions?.forceResumeScore,
+          });
+          setExtractionProgress(null);
+          return;
+        }
+        setStatusNotice(
+          "Sign in to parse DOCX files on the server and save snapshots, or upload PDF / paste text directly."
+        );
+        setPipelineStage("IDLE");
+        setExtractionProgress(null);
+        return;
+      }
+
+      setPipelineStage("ANALYZING");
+      setExtractionProgress({
+        stage: "VALIDATING",
+        message: "Validating content, classifying document type, and running 4-layer analysis...",
+        percent: 88,
+      });
+
+      const reqRoleKey =
+        mode === "TARGET_ROLE" && targetRoleKey !== "AUTO" ? targetRoleKey : "";
+
       let result: { ok: boolean; status: number; data: any };
-      if (selectedFile) {
+      if (selectedFile && !overrideOptions?.customText) {
         const form = new FormData();
         form.append("file", selectedFile);
         form.append("mode", mode);
         if (reqRoleKey) form.append("targetRoleKey", reqRoleKey);
-        if (pasteText.trim()) form.append("text", pasteText);
+        if (effectivePaste.trim()) form.append("text", effectivePaste);
+        if (overrideOptions?.forceResumeScore) form.append("forceResumeScore", "true");
+        if (browserExtractResult?.success && browserExtractResult.text) {
+          form.append("clientExtractedText", browserExtractResult.text);
+          form.append("clientExtractionMethod", browserExtractResult.method);
+          form.append("clientPageCount", String(browserExtractResult.pageCount || 1));
+          form.append("clientPageTexts", JSON.stringify(browserExtractResult.pageTexts || []));
+          form.append("clientRecoveryApplied", JSON.stringify(browserExtractResult.recoveryApplied || []));
+          form.append("clientOcrUsed", String(Boolean(browserExtractResult.ocrUsed)));
+          form.append("clientProcessingMs", String(browserExtractResult.processingDurationMs || 0));
+        }
         if (mode === "MULTI_JD") {
           form.append("jdInputs", JSON.stringify(jdEntries.filter((j) => j.jdText.trim())));
         }
-        result = await safeFetchJson("/api/resume-intelligence", { method: "POST", body: form });
+        result = await safeFetchJson("/api/resume-intelligence", {
+          method: "POST",
+          body: form,
+          signal: controller.signal,
+        });
       } else {
         result = await safeFetchJson("/api/resume-intelligence", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
           body: JSON.stringify({
-            filename: uploadFilename,
-            text: pasteText,
+            filename: selectedFile?.name || uploadFilename,
+            text: effectivePaste,
             mode,
             targetRoleKey: reqRoleKey || undefined,
+            forceResumeScore: overrideOptions?.forceResumeScore,
             jdInputs: mode === "MULTI_JD" ? jdEntries.filter((j) => j.jdText.trim()) : [],
           }),
         });
@@ -387,35 +561,42 @@ export default function ResumeIntelligenceWorkspace() {
       if (result.status === 401) {
         setIsAuthenticated(false);
         setPipelineStage("IDLE");
-        setStatusNotice("Your session expired — sign in to save this analysis to your Vault.");
-        if (pasteText.trim()) runInstantPreview(pasteText);
+        setExtractionProgress(null);
+        const recovered = browserExtractResult?.text || effectivePaste;
+        if (recovered.trim()) {
+          runInstantPreview(recovered, selectedFile?.name || uploadFilename);
+        }
         return;
       }
 
       if (!result.ok) {
-        const isExtractionErr =
-          result.status === 422 ||
-          result.data?.extractionValid === false ||
-          result.data?.code === "GARBLED_FONT_ENCODING" ||
-          result.data?.code === "SCANNED_OR_IMAGE_ONLY" ||
-          result.data?.code === "EMPTY_DOCUMENT";
-        if (isExtractionErr) {
-          setPipelineStage("EXTRACTION_FAILED");
-          setExtractionFailure({
-            error: result.data?.error || "Resume extraction could not decode readable text.",
-            code: result.data?.code,
-            preview: result.data?.extractionPreview,
-            filename: result.data?.filename || selectedFile?.name,
-          });
-        } else {
-          setPipelineStage("ANALYSIS_FAILED");
-        }
-        throw new Error(result.data?.error || "Resume analysis failed.");
+        setPipelineStage("EXTRACTION_FAILED");
+        setExtractionFailure({
+          error: result.data?.error || "Document extraction could not decode readable text.",
+          code: result.data?.code,
+          preview: result.data?.extractionPreview || browserExtractResult?.text,
+          filename: result.data?.filename || selectedFile?.name,
+        });
+        throw new Error(result.data?.error || "Document analysis failed.");
       }
 
-      setPipelineStage("ANALYZING");
       const data = result.data;
-      setActiveDoc(data.document);
+      if (data.isNonResumeDocument && data.documentIntelligence) {
+        setNonResumeDoc(data.documentIntelligence);
+        setEditableExtractedText(data.documentIntelligence.sanitizedText || "");
+        setPipelineStage("ANALYSIS_COMPLETED");
+        setExtractionProgress(null);
+        setStatusNotice(
+          `Extracted "${data.documentIntelligence.filename}" (${data.documentIntelligence.documentTypeLabel}).`
+        );
+        return;
+      }
+
+      setActiveDoc({
+        ...data.document,
+        documentIntelligence: data.documentIntelligence,
+      });
+      setEditableExtractedText(data.document?.sanitizedText || "");
       setSelectedDocId(data.document.id);
       setAnalysis(data.analysis);
       if (data.analysis?.targetRoleKey) setTargetRoleKey(data.analysis.targetRoleKey);
@@ -428,14 +609,21 @@ export default function ResumeIntelligenceWorkspace() {
       setSelectedFile(null);
       setPasteText("");
       setPipelineStage("ANALYSIS_COMPLETED");
+      setExtractionProgress(null);
       setStatusNotice(
         `Analyzed "${data.document.title}" as ${data.analysis.targetRoleTitle || "Auto-Detected Role"} — ${data.analysis.overallScore}/100 (${data.analysis.gradeLabel}).`
       );
       await loadDocumentList();
     } catch (err: any) {
-      setStatusError(err?.message || "Failed to analyze resume.");
+      if (err?.name === "AbortError") {
+        setPipelineStage("IDLE");
+      } else {
+        setStatusError(err?.message || "Failed to process document.");
+      }
     } finally {
       setSubmitting(false);
+      setExtractionProgress(null);
+      abortControllerRef.current = null;
     }
   };
 
@@ -910,7 +1098,45 @@ export default function ResumeIntelligenceWorkspace() {
                     ))}
                   </select>
                 </div>
+                <div>
+                  <label className="block text-[10px] font-mono uppercase tracking-wider text-slate-400 mb-1">
+                    Scanned PDF OCR Language
+                  </label>
+                  <select
+                    value={ocrLanguage}
+                    onChange={(e) => setOcrLanguage(e.target.value)}
+                    className="w-full rounded-lg bg-black/60 border border-white/15 px-2.5 py-2 text-xs text-white"
+                  >
+                    <option value="eng">English (Default)</option>
+                    <option value="eng+hin">English + Hindi</option>
+                    <option value="spa">Spanish</option>
+                    <option value="fra">French</option>
+                    <option value="deu">German</option>
+                    <option value="por">Portuguese</option>
+                  </select>
+                </div>
               </div>
+
+              {submitting && extractionProgress && (
+                <div className="p-3.5 rounded-xl bg-black/60 border border-[#FFE57F]/30 space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-mono">
+                    <span className="text-[#FFE57F] truncate">{extractionProgress.message}</span>
+                    <button
+                      type="button"
+                      onClick={handleCancelExtraction}
+                      className="text-rose-300 hover:text-rose-200 underline shrink-0 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                    <div
+                      className="h-full bg-[#FFE57F] transition-all duration-300"
+                      style={{ width: `${Math.min(100, Math.max(8, extractionProgress.percent || 20))}%` }}
+                    />
+                  </div>
+                </div>
+              )}
 
               <button
                 type="submit"
@@ -918,9 +1144,11 @@ export default function ResumeIntelligenceWorkspace() {
                 className="w-full py-3 px-4 rounded-xl bg-white hover:bg-[#FFE57F] text-[#06070d] font-black uppercase tracking-wider text-xs transition-colors cursor-pointer disabled:opacity-50"
               >
                 {submitting
-                  ? pipelineStage === "EXTRACTING"
-                    ? "Extracting Document..."
-                    : "Evaluating 4-Layer Audit..."
+                  ? extractionProgress?.stage === "OCR_FALLBACK"
+                    ? "Running Local OCR..."
+                    : pipelineStage === "EXTRACTING"
+                    ? "Extracting & Reconstructing..."
+                    : "Classifying & Evaluating..."
                   : isAuthenticated === false
                   ? "Run Instant Benchmark"
                   : "Analyze & Save"}
@@ -1020,7 +1248,116 @@ export default function ResumeIntelligenceWorkspace() {
               })}
             </div>
 
-            {extractionFailure ? (
+            {nonResumeDoc ? (
+              <div className="p-6 sm:p-8 rounded-2xl border border-[#FFE57F]/40 bg-white/[0.03] space-y-5">
+                <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/10 pb-4">
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-mono uppercase tracking-[0.2em] text-[#FFE57F]">
+                      DOCUMENT CLASSIFIED • {nonResumeDoc.documentTypeLabel} ({nonResumeDoc.classificationConfidence}% confidence)
+                    </div>
+                    <h3 className="text-xl font-bold text-white">
+                      {nonResumeDoc.filename}
+                    </h3>
+                    <p className="text-xs sm:text-sm text-amber-100 leading-relaxed">
+                      {nonResumeDoc.nonResumeNotice}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2 text-[10px] font-mono text-slate-300">
+                    <span className="px-2.5 py-1 rounded-lg bg-black/50 border border-white/10">
+                      Method: {nonResumeDoc.extractionMethod}
+                    </span>
+                    <span className="px-2.5 py-1 rounded-lg bg-black/50 border border-white/10">
+                      Pages: {nonResumeDoc.pageCount || 1}
+                    </span>
+                    {nonResumeDoc.detectedLanguage && (
+                      <span className="px-2.5 py-1 rounded-lg bg-black/50 border border-white/10">
+                        Lang: {nonResumeDoc.detectedLanguage}
+                      </span>
+                    )}
+                    {nonResumeDoc.ocrUsed && (
+                      <span className="px-2.5 py-1 rounded-lg bg-indigo-950/60 border border-indigo-400/30 text-indigo-200">
+                        OCR Recovered
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {Array.isArray(nonResumeDoc.classificationSignals) && nonResumeDoc.classificationSignals.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {nonResumeDoc.classificationSignals.map((sig: string) => (
+                      <span
+                        key={sig}
+                        className="px-2.5 py-1 rounded-lg bg-black/50 border border-white/10 text-[11px] text-slate-300"
+                      >
+                        {sig}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
+                    <span>Extracted Document Preview (Editable)</span>
+                    <span>
+                      {(nonResumeDoc.recoveryAttempted || []).join(", ") || "Clean Native Extraction"}
+                    </span>
+                  </div>
+                  <textarea
+                    rows={8}
+                    value={editableExtractedText}
+                    onChange={(e) => setEditableExtractedText(e.target.value)}
+                    className="w-full rounded-xl bg-black/60 border border-white/15 p-3.5 text-xs font-mono text-slate-200 leading-relaxed"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  {nonResumeDoc.recommendedAction === "USE_AS_TARGET_JD" && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setJdEntries([
+                          {
+                            jobTitle: nonResumeDoc.filename.replace(/\.[^.]+$/, ""),
+                            companyName: "Target Employer",
+                            jdText: editableExtractedText,
+                          },
+                        ]);
+                        setMode("MULTI_JD");
+                        setNonResumeDoc(null);
+                        setActiveTab("multi_jd");
+                        setStatusNotice("Loaded extracted Job Description into Multi-JD Matching.");
+                      }}
+                      className="px-4 py-2.5 rounded-xl bg-[#FFE57F] text-[#06070d] font-bold text-xs uppercase tracking-wider cursor-pointer"
+                    >
+                      Use as Target Job Description
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNonResumeDoc(null);
+                      setSelectedFile(null);
+                      setStatusNotice("Ready for your Résumé or CV upload.");
+                    }}
+                    className="px-4 py-2.5 rounded-xl bg-white text-[#06070d] font-bold text-xs uppercase tracking-wider cursor-pointer"
+                  >
+                    Upload Résumé Instead
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleUploadAnalyze(undefined, {
+                        forceResumeScore: true,
+                        customText: editableExtractedText,
+                      })
+                    }
+                    className="px-4 py-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-xs text-slate-200 font-mono cursor-pointer"
+                  >
+                    Score as Résumé Anyway
+                  </button>
+                </div>
+              </div>
+            ) : extractionFailure ? (
               <div className="p-8 sm:p-10 rounded-2xl border border-rose-500/40 bg-rose-950/20 space-y-4">
                 <div className="flex items-start gap-3">
                   <AlertTriangle className="w-5 h-5 text-rose-300 shrink-0 mt-0.5" />
@@ -1812,18 +2149,14 @@ export default function ResumeIntelligenceWorkspace() {
             {/* Ecosystem Preservation Bar */}
             <div className="pt-2">
               <AIModelToolbar
-                context="resume"
                 title="Veyrai AI Ecosystem"
+                includePlanned={true}
                 showCaption={true}
               />
             </div>
           </div>
         </div>
       </section>
-
-      <div className="relative z-10 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-10 py-8 flex justify-center">
-        <StartupProgramSupporters variant="horizontal" theme="dark" />
-      </div>
 
       <Footer />
     </main>
