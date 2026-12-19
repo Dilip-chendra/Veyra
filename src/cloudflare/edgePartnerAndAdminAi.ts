@@ -609,15 +609,17 @@ export async function handlePartnerV1ResumeAnalyzePost(
 
   const body = (await req.json().catch(() => ({}))) as {
     text?: string;
+    resumeText?: string;
     mode?: "GENERAL" | "TARGET_ROLE" | "MULTI_JD";
     targetRoleKey?: string;
     jdText?: string;
   };
-  if (!body.text || body.text.trim().length < 20) {
-    return jsonResponse({ error: "text (minimum 20 characters) is required" }, 400, PRIVATE_NO_STORE_HEADERS);
+  const resolvedText = (body.text || body.resumeText || "").trim();
+  if (resolvedText.length < 20) {
+    return jsonResponse({ error: "text or resumeText (minimum 20 characters) is required" }, 400, PRIVATE_NO_STORE_HEADERS);
   }
 
-  const parsed = await parseResumeDocumentInput({ manualText: body.text });
+  const parsed = await parseResumeDocumentInput({ manualText: resolvedText });
   if (!parsed.extractionValid) {
     return jsonResponse(
       {

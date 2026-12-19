@@ -1473,7 +1473,8 @@ export async function handlePartnerV1ResultsGet(
 
   if (sessionId) {
     const rows = (await sql(
-      `SELECT s.*, i."status" AS "interviewStatus", i."role" AS "interviewRole", r."overallScore", r."executiveSummary", r."strengthsJson", r."weaknessesJson"
+      `SELECT s.*, i."status" AS "interviewStatus", i."role" AS "interviewRole",
+              r."overallSummary" AS "executiveSummary", r."technicalEvidence", r."gaps", r."recommendations"
        FROM "PartnerAssessmentSession" s
        LEFT JOIN "Interview" i ON i."id" = s."interviewId" AND i."orgId" = s."orgId"
        LEFT JOIN "InterviewReport" r ON r."interviewId" = i."id"
@@ -1490,7 +1491,7 @@ export async function handlePartnerV1ResultsGet(
   const results = await sql(
     `SELECT s."id", s."learnerEmail", s."learnerName", s."externalLearnerId", s."externalReferenceId",
             s."status", s."score", s."gradeLabel", s."completedAt", s."createdAt",
-            r."overallScore" AS "reportOverallScore", r."executiveSummary"
+            s."score" AS "reportOverallScore", r."overallSummary" AS "executiveSummary"
      FROM "PartnerAssessmentSession" s
      LEFT JOIN "Interview" i ON i."id" = s."interviewId" AND i."orgId" = s."orgId"
      LEFT JOIN "InterviewReport" r ON r."interviewId" = i."id"

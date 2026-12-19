@@ -11,6 +11,8 @@ on:
       - feat/phase6-commercial-launch
       - feat/phase6-1-production-activation
       - feat/final-release-closure
+      - feat/cartesia-ai-and-resume-intelligence
+      - feat/universal-partner-studio
   pull_request:
     branches:
       - main
@@ -85,7 +87,11 @@ jobs:
             tests/phase5_4_commercial_launch.test.mjs \
             tests/phase6_commercial_launch.test.mjs \
             tests/phase6_1_production_activation.test.mjs \
-            tests/final_release_closure.test.mjs
+            tests/final_release_closure.test.mjs \
+            tests/ai_ecosystem_showcase.test.mjs \
+            tests/technology_ecosystem_trust.test.mjs \
+            tests/cartesia_first_and_resume_intelligence.test.mjs \
+            tests/partner_studio_e2e.test.mjs
 
       - name: Build OpenNext Cloudflare Worker Bundle
         env:

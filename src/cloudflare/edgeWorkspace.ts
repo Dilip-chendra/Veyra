@@ -33,6 +33,7 @@ const AUTH_SHELL_ROUTES: Readonly<Record<string, string>> = {
   "/admin/jobs": "/_auth_shells/admin/jobs.html",
   "/admin/referrals": "/_auth_shells/admin/referrals.html",
   "/admin/organisations": "/_auth_shells/admin/organisations.html",
+  "/admin/partner-studio": "/_auth_shells/admin/partner-studio.html",
   "/org": "/_auth_shells/org.html",
 };
 
@@ -58,7 +59,10 @@ export async function handleAuthenticatedShellGet(
     });
   }
 
-  if (pathname === "/admin/organisations" && (!isFounderEmail(session.email) || session.role !== "ADMIN")) {
+  if (
+    (pathname === "/admin/organisations" || pathname === "/admin/partner-studio") &&
+    (!isFounderEmail(session.email) || session.role !== "ADMIN")
+  ) {
     return new Response(null, {
       status: 307,
       headers: { Location: "/dashboard", ...PRIVATE_NO_STORE_HEADERS },
