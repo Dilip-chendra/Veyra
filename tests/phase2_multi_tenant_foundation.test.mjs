@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { AuthorizationError } from "../src/lib/auth/authorization.ts";
 import { FOUNDER_EMAIL, COFOUNDER_EMAIL } from "../src/lib/auth/rbac.ts";
 import {
@@ -824,4 +826,58 @@ test("7. Least-privilege trainer scope, candidate usage stripping, and org execu
     store
   );
   assert.deepEqual(ind, { mode: "INDIVIDUAL", allowed: true, orgId: null });
+});
+
+test("8. Founder unlimited operations bypass suspended orgs, quotas, rate limits & false 403 paywalls", async () => {
+  const store = createInMemoryTenantStore({
+    users: [toSeedUser(founderSession), toSeedUser(alphaOwner)],
+  });
+  const req = await submitOrganizationRequest(
+    {
+      applicantUserId: alphaOwner.userId,
+      requesterName: alphaOwner.name,
+      requesterEmail: alphaOwner.email,
+      organizationName: "Suspended Test Org",
+      organizationType: "BUSINESS_COMPANY",
+      requestedFeatures: ["VOICE_INTERVIEWS"],
+    },
+    store
+  );
+  const org = (
+    await decideOrganizationRequest(
+      {
+        requestId: req.request.id,
+        decision: "APPROVE",
+        actor: founderSession,
+        plan: "FREE",
+        monthlyInterviewLimit: 0,
+      },
+      store
+    )
+  ).organization;
+  org.status = "SUSPENDED";
+  store.organizations.set(org.id, org);
+
+  // Founder executes LIVE_CODING even when org is SUSPENDED, feature disabled, and quota is 0
+  const allowed = await enforceOrganizationExecutionAllowance(
+    { actor: founderSession, orgId: org.id, requiredFeature: "LIVE_CODING", consumeSlot: true },
+    store
+  );
+  assert.deepEqual(allowed, { mode: "ORGANISATION", allowed: true, orgId: org.id });
+
+  const edgeTenantSrc = fs.readFileSync(path.join(process.cwd(), "src/cloudflare/edgeTenant.ts"), "utf8");
+  const edgeInterviewsSrc = fs.readFileSync(path.join(process.cwd(), "src/cloudflare/edgeInterviews.ts"), "utf8");
+  const edgeVoiceSrc = fs.readFileSync(path.join(process.cwd(), "src/cloudflare/edgeVoice.ts"), "utf8");
+  const edgeStudioSrc = fs.readFileSync(path.join(process.cwd(), "src/cloudflare/edgePartnerStudio.ts"), "utf8");
+  const resourceSvcSrc = fs.readFileSync(path.join(process.cwd(), "src/lib/services/resourceAccessService.ts"), "utf8");
+  const newIvSrc = fs.readFileSync(path.join(process.cwd(), "src/app/interviews/new/page.tsx"), "utf8");
+
+  assert.match(edgeTenantSrc, /if\s*\(!orgId \|\| isFounderActor\(session\)\)/);
+  assert.match(edgeInterviewsSrc, /!isFounder && !checkIsolateRateLimit\(`iv_create:/);
+  assert.match(edgeInterviewsSrc, /!isFounderActor\(session\) && !checkIsolateRateLimit\(`iv_turn:/);
+  assert.match(edgeVoiceSrc, /!isFounderActor\(session\) && !checkVoiceRateLimit\(`stt_token:/);
+  assert.match(edgeVoiceSrc, /!isFounderActor\(session\) && !checkVoiceRateLimit\(`code_exec:/);
+  assert.match(edgeStudioSrc, /if\s*\(!isFounder\)\s*\{\s*const ipOk = await consumeRateLimit/s);
+  assert.match(resourceSvcSrc, /if\s*\(isFounder\)\s*\{\s*return;\s*\}/s);
+  assert.ok(!newIvSrc.includes("res.status === 403 || data.code === \"DEVICE_TRIAL_ALREADY_USED\""), "Generic 403 must not masquerade as Device Free-Trial Limit Reached");
 });

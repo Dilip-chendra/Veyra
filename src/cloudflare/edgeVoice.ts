@@ -1,5 +1,6 @@
 import { verifyEdgeSession } from "./edgeAuth.ts";
 import { canAccessEdgeInterviewStrict, enforceEdgeOrgExecutionPolicy } from "./edgeTenant.ts";
+import { isFounderActor } from "../lib/services/tenantAccessService.ts";
 import {
   type EdgeEnv,
   type EdgeExecutionContext,
@@ -132,7 +133,7 @@ export async function handleCartesiaTtsPost(
       );
     }
   } else {
-    if (!checkVoiceRateLimit(`tts_user:${session.userId}`, 40, 60)) {
+    if (!isFounderActor(session) && !checkVoiceRateLimit(`tts_user:${session.userId}`, 40, 60)) {
       return jsonResponse(
         { error: "Voice synthesis rate limit reached. Please wait a moment." },
         429,
@@ -260,7 +261,7 @@ export async function handleCartesiaSttToken(
     );
   }
 
-  if (!checkVoiceRateLimit(`stt_token:${session.userId}`, 10, 300)) {
+  if (!isFounderActor(session) && !checkVoiceRateLimit(`stt_token:${session.userId}`, 10, 300)) {
     return jsonResponse(
       { error: "Too many voice session initialization requests. Please wait a moment." },
       429,
@@ -379,7 +380,7 @@ export async function handleCartesiaAgentSessionPost(
     );
   }
 
-  if (!checkVoiceRateLimit(`agent_session:${session.userId}`, 8, 300)) {
+  if (!isFounderActor(session) && !checkVoiceRateLimit(`agent_session:${session.userId}`, 8, 300)) {
     return jsonResponse(
       { error: "Too many Managed Agent session requests. Please wait a moment.", fallbackMode: "standalone_voice" },
       429,
@@ -1039,7 +1040,7 @@ export async function handleCodeExecutePost(
   const isGuest = !session;
 
   if (session) {
-    if (!checkVoiceRateLimit(`code_exec:${session.userId}`, 15, 60)) {
+    if (!isFounderActor(session) && !checkVoiceRateLimit(`code_exec:${session.userId}`, 15, 60)) {
       return jsonResponse(
         { error: "Code execution rate limit exceeded (max 15 executions per minute).", isGuest: false },
         429,

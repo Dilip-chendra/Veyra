@@ -1140,9 +1140,9 @@ export default function DashboardPage() {
       </div>
 
       <InterviewPaywallModal
-        isOpen={isPaywallOpen}
+        isOpen={isPaywallOpen && !(isFounder || isCoFounder || entitlements?.statusCode === "FOUNDER_UNLIMITED" || entitlements?.accessType === "FOUNDER_UNLIMITED")}
         onClose={() => setIsPaywallOpen(false)}
-        isDeviceLimit={Boolean(entitlements?.deviceTrialAlreadyUsed || entitlements?.isDeviceLimit || entitlements?.statusCode === "DEVICE_TRIAL_ALREADY_USED")}
+        isDeviceLimit={!(isFounder || isCoFounder) && Boolean(entitlements?.deviceTrialAlreadyUsed || entitlements?.isDeviceLimit || entitlements?.statusCode === "DEVICE_TRIAL_ALREADY_USED")}
         onSuccess={() => {
           setIsPaywallOpen(false);
           loadEntitlements();

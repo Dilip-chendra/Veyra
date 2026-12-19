@@ -513,7 +513,7 @@ export async function handleOrgPartnerKeysPost(
     );
   }
 
-  if (isFreeSelfService && body.action !== "rotate") {
+  if (isFreeSelfService && !isFounderActor(session) && body.action !== "rotate") {
     const activeKeys = (await sql(
       `SELECT COUNT(*)::int AS cnt FROM "PartnerApiKey" WHERE "orgId" = $1 AND "status" = 'ACTIVE'`,
       [session.orgId]
@@ -530,10 +530,10 @@ export async function handleOrgPartnerKeysPost(
     }
   }
 
-  const maxAllowedQuota = isFreeSelfService
+  const maxAllowedQuota = isFreeSelfService && !isFounderActor(session)
     ? Math.max(50, Number(orgRec.monthlyInterviewLimit || 15) * 10)
     : 100000;
-  const requestedQuota = Math.max(50, Math.min(maxAllowedQuota, Number(body.monthlyQuota || (isFreeSelfService ? 100 : 1000))));
+  const requestedQuota = Math.max(50, Math.min(maxAllowedQuota, Number(body.monthlyQuota || (isFreeSelfService && !isFounderActor(session) ? 100 : 1000))));
   const prefixTag = environment === "SANDBOX" ? "vyk_test_" : "vyk_live_";
 
   const rawBytes = new Uint8Array(24);

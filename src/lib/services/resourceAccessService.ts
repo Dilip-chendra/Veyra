@@ -1,5 +1,6 @@
 import { db } from "../db.ts";
 import { AuthorizationService, AuthorizationError } from "../auth/authorization.ts";
+import { isFounderEmail } from "../auth/rbac.ts";
 import { PaymentRequiredError } from "./entitlementService.ts";
 import { RateLimitService } from "./rateLimitService.ts";
 
@@ -30,6 +31,8 @@ export class ResourceAccessService {
       where: { id: userId },
       select: {
         id: true,
+        email: true,
+        role: true,
         trustState: true,
         phoneVerified: true,
       },
@@ -39,7 +42,9 @@ export class ResourceAccessService {
       throw new AuthorizationError("Unauthorized: Account does not exist.", 401);
     }
 
-    if (user.trustState === "SUSPENDED") {
+    const isFounder = isFounderEmail(user.email);
+
+    if (!isFounder && user.trustState === "SUSPENDED") {
       throw new AuthorizationError(
         "Account suspended due to policy violations. Please contact support.",
         403
@@ -58,9 +63,14 @@ export class ResourceAccessService {
       }
 
       AuthorizationService.assertInterviewAccess(
-        { userId, email: "", name: "", role: sessionRole as any, orgId },
+        { userId, email: user.email || "", name: "", role: (user.role || sessionRole) as any, orgId },
         interview
       );
+    }
+
+    // Founder account has unlimited operations across all interview, voice, code & report endpoints
+    if (isFounder) {
+      return;
     }
 
     // 3. Expensive Resource Rate Limiting & Risk Gates

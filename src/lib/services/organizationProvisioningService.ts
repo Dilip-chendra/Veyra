@@ -2286,8 +2286,8 @@ export async function enforceOrganizationExecutionAllowance(
   orgId: string | null;
   reason?: string;
 }> {
-  if (!input.orgId) {
-    return { mode: "INDIVIDUAL", allowed: true, orgId: null };
+  if (!input.orgId || isFounderActor(input.actor)) {
+    return { mode: input.orgId ? "ORGANISATION" : "INDIVIDUAL", allowed: true, orgId: input.orgId ?? null };
   }
 
   const { organization, membership } = await resolveTenantContext(

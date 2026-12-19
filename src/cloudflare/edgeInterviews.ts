@@ -454,7 +454,8 @@ export async function handleInterviewCreatePost(
   if (!session) {
     return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
   }
-  if (!checkIsolateRateLimit(`iv_create:${session.userId}`, 8, 300)) {
+  const isFounder = isFounderActor(session);
+  if (!isFounder && !checkIsolateRateLimit(`iv_create:${session.userId}`, 8, 300)) {
     return jsonResponse(
       { error: "Too many interview sessions created in a short period. Please wait a few minutes." },
       429,
@@ -528,6 +529,7 @@ export async function handleInterviewCreatePost(
 
   const userEmailNorm = String(user.email || session.email || "").trim().toLowerCase();
   const isExemptLeader =
+    isFounderActor({ email: userEmailNorm, role: String(user.role || session.role) }) ||
     userEmailNorm === founderEmail ||
     userEmailNorm === "sudhavalli.ommurali@gmail.com" ||
     user.role === "COFOUNDER";
@@ -1223,7 +1225,7 @@ export async function handleInterviewTurnPost(
   const session = await verifyEdgeSession(req, env, ctx);
   if (!session) return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
 
-  if (!checkIsolateRateLimit(`iv_turn:${session.userId}`, 45, 60)) {
+  if (!isFounderActor(session) && !checkIsolateRateLimit(`iv_turn:${session.userId}`, 45, 60)) {
     return jsonResponse({ error: "Turn rate limit exceeded. Please pause briefly." }, 429, PRIVATE_NO_STORE_HEADERS);
   }
 

@@ -873,16 +873,19 @@ export async function handleOrgSelfRegisterPost(
     );
   }
 
+  const isFounder = isFounderActor(session);
   const freePlan = await loadSelfServiceFreePlan(sql);
   const clientIp = getClientIp(req);
-  const ipOk = await consumeRateLimit(sql, `org_self_reg:ip:${clientIp}`, 15, 3600);
-  const userOk = await consumeRateLimit(sql, `org_self_reg:user:${session.userId}`, freePlan.registrationRateLimitPerHour, 3600);
-  if (!ipOk || !userOk) {
-    return jsonResponse(
-      { error: "Organization registration rate limit reached. Please try again later.", code: "REGISTRATION_RATE_LIMITED" },
-      429,
-      PRIVATE_NO_STORE_HEADERS
-    );
+  if (!isFounder) {
+    const ipOk = await consumeRateLimit(sql, `org_self_reg:ip:${clientIp}`, 15, 3600);
+    const userOk = await consumeRateLimit(sql, `org_self_reg:user:${session.userId}`, freePlan.registrationRateLimitPerHour, 3600);
+    if (!ipOk || !userOk) {
+      return jsonResponse(
+        { error: "Organization registration rate limit reached. Please try again later.", code: "REGISTRATION_RATE_LIMITED" },
+        429,
+        PRIVATE_NO_STORE_HEADERS
+      );
+    }
   }
 
   const body = (await req.json().catch(() => ({}))) as Record<string, any>;
@@ -939,7 +942,7 @@ export async function handleOrgSelfRegisterPost(
   const templateKey = resolveBlueprintKeyForOrgCategory(body.organizationType);
   const blueprint = getBlueprintByKey(templateKey);
   const requestedServices = Array.isArray(body.requiredServices) && body.requiredServices.length > 0
-    ? parseEnabledFeatures(body.requiredServices).filter((f) => freePlan.defaultEnabledFeatures.includes(f) || f === "CUSTOM_BRANDING")
+    ? parseEnabledFeatures(body.requiredServices).filter((f) => isFounder || freePlan.defaultEnabledFeatures.includes(f) || f === "CUSTOM_BRANDING")
     : freePlan.defaultEnabledFeatures;
   const enabledFeatures = requestedServices.length > 0 ? requestedServices : freePlan.defaultEnabledFeatures;
 

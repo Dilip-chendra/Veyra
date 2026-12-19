@@ -1149,8 +1149,8 @@ export async function enforceEdgeOrgExecutionPolicy(
   requiredFeature: "VOICE_INTERVIEWS" | "LIVE_CODING" | "SYSTEM_DESIGN" | "SCORE_REPORTS",
   consumeInterviewSlot = false
 ): Promise<{ ok: true; mode: "INDIVIDUAL" | "ORGANISATION" } | { ok: false; response: Response }> {
-  if (!orgId) {
-    return { ok: true, mode: "INDIVIDUAL" };
+  if (!orgId || isFounderActor(session)) {
+    return { ok: true, mode: orgId ? "ORGANISATION" : "INDIVIDUAL" };
   }
 
   const resolved = await resolveEdgeTenant(sql, session.userId, session.email, session.role, orgId);
@@ -1748,7 +1748,7 @@ export async function handleOrgInvitationsBulkPost(
       [orgId]
     )) as Array<{ cnt: string | number }>;
     const recentCount = Number(recentRows[0]?.cnt ?? 0);
-    if (recentCount + items.length > 60) {
+    if (!isFounderActor(session) && recentCount + items.length > 60) {
       return jsonResponse({ error: `Hourly invitation quota limit reached (${recentCount}/60).` }, 429, PRIVATE_NO_STORE_HEADERS);
     }
 

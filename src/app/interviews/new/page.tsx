@@ -125,7 +125,12 @@ export default function NewInterviewPage() {
       if (res.ok) {
         const data = await res.json();
         setEntitlements(data);
-        if (!data.canStartInterview && (data.isDeviceLimit || data.deviceTrialAlreadyUsed || data.statusCode === "DEVICE_TRIAL_ALREADY_USED")) {
+        if (
+          !data.canStartInterview &&
+          data.statusCode !== "FOUNDER_UNLIMITED" &&
+          data.accessType !== "FOUNDER_UNLIMITED" &&
+          (data.isDeviceLimit || data.deviceTrialAlreadyUsed || data.statusCode === "DEVICE_TRIAL_ALREADY_USED")
+        ) {
           setIsDeviceLimit(true);
         } else {
           setIsDeviceLimit(false);
@@ -458,8 +463,13 @@ export default function NewInterviewPage() {
   const handleStartInterview = async () => {
     if (isSubmitting) return;
 
-    // 0. Pre-flight entitlement check
-    if (entitlements && !entitlements.canStartInterview) {
+    // 0. Pre-flight entitlement check (Founder unlimited access never gated)
+    if (
+      entitlements &&
+      !entitlements.canStartInterview &&
+      entitlements.statusCode !== "FOUNDER_UNLIMITED" &&
+      entitlements.accessType !== "FOUNDER_UNLIMITED"
+    ) {
       if (entitlements.deviceTrialAlreadyUsed || isDeviceLimit) {
         setIsDeviceLimit(true);
       }
@@ -599,12 +609,22 @@ export default function NewInterviewPage() {
 
       const data = await res.json();
 
-      // Handle 403 Device Trial Limit Reached
-      if (res.status === 403 || data.code === "DEVICE_TRIAL_ALREADY_USED" || data.statusCode === "DEVICE_TRIAL_ALREADY_USED" || data.deviceTrialAlreadyUsed) {
+      // Handle genuine Device Trial Limit Reached (do NOT misclassify unrelated 403 policy errors as device trial exhaustion)
+      if (
+        data.code === "DEVICE_TRIAL_ALREADY_USED" ||
+        data.statusCode === "DEVICE_TRIAL_ALREADY_USED" ||
+        data.deviceTrialAlreadyUsed === true
+      ) {
         setIsSubmitting(false);
         setIsDeviceLimit(true);
         setIsPaywallOpen(true);
         return;
+      }
+
+      if (res.status === 403) {
+        setIsSubmitting(false);
+        if (data.refId) setErrorRefId(data.refId);
+        throw new Error(data.error || "Permission or organization policy prevented starting this interview.");
       }
 
       // Handle 402 Free Trial Exhausted or Payment Required

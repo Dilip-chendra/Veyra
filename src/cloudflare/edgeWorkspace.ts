@@ -1002,7 +1002,9 @@ export async function handleBillingEntitlementsGet(
   const userEmailNorm = String(user.email || session.email || "").trim().toLowerCase();
   const userRole = user.role || session.role;
   const isLeadershipDemo =
+    isFounderEmail(userEmailNorm) ||
     userEmailNorm === founderEmail ||
+    (isFounderEmail(userEmailNorm) && userRole === "ADMIN") ||
     userEmailNorm === "sudhavalli.ommurali@gmail.com" ||
     userRole === "COFOUNDER";
 
