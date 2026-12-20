@@ -42,6 +42,7 @@ import {
 } from "./edgeAuth.ts";
 import {
   clearJobsEdgeCaches,
+  handleCompanyLogoGet,
   handleJobsListApiGet,
   handleJobDetailApiGet,
   handleJobSavePost,
@@ -1104,6 +1105,8 @@ async function handleEdgeApiInner(
     }
 
     // Jobs APIs
+    const companyLogoMatch = pathname.match(/^\/api\/companies\/([^/]+)\/logo$/);
+    if (companyLogoMatch) return handleCompanyLogoGet(companyLogoMatch[1], env, url.searchParams.get("v"));
     if (pathname === "/api/jobs") return handleJobsListApiGet(url, env);
     const jobSlugApiMatch = pathname.match(/^\/api\/jobs\/([^/]+)$/);
     if (jobSlugApiMatch) {

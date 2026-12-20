@@ -326,7 +326,7 @@ export default function SignupPage() {
         </div>
 
         <div className="pt-3 border-t border-slate-800/80 flex flex-col items-center gap-3 w-full">
-          <AIProviderStack context="auth" label="Powered by Veyrai AI Ecosystem" size="xs" maxItems={6} />
+          <AIProviderStack label="Powered by Veyrai AI Ecosystem" size="xs" />
           <StartupProgramSupporters variant="compact" theme="dark" className="w-full" />
         </div>
       </div>

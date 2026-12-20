@@ -20,7 +20,18 @@ import {
   sha256Hex,
 } from "./edgeShared.ts";
 
-const JOBS_FACET_TTL_MS = 30_000;
+const JOBS_FACET_TTL_MS = 120_000;
+// Keep large company logo values out of repeated job responses.
+const companyLogoExpression = `CASE WHEN c."logoUrl" LIKE 'data:image/%'
+  THEN '/api/companies/' || c."slug" || '/logo?v=' || EXTRACT(EPOCH FROM c."updatedAt")::text
+  ELSE c."logoUrl" END`;
+const companyResponseExpression = `to_jsonb(c) || jsonb_build_object('logoUrl', ${companyLogoExpression})`;
+const logoCache = new Map<string, { expiresAt: number; bytes: Uint8Array; contentType: string }>();
+const logoCacheHeaders = {
+  "Cache-Control": "public, max-age=300, s-maxage=300",
+  "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'",
+  "X-Content-Type-Options": "nosniff",
+};
 let cachedJobsFacets: {
   expiresAt: number;
   categories: any[];
@@ -32,6 +43,42 @@ const shellHtmlCache = new Map<string, string>();
 
 export function clearJobsEdgeCaches(): void {
   cachedJobsFacets = null;
+  logoCache.clear();
+}
+
+export async function handleCompanyLogoGet(identifier: string, env: EdgeEnv, version: string | null): Promise<Response> {
+  let slug: string;
+  try { slug = decodeURIComponent(identifier).toLowerCase(); }
+  catch { return new Response("Invalid company", { status: 400 }); }
+  if (!slug || slug.length > 200) return new Response("Not found", { status: 404 });
+  const cacheKey = slug + ":" + (version || "").slice(0, 32);
+  const cached = logoCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return new Response(cached.bytes as unknown as BodyInit, {
+      headers: { ...logoCacheHeaders, "Content-Type": cached.contentType },
+    });
+  }
+  const sql = getSql(env);
+  if (!sql) return new Response("Database unavailable", { status: 503 });
+  const rows = await sql(
+    `SELECT c."logoUrl" FROM "Company" c WHERE LOWER(c."slug") = $1
+     AND EXISTS (SELECT 1 FROM "Job" j WHERE j."companyId" = c."id"
+                 AND j."status" = 'PUBLISHED' AND j."deletedAt" IS NULL) LIMIT 1`,
+    [slug]
+  );
+  const raw = String(rows[0]?.logoUrl || "");
+  const match = /^data:(image\/(?:png|jpeg|webp|gif|svg\+xml|x-icon|vnd.microsoft.icon));base64,([A-Za-z0-9+/=]+)$/i.exec(raw);
+  if (!match || raw.length > 1_500_000) return new Response("Logo unavailable", { status: 404 });
+  let bytes: Uint8Array;
+  try { bytes = Uint8Array.from(atob(match[2]), value => value.charCodeAt(0)); }
+  catch { return new Response("Invalid logo", { status: 404 }); }
+  const contentType = match[1].toLowerCase();
+  // A small bounded cache complements the public CDN cache on Free Workers.
+  if (logoCache.size >= 24) logoCache.clear();
+  if (bytes.byteLength <= 300_000) logoCache.set(cacheKey, { expiresAt: Date.now() + 300_000, bytes, contentType });
+  return new Response(bytes as unknown as BodyInit, {
+    headers: { ...logoCacheHeaders, "Content-Type": contentType },
+  });
 }
 
 export async function loadShellHtml(
@@ -417,7 +464,7 @@ async function queryJobsAndFacets(
         'id', c."id",
         'name', c."name",
         'slug', c."slug",
-        'logoUrl', c."logoUrl",
+        'logoUrl', ${companyLogoExpression},
         'verified', c."verified",
         'headquarters', c."headquarters"
       ) AS "company",
@@ -550,7 +597,7 @@ export async function handleJobDetailApiGet(
   const [deletedRows, jobRows] = await sql.transaction([
     sql(`SELECT "slug" FROM "DeletedJobSlug" WHERE "slug" = $1 LIMIT 1`, [identifier]),
     sql(
-      `SELECT j.*, row_to_json(c.*) AS "company", row_to_json(cat.*) AS "category"
+      `SELECT j.*, ${companyResponseExpression} AS "company", row_to_json(cat.*) AS "category"
        FROM "Job" j
        INNER JOIN "Company" c ON c."id" = j."companyId"
        INNER JOIN "JobCategory" cat ON cat."id" = j."categoryId"
@@ -577,7 +624,7 @@ export async function handleJobDetailApiGet(
   const session = await verifyEdgeSession(req, env, ctx);
   const relatedPromise = sql(
     `SELECT j.*,
-       json_build_object('name', c."name", 'slug', c."slug", 'logoUrl', c."logoUrl") AS "company",
+       json_build_object('name', c."name", 'slug', c."slug", 'logoUrl', ${companyLogoExpression}) AS "company",
        json_build_object('name', cat."name", 'slug', cat."slug") AS "category"
      FROM "Job" j
      INNER JOIN "Company" c ON c."id" = j."companyId"
@@ -1032,7 +1079,7 @@ export async function handleJobDetailHtmlGet(
     sql(`SELECT "slug" FROM "DeletedJobSlug" WHERE "slug" = $1 LIMIT 1`, [identifier]),
     sql(`SELECT "toSlug" FROM "JobSlugRedirect" WHERE "fromSlug" = $1 LIMIT 1`, [identifier]),
     sql(
-      `SELECT j.*, row_to_json(c.*) AS "company", row_to_json(cat.*) AS "category"
+      `SELECT j.*, ${companyResponseExpression} AS "company", row_to_json(cat.*) AS "category"
        FROM "Job" j
        INNER JOIN "Company" c ON c."id" = j."companyId"
        INNER JOIN "JobCategory" cat ON cat."id" = j."categoryId"
@@ -1086,7 +1133,7 @@ export async function handleJobDetailHtmlGet(
   const session = await verifyEdgeSession(req, env, ctx);
   const relatedPromise = sql(
     `SELECT j.*,
-       json_build_object('name', c."name", 'slug', c."slug", 'logoUrl', c."logoUrl") AS "company",
+       json_build_object('name', c."name", 'slug', c."slug", 'logoUrl', ${companyLogoExpression}) AS "company",
        json_build_object('name', cat."name", 'slug', cat."slug") AS "category"
      FROM "Job" j
      INNER JOIN "Company" c ON c."id" = j."companyId"

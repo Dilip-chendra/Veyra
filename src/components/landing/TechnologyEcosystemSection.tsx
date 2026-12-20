@@ -98,8 +98,8 @@ export function TechnologyEcosystemSection() {
           {/* Multi-Provider Ecosystem Toolbar & Expandable Transparency Panel */}
           <div className="relative z-10 mt-6 space-y-4 max-w-4xl mx-auto">
             <AIModelToolbar
-              title="Integrated Multi-Model Ecosystem (Active Workflows)"
-              includePlanned={false}
+              title="AI Technology Ecosystem"
+              brandingOnly
               interactive={true}
             />
             <AIProviderInformationPanel

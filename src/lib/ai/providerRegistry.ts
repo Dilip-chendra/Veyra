@@ -461,13 +461,8 @@ export class AIProviderRegistry {
   }
 
   public static getOrbitShowcaseProviders(): AIProviderSpec[] {
-    // Showcase circular iconic marks cleanly in overlapping orbit (excluding wide banner wordmark)
-    return AI_PROVIDER_ECOSYSTEM.filter(
-      (p) =>
-        p.isIntegrated &&
-        p.publicDisplayStatus === "ACTIVE" &&
-        p.providerId !== "sarvam"
-    );
+    // Branding includes all registered technologies, independent of inference access.
+    return AI_PROVIDER_ECOSYSTEM;
   }
 
   public static getProvidersByCategory() {

@@ -169,8 +169,7 @@ export default function DashboardPage() {
           </p>
           <div className="pt-2 flex flex-wrap items-center gap-3">
             <AIProviderStack
-              context="dashboard"
-              label="Multi-Model AI Ecosystem Active"
+              label="Veyrai AI Ecosystem"
               size="xs"
             />
             <FoundingAccessDashboardBadge />
@@ -1143,8 +1142,8 @@ export default function DashboardPage() {
           </div>
             <AIModelToolbar
               context="dashboard"
-              title="Active Workspace AI Providers"
-              includePlanned={false}
+              title="AI Technology Ecosystem"
+              brandingOnly
               showCaption={false}
             />
             <AIProviderInformationPanel

@@ -60,8 +60,10 @@ test("2. AIProviderRegistry Separates A/B/C/D Truthfully & Excludes Planned Mode
 
   assert.equal(active.some((p) => p.providerId === "deepseek"), false);
   assert.equal(active.some((p) => p.providerId === "moonshot"), false);
-  assert.equal(orbit.some((p) => p.providerId === "deepseek"), false);
-  assert.equal(orbit.some((p) => p.providerId === "moonshot"), false);
+  assert.equal(orbit.some((p) => p.providerId === "deepseek"), true);
+  assert.equal(orbit.some((p) => p.providerId === "moonshot"), true);
+
+  assert.equal(orbit.length, 9);
 
   // Live interview context must ONLY show active verified infra
   const liveProviders = AIProviderRegistry.getProvidersForContext("live_interview");
@@ -83,10 +85,10 @@ test("3. Hero Viewport: Above-the-Fold Ecosystem Showcase & 8-Month Free Offer",
   const lowerOfferSrc = fs.readFileSync(path.join(ROOT, "src/components/promotions/FoundingAccessLandingSection.tsx"), "utf8");
 
   // Required hero ecosystem copy
-  assert.match(heroSrc, /THE INTELLIGENCE BEHIND VEYRAI/);
-  assert.match(heroSrc, /One Platform\. Multiple Leading AI Models\. Endless Possibilities\./);
+  assert.match(heroSrc, /THE TECHNOLOGY BEHIND VEYRAI/);
+  assert.match(heroSrc, /Powered by leading AI technologies\./);
   assert.match(heroSrc, /<AIProviderOrbit/);
-  assert.match(heroSrc, /Explore the AI technologies powering Veyrai/);
+  assert.match(heroSrc, /EXPLORE OUR AI TECHNOLOGIES/);
   assert.match(heroSrc, /<FoundingAccessHero/);
 
   // Primary reference visual characteristics: overlapping circles + diagonal lines + glow + animation
@@ -96,7 +98,7 @@ test("3. Hero Viewport: Above-the-Fold Ecosystem Showcase & 8-Month Free Offer",
 
   // Founding Access copy & CTAs
   assert.match(heroOfferSrc, /VEYRAI FOUNDING ACCESS/);
-  assert.match(heroOfferSrc, /8 MONTHS FREE\. YOUR NEXT CHAPTER STARTS HERE\./);
+  assert.match(heroOfferSrc, /8 MONTHS FREE\./);
   assert.match(heroOfferSrc, /CLAIM YOUR FREE ACCESS/);
   assert.match(heroOfferSrc, /EXPLORE THE PLATFORM/);
 
