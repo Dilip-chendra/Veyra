@@ -110,7 +110,7 @@ export function HeroExperience() {
 
   return (
     <section 
-      className="relative z-10 flex flex-col justify-center pt-28 pb-12 sm:pb-16 px-4 sm:px-6 lg:px-8 bg-transparent text-white overflow-hidden"
+      className="relative z-10 flex flex-col justify-center pt-24 lg:pt-[104px] pb-12 sm:pb-16 px-4 sm:px-6 lg:px-8 bg-transparent text-white overflow-hidden"
     >
       {/* Background ambient lighting */}
       <div 
@@ -127,7 +127,7 @@ export function HeroExperience() {
       />
 
       <div className="relative max-w-7xl mx-auto w-full">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start lg:pt-4">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
           
           {/* Left Column: Hero Narrative & Controls */}
           <div className="lg:col-span-7 flex flex-col items-start text-left z-10">
@@ -350,11 +350,11 @@ export function HeroExperience() {
 
           {/* Right Column: Hero Visual + Founding Access 8 Months Free Offer */}
           <div
-            className="lg:col-span-5 flex flex-col items-center justify-center w-full space-y-5"
+            className="lg:col-span-5 flex flex-col items-center justify-center w-full space-y-4"
           >
-            {/* Visual Container — Exact 4:5 Native Ratio, Zero Overlays or Badges */}
+            {/* Visual Container — Exact 4:5 Ratio, Viewport-Height Aware so Whole Image Fits Above Fold at 100% Zoom */}
             <div
-              className="relative w-full max-w-[440px] rounded-3xl border border-white/20 bg-slate-950/60 p-2 sm:p-2.5 shadow-2xl shadow-black/80"
+              className="relative w-full max-w-[380px] sm:max-w-[420px] lg:max-w-[min(440px,calc((100vh-148px)*0.8))] rounded-3xl border border-white/20 bg-slate-950/60 p-2 shadow-2xl shadow-black/80"
             >
               <div className="relative aspect-[4/5] w-full rounded-2xl overflow-hidden bg-slate-950 border border-white/10">
                 <Image
