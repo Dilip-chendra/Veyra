@@ -17,12 +17,12 @@ const stages = {
   STAGING_ANALYTICS_DATABASE_URL: url("ep-fancy-haze-bop64s6i", "veyrai_staging_analytics"),
 };
 
-test("legacy Core compatibility stays authoritative until split is explicitly enabled", () => {
+test("production remains Core-authoritative even if experimental split is enabled", () => {
   const env = { DATABASE_URL: primary, ASSESSMENTS_DATABASE_URL: url("ep-delicate-dust-bo9if7hx") };
   assert.equal(resolveDomainConnectionUrl(env, "core_primary"), primary);
   assert.equal(resolveDomainConnectionUrl(env, "assessments"), primary);
   assert.equal(resolveDomainConnectionUrl(env, "analytics"), primary);
-  assert.equal(resolveDomainConnectionUrl({ ...env, ENABLE_DATABASE_DOMAIN_SPLIT: "true" }, "analytics"), null);
+  assert.equal(resolveDomainConnectionUrl({ ...env, ENABLE_DATABASE_DOMAIN_SPLIT: "true" }, "analytics"), primary);
 });
 
 test("staging domain addresses are isolated and wrong endpoints fail closed", () => {

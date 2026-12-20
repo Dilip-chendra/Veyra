@@ -102,7 +102,7 @@ export function resolveDomainConnectionUrl(env: EdgeEnv, domain: DatabaseDomain)
   const key = domain === "core_primary" ? (staging ? "STAGING_CORE" : "CORE_PRIMARY") : prefix + domain.toUpperCase();
   // Keep existing transactional workloads colocated until domain migration is verified.
   if ((domain === "assessments" || domain === "analytics") &&
-      readEnvVal(env, "ENABLE_DATABASE_DOMAIN_SPLIT") !== "true") {
+      (!staging || readEnvVal(env, "ENABLE_DATABASE_DOMAIN_SPLIT") !== "true")) {
     return resolveDomainConnectionUrl(env, "core_primary");
   }
   let url = readEnvVal(env, key + "_DATABASE_URL");

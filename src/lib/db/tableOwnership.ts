@@ -1,7 +1,9 @@
 /**
  * Veyrai Multi-Database Table Ownership & Project Registry
  *
- * Maps every live PostgreSQL table across Veyrai's isolated database domains:
+ * Records the proposed domain projection inventory for every live PostgreSQL table.
+ * All existing tables remain authoritatively owned by Core Primary until a
+ * transaction-safe migration and reconciliation have been verified.
  *  - core_primary    (Project: misty-glade-00843390 / Veyra AI)
  *  - core_secondary  (Project: green-firefly-25912106 / Veyrai-Core-Secondary — controlled DR mirror)
  *  - assessments     (Project: noisy-lab-09330277 / Veyrai-Assessments)
@@ -252,6 +254,7 @@ export const TABLE_OWNERSHIP_REGISTRY: ReadonlyMap<string, TableOwnershipMeta> =
   ]
 );
 
+/** Proposed projection ownership; this must never select a production write target. */
 export function getTableOwnerDomain(tableName: string): DatabaseDomain {
   return TABLE_OWNERSHIP_REGISTRY.get(tableName)?.domain || "core_primary";
 }

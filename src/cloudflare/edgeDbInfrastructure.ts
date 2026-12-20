@@ -274,7 +274,8 @@ export async function handleAdminInfrastructureGet(
       lastErrorMessage: probe?.error ?? snap.lastErrorMessage,
       storageBytes: probe?.dbSizeBytes ?? null,
       tableCount: probe?.tableCount ?? null,
-      assignedTableCount: entry.domain === "core_secondary" ? 123 : assignedTables.length,
+      proposedTableCount: assignedTables.length,
+      authoritativeTableCount: entry.domain === "core_primary" ? 123 : 0,
       officialMetrics: official,
       metricsAttribution: official
         ? "Official Neon API consumption + per-isolate Worker telemetry"
@@ -294,7 +295,7 @@ export async function handleAdminInfrastructureGet(
       warningThresholdsPct: EGRESS_WARNING_THRESHOLDS.map((t) => t * 100),
       domains,
       backupStatus: { status: "UNVERIFIED_IN_RUNTIME" },
-      domainSplitEnabled: env.ENABLE_DATABASE_DOMAIN_SPLIT === "true",
+      domainSplitEnabled: isStaging && env.ENABLE_DATABASE_DOMAIN_SPLIT === "true",
       checkedAt: new Date().toISOString(),
     },
     200,
