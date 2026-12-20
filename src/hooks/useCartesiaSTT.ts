@@ -274,12 +274,7 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
     }
 
     updateRecordingState("FINALIZING_TRANSCRIPT");
-    // Send finalize command to Cartesia WebSocket if open
-    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-      try {
-        wsRef.current.send(JSON.stringify({ type: "finalize" }));
-      } catch {}
-    }
+    // The automatic turn-detection WebSocket does not accept manual finalize commands.
     commitTurnFinalization(accumulated);
   }, [commitTurnFinalization, updateRecordingState]);
 
@@ -518,11 +513,6 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
             if (partialTranscriptRef.current.trim() && !isFinalizingTurnRef.current) {
               console.log("[CartesiaSTT] Client VAD verified end-of-speech after sustained silence:", partialTranscriptRef.current);
               updateRecordingState("SPEECH_END_DETECTED");
-
-              // Send finalize command to Cartesia WebSocket
-              try {
-                wsRef.current.send(JSON.stringify({ type: "finalize" }));
-              } catch {}
 
               // If server turn.end does not arrive within 600ms, finalize client-side
               if (vadSilenceTimeout) clearTimeout(vadSilenceTimeout);

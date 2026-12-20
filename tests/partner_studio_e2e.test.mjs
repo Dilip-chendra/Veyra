@@ -220,3 +220,21 @@ test("Centralized navigation & organization CTA registry includes Resume Intelli
   assert.ok(dashSrc.includes("/resume-intelligence"));
   assert.ok(dashSrc.includes("Analyze Your Resume"));
 });
+
+
+test("Partner usage accepts its advertised scope and Studio audit queries use the persisted schema", () => {
+  const api = fs.readFileSync("src/cloudflare/edgePartnerAndAdminAi.ts", "utf8");
+  const studio = fs.readFileSync("src/cloudflare/edgePartnerStudio.ts", "utf8");
+  const usage = api.slice(api.indexOf("export async function handlePartnerV1UsageGet"));
+  assert.match(usage, /authenticatePartnerBearerKey\(req, sql, \["usage:read", "interviews:read"\]\)/);
+  assert.match(studio, /"targetId" AS "targetUserId", "metadata" AS "details"/);
+  const writes = [...studio.matchAll(/INSERT INTO "AdminAuditLog" \(([^)]+)\)/g)];
+  assert.equal(writes.length, 3);
+  for (const [, columns] of writes) {
+    assert.match(columns, /"adminEmail"/);
+    assert.match(columns, /"targetType"/);
+    assert.match(columns, /"targetId"/);
+    assert.match(columns, /"metadata"/);
+    assert.doesNotMatch(columns, /"targetUserId"|"details"/);
+  }
+});

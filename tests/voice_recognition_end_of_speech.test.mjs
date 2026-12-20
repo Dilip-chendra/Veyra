@@ -444,6 +444,9 @@ test("CRITERION 12: Source Contract Integrity", () => {
     "useCartesiaSTT must connect to Cartesia turn-based WebSocket"
   );
 
+  // The automatic-turn endpoint rejects manual finalize commands.
+  assert.doesNotMatch(useCartesiaSTTSrc, /send\(JSON\.stringify\(\{ type: "finalize" \}\)\)/);
+
   // AudioIsolationService capture gating
   assert.ok(
     useCartesiaSTTSrc.includes("AudioIsolationService.shouldSuppressCapture"),

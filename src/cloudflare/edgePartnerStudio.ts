@@ -275,7 +275,7 @@ export async function handleAdminPartnerStudioOverviewGet(
     sql(`SELECT * FROM "PartnerEmailDraftTemplate" ORDER BY "updatedAt" DESC LIMIT 40`).catch(() => []),
     sql(`SELECT "scopeKey", "cartesiaOnlyMode", "allowExternalInference", "emergencyKillSwitch", "defaultVoiceModel" FROM "AIPolicyConfig" WHERE "scopeKey" = 'global' LIMIT 1`).catch(() => []),
     sql(
-      `SELECT "id", "adminUserId", "action", "targetUserId", "details", "createdAt"
+      `SELECT "id", "adminUserId", "action", "targetId" AS "targetUserId", "metadata" AS "details", "createdAt"
        FROM "AdminAuditLog"
        WHERE "action" IN ('ORG_SELF_REGISTERED', 'PARTNER_STUDIO_PROVISIONED', 'PARTNER_FREE_PLAN_UPDATED', 'PARTNER_LIFECYCLE_ACTIVE', 'PARTNER_LIFECYCLE_SUSPENDED', 'PARTNER_LIFECYCLE_UPDATED')
           OR "action" LIKE 'PARTNER_%'
@@ -349,13 +349,14 @@ export async function handleAdminPartnerStudioFreePlanGetOrPatch(
   );
 
   await sql(
-    `INSERT INTO "AdminAuditLog" ("id", "adminUserId", "action", "targetUserId", "details")
-     VALUES ($1, $2, 'PARTNER_FREE_PLAN_UPDATED', $3, $4)`,
+    `INSERT INTO "AdminAuditLog" ("id", "adminUserId", "adminEmail", "action", "targetType", "targetId", "metadata")
+     VALUES ($1, $2, $3, 'PARTNER_FREE_PLAN_UPDATED', 'PARTNER_CONFIG', $4, $5)`,
     [
       generateId("aal"),
       session.userId,
+      session.email,
       SELF_SERVICE_FREE_PLAN_TEMPLATE_KEY,
-      `Updated self-service free plan: ${next.monthlyInterviewLimit} interviews/mo, ${next.apiKeyMonthlyQuota} API calls/mo, rate=${next.registrationRateLimitPerHour}/hr`,
+      JSON.stringify({ monthlyInterviewLimit: next.monthlyInterviewLimit, apiKeyMonthlyQuota: next.apiKeyMonthlyQuota, registrationRateLimitPerHour: next.registrationRateLimitPerHour }),
     ]
   ).catch(() => {});
 
@@ -366,6 +367,7 @@ async function provisionOrganizationWorkspace(params: {
   sql: NonNullable<ReturnType<typeof getSql>>;
   baseAppUrl: string;
   actorUserId: string;
+  actorEmail: string;
   name: string;
   slug?: string;
   templateKey?: string;
@@ -658,14 +660,15 @@ async function provisionOrganizationWorkspace(params: {
   }
 
   await sql(
-    `INSERT INTO "AdminAuditLog" ("id", "adminUserId", "action", "targetUserId", "details")
-     VALUES ($1, $2, $3, $4, $5)`,
+    `INSERT INTO "AdminAuditLog" ("id", "adminUserId", "adminEmail", "action", "targetType", "targetId", "metadata")
+     VALUES ($1, $2, $3, $4, 'ORGANIZATION', $5, $6)`,
     [
       generateId("aal"),
       actorUserId,
+      params.actorEmail,
       params.auditAction,
       orgId,
-      `${params.onboardingSource}: ${displayName} (${finalSlug}), template=${tpl.key}, plan=${plan}, limit=${monthlyInterviewLimit}`,
+      JSON.stringify({ onboardingSource: params.onboardingSource, displayName, slug: finalSlug, template: tpl.key, plan, monthlyInterviewLimit }),
     ]
   ).catch(() => {});
 
@@ -766,6 +769,7 @@ export async function handleAdminPartnerStudioProvisionPost(
     sql,
     baseAppUrl,
     actorUserId: session.userId,
+    actorEmail: session.email,
     name,
     slug: body.slug,
     templateKey: body.templateKey,
@@ -951,6 +955,7 @@ export async function handleOrgSelfRegisterPost(
     sql,
     baseAppUrl,
     actorUserId: session.userId,
+    actorEmail: session.email,
     name: organizationName,
     slug: body.requestedSlug,
     templateKey,
@@ -1152,9 +1157,9 @@ export async function handleAdminPartnerStudioLifecyclePatch(
   }
 
   await sql(
-    `INSERT INTO "AdminAuditLog" ("id", "adminUserId", "action", "targetUserId", "details")
-     VALUES ($1, $2, 'PARTNER_LIFECYCLE_UPDATED', $3, $4)`,
-    [generateId("aal"), session.userId, body.orgId, JSON.stringify({ status: updated[0].status, pilotStatus: updated[0].pilotStatus, reason: body.lifecycleReason || null })]
+    `INSERT INTO "AdminAuditLog" ("id", "adminUserId", "adminEmail", "action", "targetType", "targetId", "metadata")
+     VALUES ($1, $2, $3, 'PARTNER_LIFECYCLE_UPDATED', 'ORGANIZATION', $4, $5)`,
+    [generateId("aal"), session.userId, session.email, body.orgId, JSON.stringify({ status: updated[0].status, pilotStatus: updated[0].pilotStatus, reason: body.lifecycleReason || null })]
   ).catch(() => {});
 
   return jsonResponse({ organization: updated[0] }, 200, PRIVATE_NO_STORE_HEADERS);

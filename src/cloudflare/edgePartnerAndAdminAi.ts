@@ -702,7 +702,7 @@ export async function handlePartnerV1UsageGet(
   const sql = getSql(env);
   if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
 
-  const auth = await authenticatePartnerBearerKey(req, sql, "interviews:read");
+  const auth = await authenticatePartnerBearerKey(req, sql, ["usage:read", "interviews:read"]);
   if ("error" in auth) {
     return jsonResponse({ error: auth.error }, auth.errorStatus, PRIVATE_NO_STORE_HEADERS);
   }

@@ -1476,7 +1476,7 @@ Respond naturally as ${interviewerName}. If the candidate gave specifics, probe 
   }
 
   await sql.transaction(tx);
-  if (interview.status !== "COMPLETED") {
+  if (interview.status !== "COMPLETED" && !String(session.email || "").toLowerCase().endsWith("@example.test")) {
     await recordEdgeServerMilestone(sql, "interview_completed", ctx);
   }
 
@@ -1655,8 +1655,8 @@ export async function handleInterviewCompletePost(
 
   await sql.transaction(tx);
   if (interview.status !== "COMPLETED") {
-    await recordEdgeServerMilestone(sql, "interview_completed", ctx);
     if (!String(session.email || "").toLowerCase().endsWith("@example.test")) {
+      await recordEdgeServerMilestone(sql, "interview_completed", ctx);
       await emitEdgeAnalyticsEvents(
         sql,
         [
@@ -2189,7 +2189,7 @@ export async function handleInterviewEvaluatePost(
 
 async function runEdgeEvaluationJob(
   interviewId: string,
-  session: { userId: string; role: string; orgId?: string | null },
+  session: { userId: string; email: string; role: string; orgId?: string | null },
   env: EdgeEnv,
   sql: any,
   forceRegenerate: boolean
@@ -2243,7 +2243,7 @@ async function runEdgeEvaluationJob(
 
 async function executeEdgeEvaluationJob(
   interviewId: string,
-  session: { userId: string; role: string; orgId?: string | null },
+  session: { userId: string; email: string; role: string; orgId?: string | null },
   env: EdgeEnv,
   sql: any,
   forceRegenerate: boolean
@@ -2752,7 +2752,7 @@ ${hasWhiteboardTask ? `\nSystem Design Whiteboard Components (${bp.whiteboardSta
   );
 
   await sql.transaction(tx);
-  if (interview.status !== "COMPLETED") {
+  if (interview.status !== "COMPLETED" && !String(session.email || "").toLowerCase().endsWith("@example.test")) {
     await recordEdgeServerMilestone(sql, "interview_completed");
   }
 
