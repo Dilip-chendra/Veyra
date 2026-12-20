@@ -110,7 +110,7 @@ export function HeroExperience() {
 
   return (
     <section 
-      className="relative z-10 flex flex-col justify-center pt-24 lg:pt-[104px] pb-12 sm:pb-16 px-4 sm:px-6 lg:px-8 bg-transparent text-white overflow-hidden"
+      className="relative z-10 flex flex-col justify-center pt-24 lg:pt-[94px] pb-12 sm:pb-16 px-4 sm:px-6 lg:px-8 bg-transparent text-white overflow-hidden"
     >
       {/* Background ambient lighting */}
       <div 
@@ -126,11 +126,11 @@ export function HeroExperience() {
         }}
       />
 
-      <div className="relative max-w-7xl mx-auto w-full">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
+      <div className="relative max-w-[1380px] mx-auto w-full">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
           
           {/* Left Column: Hero Narrative & Controls */}
-          <div className="lg:col-span-7 flex flex-col items-start text-left z-10">
+          <div className="lg:col-span-6 xl:col-span-7 flex flex-col items-start text-left z-10">
             {/* Monolithic Kinetic Headline with Stable Fixed Container */}
             <div className="w-full min-h-[160px] sm:min-h-[200px] md:min-h-[230px] flex flex-col justify-start">
               <h1 className="text-3xl sm:text-5xl md:text-6xl lg:text-7xl font-black tracking-[-0.035em] leading-[1.04] text-white drop-shadow-[0_4px_30px_rgba(0,0,0,0.8)] break-words">
@@ -348,29 +348,35 @@ export function HeroExperience() {
 
           </div>
 
-          {/* Right Column: Hero Visual + Founding Access 8 Months Free Offer */}
+          {/* Right Column: Expansive Hero Visual + Founding Access 8 Months Free Offer */}
           <div
-            className="lg:col-span-5 flex flex-col items-center justify-center w-full space-y-4"
+            className="lg:col-span-6 xl:col-span-5 flex flex-col items-center lg:items-end justify-center w-full space-y-3.5"
           >
-            {/* Visual Container — Exact 4:5 Ratio, Viewport-Height Aware so Whole Image Fits Above Fold at 100% Zoom */}
+            {/* Visual Container — Wide Architectural Frame, Full Uncropped Artwork Above Fold */}
             <div
-              className="relative w-full max-w-[380px] sm:max-w-[420px] lg:max-w-[min(440px,calc((100vh-148px)*0.8))] rounded-3xl border border-white/20 bg-slate-950/60 p-2 shadow-2xl shadow-black/80"
+              className="relative w-full max-w-[440px] sm:max-w-[480px] lg:max-w-[540px] rounded-3xl overflow-hidden border border-white/15 bg-[#0a090d] shadow-[0_28px_90px_-18px_rgba(0,0,0,0.95),0_0_55px_-20px_rgba(255,229,127,0.16)]"
             >
-              <div className="relative aspect-[4/5] w-full rounded-2xl overflow-hidden bg-slate-950 border border-white/10">
+              <div className="relative w-full aspect-[4/5] lg:aspect-auto lg:h-[min(560px,calc(100vh-116px))] flex items-center justify-center overflow-hidden">
+                {/* Soft edge-matched ambient fill behind portrait on wide desktop frames (no overlay on foreground) */}
+                <div
+                  aria-hidden="true"
+                  className="hidden lg:block absolute inset-0 bg-center bg-cover scale-110 blur-2xl opacity-35 pointer-events-none"
+                  style={{ backgroundImage: "url('/hero/veyrai-skill-assessment-hero.webp')" }}
+                />
                 <Image
                   src="/hero/veyrai-skill-assessment-hero.webp"
                   alt="Candidate completing a Veyrai Skill Assessment with AI interview, practical tasks, and verified skill evidence, replacing traditional crossed-out ATS resume screening"
                   width={819}
                   height={1024}
-                  sizes="(max-width: 640px) 92vw, 440px"
-                  className="w-full h-full object-contain block"
+                  sizes="(max-width: 640px) 94vw, 540px"
+                  className="relative z-10 w-full h-full lg:w-auto lg:max-w-full object-contain block"
                   priority
                 />
               </div>
             </div>
 
-            {/* Founding Access Hero Offer Card (Immediately Visible Above Fold) */}
-            <FoundingAccessHero className="max-w-[440px]" />
+            {/* Founding Access Hero Offer Card (Aligned cleanly below Hero Visual) */}
+            <FoundingAccessHero className="max-w-[440px] sm:max-w-[480px] lg:max-w-[540px]" />
 
           </div>
 
