@@ -1849,7 +1849,7 @@ export async function handleOrgDeltaEvidenceReviewPost(
 export async function handlePartnerV1DeltaRequirementsPost(req: Request, env: EdgeEnv): Promise<Response> {
   const sql = getSql(env);
   if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
-  const auth = await authenticatePartnerBearerKey(req, sql, "assessments:write");
+  const auth = await authenticatePartnerBearerKey(req, sql, "assessments:launch");
   if ("errorStatus" in auth) {
     return jsonResponse({ error: auth.error }, auth.errorStatus, PRIVATE_NO_STORE_HEADERS);
   }
@@ -1958,7 +1958,7 @@ export async function handlePartnerV1DeltaEvidenceGet(req: Request, env: EdgeEnv
 export async function handlePartnerV1DeltaPlanPost(req: Request, env: EdgeEnv): Promise<Response> {
   const sql = getSql(env);
   if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
-  const auth = await authenticatePartnerBearerKey(req, sql, "assessments:write");
+  const auth = await authenticatePartnerBearerKey(req, sql, "assessments:launch");
   if ("errorStatus" in auth) {
     return jsonResponse({ error: auth.error }, auth.errorStatus, PRIVATE_NO_STORE_HEADERS);
   }
@@ -2003,7 +2003,7 @@ export async function handlePartnerV1DeltaPlanPost(req: Request, env: EdgeEnv): 
 export async function handlePartnerV1DeltaPlanApprovePost(planId: string, req: Request, env: EdgeEnv): Promise<Response> {
   const sql = getSql(env);
   if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
-  const auth = await authenticatePartnerBearerKey(req, sql, "assessments:write");
+  const auth = await authenticatePartnerBearerKey(req, sql, "assessments:launch");
   if ("errorStatus" in auth) {
     return jsonResponse({ error: auth.error }, auth.errorStatus, PRIVATE_NO_STORE_HEADERS);
   }
@@ -2020,7 +2020,7 @@ export async function handlePartnerV1DeltaPlanApprovePost(planId: string, req: R
 export async function handlePartnerV1DeltaSessionCreatePost(req: Request, env: EdgeEnv): Promise<Response> {
   const sql = getSql(env);
   if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
-  const auth = await authenticatePartnerBearerKey(req, sql, "assessments:write");
+  const auth = await authenticatePartnerBearerKey(req, sql, "assessments:launch");
   if ("errorStatus" in auth) {
     return jsonResponse({ error: auth.error }, auth.errorStatus, PRIVATE_NO_STORE_HEADERS);
   }
