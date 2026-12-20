@@ -197,7 +197,7 @@ export function CandidateDeltaPassportClient() {
                 Skill Passport &amp; Adaptive Assessment
               </h1>
               <p className="text-sm text-slate-300 leading-relaxed">
-                Reuse trustworthy evidence from your completed Veyrai interviews, coding runs, and system design evaluations so employers reassess only what still needs verification.
+                Verify skills once. Assess what is missing. Reduce unnecessary repeated interviews by reusing verified Veyrai evidence while strictly separating self-reported resume claims.
               </p>
             </div>
             <div className="flex flex-wrap gap-2.5">
@@ -557,10 +557,10 @@ export function CandidateDeltaPassportClient() {
                 <div className="rounded-2xl border border-white/10 bg-[#0b0d17] p-6 space-y-4">
                   <div className="flex items-center gap-2">
                     <Award className="w-4 h-4 text-[#FFE57F]" />
-                    <h2 className="text-base font-semibold">Portable Skill Credentials (Open Badges 3.0 / W3C VC Preview)</h2>
+                    <h2 className="text-base font-semibold">Portable Skill Credentials (Preview Only)</h2>
                   </div>
                   <p className="text-xs text-slate-400">
-                    Issue a platform-signed credential snapshot over your verified skills only. Includes live authenticity &amp; revocation verification URL.
+                    Preview credential snapshot (Open Badges 3.0 / W3C VC JSON-LD preview with platform HMAC integrity check) over verified skills only. External third-party Ed25519 DID cryptographic signing is not yet enabled.
                   </p>
                   <div className="flex flex-col sm:flex-row gap-2">
                     <input
@@ -585,7 +585,7 @@ export function CandidateDeltaPassportClient() {
                           <span className="font-mono text-[#FFE57F]">{c.credentialCode}</span>
                         </div>
                         <div className="text-slate-400">
-                          Status: {c.status} · Format: {c.format} · Issued {new Date(c.issuedAt).toLocaleDateString()}
+                          Status: {c.status} · Preview Format: {c.format} · Issued {new Date(c.issuedAt).toLocaleDateString()}
                         </div>
                         <a href={c.verifyUrl} target="_blank" rel="noreferrer" className="text-indigo-300 hover:underline inline-flex items-center gap-1">
                           <Eye className="w-3 h-3" /> Verify Authenticity Endpoint

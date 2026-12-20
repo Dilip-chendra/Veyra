@@ -174,6 +174,7 @@ import {
 } from "./edgePartnerStudio.ts";
 import {
   handleAdminDeltaAnalyticsGet,
+  handleAdminDeltaAnalyticsPost,
   handleDeltaCredentialCreatePost,
   handleDeltaPassportGet,
   handleDeltaSessionChallengePost,
@@ -1274,6 +1275,9 @@ async function handleEdgeApiInner(
     }
     if (pathname === "/api/partner/v1/delta/consent") {
       return handlePartnerV1DeltaConsentPost(request, env);
+    }
+    if (pathname === "/api/admin/delta-analytics") {
+      return handleAdminDeltaAnalyticsPost(request, env, ctx);
     }
 
     if (

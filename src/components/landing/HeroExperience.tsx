@@ -348,73 +348,25 @@ export function HeroExperience() {
 
           </div>
 
-          {/* Right Column: Static Focal Interviewer Stage + Founding Access 8 Months Free Offer */}
-          <div 
-            className="lg:col-span-5 flex flex-col items-center justify-center w-full space-y-4"
+          {/* Right Column: Hero Visual + Founding Access 8 Months Free Offer */}
+          <div
+            className="lg:col-span-5 flex flex-col items-center justify-center w-full space-y-5"
           >
-            {/* Top context badge */}
-            <div className="w-full max-w-[420px] mb-3 flex items-center justify-between text-xs font-mono text-slate-400 px-1">
-              <span className="text-slate-400">Autonomous Director</span>
-              <div className="flex items-center gap-1.5 text-emerald-400 text-[11px]">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                <span>Active Cognition</span>
-              </div>
-            </div>
-
-            {/* Focal Portrait Card */}
-            <div 
-              className="relative w-full max-w-[420px] rounded-3xl border border-white/20 bg-transparent p-2.5 shadow-2xl shadow-black/80"
+            {/* Visual Container — Exact 4:5 Native Ratio, Zero Overlays or Badges */}
+            <div
+              className="relative w-full max-w-[440px] rounded-3xl border border-white/20 bg-slate-950/60 p-2 sm:p-2.5 shadow-2xl shadow-black/80"
             >
-              
-              {/* Photo Viewport */}
-              <div className="relative aspect-[4/4.7] w-full rounded-2xl overflow-hidden bg-slate-950 border border-white/10">
+              <div className="relative aspect-[4/5] w-full rounded-2xl overflow-hidden bg-slate-950 border border-white/10">
                 <Image
-                  src={current.photo}
-                  alt={current.name}
-                  fill
-                  sizes="(max-width: 768px) 90vw, 420px"
-                  className="object-cover object-top filter brightness-[0.98] contrast-[1.05]"
+                  src="/hero/veyrai-skill-assessment-hero.webp"
+                  alt="Candidate completing a Veyrai Skill Assessment with AI interview, practical tasks, and verified skill evidence, replacing traditional crossed-out ATS resume screening"
+                  width={819}
+                  height={1024}
+                  sizes="(max-width: 640px) 92vw, 440px"
+                  className="w-full h-full object-contain block"
                   priority
                 />
-
-                {/* Subtle dark gradient overlay */}
-                <div className="absolute inset-0 bg-gradient-to-t from-[#06070d] via-transparent to-black/25 pointer-events-none" />
-
-                {/* Top Status Overlay */}
-                <div className="absolute top-3 left-3 inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-black/75 backdrop-blur-md border border-white/15 text-[11px] font-mono text-white shadow-lg">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                  <span>{current.turnNumber} · ACTIVE EVALUATOR</span>
-                </div>
-
-                {/* Sleek Live Typing Probe Overlay at bottom of portrait */}
-                <div className="absolute bottom-3 left-3 right-3 p-3.5 rounded-xl bg-black/80 backdrop-blur-md border border-white/15 shadow-xl min-h-[96px] flex flex-col justify-between">
-                  <div>
-                    <div className="flex items-center justify-between text-[10px] font-mono text-indigo-300 uppercase tracking-wider mb-1">
-                      <span className="flex items-center gap-1.5">
-                        <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-ping" />
-                        Active Inquiry Probe
-                      </span>
-                      <span className="text-slate-400">{current.contextTag}</span>
-                    </div>
-                    <p className="text-xs sm:text-[13px] text-white font-medium leading-snug italic font-serif">
-                      &ldquo;{probeText}&rdquo;
-                      <span className="inline-block w-1 h-3 bg-amber-400 animate-pulse ml-0.5 align-middle" />
-                    </p>
-                  </div>
-                  <div className="mt-2 pt-1.5 border-t border-white/10 flex items-center justify-between text-[10px] font-mono text-slate-400">
-                    <span className="text-slate-200 font-semibold">{current.name}</span>
-                    <span>{current.role}</span>
-                  </div>
-                </div>
-
               </div>
-
-            </div>
-
-            {/* Bottom feature pill */}
-            <div className="w-full max-w-[420px] flex items-center justify-between text-xs font-mono text-slate-400 px-1">
-              <span className="text-slate-400">Sub-200ms Turn-Taking</span>
-              <span className="text-indigo-400">Zero Scripting Engine</span>
             </div>
 
             {/* Founding Access Hero Offer Card (Immediately Visible Above Fold) */}

@@ -287,6 +287,16 @@ test("16-20. Edge Auth Isolation, Consent/Revocation, Schema & Navigation Invari
   const edgeDeltaSrc = fs.readFileSync(path.join(process.cwd(), "src/cloudflare/edgeDelta.ts"), "utf8");
   assert.match(edgeDeltaSrc, /excludePrivateTranscripts:\s*true/);
   assert.match(edgeDeltaSrc, /GRANT_INACTIVE/);
+  assert.match(edgeDeltaSrc, /GRANT_ORG_MISMATCH/);
+  assert.match(edgeDeltaSrc, /SESSION_ALREADY_COMPLETED/);
+  assert.match(edgeDeltaSrc, /DELTA_ROLLOUT_GATED/);
   assert.match(edgeDeltaSrc, /isFounderActor\(session\)/);
   assert.match(edgeDeltaSrc, /authenticatePartnerBearerKey/);
+
+  // Verify hero image update preserves clean portrait artwork without overlays & integrates concise DELTA copy
+  const heroSrc = fs.readFileSync(path.join(process.cwd(), "src/components/landing/HeroExperience.tsx"), "utf8");
+  assert.match(heroSrc, /\/hero\/veyrai-skill-assessment-hero\.webp/);
+  assert.ok(fs.existsSync(path.join(process.cwd(), "public/hero/veyrai-skill-assessment-hero.webp")));
+  const pathwaysSrc = fs.readFileSync(path.join(process.cwd(), "src/components/landing/AudiencePathwaysSection.tsx"), "utf8");
+  assert.match(pathwaysSrc, /Verify skills once\. Assess what is missing\. Reduce unnecessary repeated interviews\./);
 });

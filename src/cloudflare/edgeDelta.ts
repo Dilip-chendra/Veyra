@@ -55,6 +55,131 @@ import {
 type SqlClient = NonNullable<ReturnType<typeof getSql>>;
 
 let catalogSeededInIsolate = false;
+let cachedReviewedModules: { items: DeltaAssessmentTaskSpec[]; fetchedAt: number } | null = null;
+const DELTA_ROLLOUT_TEMPLATE_KEY = "__VEYRAI_DELTA_ROLLOUT_CONFIG__";
+const ROLLOUT_CACHE_TTL_MS = 30_000;
+let cachedRolloutConfig: { config: DeltaRolloutConfig; fetchedAt: number } | null = null;
+
+export type DeltaRolloutMode = "DISABLED" | "FOUNDER_ONLY" | "PILOT_CONTROLLED" | "GENERAL_AVAILABILITY";
+
+export interface DeltaRolloutConfig {
+  rolloutMode: DeltaRolloutMode;
+  enableCandidatePassport: boolean;
+  enableOrgDelta: boolean;
+  enablePartnerDeltaApi: boolean;
+  allowlistedOrgIds: string[];
+  updatedAt: string;
+  updatedBy: string | null;
+}
+
+const DEFAULT_DELTA_ROLLOUT_CONFIG: DeltaRolloutConfig = {
+  rolloutMode: "PILOT_CONTROLLED",
+  enableCandidatePassport: true,
+  enableOrgDelta: true,
+  enablePartnerDeltaApi: true,
+  allowlistedOrgIds: [],
+  updatedAt: new Date(0).toISOString(),
+  updatedBy: null,
+};
+
+export async function getDeltaRolloutConfig(sql: SqlClient): Promise<DeltaRolloutConfig> {
+  if (cachedRolloutConfig && Date.now() - cachedRolloutConfig.fetchedAt < ROLLOUT_CACHE_TTL_MS) {
+    return cachedRolloutConfig.config;
+  }
+  try {
+    const rows = (await sql(
+      `SELECT "configJson", "updatedAt" FROM "PartnerConfigTemplate" WHERE "key" = $1 LIMIT 1`,
+      [DELTA_ROLLOUT_TEMPLATE_KEY]
+    )) as Array<{ configJson: string; updatedAt: string }>;
+    if (!rows[0]) {
+      cachedRolloutConfig = { config: DEFAULT_DELTA_ROLLOUT_CONFIG, fetchedAt: Date.now() };
+      return DEFAULT_DELTA_ROLLOUT_CONFIG;
+    }
+    const parsed = parseJsonSafe<Partial<DeltaRolloutConfig>>(rows[0].configJson, {});
+    const mode: DeltaRolloutMode =
+      parsed.rolloutMode === "DISABLED" ||
+      parsed.rolloutMode === "FOUNDER_ONLY" ||
+      parsed.rolloutMode === "PILOT_CONTROLLED" ||
+      parsed.rolloutMode === "GENERAL_AVAILABILITY"
+        ? parsed.rolloutMode
+        : "PILOT_CONTROLLED";
+    const cfg: DeltaRolloutConfig = {
+      rolloutMode: mode,
+      enableCandidatePassport: parsed.enableCandidatePassport !== false,
+      enableOrgDelta: parsed.enableOrgDelta !== false,
+      enablePartnerDeltaApi: parsed.enablePartnerDeltaApi !== false,
+      allowlistedOrgIds: Array.isArray(parsed.allowlistedOrgIds)
+        ? parsed.allowlistedOrgIds.map((x) => String(x).trim()).filter(Boolean)
+        : [],
+      updatedAt: rows[0].updatedAt || new Date().toISOString(),
+      updatedBy: parsed.updatedBy ? String(parsed.updatedBy) : null,
+    };
+    cachedRolloutConfig = { config: cfg, fetchedAt: Date.now() };
+    return cfg;
+  } catch {
+    return DEFAULT_DELTA_ROLLOUT_CONFIG;
+  }
+}
+
+async function checkDeltaRolloutAccess(
+  sql: SqlClient,
+  opts: {
+    surface: "candidate" | "org" | "partner";
+    isFounder?: boolean;
+    orgId?: string | null;
+    orgPilotStatus?: string | null;
+    partnerEnvironment?: string | null;
+  }
+): Promise<{ allowed: true; config: DeltaRolloutConfig } | { allowed: false; status: number; error: string; code: string }> {
+  const cfg = await getDeltaRolloutConfig(sql);
+  if (opts.isFounder) return { allowed: true, config: cfg };
+
+  if (cfg.rolloutMode === "DISABLED") {
+    return { allowed: false, status: 403, code: "DELTA_ROLLOUT_DISABLED", error: "Veyrai DELTA is currently paused by the Founder." };
+  }
+  if (cfg.rolloutMode === "FOUNDER_ONLY") {
+    return { allowed: false, status: 403, code: "DELTA_ROLLOUT_GATED", error: "Veyrai DELTA is currently restricted to Founder testing." };
+  }
+  if (opts.surface === "candidate" && !cfg.enableCandidatePassport) {
+    return { allowed: false, status: 403, code: "DELTA_ROLLOUT_GATED", error: "Candidate DELTA Skill Passport is currently paused during rollout." };
+  }
+  if (opts.surface === "org" && !cfg.enableOrgDelta) {
+    return { allowed: false, status: 403, code: "DELTA_ROLLOUT_GATED", error: "Organization DELTA access is currently paused during rollout." };
+  }
+  if (opts.surface === "partner" && !cfg.enablePartnerDeltaApi) {
+    return { allowed: false, status: 403, code: "DELTA_ROLLOUT_GATED", error: "Partner v1 DELTA API access is currently paused during rollout." };
+  }
+
+  if (cfg.rolloutMode === "PILOT_CONTROLLED") {
+    if (opts.surface === "org") {
+      const orgAllow = Boolean(opts.orgId && cfg.allowlistedOrgIds.includes(opts.orgId));
+      const isPilot = opts.orgPilotStatus === "PILOT_ACTIVE";
+      if (!orgAllow && !isPilot) {
+        return {
+          allowed: false,
+          status: 403,
+          code: "DELTA_ROLLOUT_GATED",
+          error: "Organization is not yet enrolled in the DELTA controlled pilot. Contact the Founder to enable your orgId.",
+        };
+      }
+    }
+    if (opts.surface === "partner") {
+      const orgAllow = Boolean(opts.orgId && cfg.allowlistedOrgIds.includes(opts.orgId));
+      const isSandbox = opts.partnerEnvironment === "SANDBOX";
+      const isPilot = opts.orgPilotStatus === "PILOT_ACTIVE";
+      if (!orgAllow && !isSandbox && !isPilot) {
+        return {
+          allowed: false,
+          status: 403,
+          code: "DELTA_ROLLOUT_GATED",
+          error: "Live Partner DELTA API access requires pilot allowlisting during controlled rollout (Sandbox keys remain enabled).",
+        };
+      }
+    }
+  }
+
+  return { allowed: true, config: cfg };
+}
 
 function parseJsonSafe<T>(raw: string | null | undefined, fallback: T): T {
   if (!raw) return fallback;
@@ -88,13 +213,19 @@ function generateOpaqueToken(prefix: string, bytes = 24): string {
 export async function ensureDeltaCatalogSeeded(sql: SqlClient): Promise<void> {
   if (catalogSeededInIsolate) return;
   try {
-    const existing = (await sql(`SELECT COUNT(*)::int AS cnt FROM "SkillDefinition"`, [])) as Array<{ cnt: number }>;
-    if (Number(existing[0]?.cnt || 0) >= CORE_DELTA_SKILLS.length) {
-      const modCount = (await sql(`SELECT COUNT(*)::int AS cnt FROM "ReviewedAssessmentModule"`, [])) as Array<{ cnt: number }>;
-      if (Number(modCount[0]?.cnt || 0) >= REVIEWED_BACKEND_PILOT_MODULES.length) {
-        catalogSeededInIsolate = true;
-        return;
-      }
+    // Single combined count round-trip keeps warm/cold Workers CPU minimal (<1ms overhead when seeded)
+    const counts = (await sql(
+      `SELECT
+         (SELECT COUNT(*)::int FROM "SkillDefinition") AS "skills",
+         (SELECT COUNT(*)::int FROM "ReviewedAssessmentModule") AS "mods"`,
+      []
+    )) as Array<{ skills: number; mods: number }>;
+    if (
+      Number(counts[0]?.skills || 0) >= CORE_DELTA_SKILLS.length &&
+      Number(counts[0]?.mods || 0) >= REVIEWED_BACKEND_PILOT_MODULES.length
+    ) {
+      catalogSeededInIsolate = true;
+      return;
     }
 
     const tx: any[] = [];
@@ -398,7 +529,15 @@ export async function ingestDeltaEvidenceFromInterview(
 
     const method = params.hasCodingTask ? "EXECUTABLE_TEST" : params.hasWhiteboardTask ? "SYSTEM_DESIGN" : "VOICE_PROBING";
 
+    const existingForSource = (await sql(
+      `SELECT "skillId" FROM "SkillEvidence" WHERE "userId" = $1 AND "sourceRecordId" = $2 AND "sourceTable" = 'Interview'`,
+      [params.userId, params.interviewId]
+    )) as Array<{ skillId: string }>;
+    const alreadyIngestedSkills = new Set(existingForSource.map((r) => r.skillId));
+
+    const updatedSkillIds: string[] = [];
     for (const [skillId, detail] of matchedSkills.entries()) {
+      if (alreadyIngestedSkills.has(skillId)) continue;
       const evId = generateId("dsev");
       const prof = proficiencyFromScore(detail.score);
       await sql(
@@ -426,7 +565,10 @@ export async function ingestDeltaEvidenceFromInterview(
           detail.score > 0 && detail.quotes.length > 0,
         ]
       );
-      await recomputeCandidateSkillProfile(sql, params.userId, skillId);
+      updatedSkillIds.push(skillId);
+    }
+    if (updatedSkillIds.length > 0) {
+      await Promise.all(updatedSkillIds.map((sid) => recomputeCandidateSkillProfile(sql, params.userId, sid)));
     }
   } catch (err) {
     if (!isDeltaSchemaMissing(err)) {
@@ -445,7 +587,15 @@ export async function ingestDeltaClaimsFromResume(
   try {
     await ensureDeltaCatalogSeeded(sql);
     const inferred = inferSkillsForText(`${params.matchedKeywords.join(" ")} ${params.text.slice(0, 4000)}`);
+    const existingClaims = (await sql(
+      `SELECT "skillId" FROM "SkillEvidence" WHERE "userId" = $1 AND "sourceRecordId" = $2 AND "sourceTable" = 'ResumeIntelligenceDocument'`,
+      [params.userId, params.documentId]
+    )) as Array<{ skillId: string }>;
+    const existingClaimSet = new Set(existingClaims.map((r) => r.skillId));
+
+    const updatedSkills: string[] = [];
     for (const sk of inferred.slice(0, 8)) {
+      if (existingClaimSet.has(sk.id)) continue;
       const evId = generateId("dsev");
       await sql(
         `INSERT INTO "SkillEvidence"
@@ -457,7 +607,10 @@ export async function ingestDeltaClaimsFromResume(
                  'Deterministic Keyword Extractor', true, false, NOW())`,
         [evId, params.userId, sk.id, params.orgId || null, params.documentId]
       );
-      await recomputeCandidateSkillProfile(sql, params.userId, sk.id);
+      updatedSkills.push(sk.id);
+    }
+    if (updatedSkills.length > 0) {
+      await Promise.all(updatedSkills.map((sid) => recomputeCandidateSkillProfile(sql, params.userId, sid)));
     }
   } catch (err) {
     if (!isDeltaSchemaMissing(err)) {
@@ -501,6 +654,9 @@ async function loadCandidateAuthorizedEvidence(
 }
 
 async function loadReviewedModulesFromDb(sql: SqlClient): Promise<DeltaAssessmentTaskSpec[]> {
+  if (cachedReviewedModules && Date.now() - cachedReviewedModules.fetchedAt < 60_000) {
+    return cachedReviewedModules.items;
+  }
   const rows = (await sql(
     `SELECT * FROM "ReviewedAssessmentModule" WHERE "isReviewed" = true ORDER BY "estimatedMinutes" ASC`,
     []
@@ -508,7 +664,7 @@ async function loadReviewedModulesFromDb(sql: SqlClient): Promise<DeltaAssessmen
 
   if (rows.length === 0) return [...REVIEWED_BACKEND_PILOT_MODULES];
 
-  return rows.map((r) => {
+  const mapped = rows.map((r) => {
     const tasks = parseJsonSafe<Array<Record<string, any>>>(r.tasksJson, [{}]);
     const task0 = tasks[0] || {};
     const fallbackMod = MODULE_BY_ID.get(r.id);
@@ -539,6 +695,8 @@ async function loadReviewedModulesFromDb(sql: SqlClient): Promise<DeltaAssessmen
       limitationsNote: String(task0.limitationsNote || fallbackMod?.limitationsNote || ""),
     };
   });
+  cachedReviewedModules = { items: mapped, fetchedAt: Date.now() };
+  return mapped;
 }
 
 // ============================================================
@@ -595,8 +753,12 @@ export async function handleDeltaPassportGet(
   if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
 
   await ensureDeltaCatalogSeeded(sql);
+  const gate = await checkDeltaRolloutAccess(sql, { surface: "candidate", isFounder: isFounderActor(session) });
+  if (!gate.allowed) {
+    return jsonResponse({ error: gate.error, code: gate.code }, gate.status, PRIVATE_NO_STORE_HEADERS);
+  }
 
-  const [profiles, evidenceRows, grants, credentials, plans, sessions, skills] = await Promise.all([
+  const [profiles, evidenceRows, grants, credentials, plans, sessions] = await Promise.all([
     sql(
       `SELECT p.*, s."slug" AS "skillSlug", s."displayName", s."category"
        FROM "CandidateSkillProfile" p
@@ -606,12 +768,17 @@ export async function handleDeltaPassportGet(
       [session.userId]
     ),
     sql(
-      `SELECT e.*, s."slug" AS "skillSlug", s."displayName"
+      `SELECT e."id", e."userId", e."skillId", e."orgId", e."sourceType", e."sourceRecordId", e."sourceTable",
+              e."taskTitle", e."collaborationMode", e."difficulty", e."evaluationMethod", e."observedScore",
+              e."proficiencyAwarded", e."supportingQuotesJson", e."aiCollaborationMetricsJson",
+              LEFT(COALESCE(e."executionArtifactsJson", '{}'), 600) AS "executionArtifactsJson",
+              e."limitations", e."modelAttribution", e."isSelfReported", e."isVerified", e."humanReviewStatus", e."capturedAt",
+              s."slug" AS "skillSlug", s."displayName"
        FROM "SkillEvidence" e
        JOIN "SkillDefinition" s ON s."id" = e."skillId"
        WHERE e."userId" = $1
        ORDER BY e."capturedAt" DESC
-       LIMIT 100`,
+       LIMIT 60`,
       [session.userId]
     ),
     sql(
@@ -646,8 +813,8 @@ export async function handleDeltaPassportGet(
        LIMIT 20`,
       [session.userId]
     ),
-    sql(`SELECT "id", "slug", "displayName", "category" FROM "SkillDefinition" WHERE "isActive" = true`, []),
   ]);
+  const skills = CORE_DELTA_SKILLS.map((s) => ({ id: s.id, slug: s.slug, displayName: s.displayName, category: s.category }));
 
   const nowMs = Date.now();
   const baseUrl = (getEnvVar(env, "APP_URL") || new URL(req.url).origin).replace(/\/$/, "");
@@ -795,7 +962,11 @@ export async function handleDeltaShareRevokeDelete(
   return jsonResponse({ revoked: true, grant: updated[0] }, 200, PRIVATE_NO_STORE_HEADERS);
 }
 
-export async function handleDeltaSharedTokenGet(rawToken: string, env: EdgeEnv): Promise<Response> {
+export async function handleDeltaSharedTokenGet(
+  rawToken: string,
+  env: EdgeEnv,
+  expectedOrgId?: string | null
+): Promise<Response> {
   const sql = getSql(env);
   if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
 
@@ -816,9 +987,16 @@ export async function handleDeltaSharedTokenGet(rawToken: string, env: EdgeEnv):
 
   const grant = rows[0];
   if (!grant) return jsonResponse({ error: "Sharing grant not found." }, 404, PRIVATE_NO_STORE_HEADERS);
-  if (grant.consentStatus !== "ACTIVE" || new Date(grant.expiresAt).getTime() <= Date.now()) {
+  if (grant.consentStatus !== "ACTIVE" || grant.revokedAt || new Date(grant.expiresAt).getTime() <= Date.now()) {
     return jsonResponse(
       { error: "This evidence sharing link has been revoked or expired.", code: "GRANT_INACTIVE" },
+      403,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+  if (grant.orgId && expectedOrgId && grant.orgId !== expectedOrgId) {
+    return jsonResponse(
+      { error: "Forbidden: Sharing grant is restricted to a different organization.", code: "GRANT_ORG_MISMATCH" },
       403,
       PRIVATE_NO_STORE_HEADERS
     );
@@ -991,7 +1169,16 @@ export async function handleDeltaSessionGet(
   if (!rec) return jsonResponse({ error: "DELTA assessment session not found." }, 404, PRIVATE_NO_STORE_HEADERS);
 
   const isCandidate = rec.candidateUserId === session.userId;
-  const isOrgReviewer = session.orgId === rec.orgId && ["EMPLOYER", "ADMIN", "COFOUNDER"].includes(session.role);
+  let isOrgReviewer = session.orgId === rec.orgId && ["EMPLOYER", "ADMIN", "COFOUNDER"].includes(session.role);
+  if (!isCandidate && !isOrgReviewer && !isFounderActor(session) && rec.orgId) {
+    const staffRows = (await sql(
+      `SELECT "orgRole" FROM "OrganizationMember" WHERE "orgId" = $1 AND "userId" = $2 AND "status" = 'ACTIVE' LIMIT 1`,
+      [rec.orgId, session.userId]
+    )) as Array<{ orgRole: string }>;
+    if (["ORG_OWNER", "ORG_ADMIN", "TRAINER_RECRUITER"].includes(String(staffRows[0]?.orgRole || ""))) {
+      isOrgReviewer = true;
+    }
+  }
   if (!isCandidate && !isOrgReviewer && !isFounderActor(session)) {
     return jsonResponse({ error: "Forbidden" }, 403, PRIVATE_NO_STORE_HEADERS);
   }
@@ -1048,6 +1235,17 @@ export async function handleDeltaSessionSubmitPost(
   if (ds.candidateUserId !== session.userId && !isFounderActor(session)) {
     return jsonResponse({ error: "Forbidden" }, 403, PRIVATE_NO_STORE_HEADERS);
   }
+  if (ds.status === "COMPLETED") {
+    return jsonResponse(
+      {
+        error: "This DELTA assessment session is already completed; duplicate submissions are blocked to preserve evidence integrity.",
+        code: "SESSION_ALREADY_COMPLETED",
+        sessionId,
+      },
+      409,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
 
   const body = (await req.json().catch(() => ({}))) as {
     durationSeconds?: number;
@@ -1071,6 +1269,9 @@ export async function handleDeltaSessionSubmitPost(
   const selectedSummaries = parseJsonSafe<Array<{ moduleId: string; coveredOutstandingSkills: string[] }>>(ds.selectedModulesJson, []);
   const generatedEvidenceIds: string[] = [];
   const evalOutputs: any[] = [];
+
+  const touchedSkillIds = new Set<string>();
+  const dbWrites: any[] = [];
 
   for (const sub of body.moduleSubmissions) {
     const mod = allModules.find((m) => m.id === sub.moduleId) || MODULE_BY_ID.get(sub.moduleId);
@@ -1116,6 +1317,7 @@ export async function handleDeltaSessionSubmitPost(
       const evId = generateId("dsev");
       generatedEvidenceIds.push(evId);
       evalOutputs.push(evalRes);
+      touchedSkillIds.add(sk.id);
 
       const sourceType = mod.transferVariantOfId || mod.assessmentMethod === "TRANSFER_EXERCISE"
         ? "TRANSFER_EXERCISE"
@@ -1123,55 +1325,61 @@ export async function handleDeltaSessionSubmitPost(
         ? "EMPLOYER_ASSESSMENT"
         : "CODING_ASSESSMENT";
 
-      await sql(
-        `INSERT INTO "SkillEvidence"
-         ("id", "userId", "skillId", "orgId", "sourceType", "sourceRecordId", "sourceTable", "taskTitle",
-          "collaborationMode", "difficulty", "evaluationMethod", "rubricVersionId", "observedScore", "proficiencyAwarded",
-          "supportingQuotesJson", "executionArtifactsJson", "aiCollaborationMetricsJson", "assessmentConditionsJson",
-          "limitations", "modelAttribution", "isSelfReported", "isVerified", "capturedAt")
-         VALUES ($1, $2, $3, $4, $5, $6, 'DeltaAssessmentSession', $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, false, true, NOW())`,
-        [
-          evId,
-          ds.candidateUserId,
-          sk.id,
-          ds.orgId,
-          sourceType,
-          sessionId,
-          evalRes.taskTitle,
-          evalRes.collaborationMode,
-          mod.difficulty,
-          evalRes.evaluationMethod,
-          `rub_${mod.slug}_v${mod.version}`,
-          evalRes.score,
-          evalRes.proficiencyAwarded,
-          JSON.stringify(evalRes.supportingEvidence),
-          JSON.stringify({ codeLength: (sub.code || "").length, executionOutput: execOut }),
-          JSON.stringify(evalRes.aiCollaborationMetrics || {}),
-          JSON.stringify({ collaborationMode: ds.collaborationMode, transferType: mod.transferType || null }),
-          evalRes.limitations,
-          evalRes.modelAttribution,
-        ]
+      dbWrites.push(
+        sql(
+          `INSERT INTO "SkillEvidence"
+           ("id", "userId", "skillId", "orgId", "sourceType", "sourceRecordId", "sourceTable", "taskTitle",
+            "collaborationMode", "difficulty", "evaluationMethod", "rubricVersionId", "observedScore", "proficiencyAwarded",
+            "supportingQuotesJson", "executionArtifactsJson", "aiCollaborationMetricsJson", "assessmentConditionsJson",
+            "limitations", "modelAttribution", "isSelfReported", "isVerified", "capturedAt")
+           VALUES ($1, $2, $3, $4, $5, $6, 'DeltaAssessmentSession', $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, false, true, NOW())`,
+          [
+            evId,
+            ds.candidateUserId,
+            sk.id,
+            ds.orgId,
+            sourceType,
+            sessionId,
+            evalRes.taskTitle,
+            evalRes.collaborationMode,
+            mod.difficulty,
+            evalRes.evaluationMethod,
+            `rub_${mod.slug}_v${mod.version}`,
+            evalRes.score,
+            evalRes.proficiencyAwarded,
+            JSON.stringify(evalRes.supportingEvidence),
+            JSON.stringify({ codeLength: (sub.code || "").length, executionOutput: execOut }),
+            JSON.stringify(evalRes.aiCollaborationMetrics || {}),
+            JSON.stringify({ collaborationMode: ds.collaborationMode, transferType: mod.transferType || null }),
+            evalRes.limitations,
+            evalRes.modelAttribution,
+          ]
+        ),
+        sql(
+          `INSERT INTO "EvidenceEvaluation"
+           ("id", "evidenceId", "rubricVersionId", "evaluatorType", "criteriaBreakdownJson", "score", "proficiencyLevel", "reasoning", "limitations", "modelAttribution")
+           VALUES ($1, $2, $3, 'DETERMINISTIC', $4, $5, $6, $7, $8, $9)`,
+          [
+            generateId("devl"),
+            evId,
+            `rub_${mod.slug}_v${mod.version}`,
+            JSON.stringify(evalRes.evaluationCriteria),
+            evalRes.score,
+            evalRes.proficiencyAwarded,
+            evalRes.observedBehavior,
+            evalRes.limitations,
+            evalRes.modelAttribution,
+          ]
+        )
       );
-
-      await sql(
-        `INSERT INTO "EvidenceEvaluation"
-         ("id", "evidenceId", "rubricVersionId", "evaluatorType", "criteriaBreakdownJson", "score", "proficiencyLevel", "reasoning", "limitations", "modelAttribution")
-         VALUES ($1, $2, $3, 'DETERMINISTIC', $4, $5, $6, $7, $8, $9)`,
-        [
-          generateId("devl"),
-          evId,
-          `rub_${mod.slug}_v${mod.version}`,
-          JSON.stringify(evalRes.evaluationCriteria),
-          evalRes.score,
-          evalRes.proficiencyAwarded,
-          evalRes.observedBehavior,
-          evalRes.limitations,
-          evalRes.modelAttribution,
-        ]
-      );
-
-      await recomputeCandidateSkillProfile(sql, ds.candidateUserId, sk.id);
     }
+  }
+
+  if (dbWrites.length > 0) {
+    await sql.transaction(dbWrites);
+    await Promise.all(
+      Array.from(touchedSkillIds).map((skId) => recomputeCandidateSkillProfile(sql, ds.candidateUserId, skId))
+    );
   }
 
   const avgScore =
@@ -1293,8 +1501,17 @@ export async function handleOrgDeltaGet(
 ): Promise<Response> {
   const auth = await requireOrgStaffSession(req, env, ctx);
   if (auth.error) return auth.error;
-  const { sql, org } = auth;
+  const { sql, org, session } = auth;
   await ensureDeltaCatalogSeeded(sql);
+  const gate = await checkDeltaRolloutAccess(sql, {
+    surface: "org",
+    isFounder: isFounderActor(session),
+    orgId: org.id,
+    orgPilotStatus: org.pilotStatus,
+  });
+  if (!gate.allowed) {
+    return jsonResponse({ error: gate.error, code: gate.code }, gate.status, PRIVATE_NO_STORE_HEADERS);
+  }
 
   const url = new URL(req.url);
   const candidateEmailQuery = url.searchParams.get("candidateEmail")?.trim().toLowerCase() || "";
@@ -1339,7 +1556,7 @@ export async function handleOrgDeltaGet(
   // Candidate skill lookup strictly scoped by org membership OR active EvidenceSharingGrant
   let candidateReview: any = null;
   if (shareTokenQuery.startsWith("vdshr_")) {
-    const res = await handleDeltaSharedTokenGet(shareTokenQuery, env);
+    const res = await handleDeltaSharedTokenGet(shareTokenQuery, env, org.id);
     if (res.ok) candidateReview = await res.json();
   } else if (candidateEmailQuery) {
     const mem = (await sql(
@@ -1427,6 +1644,15 @@ export async function handleOrgDeltaRequirementsPost(
   if (auth.error) return auth.error;
   const { sql, org, session } = auth;
   await ensureDeltaCatalogSeeded(sql);
+  const gate = await checkDeltaRolloutAccess(sql, {
+    surface: "org",
+    isFounder: isFounderActor(session),
+    orgId: org.id,
+    orgPilotStatus: org.pilotStatus,
+  });
+  if (!gate.allowed) {
+    return jsonResponse({ error: gate.error, code: gate.code }, gate.status, PRIVATE_NO_STORE_HEADERS);
+  }
 
   const body = (await req.json().catch(() => ({}))) as {
     action?: "extract" | "save" | "approve";
@@ -1700,6 +1926,15 @@ export async function handleOrgDeltaPlanPost(
   if (auth.error) return auth.error;
   const { sql, org, session } = auth;
   await ensureDeltaCatalogSeeded(sql);
+  const gate = await checkDeltaRolloutAccess(sql, {
+    surface: "org",
+    isFounder: isFounderActor(session),
+    orgId: org.id,
+    orgPilotStatus: org.pilotStatus,
+  });
+  if (!gate.allowed) {
+    return jsonResponse({ error: gate.error, code: gate.code }, gate.status, PRIVATE_NO_STORE_HEADERS);
+  }
 
   const body = (await req.json().catch(() => ({}))) as {
     action?: "generate" | "approve" | "reject" | "launch";
@@ -1854,6 +2089,15 @@ export async function handlePartnerV1DeltaRequirementsPost(req: Request, env: Ed
     return jsonResponse({ error: auth.error }, auth.errorStatus, PRIVATE_NO_STORE_HEADERS);
   }
   await ensureDeltaCatalogSeeded(sql);
+  const gate = await checkDeltaRolloutAccess(sql, {
+    surface: "partner",
+    orgId: auth.keyRec.orgId,
+    orgPilotStatus: auth.keyRec.orgPilotStatus,
+    partnerEnvironment: auth.keyRec.environment,
+  });
+  if (!gate.allowed) {
+    return jsonResponse({ error: gate.error, code: gate.code }, gate.status, PRIVATE_NO_STORE_HEADERS);
+  }
 
   const body = (await req.json().catch(() => ({}))) as {
     jobTitle?: string;
@@ -1932,6 +2176,15 @@ export async function handlePartnerV1DeltaEvidenceGet(req: Request, env: EdgeEnv
   if ("errorStatus" in auth) {
     return jsonResponse({ error: auth.error }, auth.errorStatus, PRIVATE_NO_STORE_HEADERS);
   }
+  const gate = await checkDeltaRolloutAccess(sql, {
+    surface: "partner",
+    orgId: auth.keyRec.orgId,
+    orgPilotStatus: auth.keyRec.orgPilotStatus,
+    partnerEnvironment: auth.keyRec.environment,
+  });
+  if (!gate.allowed) {
+    return jsonResponse({ error: gate.error, code: gate.code }, gate.status, PRIVATE_NO_STORE_HEADERS);
+  }
 
   const url = new URL(req.url);
   const cand = await resolveCandidateForOrgPlan({
@@ -1963,6 +2216,15 @@ export async function handlePartnerV1DeltaPlanPost(req: Request, env: EdgeEnv): 
     return jsonResponse({ error: auth.error }, auth.errorStatus, PRIVATE_NO_STORE_HEADERS);
   }
   await ensureDeltaCatalogSeeded(sql);
+  const gate = await checkDeltaRolloutAccess(sql, {
+    surface: "partner",
+    orgId: auth.keyRec.orgId,
+    orgPilotStatus: auth.keyRec.orgPilotStatus,
+    partnerEnvironment: auth.keyRec.environment,
+  });
+  if (!gate.allowed) {
+    return jsonResponse({ error: gate.error, code: gate.code }, gate.status, PRIVATE_NO_STORE_HEADERS);
+  }
 
   const body = (await req.json().catch(() => ({}))) as {
     roleRequirementId?: string;
@@ -2090,7 +2352,7 @@ export async function handlePartnerV1DeltaConsentPost(req: Request, env: EdgeEnv
 
   const body = (await req.json().catch(() => ({}))) as { candidateEmail?: string; shareToken?: string };
   if (body.shareToken) {
-    const res = await handleDeltaSharedTokenGet(body.shareToken, env);
+    const res = await handleDeltaSharedTokenGet(body.shareToken, env, auth.keyRec.orgId);
     return res;
   }
   const baseUrl = (getEnvVar(env, "APP_URL") || new URL(req.url).origin).replace(/\/$/, "");
@@ -2159,7 +2421,7 @@ export async function handleAdminDeltaAnalyticsGet(
 
   try {
     await ensureDeltaCatalogSeeded(sql);
-    const [planAgg, sessAgg, evAgg, grantAgg, reqAgg, pilotAgg] = await Promise.all([
+    const [planAgg, sessAgg, evAgg, grantAgg, reqAgg, pilotAgg, reviewAgg, planRowsSample, rolloutConfig] = await Promise.all([
       sql(
         `SELECT
            COUNT(*)::int AS "totalPlans",
@@ -2211,18 +2473,42 @@ export async function handleAdminDeltaAnalyticsGet(
          GROUP BY COALESCE("isPilotGroup", 'UNASSIGNED')`,
         []
       ),
+      sql(
+        `SELECT
+           COUNT(*) FILTER (WHERE "status" = 'VERIFIED')::int AS "verifiedCount",
+           COUNT(*) FILTER (WHERE "status" = 'CHALLENGED')::int AS "challengedCount",
+           COUNT(*) FILTER (WHERE "status" = 'REJECTED')::int AS "rejectedCount"
+         FROM "EvidenceVerification"`,
+        []
+      ).catch(() => [{ verifiedCount: 0, challengedCount: 0, rejectedCount: 0 }]),
+      sql(
+        `SELECT "acceptedEvidenceIdsJson", "outstandingSkillsJson" FROM "DeltaAssessmentPlan" ORDER BY "createdAt" DESC LIMIT 200`,
+        []
+      ),
+      getDeltaRolloutConfig(sql),
     ]);
+
+    let skillsReusedTotal = 0;
+    let additionalSkillsAssessedTotal = 0;
+    for (const pr of planRowsSample as Array<Record<string, any>>) {
+      skillsReusedTotal += parseJsonSafe<any[]>(pr.acceptedEvidenceIdsJson, []).length;
+      additionalSkillsAssessedTotal += parseJsonSafe<any[]>(pr.outstandingSkillsJson, []).length;
+    }
 
     return jsonResponse(
       {
         authenticSource: "LIVE_POSTGRES_DELTA_TABLES",
         presentationModeExcluded: true,
+        rolloutConfig,
         metrics: {
           ...(planAgg[0] || {}),
           ...(sessAgg[0] || {}),
           ...(evAgg[0] || {}),
           ...(grantAgg[0] || {}),
           ...(reqAgg[0] || {}),
+          skillsReusedTotal,
+          additionalSkillsAssessedTotal,
+          reviewOutcomes: reviewAgg[0] || { verifiedCount: 0, challengedCount: 0, rejectedCount: 0 },
         },
         pilotComparison: pilotAgg,
         reportingNotice:
@@ -2237,4 +2523,55 @@ export async function handleAdminDeltaAnalyticsGet(
     }
     throw err;
   }
+}
+
+export async function handleAdminDeltaAnalyticsPost(
+  req: Request,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext
+): Promise<Response> {
+  const session = await verifyEdgeSession(req, env, ctx);
+  if (!session || !isFounderActor(session)) {
+    return jsonResponse({ error: "Forbidden: Founder access required" }, 403, PRIVATE_NO_STORE_HEADERS);
+  }
+  const sql = getSql(env);
+  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+
+  const body = (await req.json().catch(() => ({}))) as Partial<DeltaRolloutConfig> & {
+    allowlistedOrgIdsText?: string;
+  };
+  const current = await getDeltaRolloutConfig(sql);
+  const nextMode: DeltaRolloutMode =
+    body.rolloutMode === "DISABLED" ||
+    body.rolloutMode === "FOUNDER_ONLY" ||
+    body.rolloutMode === "PILOT_CONTROLLED" ||
+    body.rolloutMode === "GENERAL_AVAILABILITY"
+      ? body.rolloutMode
+      : current.rolloutMode;
+
+  const nextAllowlist = Array.isArray(body.allowlistedOrgIds)
+    ? body.allowlistedOrgIds.map((x) => String(x).trim()).filter(Boolean)
+    : typeof body.allowlistedOrgIdsText === "string"
+    ? body.allowlistedOrgIdsText.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean)
+    : current.allowlistedOrgIds;
+
+  const nextConfig: DeltaRolloutConfig = {
+    rolloutMode: nextMode,
+    enableCandidatePassport: body.enableCandidatePassport !== undefined ? Boolean(body.enableCandidatePassport) : current.enableCandidatePassport,
+    enableOrgDelta: body.enableOrgDelta !== undefined ? Boolean(body.enableOrgDelta) : current.enableOrgDelta,
+    enablePartnerDeltaApi: body.enablePartnerDeltaApi !== undefined ? Boolean(body.enablePartnerDeltaApi) : current.enablePartnerDeltaApi,
+    allowlistedOrgIds: Array.from(new Set(nextAllowlist)).slice(0, 100),
+    updatedAt: new Date().toISOString(),
+    updatedBy: session.userId,
+  };
+
+  await sql(
+    `INSERT INTO "PartnerConfigTemplate" ("id", "key", "name", "category", "version", "isBuiltIn", "description", "configJson", "createdByUserId", "updatedAt")
+     VALUES ($1, $2, 'Veyrai DELTA Rollout Controls', 'PLATFORM_POLICY', 1, true, 'Founder-controlled phased rollout policy for Veyrai DELTA.', $3, $4, NOW())
+     ON CONFLICT ("key") DO UPDATE SET "configJson" = EXCLUDED."configJson", "updatedAt" = NOW()`,
+    [generateId("pct"), DELTA_ROLLOUT_TEMPLATE_KEY, JSON.stringify(nextConfig), session.userId]
+  );
+
+  cachedRolloutConfig = { config: nextConfig, fetchedAt: Date.now() };
+  return jsonResponse({ updated: true, rolloutConfig: nextConfig }, 200, PRIVATE_NO_STORE_HEADERS);
 }

@@ -224,7 +224,7 @@ export function OrgDeltaWorkspaceTab({ orgId, orgName, orgType }: Props) {
               <span>{orgType === "UNIVERSITY_COLLEGE" || orgType === "TRAINING_INSTITUTE" ? "Institutional Skill Intelligence" : "Organization Skill Coverage & DELTA Summary"}</span>
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              Genuine verified activity across {orgName}. Supports human hiring and academic readiness decisions without synthetic baselines.
+              Verify skills once. Assess what is missing. Reduce unnecessary repeated interviews across {orgName} using genuine verified candidate evidence.
             </p>
           </div>
           <button type="button" onClick={() => loadDelta()} className="text-xs text-[#FFE57F] inline-flex items-center gap-1">

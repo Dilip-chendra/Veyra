@@ -441,7 +441,7 @@ export default function DashboardPage() {
                     <span className="px-2 py-0.5 rounded-full bg-indigo-500/15 border border-indigo-400/30 text-[10px] font-semibold text-indigo-200">NEW</span>
                   </div>
                   <p className="text-[11px] text-slate-400">
-                    Prove your skills once — inspect verified evidence, share scoped links, and complete targeted adaptive assessments.
+                    Verify skills once. Assess what is missing. Reduce unnecessary repeated interviews with your portable Skill Passport.
                   </p>
                 </div>
                 <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-500/15 text-indigo-200 text-xs font-bold shrink-0 group-hover:bg-indigo-500 group-hover:text-white transition-colors">

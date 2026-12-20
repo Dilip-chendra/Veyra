@@ -306,9 +306,12 @@ Integrate our backend with Veyrai Partner Studio (${host}):
 ---
 
 ## 6. VEYRAI DELTA — Adaptive Skill Verification API
+- **Principle**: Verify skills once. Assess what is missing. Reduce unnecessary repeated interviews.
+- **Scopes**: Write actions (\`/requirements\`, \`/plan\`, \`/plan/{planId}/approve\`, \`/sessions\`) require \`assessments:launch\` (or \`assessments:write\`); read actions (\`/evidence\`, \`/sessions/{sessionId}\`, \`/consent\`) require \`results:read\` (or \`interviews:read\`). Read scopes never authorize write mutations.
 - **Flow**: \`POST /api/partner/v1/delta/requirements\` -> \`POST /api/partner/v1/delta/consent\` -> \`POST /api/partner/v1/delta/plan\` -> \`POST /api/partner/v1/delta/plan/{planId}/approve\` -> \`POST /api/partner/v1/delta/sessions\` -> \`GET /api/partner/v1/delta/sessions/{sessionId}\`.
+- **Portable Credentials**: \`GET /api/partner/v1/delta/credentials/{credentialCode}\` verifies platform HMAC integrity & live revocation status for **preview credentials** (\`PREVIEW_LOCAL_HMAC_ONLY\`) prior to external DID/KMS verification.
 - **Idempotency & Rate Limits**: Include \`idempotencyKey\` on \`/delta/plan\`; Partner API keys enforce \`monthlyQuota\` (\`429\`) and \`Organization.status === 'ACTIVE'\` (\`403\`).
-- **Errors**: \`400 PLAN_APPROVAL_REQUIRED\`, \`403 GRANT_INACTIVE\`, \`401\` invalid key, \`404\` missing session/credential.
+- **Errors**: \`400 PLAN_APPROVAL_REQUIRED\`, \`403 GRANT_INACTIVE\`, \`403 DELTA_ROLLOUT_GATED\`, \`401\` invalid key, \`404\` missing session/credential.
 `;
 }
 
