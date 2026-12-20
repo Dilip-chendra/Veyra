@@ -66,6 +66,7 @@ export function SharedReportVerificationClient({ token }: { token: string }) {
       setLoading(false);
       return;
     }
+    setLoading(true);
     fetch(`/api/reports/shared/${encodeURIComponent(token)}`, { cache: "no-store" })
       .then(async (res) => {
         const json = (await res.json().catch(() => null)) as SharedVerificationResponse | null;
