@@ -83,15 +83,16 @@ test("Production Launch Override: Pricing & Org Billing display Domestic + Comin
   assert.match(orgSrc, /PaymentMethodsVisibilitySection/);
 });
 
-test("Ecosystem Credibility & Sign-In UI: 6 auth circular AI logos + Supported by (LiveKit/MongoDB/Yandex Cloud/Cartesia/Backblaze)", async () => {
+test("Ecosystem Credibility & Sign-In UI: 9 auth circular AI logos + Supported by (LiveKit/MongoDB/Yandex Cloud/Cartesia/Backblaze)", async () => {
   const { AIProviderRegistry } = await import("../src/lib/ai/providerRegistry.ts");
-  const authProviders = AIProviderRegistry.getProvidersForContext("auth").filter((p) => p.providerId !== "sarvam");
-  assert.equal(authProviders.length, 6, `Expected 6 circular AI logos for auth context, got ${authProviders.length}`);
+  const authProviders = AIProviderRegistry.getAllProviders();
+  assert.equal(authProviders.length, 9, `Expected 9 circular AI logos for auth context, got ${authProviders.length}`);
 
   const loginSrc = fs.readFileSync(path.join(ROOT, "src/app/login/page.tsx"), "utf8");
   const signupSrc = fs.readFileSync(path.join(ROOT, "src/app/signup/page.tsx"), "utf8");
-  assert.match(loginSrc, /maxItems=\{6\}/);
-  assert.match(signupSrc, /maxItems=\{6\}/);
+  assert.match(loginSrc, /<AIProviderStack/);
+  assert.match(signupSrc, /<AIProviderStack/);
+  assert.match(fs.readFileSync(path.join(ROOT, "src/components/ai/AIProviderStack.tsx"), "utf8"), /getAllProviders\(\)/);
 
   const infoPanelSrc = fs.readFileSync(path.join(ROOT, "src/components/ai/AIProviderInformationPanel.tsx"), "utf8");
   const studioSrc = fs.readFileSync(path.join(ROOT, "src/components/studio/YourStudioExperience.tsx"), "utf8");

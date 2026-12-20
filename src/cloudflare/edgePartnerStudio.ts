@@ -5,10 +5,8 @@ import {
   type EdgeExecutionContext,
   PRIVATE_NO_STORE_HEADERS,
   generateId,
-  getAssessmentsSql,
   getAuthSecret,
   getClientIp,
-  getCoreSql,
   getEnvVar,
   getOrgMemberRoleSql,
   getSql,
@@ -2023,64 +2021,35 @@ export async function handlePartnerV1ResultsGet(
     return jsonResponse({ error: finalAuth.error }, finalAuth.errorStatus, PRIVATE_NO_STORE_HEADERS);
   }
 
-  const assSql = getAssessmentsSql(env);
-  if (!assSql) {
-    return jsonResponse(
-      { error: "Assessment database temporarily unavailable", code: "ASSESSMENTS_UNAVAILABLE" },
-      503,
-      PRIVATE_NO_STORE_HEADERS
-    );
-  }
-
   if (sessionId) {
     const rows = (await sql(
-      `SELECT s.* FROM "PartnerAssessmentSession" s WHERE s."id" = $1 AND s."orgId" = $2 LIMIT 1`,
+      `SELECT s.*, i."status" AS "interviewStatus", i."role" AS "interviewRole",
+              r."overallSummary" AS "executiveSummary", r."technicalEvidence", r."gaps", r."recommendations"
+       FROM "PartnerAssessmentSession" s
+       LEFT JOIN "Interview" i ON i."id" = s."interviewId" AND i."orgId" = s."orgId"
+       LEFT JOIN "InterviewReport" r ON r."interviewId" = i."id"
+       WHERE s."id" = $1 AND s."orgId" = $2
+       LIMIT 1`,
       [sessionId, finalAuth.keyRec.orgId]
     )) as Array<Record<string, any>>;
     if (!rows[0]) {
       return jsonResponse({ error: "Result session not found for your organization." }, 404, PRIVATE_NO_STORE_HEADERS);
     }
-    const base = rows[0];
-    if (base.interviewId) {
-      const ivRows = (await assSql(
-        `SELECT i."status" AS "interviewStatus", i."role" AS "interviewRole",
-                r."overallSummary" AS "executiveSummary", r."technicalEvidence", r."gaps", r."recommendations"
-         FROM "Interview" i
-         LEFT JOIN "InterviewReport" r ON r."interviewId" = i."id"
-         WHERE i."id" = $1 AND i."orgId" = $2
-         LIMIT 1`,
-        [base.interviewId, finalAuth.keyRec.orgId]
-      )) as Array<Record<string, any>>;
-      if (ivRows[0]) Object.assign(base, ivRows[0]);
-    }
-    return jsonResponse({ result: base }, 200, PRIVATE_NO_STORE_HEADERS);
+    return jsonResponse({ result: rows[0] }, 200, PRIVATE_NO_STORE_HEADERS);
   }
 
-  const sessRows = (await sql(
-    `SELECT s."id", s."interviewId", s."learnerEmail", s."learnerName", s."externalLearnerId", s."externalReferenceId",
+  const results = await sql(
+    `SELECT s."id", s."learnerEmail", s."learnerName", s."externalLearnerId", s."externalReferenceId",
             s."status", s."score", s."gradeLabel", s."completedAt", s."createdAt",
-            s."score" AS "reportOverallScore"
+            s."score" AS "reportOverallScore", r."overallSummary" AS "executiveSummary"
      FROM "PartnerAssessmentSession" s
+     LEFT JOIN "Interview" i ON i."id" = s."interviewId" AND i."orgId" = s."orgId"
+     LEFT JOIN "InterviewReport" r ON r."interviewId" = i."id"
      WHERE s."orgId" = $1
      ORDER BY s."createdAt" DESC
      LIMIT 100`,
     [finalAuth.keyRec.orgId]
-  )) as Array<Record<string, any>>;
-  const ivIds = sessRows.map((r) => r.interviewId).filter(Boolean);
-  const summariesByIv = new Map<string, string>();
-  if (ivIds.length > 0) {
-    const repRows = (await assSql(
-      `SELECT "interviewId", "overallSummary" FROM "InterviewReport" WHERE "interviewId" = ANY($1::text[])`,
-      [ivIds]
-    )) as Array<Record<string, any>>;
-    for (const r of repRows) {
-      summariesByIv.set(String(r.interviewId), String(r.overallSummary || ""));
-    }
-  }
-  const results = sessRows.map((r) => ({
-    ...r,
-    executiveSummary: r.interviewId ? summariesByIv.get(String(r.interviewId)) ?? null : null,
-  }));
+  );
   return jsonResponse({ results }, 200, PRIVATE_NO_STORE_HEADERS);
 }
 
@@ -2343,15 +2312,6 @@ export async function handlePublicPortalLaunch(
     ? ((await sql(`SELECT * FROM "AssessmentTemplate" WHERE "id" = $1 AND "orgId" = $2 LIMIT 1`, [launchSess.assessmentTemplateId, org.id]))[0] as Record<string, any> | undefined)
     : undefined;
 
-  const assSql = getAssessmentsSql(env);
-  if (!assSql) {
-    return jsonResponse(
-      { error: "Assessment engine temporarily unavailable", code: "ASSESSMENTS_UNAVAILABLE" },
-      503,
-      PRIVATE_NO_STORE_HEADERS
-    );
-  }
-
   const interviewId = generateId("ivw");
   const interviewType =
     tplRow?.mode === "SYSTEM_DESIGN"
@@ -2359,7 +2319,7 @@ export async function handlePublicPortalLaunch(
       : tplRow?.mode === "LIVE_CODING"
         ? "CODING"
         : "TECHNICAL";
-  await assSql(
+  await sql(
     `INSERT INTO "Interview" (
       "id", "userId", "orgId", "title", "role", "interviewType", "durationMinutes",
       "difficulty", "interviewerStyle", "status", "blueprint"

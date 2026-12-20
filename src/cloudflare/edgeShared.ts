@@ -3,15 +3,6 @@ import {
   recordLiveAnalyticsEventSql,
   type LiveAnalyticsEventInput,
 } from "../lib/analytics/liveAnalyticsLedger.ts";
-import {
-  getCoreSql,
-  getAssessmentsSql,
-  getAnalyticsSql,
-  getCoreSecondarySql,
-  executeAnalyticsSafe,
-} from "./edgeDbRouter.ts";
-
-export { getCoreSql, getAssessmentsSql, getAnalyticsSql, getCoreSecondarySql, executeAnalyticsSafe };
 
 export interface AssetsFetcher {
   fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
@@ -28,10 +19,16 @@ export interface EdgeEnv {
   STAGING_CORE_DATABASE_URL?: string;
   STAGING_ASSESSMENTS_DATABASE_URL?: string;
   STAGING_ANALYTICS_DATABASE_URL?: string;
-  VEYRAI_ENV?: string;
+  ASSESSMENT_PROJECTION_DATABASE_URL?: string;
+  ANALYTICS_PROJECTION_DATABASE_URL?: string;
   ENABLE_DATABASE_DOMAIN_SPLIT?: string;
   ALLOW_CORE_SECONDARY_PROMOTION?: string;
+  ENABLE_ANALYTICS_PROJECTION?: string;
+  ENABLE_ASSESSMENT_PROJECTION?: string;
+  VEYRAI_ENV?: string;
   NEON_API_KEY?: string;
+  DR_BACKUP_AT?: string;
+  DR_VERIFIED_AT?: string;
   AUTH_SECRET?: string;
   JWT_SECRET?: string;
   FOUNDER_ADMIN_EMAIL?: string;
@@ -106,7 +103,21 @@ export const PRIVATE_NO_STORE_HEADERS: Record<string, string> = {
 };
 
 export function getSql(env: EdgeEnv) {
-  return getCoreSql(env);
+  if (env.VEYRAI_ENV === "staging" || env.APP_URL?.includes("veyra-staging-isolated")) {
+    // Dedicated staging may never inherit process or production credentials.
+    if (!env.DATABASE_URL) return null;
+    const target = new URL(env.DATABASE_URL);
+    if (target.hostname.split(".")[0].replace(/-pooler$/, "") !== "ep-fancy-haze-bop64s6i" ||
+        !target.hostname.endsWith(".neon.tech") || target.pathname !== "/veyrai_staging_core") {
+      throw new Error("STAGING_DATABASE_ISOLATION_VIOLATION");
+    }
+    return neon(env.DATABASE_URL);
+  }
+  const url =
+    env.DATABASE_URL ||
+    (typeof process !== "undefined" ? process.env.DATABASE_URL : undefined);
+  if (!url) return null;
+  return neon(url);
 }
 
 export function getEnvVar(env: EdgeEnv, key: keyof EdgeEnv): string | undefined {
@@ -238,31 +249,20 @@ export function generateId(prefix = "edge"): string {
 }
 
 export async function recordEdgeServerMilestone(
-  sqlOrEnv: ReturnType<typeof getSql> | EdgeEnv | null | undefined,
+  sql: NonNullable<ReturnType<typeof getSql>>,
   eventName: string,
   ctx?: EdgeExecutionContext
 ): Promise<void> {
   const clean = String(eventName || "").trim().toLowerCase();
   if (!clean) return;
-  const sql =
-    typeof sqlOrEnv === "function"
-      ? sqlOrEnv
-      : sqlOrEnv && typeof sqlOrEnv === "object"
-        ? getAnalyticsSql(sqlOrEnv as EdgeEnv)
-        : null;
-  if (!sql) return;
   const dateKey = new Date().toISOString().slice(0, 10);
-  const work = (async () => {
-    await Promise.resolve().then(() =>
-      sql(
-        `INSERT INTO "SiteAnalyticsDaily" ("id", "dateKey", "metricType", "dimensionKey", "count", "updatedAt")
-         VALUES ($1, $2, 'EVENT', $3, 1, NOW())
-         ON CONFLICT ("dateKey", "metricType", "dimensionKey")
-         DO UPDATE SET "count" = "SiteAnalyticsDaily"."count" + 1, "updatedAt" = NOW()`,
-        [generateId("ana"), dateKey, clean]
-      )
-    );
-  })().catch(() => { console.warn("[analytics] Event write unavailable"); });
+  const work = sql(
+    `INSERT INTO "SiteAnalyticsDaily" ("id", "dateKey", "metricType", "dimensionKey", "count", "updatedAt")
+     VALUES ($1, $2, 'EVENT', $3, 1, NOW())
+     ON CONFLICT ("dateKey", "metricType", "dimensionKey")
+     DO UPDATE SET "count" = "SiteAnalyticsDaily"."count" + 1, "updatedAt" = NOW()`,
+    [generateId("ana"), dateKey, clean]
+  ).catch(() => null);
   if (ctx?.waitUntil) {
     ctx.waitUntil(work);
   } else {
@@ -271,26 +271,15 @@ export async function recordEdgeServerMilestone(
 }
 
 export async function emitEdgeAnalyticsEvents(
-  sqlOrEnv: ReturnType<typeof getSql> | EdgeEnv | null | undefined,
+  sql: NonNullable<ReturnType<typeof getSql>>,
   events: LiveAnalyticsEventInput[],
   ctx?: EdgeExecutionContext
 ): Promise<void> {
-  if (!Array.isArray(events) || events.length === 0) return;
-  const sql =
-    typeof sqlOrEnv === "function"
-      ? sqlOrEnv
-      : sqlOrEnv && typeof sqlOrEnv === "object"
-        ? getAnalyticsSql(sqlOrEnv as EdgeEnv)
-        : null;
-  if (!sql) return;
   const work = (async () => {
-    await Promise.resolve().then(async () => {
-      for (const evt of events) {
-        await recordLiveAnalyticsEventSql((q, p) => (sql as any)(q, p), evt);
-      }
-      return true;
-    });
-  })().catch(() => { console.warn("[analytics] Event write unavailable"); });
+    for (const evt of events) {
+      await recordLiveAnalyticsEventSql((q, p) => (sql as any)(q, p), evt).catch(() => null);
+    }
+  })();
   if (ctx?.waitUntil) {
     ctx.waitUntil(work);
   } else {

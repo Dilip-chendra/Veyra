@@ -194,7 +194,7 @@ function patchOpenNextWorker() {
     return;
   }
 
-  const importLine = `import { EDGE_SHELLS } from "./edge-shells.mjs";\nimport { handleEdgeApi } from "./edge-api.mjs";\nglobalThis.__VEYRAI_EDGE_SHELLS__ = EDGE_SHELLS;\n`;
+  const importLine = `import { EDGE_SHELLS } from "./edge-shells.mjs";\nimport { handleEdgeApi, runDomainProjectionSchedule } from "./edge-api.mjs";\nglobalThis.__VEYRAI_EDGE_SHELLS__ = EDGE_SHELLS;\n`;
   const fetchAnchor = "async fetch(request, env, ctx) {";
   if (!src.includes(fetchAnchor)) {
     throw new Error("Unexpected .open-next/worker.js format; missing fetch anchor.");
@@ -204,7 +204,7 @@ function patchOpenNextWorker() {
     importLine +
     src.replace(
       fetchAnchor,
-      `${fetchAnchor}\n        const edgeResponse = await handleEdgeApi(request, env, ctx);\n        if (edgeResponse) {\n            return edgeResponse;\n        }`
+      `async scheduled(_event, env, ctx) { ctx.waitUntil(runDomainProjectionSchedule(env)); },\n    ${fetchAnchor}\n        const edgeResponse = await handleEdgeApi(request, env, ctx);\n        if (edgeResponse) {\n            return edgeResponse;\n        }`
     );
 
   fs.writeFileSync(WORKER_JS, patched, "utf8");

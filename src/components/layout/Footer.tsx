@@ -198,8 +198,8 @@ export const Footer: React.FC = () => {
           <StartupProgramSupporters variant="horizontal" theme="dark" />
           <AIModelToolbar
             context="footer"
-            title="Integrated AI Providers"
-            includePlanned={false}
+            title="AI Technology Ecosystem"
+            brandingOnly
             interactive={false}
             showCaption={false}
           />

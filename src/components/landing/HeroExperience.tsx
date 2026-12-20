@@ -63,7 +63,7 @@ export function HeroExperience() {
     },
     elena: {
       name: "Elena Rostova",
-      role: "AI architect",
+      role: "AI interviewer",
       experience: "Cloud Platforms & Infrastructure",
       photo: "/avatars/interviewer_female.jpg",
       activeProbe: "When traffic surges rapidly during peak hours, what backpressure strategy prevents database exhaustion and cascading failures?",
@@ -149,7 +149,7 @@ export function HeroExperience() {
               Practice. Assess. Hire. Build.
             </p>
             <p className="mt-2.5 text-sm sm:text-base text-slate-300 font-light leading-relaxed max-w-2xl">
-              AI interviews, technical assessments and skill verification for individuals, institutions and businesses. Use Veyrai or integrate it into your own platform.
+              AI interviews, assessments and skill verification. Use Veyrai or integrate our technology into your platform.
             </p>
 
             {/* Primary Ecosystem Showcase: Above the Fold */}
@@ -247,7 +247,7 @@ export function HeroExperience() {
                     </div>
 
                     <span className="text-[9px] sm:text-[10px] font-mono font-semibold uppercase tracking-wider text-purple-400/90">
-                      AI architect
+                      AI interviewer
                     </span>
                   </div>
 
@@ -257,10 +257,10 @@ export function HeroExperience() {
                       Elena Rostova
                     </h4>
                     <p className="text-[11px] sm:text-xs font-semibold text-purple-300 line-clamp-1">
-                      AI architect
+                      AI interviewer
                     </p>
                     <p className="text-[10px] sm:text-[11px] text-slate-400 line-clamp-1 font-mono">
-                      Cloud Platforms & Resilience
+                      Cloud architecture
                     </p>
                   </div>
                 </div>
@@ -272,11 +272,11 @@ export function HeroExperience() {
                 <div className="flex items-center justify-between text-[10px] font-mono mb-1.5">
                   <div className="flex items-center gap-1.5 text-indigo-300 font-bold">
                     <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-ping" />
-                    <span>MARCUS VANCE · OPENING INQUIRY</span>
+                    <span>MARCUS VANCE · LIVE QUESTION</span>
                   </div>
                   <span className="text-emerald-400 font-mono text-[9px] sm:text-[10px] flex items-center gap-1">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                    Sub-200ms Voice Turn
+                    Live voice
                   </span>
                 </div>
                 <p className="text-xs sm:text-[13px] text-slate-200 italic font-serif leading-relaxed line-clamp-2">

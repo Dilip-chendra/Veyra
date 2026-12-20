@@ -12,6 +12,7 @@ interface AIModelToolbarProps {
   context?: AIWorkflowContext;
   title?: string;
   includePlanned?: boolean;
+  brandingOnly?: boolean;
   interactive?: boolean;
   selectedProviderId?: string | null;
   onSelectProvider?: (provider: AIProviderSpec) => void;
@@ -27,13 +28,14 @@ export function AIModelToolbar({
   context,
   title = "Integrated AI Technologies",
   includePlanned = false,
+  brandingOnly = false,
   interactive = true,
   selectedProviderId,
   onSelectProvider,
   showCaption = true,
   className = "",
 }: AIModelToolbarProps) {
-  const providers = context
+  const providers = brandingOnly ? AIProviderRegistry.getAllProviders() : context
     ? AIProviderRegistry.getProvidersForContext(context, { includePlanned })
     : includePlanned
     ? AIProviderRegistry.getAllProviders()

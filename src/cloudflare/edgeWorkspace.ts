@@ -8,7 +8,6 @@ import {
   type EdgeExecutionContext,
   PRIVATE_NO_STORE_HEADERS,
   getSql,
-  getAssessmentsSql,
   getCookie,
   getEnvVar,
   hmacSha256Hex,
@@ -96,35 +95,20 @@ export async function handleInterviewsListGet(
   if (!session) {
     return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
   }
-  const assSql = getAssessmentsSql(env);
-  if (!assSql) {
-    return jsonResponse(
-      { error: "Assessments database is currently unavailable.", code: "ASSESSMENTS_UNAVAILABLE" },
-      503,
-      PRIVATE_NO_STORE_HEADERS
-    );
-  }
+  const sql = getSql(env);
+  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
 
-  let rows: any[];
-  try {
-    rows = (await assSql(
-      `SELECT i."id", i."userId", i."title", i."role", i."interviewType", i."difficulty", i."status",
-              i."durationMinutes", i."startedAt", i."completedAt", i."createdAt",
-              r."id" AS "reportId"
-       FROM "Interview" i
-       LEFT JOIN "InterviewReport" r ON r."interviewId" = i."id"
-       WHERE i."userId" = $1
-       ORDER BY i."createdAt" DESC
-       LIMIT 50`,
-      [session.userId]
-    )) as any[];
-  } catch {
-    return jsonResponse(
-      { error: "Assessments database is temporarily unreachable.", code: "ASSESSMENTS_UNAVAILABLE" },
-      503,
-      PRIVATE_NO_STORE_HEADERS
-    );
-  }
+  const rows = await sql(
+    `SELECT i."id", i."userId", i."title", i."role", i."interviewType", i."difficulty", i."status",
+            i."durationMinutes", i."startedAt", i."completedAt", i."createdAt",
+            r."id" AS "reportId"
+     FROM "Interview" i
+     LEFT JOIN "InterviewReport" r ON r."interviewId" = i."id"
+     WHERE i."userId" = $1
+     ORDER BY i."createdAt" DESC
+     LIMIT 50`,
+    [session.userId]
+  );
 
   const interviews = (rows as any[]).map((row) => ({
     id: row.id,
@@ -154,31 +138,23 @@ export async function handleInterviewReportDataGet(
   if (!session) {
     return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
   }
-  const coreSql = getSql(env);
-  const assSql = getAssessmentsSql(env);
-  if (!coreSql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
-  if (!assSql) {
-    return jsonResponse(
-      { error: "Assessments database unavailable", code: "ASSESSMENTS_UNAVAILABLE" },
-      503,
-      PRIVATE_NO_STORE_HEADERS
-    );
-  }
+  const sql = getSql(env);
+  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
 
-  const [ivRows, reportRows, planRows, exRows] = await assSql.transaction([
-    assSql(
-      `SELECT "id", "userId", "orgId", "projectId", "title", "role", "interviewType", "durationMinutes",
-              "difficulty", "interviewerStyle", "status", "blueprint", "startedAt", "completedAt", "createdAt"
-       FROM "Interview"
-       WHERE "id" = $1
+  const [ivRows, reportRows, planRows, exRows] = await sql.transaction([
+    sql(
+      `SELECT i.*, row_to_json(p.*) AS "project", u."name" AS "candidateName", u."email" AS "candidateEmail"
+       FROM "Interview" i
+       LEFT JOIN "Project" p ON p."id" = i."projectId"
+       LEFT JOIN "User" u ON u."id" = i."userId"
+       WHERE i."id" = $1
        LIMIT 1`,
       [interviewId]
     ),
-    assSql(`SELECT * FROM "InterviewReport" WHERE "interviewId" = $1 LIMIT 1`, [interviewId]),
-    assSql(`SELECT "id", "title", "summary", "createdAt" FROM "TrainingPlan" WHERE "interviewId" = $1 ORDER BY "createdAt" ASC LIMIT 1`, [interviewId]),
-    assSql(
-      `SELECT e."id", e."trainingPlanId", e."title", e."exerciseType", e."content"
-       FROM "TrainingExercise" e
+    sql(`SELECT * FROM "InterviewReport" WHERE "interviewId" = $1 LIMIT 1`, [interviewId]),
+    sql(`SELECT * FROM "TrainingPlan" WHERE "interviewId" = $1 ORDER BY "createdAt" ASC LIMIT 1`, [interviewId]),
+    sql(
+      `SELECT e.* FROM "TrainingExercise" e
        INNER JOIN "TrainingPlan" tp ON tp."id" = e."trainingPlanId"
        WHERE tp."interviewId" = $1
        ORDER BY e."id" ASC`,
@@ -186,15 +162,15 @@ export async function handleInterviewReportDataGet(
     ),
   ]);
 
-  const rawIv = ivRows[0] as Record<string, any> | undefined;
-  if (!rawIv) {
+  const interview = ivRows[0] as Record<string, any> | undefined;
+  if (!interview) {
     return jsonResponse({ error: "Interview not found" }, 404, PRIVATE_NO_STORE_HEADERS);
   }
 
-  const canAccess = await canAccessEdgeInterviewStrict(coreSql, session, {
-    userId: String(rawIv.userId || ""),
-    orgId: rawIv.orgId ? String(rawIv.orgId) : null,
-    blueprint: rawIv.blueprint ? String(rawIv.blueprint) : null,
+  const canAccess = await canAccessEdgeInterviewStrict(sql, session, {
+    userId: String(interview.userId || ""),
+    orgId: interview.orgId ? String(interview.orgId) : null,
+    blueprint: interview.blueprint ? String(interview.blueprint) : null,
   });
 
   if (!canAccess) {
@@ -204,23 +180,6 @@ export async function handleInterviewReportDataGet(
       PRIVATE_NO_STORE_HEADERS
     );
   }
-
-  // Hydrate Core references (User name/email + optional Project metadata) safely without cross-DB join
-  const [userRows, projRows] = await coreSql.transaction([
-    coreSql(`SELECT "name", "email" FROM "User" WHERE "id" = $1 LIMIT 1`, [String(rawIv.userId || "")]),
-    rawIv.projectId
-      ? coreSql(`SELECT "id", "name", "repoUrl", "techStack", "summary" FROM "Project" WHERE "id" = $1 LIMIT 1`, [
-          String(rawIv.projectId),
-        ])
-      : coreSql(`SELECT NULL WHERE false`, []),
-  ]);
-
-  const interview = {
-    ...rawIv,
-    project: projRows[0] || null,
-    candidateName: (userRows[0] as any)?.name || null,
-    candidateEmail: (userRows[0] as any)?.email || null,
-  } as Record<string, any>;
 
   const reportRow = (reportRows[0] as Record<string, any>) || null;
   let trainingPlan = (planRows[0] as Record<string, any>) || null;
@@ -299,10 +258,9 @@ export async function handleInterviewReportDataGet(
     partnerTier?: string | null;
     commercialModel?: string | null;
   } | null = null;
-  try {
-    const oSql = coreSql;
-    if (interview.orgId) {
-      const oRows = (await oSql(
+  if (interview.orgId) {
+    try {
+      const oRows = (await sql(
         `SELECT "name", "slug", "displayName", "logoUrl", "primaryColor", "secondaryColor",
                 "enabledFeaturesJson", "partnerTier", "commercialModel"
          FROM "Organization" WHERE "id" = $1 LIMIT 1`,
@@ -320,8 +278,8 @@ export async function handleInterviewReportDataGet(
           commercialModel: oRows[0].commercialModel ?? null,
         };
       }
-    }
-  } catch {}
+    } catch {}
+  }
 
   let deltaLinkedSkills: Array<{
     skillSlug: string;
@@ -338,7 +296,7 @@ export async function handleInterviewReportDataGet(
   }> = [];
 
   try {
-    const seRows = (await assSql(
+    const seRows = (await sql(
       `SELECT sd."slug" AS "skillSlug", sd."displayName", se."isVerified", se."isSelfReported",
               se."humanReviewStatus", se."proficiencyAwarded", se."observedScore",
               csp."verificationStatus", csp."observedLevel", csp."independentScore"

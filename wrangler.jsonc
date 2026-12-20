@@ -22,11 +22,18 @@
   "observability": {
     "enabled": true
   },
+  "triggers": {
+    "crons": ["0 */6 * * *"]
+  },
   // Non-secret runtime configuration only.
   // Sensitive secrets (DATABASE_URL, AUTH_SECRET, OAuth client secrets, AI/API keys,
   // private keys, Razorpay secrets) MUST remain managed as Cloudflare Secrets via Dashboard
   // or `wrangler secret put` — protected from removal by `"keep_vars": true`.
   "vars": {
+    "ENABLE_ANALYTICS_PROJECTION": "true",
+    "ENABLE_ASSESSMENT_PROJECTION": "true",
+    "DR_BACKUP_AT": "2026-12-20T13:48:01.988Z",
+    "DR_VERIFIED_AT": "2026-12-20T13:50:00Z",
     "APP_URL": "https://veyrai.world",
     "NEXT_PUBLIC_APP_URL": "https://veyrai.world",
     "AUTH_URL": "https://veyrai.world",
@@ -67,6 +74,8 @@
         "NEXT_PUBLIC_APP_URL": "https://veyra-staging-isolated.soultech351.workers.dev",
         "AUTH_URL": "https://veyra-staging-isolated.soultech351.workers.dev",
         "VEYRAI_ENV": "staging",
+        "ENABLE_ANALYTICS_PROJECTION": "true",
+        "ENABLE_ASSESSMENT_PROJECTION": "true",
         "ENABLE_DATABASE_DOMAIN_SPLIT": "false",
         "SKIP_DB_ENSURE_SCHEMA": "true",
         "STRICT_FREE_MODE": "true",

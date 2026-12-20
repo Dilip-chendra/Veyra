@@ -14,7 +14,7 @@ const PATHWAYS = [
     italicAccent: "YOUR FUTURE.",
     tag: "Students • Job seekers • Professionals",
     summary:
-      "Prepare for interviews, discover your strengths and prove what you can do.",
+      "Prepare for interviews and prove your skills.",
     highlights: [
       "AI interviews and live coding.",
       "Resume Intelligence and skill reports.",
@@ -25,7 +25,7 @@ const PATHWAYS = [
     stageTitle: "LIVE ADAPTIVE SESSION",
     stageSubtitle: "Marcus Vance · Systems & Coding",
     stageLine:
-      "\"Your Redis cache absorbs read spikes cleanly—now tell me what breaks if two producers race the fallback write.\"",
+      "\"How does your system handle concurrent writes?\"",
   },
   {
     id: "business",
@@ -35,7 +35,7 @@ const PATHWAYS = [
     italicAccent: "NOT JUST RÉSUMÉS.",
     tag: "Companies • Institutions • Recruiters",
     summary:
-      "Assess candidates, identify skill gaps and develop talent with evidence-backed AI assessments.",
+      "Assess skills and develop talent with evidence.",
     highlights: [
       "Assess talent at scale.",
       "Understand candidate strengths and gaps.",
@@ -46,7 +46,7 @@ const PATHWAYS = [
     stageTitle: "STRUCTURED INTERVIEW RESULTS",
     stageSubtitle: "Verified Shortlist Calibration",
     stageLine:
-      "\"Evaluates concurrency safety, distributed tradeoffs, and live coding—delivering clear interview results before senior panel time.\"",
+      "\"Skill assessments with evidence-backed results.\"",
   },
   {
     id: "custom",
@@ -56,7 +56,7 @@ const PATHWAYS = [
     italicAccent: "OUR TECHNOLOGY.",
     tag: "White-label • APIs • Integrations",
     summary:
-      "Launch your own AI assessment platform without building the technology from scratch.",
+      "Launch your own branded AI assessment platform.",
     highlights: [
       "Customize your branding.",
       "Configure AI interviews and assessments.",
@@ -93,7 +93,7 @@ export const AudiencePathwaysSection: React.FC = () => {
             </span>
           </h2>
           <p className="text-slate-400 text-base sm:text-lg max-w-2xl leading-relaxed font-light">
-            Use Veyrai, empower your organization, or launch your own branded AI assessment platform.
+            Practice, assess talent, or launch your own platform.
           </p>
         </EditorialReveal>
 

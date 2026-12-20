@@ -17,10 +17,8 @@ import {
   PRIVATE_NO_STORE_HEADERS,
   escapeHtml,
   generateId,
-  getAssessmentsSql,
   getAuthSecret,
   getClientIp,
-  getCoreSql,
   getSql,
   jsonResponse,
   recordEdgeServerMilestone,
@@ -331,56 +329,38 @@ export async function handleOrgWorkspaceGet(
         )) as Array<Record<string, any>>)
       : [];
 
-    const assSql = getAssessmentsSql(env);
     const assignedPattern = `%"invitedBy":"${session.userId}"%`;
     const trainerPattern = `%"assignedTrainerId":"${session.userId}"%`;
-    const interviewsRaw = assSql
-      ? ((await assSql(
-          canViewAllInterviews
-            ? `SELECT i."id", i."userId", i."title", i."role", i."status", i."createdAt",
-                      rep."problemSolvingObservations", rep."gaps"
-               FROM "Interview" i
-               LEFT JOIN "InterviewReport" rep ON rep."interviewId" = i."id"
-               WHERE i."orgId" = $1
-               ORDER BY i."createdAt" DESC LIMIT 100`
-            : canViewAssignedInterviews
-              ? `SELECT i."id", i."userId", i."title", i."role", i."status", i."createdAt",
-                        rep."problemSolvingObservations", rep."gaps"
-                 FROM "Interview" i
-                 LEFT JOIN "InterviewReport" rep ON rep."interviewId" = i."id"
-                 WHERE i."orgId" = $1
-                   AND (i."userId" = $2 OR i."blueprint" LIKE $3 OR i."blueprint" LIKE $4)
-                 ORDER BY i."createdAt" DESC LIMIT 100`
-              : `SELECT i."id", i."userId", i."title", i."role", i."status", i."createdAt",
-                        rep."problemSolvingObservations", rep."gaps"
-                 FROM "Interview" i
-                 LEFT JOIN "InterviewReport" rep ON rep."interviewId" = i."id"
-                 WHERE i."orgId" = $1 AND i."userId" = $2
-                 ORDER BY i."createdAt" DESC LIMIT 100`,
-          canViewAllInterviews
-            ? [resolved.org.orgId]
-            : canViewAssignedInterviews
-              ? [resolved.org.orgId, session.userId, assignedPattern, trainerPattern]
-              : [resolved.org.orgId, session.userId]
-        )) as Array<Record<string, any>>)
-      : [];
-
-    const candidateIds = Array.from(new Set(interviewsRaw.map((i) => String(i.userId || "")).filter(Boolean)));
-    const candidateNamesById = new Map<string, string>();
-    if ((canViewAllInterviews || canViewAssignedInterviews) && candidateIds.length > 0) {
-      const uRows = (await sql(
-        `SELECT "id", "name" FROM "User" WHERE "id" = ANY($1::text[])`,
-        [candidateIds]
-      )) as Array<Record<string, any>>;
-      for (const u of uRows) {
-        if (u.name) candidateNamesById.set(String(u.id), String(u.name));
-      }
-    }
-    for (const row of interviewsRaw) {
-      if (!row.candidateName && row.userId) {
-        row.candidateName = candidateNamesById.get(String(row.userId)) || null;
-      }
-    }
+    const interviewsRaw = (await sql(
+      canViewAllInterviews
+        ? `SELECT i."id", i."title", i."role", i."status", i."createdAt", u."name" AS "candidateName",
+                  rep."problemSolvingObservations", rep."gaps"
+           FROM "Interview" i
+           LEFT JOIN "User" u ON u."id" = i."userId"
+           LEFT JOIN "InterviewReport" rep ON rep."interviewId" = i."id"
+           WHERE i."orgId" = $1
+           ORDER BY i."createdAt" DESC LIMIT 100`
+        : canViewAssignedInterviews
+          ? `SELECT i."id", i."title", i."role", i."status", i."createdAt", u."name" AS "candidateName",
+                    rep."problemSolvingObservations", rep."gaps"
+             FROM "Interview" i
+             LEFT JOIN "User" u ON u."id" = i."userId"
+             LEFT JOIN "InterviewReport" rep ON rep."interviewId" = i."id"
+             WHERE i."orgId" = $1
+               AND (i."userId" = $2 OR i."blueprint" LIKE $3 OR i."blueprint" LIKE $4)
+             ORDER BY i."createdAt" DESC LIMIT 100`
+          : `SELECT i."id", i."title", i."role", i."status", i."createdAt",
+                    rep."problemSolvingObservations", rep."gaps"
+             FROM "Interview" i
+             LEFT JOIN "InterviewReport" rep ON rep."interviewId" = i."id"
+             WHERE i."orgId" = $1 AND i."userId" = $2
+             ORDER BY i."createdAt" DESC LIMIT 100`,
+      canViewAllInterviews
+        ? [resolved.org.orgId]
+        : canViewAssignedInterviews
+          ? [resolved.org.orgId, session.userId, assignedPattern, trainerPattern]
+          : [resolved.org.orgId, session.userId]
+    )) as Array<Record<string, any>>;
 
     const interviews = interviewsRaw.map((i) => {
       let overallScore: number | null = null;
@@ -1439,29 +1419,19 @@ export async function handleAdminOrganisationsGet(
 
   try {
     const monthKey = getCurrentMonthKey();
-    const assSql = getAssessmentsSql(env);
     const orgs = (await sql(
       `SELECT o.*,
               COALESCE(u."interviewsCreated", 0) AS "monthInterviewsCreated",
               COALESCE(u."interviewsCompleted", 0) AS "monthInterviewsCompleted",
               COALESCE(u."voiceSeconds", 0) AS "monthVoiceSeconds",
-              (SELECT COUNT(*) FROM "OrganizationMember" m WHERE m."orgId" = o."id") AS "totalMembers"
+              (SELECT COUNT(*) FROM "OrganizationMember" m WHERE m."orgId" = o."id") AS "totalMembers",
+              (SELECT COUNT(*) FROM "Interview" i WHERE i."orgId" = o."id") AS "totalInterviews"
        FROM "Organization" o
        LEFT JOIN "OrganizationUsageMonthly" u ON u."orgId" = o."id" AND u."monthKey" = $1
        ORDER BY o."createdAt" DESC
        LIMIT 100`,
       [monthKey]
     )) as Array<Record<string, any>>;
-    if (assSql && orgs.length > 0) {
-      const ivCountRows = (await assSql(
-        `SELECT "orgId", COUNT(*)::int AS "cnt" FROM "Interview" WHERE "orgId" IS NOT NULL GROUP BY "orgId"`
-      ).catch(() => [])) as Array<Record<string, any>>;
-      const ivCountByOrg = new Map<string, number>();
-      for (const r of ivCountRows) ivCountByOrg.set(String(r.orgId), Number(r.cnt || 0));
-      for (const o of orgs) o.totalInterviews = ivCountByOrg.get(String(o.id)) || 0;
-    } else {
-      for (const o of orgs) o.totalInterviews = 0;
-    }
 
     const ownersRows = (await sql(
       `SELECT m."orgId", usr."name", usr."email"
@@ -1677,7 +1647,13 @@ export async function handleOrgOnboardingPatch(
     );
 
     if (body.markSetupCompleted) {
-      await recordEdgeServerMilestone(env, "organisation_setup_completed");
+      await sql(
+        `INSERT INTO "SiteAnalyticsDaily" ("id", "dateKey", "metricType", "dimensionKey", "count", "updatedAt")
+         VALUES ($1, $2, 'EVENT', 'organisation_setup_completed', 1, NOW())
+         ON CONFLICT ("dateKey", "metricType", "dimensionKey")
+         DO UPDATE SET "count" = "SiteAnalyticsDaily"."count" + 1, "updatedAt" = NOW()`,
+        [generateId("ana"), getUtcDateKey()]
+      ).catch(() => null);
     }
 
     return jsonResponse({ success: true, skippedSteps: nextSkipped }, 200, PRIVATE_NO_STORE_HEADERS);

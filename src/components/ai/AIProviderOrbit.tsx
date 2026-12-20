@@ -99,7 +99,7 @@ export function AIProviderOrbit({
           <span>{label}</span>
         </span>
         <span className="text-[10px] font-mono text-slate-400">
-          {providers.length} Active Technologies
+          {providers.length} AI Technologies
         </span>
       </div>
 
@@ -116,7 +116,7 @@ export function AIProviderOrbit({
                 onMouseLeave={() => setHoveredId(null)}
                 onFocus={() => setHoveredId(provider.providerId)}
                 onBlur={() => setHoveredId(null)}
-                aria-label={`${provider.displayName} — ${provider.roleTag}`}
+                aria-label={`${provider.displayName} — ${provider.publicDisplayStatus === "PLANNED" ? "Planned integration" : provider.roleTag}`}
                 style={{
                   zIndex: isHovered ? 40 : providers.length - idx,
                   animationDelay: `${idx * 0.45}s`,
@@ -148,7 +148,7 @@ export function AIProviderOrbit({
         {activeHover ? (
           <div className="text-[11px] sm:text-xs text-slate-200 flex flex-wrap items-center gap-2">
             <span className="font-bold text-white">{activeHover.displayName}</span>
-            <span className="text-indigo-300 font-mono text-[10px]">· {activeHover.roleTag}</span>
+            <span className="text-indigo-300 font-mono text-[10px]">· {activeHover.publicDisplayStatus === "PLANNED" ? "Planned integration" : activeHover.roleTag}</span>
             <span className="text-slate-400 hidden sm:inline">— {activeHover.enabledModels.slice(0, 3).join(", ")}</span>
           </div>
         ) : showProviderNames ? (
