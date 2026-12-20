@@ -566,15 +566,13 @@ export async function handleResumeIntelligenceUploadPost(
       estimatedCostUsd: 0,
     });
     if (ctx?.waitUntil) ctx.waitUntil(tracePromise);
-    const deltaClaimPromise = ingestDeltaClaimsFromResume(sql, {
+    await ingestDeltaClaimsFromResume(sql, {
       userId: session.userId,
       orgId: session.orgId || null,
       documentId: docId,
       matchedKeywords: report.matchedKeywords,
       text: parsed.sanitizedText,
     });
-    if (ctx?.waitUntil) ctx.waitUntil(deltaClaimPromise);
-    else await deltaClaimPromise;
 
     const matchedJobs = await fetchMatchedLiveJobs(sql, report.matchedKeywords, 5);
 

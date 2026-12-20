@@ -536,38 +536,42 @@ export async function ingestDeltaEvidenceFromInterview(
     const alreadyIngestedSkills = new Set(existingForSource.map((r) => r.skillId));
 
     const updatedSkillIds: string[] = [];
+    const inserts: any[] = [];
     for (const [skillId, detail] of matchedSkills.entries()) {
       if (alreadyIngestedSkills.has(skillId)) continue;
       const evId = generateId("dsev");
       const prof = proficiencyFromScore(detail.score);
-      await sql(
-        `INSERT INTO "SkillEvidence"
-         ("id", "userId", "skillId", "orgId", "sourceType", "sourceRecordId", "sourceTable", "taskTitle",
-          "collaborationMode", "difficulty", "evaluationMethod", "rubricVersionId", "observedScore", "proficiencyAwarded",
-          "supportingQuotesJson", "assessmentConditionsJson", "limitations", "modelAttribution", "isSelfReported", "isVerified", "capturedAt")
-         VALUES ($1, $2, $3, $4, $5, $6, 'Interview', $7, 'INDEPENDENT', 'INTERMEDIATE', $8, $9, $10, $11, $12, $13, $14, $15, false, $16, NOW())`,
-        [
-          evId,
-          params.userId,
-          skillId,
-          params.orgId || null,
-          sourceType,
-          params.interviewId,
-          `${params.role} (${params.interviewType})`,
-          method,
-          params.rubricVersion || "veyrai-eval-v1",
-          detail.score,
-          prof,
-          JSON.stringify(detail.quotes),
-          JSON.stringify({ proctored: true, interviewType: params.interviewType }),
-          "Derived from live interview evaluation; domain-specific edge cases may require targeted transfer check.",
-          params.modelAttribution || "Veyrai Deterministic Evaluator",
-          detail.score > 0 && detail.quotes.length > 0,
-        ]
+      inserts.push(
+        sql(
+          `INSERT INTO "SkillEvidence"
+           ("id", "userId", "skillId", "orgId", "sourceType", "sourceRecordId", "sourceTable", "taskTitle",
+            "collaborationMode", "difficulty", "evaluationMethod", "rubricVersionId", "observedScore", "proficiencyAwarded",
+            "supportingQuotesJson", "assessmentConditionsJson", "limitations", "modelAttribution", "isSelfReported", "isVerified", "capturedAt")
+           VALUES ($1, $2, $3, $4, $5, $6, 'Interview', $7, 'INDEPENDENT', 'INTERMEDIATE', $8, $9, $10, $11, $12, $13, $14, $15, false, $16, NOW())`,
+          [
+            evId,
+            params.userId,
+            skillId,
+            params.orgId || null,
+            sourceType,
+            params.interviewId,
+            `${params.role} (${params.interviewType})`,
+            method,
+            params.rubricVersion || "veyrai-eval-v1",
+            detail.score,
+            prof,
+            JSON.stringify(detail.quotes),
+            JSON.stringify({ proctored: true, interviewType: params.interviewType }),
+            "Derived from live interview evaluation; domain-specific edge cases may require targeted transfer check.",
+            params.modelAttribution || "Veyrai Deterministic Evaluator",
+            detail.score > 0 && detail.quotes.length > 0,
+          ]
+        )
       );
       updatedSkillIds.push(skillId);
     }
-    if (updatedSkillIds.length > 0) {
+    if (inserts.length > 0) {
+      await sql.transaction(inserts);
       await Promise.all(updatedSkillIds.map((sid) => recomputeCandidateSkillProfile(sql, params.userId, sid)));
     }
   } catch (err) {
@@ -594,22 +598,26 @@ export async function ingestDeltaClaimsFromResume(
     const existingClaimSet = new Set(existingClaims.map((r) => r.skillId));
 
     const updatedSkills: string[] = [];
+    const inserts: any[] = [];
     for (const sk of inferred.slice(0, 8)) {
       if (existingClaimSet.has(sk.id)) continue;
       const evId = generateId("dsev");
-      await sql(
-        `INSERT INTO "SkillEvidence"
-         ("id", "userId", "skillId", "orgId", "sourceType", "sourceRecordId", "sourceTable", "taskTitle",
-          "collaborationMode", "difficulty", "evaluationMethod", "observedScore", "proficiencyAwarded",
-          "limitations", "modelAttribution", "isSelfReported", "isVerified", "capturedAt")
-         VALUES ($1, $2, $3, $4, 'RESUME_CLAIM', $5, 'ResumeIntelligenceDocument', 'Resume Skill Claim', 'SELF_REPORTED', 'FOUNDATIONAL', 'SELF_REPORTED', NULL, 'BEGINNER',
-                 'Self-reported resume claim only; cannot satisfy verified skill requirements without observed performance.',
-                 'Deterministic Keyword Extractor', true, false, NOW())`,
-        [evId, params.userId, sk.id, params.orgId || null, params.documentId]
+      inserts.push(
+        sql(
+          `INSERT INTO "SkillEvidence"
+           ("id", "userId", "skillId", "orgId", "sourceType", "sourceRecordId", "sourceTable", "taskTitle",
+            "collaborationMode", "difficulty", "evaluationMethod", "observedScore", "proficiencyAwarded",
+            "limitations", "modelAttribution", "isSelfReported", "isVerified", "capturedAt")
+           VALUES ($1, $2, $3, $4, 'RESUME_CLAIM', $5, 'ResumeIntelligenceDocument', 'Resume Skill Claim', 'SELF_REPORTED', 'FOUNDATIONAL', 'SELF_REPORTED', NULL, 'BEGINNER',
+                   'Self-reported resume claim only; cannot satisfy verified skill requirements without observed performance.',
+                   'Deterministic Keyword Extractor', true, false, NOW())`,
+          [evId, params.userId, sk.id, params.orgId || null, params.documentId]
+        )
       );
       updatedSkills.push(sk.id);
     }
-    if (updatedSkills.length > 0) {
+    if (inserts.length > 0) {
+      await sql.transaction(inserts);
       await Promise.all(updatedSkills.map((sid) => recomputeCandidateSkillProfile(sql, params.userId, sid)));
     }
   } catch (err) {
