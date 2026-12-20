@@ -429,6 +429,26 @@ export default function DashboardPage() {
                   <ArrowRight className="w-3.5 h-3.5" />
                 </span>
               </Link>
+
+              <Link
+                href="/delta"
+                className="p-5 rounded-2xl sm:col-span-2 bg-slate-900/60 border border-indigo-500/25 hover:border-indigo-400/60 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3 group"
+              >
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="w-5 h-5 text-indigo-400" />
+                    <span className="text-xs font-bold text-white">Skill Passport &amp; DELTA</span>
+                    <span className="px-2 py-0.5 rounded-full bg-indigo-500/15 border border-indigo-400/30 text-[10px] font-semibold text-indigo-200">NEW</span>
+                  </div>
+                  <p className="text-[11px] text-slate-400">
+                    Prove your skills once — inspect verified evidence, share scoped links, and complete targeted adaptive assessments.
+                  </p>
+                </div>
+                <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-500/15 text-indigo-200 text-xs font-bold shrink-0 group-hover:bg-indigo-500 group-hover:text-white transition-colors">
+                  <span>Open Skill Passport</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </span>
+              </Link>
             </div>
           </div>
 

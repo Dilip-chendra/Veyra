@@ -35,6 +35,7 @@ const AUTH_SHELL_ROUTES: Readonly<Record<string, string>> = {
   "/admin/organisations": "/_auth_shells/admin/organisations.html",
   "/admin/partner-studio": "/_auth_shells/admin/partner-studio.html",
   "/org": "/_auth_shells/org.html",
+  "/delta": "/_auth_shells/delta.html",
 };
 
 export async function handleAuthenticatedShellGet(

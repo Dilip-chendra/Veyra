@@ -24,12 +24,14 @@ import {
 import { OrgActivationWizardAndSuccess } from "./OrgActivationWizardAndSuccess";
 import { BulkInviteCsvPanel } from "./BulkInviteCsvPanel";
 import { OrgPartnerStudioTabs } from "./OrgPartnerStudioTabs";
+import { OrgDeltaWorkspaceTab } from "./OrgDeltaWorkspaceTab";
 import { PaymentMethodsVisibilitySection } from "../checkout/PaymentMethodsVisibilitySection";
 import { GlobalMonetisationPreviewSection } from "../checkout/GlobalMonetisationPreviewSection";
 import { resolveFeatureControls } from "@/lib/config/featureControls";
 
 type WorkspaceTab =
   | "overview"
+  | "delta"
   | "members"
   | "cohorts"
   | "assessments"
@@ -193,6 +195,7 @@ export function OrganisationWorkspaceClient() {
 
   const validTabs: WorkspaceTab[] = [
     "overview",
+    "delta",
     "members",
     "cohorts",
     "assessments",
@@ -707,6 +710,7 @@ export function OrganisationWorkspaceClient() {
               {(
                 [
                   { id: "overview", label: "Overview", icon: Building2, visible: true },
+                  { id: "delta", label: "DELTA Assessments", icon: Sparkles, visible: canViewFeatures },
                   { id: "assessments", label: "Assessment Studio", icon: Layers, visible: canViewFeatures },
                   { id: "cohorts", label: "Cohorts & CSV", icon: Users, visible: canViewMembers },
                   { id: "members", label: "Team & Invites", icon: Users, visible: canViewMembers },
@@ -1277,6 +1281,15 @@ export function OrganisationWorkspaceClient() {
                 orgSlug={workspace.organization.slug}
                 orgName={workspace.organization.displayName || workspace.organization.name}
                 activeSubTab={tab}
+              />
+            )}
+
+            {/* DELTA ADAPTIVE VERIFICATION & INSTITUTIONAL SKILL INTELLIGENCE */}
+            {tab === "delta" && workspace.organization && (
+              <OrgDeltaWorkspaceTab
+                orgId={workspace.organization.id}
+                orgName={workspace.organization.displayName || workspace.organization.name}
+                orgType={workspace.organization.organizationType}
               />
             )}
           </>

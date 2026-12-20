@@ -2056,6 +2056,290 @@ model PartnerEmailDraftTemplate {
   @@index([orgId, stage])
 }
 
+// ============================================================
+// VEYRAI DELTA — ADAPTIVE SKILL VERIFICATION INFRASTRUCTURE
+// ============================================================
+
+model SkillDefinition {
+  id                    String   @id @default(cuid())
+  slug                  String   @unique
+  displayName           String
+  category              String
+  description           String   @default("")
+  proficiencyLevelsJson String   @default("{}")
+  supportedMethodsJson  String   @default("[]")
+  taxonomySource        String   @default("VEYRAI_INTERNAL")
+  version               Int      @default(1)
+  isActive              Boolean  @default(true)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @default(now()) @updatedAt
+
+  @@index([category, isActive])
+}
+
+model SkillRelationship {
+  id           String   @id @default(cuid())
+  fromSkillId  String
+  toSkillId    String
+  relationType String   @default("RELATED") // RELATED, PREREQUISITE, TRANSFER_VARIANT
+  weight       Float    @default(1.0)
+  createdAt    DateTime @default(now())
+
+  @@unique([fromSkillId, toSkillId, relationType])
+  @@index([fromSkillId])
+  @@index([toSkillId])
+}
+
+model AssessmentRubricVersion {
+  id           String   @id @default(cuid())
+  key          String   @unique
+  name         String
+  category     String
+  criteriaJson String   @default("[]")
+  passingScore Int      @default(70)
+  difficulty   String   @default("INTERMEDIATE")
+  version      Int      @default(1)
+  isReviewed   Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @default(now()) @updatedAt
+}
+
+model CandidateSkillProfile {
+  id                  String    @id @default(cuid())
+  userId              String
+  skillId             String
+  claimedLevel        String    @default("NONE") // NONE, BEGINNER, INTERMEDIATE, ADVANCED, EXPERT
+  claimedSourcesJson  String    @default("[]")
+  observedLevel       String    @default("NONE") // NONE, BEGINNER, INTERMEDIATE, ADVANCED, EXPERT
+  independentScore    Float?
+  aiAssistedScore     Float?
+  evidenceSufficiency String    @default("INSUFFICIENT") // NONE, INSUFFICIENT, PARTIAL, SUFFICIENT
+  verificationStatus  String    @default("UNVERIFIED") // UNVERIFIED, SELF_REPORTED_ONLY, PARTIAL, VERIFIED, OUTDATED, HUMAN_REVIEW_REQUIRED, DISPUTED
+  humanReviewStatus   String    @default("NONE") // NONE, PENDING, APPROVED, REJECTED
+  lastAssessedAt      DateTime?
+  latestEvidenceAt    DateTime?
+  evidenceCount       Int       @default(0)
+  notes               String    @default("")
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @default(now()) @updatedAt
+
+  @@unique([userId, skillId])
+  @@index([userId, verificationStatus])
+  @@index([skillId, observedLevel])
+}
+
+model SkillEvidence {
+  id                         String    @id @default(cuid())
+  userId                     String
+  profileId                  String?
+  skillId                    String
+  orgId                      String?
+  sourceType                 String    // VOICE_INTERVIEW, CODING_ASSESSMENT, SYSTEM_DESIGN, RESUME_CLAIM, GITHUB_PROJECT, INSTITUTIONAL_ASSESSMENT, EMPLOYER_ASSESSMENT, TRANSFER_EXERCISE, HUMAN_REVIEW
+  sourceRecordId             String?
+  sourceTable                String?
+  taskTitle                  String
+  collaborationMode          String    @default("INDEPENDENT") // INDEPENDENT, AI_ASSISTED, SELF_REPORTED
+  difficulty                 String    @default("INTERMEDIATE") // FOUNDATIONAL, INTERMEDIATE, ADVANCED, PRINCIPAL
+  evaluationMethod           String    @default("DETERMINISTIC_RUBRIC") // EXECUTABLE_TEST, DETERMINISTIC_RUBRIC, STRUCTURED_AI_RUBRIC, HUMAN_REVIEW, SELF_REPORTED
+  rubricVersionId            String?
+  observedScore              Float?
+  proficiencyAwarded         String    @default("NONE") // NONE, BEGINNER, INTERMEDIATE, ADVANCED, EXPERT
+  supportingQuotesJson       String    @default("[]")
+  executionArtifactsJson     String    @default("{}")
+  aiCollaborationMetricsJson String    @default("{}")
+  assessmentConditionsJson   String    @default("{}")
+  limitations                String    @default("")
+  modelAttribution           String?
+  isSelfReported             Boolean   @default(false)
+  isVerified                 Boolean   @default(false)
+  humanReviewStatus          String    @default("NONE") // NONE, PENDING, APPROVED, CHALLENGED, REJECTED
+  expiresAt                  DateTime?
+  capturedAt                 DateTime  @default(now())
+  createdAt                  DateTime  @default(now())
+  updatedAt                  DateTime  @default(now()) @updatedAt
+
+  @@index([userId, skillId, capturedAt])
+  @@index([orgId, capturedAt])
+  @@index([sourceRecordId])
+}
+
+model EvidenceEvaluation {
+  id                    String   @id @default(cuid())
+  evidenceId            String
+  rubricVersionId       String?
+  evaluatorType         String   @default("DETERMINISTIC") // DETERMINISTIC, AI_INTERPRETER, HUMAN_REVIEWER
+  evaluatorActorId      String?
+  criteriaBreakdownJson String   @default("[]")
+  score                 Float?
+  proficiencyLevel      String   @default("NONE")
+  reasoning             String   @default("")
+  limitations           String   @default("")
+  modelAttribution      String?
+  createdAt             DateTime @default(now())
+
+  @@index([evidenceId])
+}
+
+model EvidenceVerification {
+  id             String    @id @default(cuid())
+  evidenceId     String
+  orgId          String?
+  verifierUserId String?
+  status         String    @default("PENDING") // PENDING, VERIFIED, CHALLENGED, DISPUTED, REJECTED
+  decisionNotes  String    @default("")
+  verifiedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @default(now()) @updatedAt
+
+  @@index([evidenceId])
+  @@index([orgId, status])
+}
+
+model RoleSkillRequirement {
+  id                              String    @id @default(cuid())
+  orgId                           String
+  createdByUserId                 String
+  jobTitle                        String
+  jobDescriptionText              String    @default("")
+  isApproved                      Boolean   @default(false)
+  approvedByUserId                String?
+  approvedAt                      DateTime?
+  requireFullReassessment         Boolean   @default(false)
+  allowEvidenceReuse              Boolean   @default(true)
+  maxEvidenceAgeDays              Int       @default(180)
+  allowAiAssistedEvidence         Boolean   @default(false)
+  mandatoryIndependentSkillsJson  String    @default("[]")
+  requirementsJson                String    @default("[]")
+  rubricPolicyVersion             String    @default("delta-policy-v1")
+  status                          String    @default("DRAFT") // DRAFT, ACTIVE, ARCHIVED
+  createdAt                       DateTime  @default(now())
+  updatedAt                       DateTime  @default(now()) @updatedAt
+
+  @@index([orgId, status])
+}
+
+model ReviewedAssessmentModule {
+  id                   String   @id @default(cuid())
+  slug                 String   @unique
+  title                String
+  description          String   @default("")
+  category             String
+  coveredSkillsJson    String   @default("[]")
+  difficulty           String   @default("INTERMEDIATE")
+  estimatedMinutes     Int      @default(20)
+  estimatedCostUsd     Float    @default(0.05)
+  assessmentMethod     String   @default("EXECUTABLE_TEST") // EXECUTABLE_TEST, TRANSFER_EXERCISE, VOICE_PROBING, SYSTEM_DESIGN, AI_COLLAB_REVIEW
+  collaborationMode    String   @default("INDEPENDENT") // INDEPENDENT, AI_ASSISTED
+  transferVariantOfId  String?
+  transferType         String?  // REQUIREMENT_MOD, DEBUGGING, CONCURRENCY, EDGE_CONSTRAINTS, FAILURE_SCENARIO, ARCHITECTURE_TRADEOFF
+  tasksJson            String   @default("[]")
+  testCasesJson        String   @default("[]")
+  executionLimitsJson  String   @default("{}")
+  rubricVersionId      String?
+  isReviewed           Boolean  @default(true)
+  version              Int      @default(1)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @default(now()) @updatedAt
+
+  @@index([category, isReviewed])
+}
+
+model DeltaAssessmentPlan {
+  id                      String   @id @default(cuid())
+  orgId                   String
+  roleRequirementId       String
+  candidateUserId         String
+  createdByUserId         String?
+  idempotencyKey          String?
+  policyDecisionJson      String   @default("[]")
+  acceptedEvidenceIdsJson String   @default("[]")
+  outstandingSkillsJson   String   @default("[]")
+  selectedModulesJson     String   @default("[]")
+  reasonsJson             String   @default("[]")
+  estimatedMinutes        Int      @default(0)
+  estimatedFullMinutes    Int      @default(0)
+  estimatedCostUsd        Float    @default(0)
+  actualDurationSeconds   Int?
+  actualCostUsd           Float?
+  approvalStatus          String   @default("DRAFT") // DRAFT, APPROVED, MODIFIED, REJECTED
+  approvedByUserId        String?
+  rubricPolicyVersion     String   @default("delta-policy-v1")
+  status                  String   @default("PLANNED") // PLANNED, IN_PROGRESS, COMPLETED, CANCELLED
+  isPilotGroup            String?  // CONTROL_FULL, DELTA_REUSE
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @default(now()) @updatedAt
+
+  @@unique([orgId, idempotencyKey])
+  @@index([orgId, candidateUserId])
+  @@index([roleRequirementId])
+}
+
+model DeltaAssessmentSession {
+  id                    String    @id @default(cuid())
+  planId                String
+  orgId                 String
+  candidateUserId       String
+  partnerSessionId      String?
+  interviewId           String?
+  collaborationMode     String    @default("INDEPENDENT") // INDEPENDENT, AI_ASSISTED
+  moduleProgressJson    String    @default("{}")
+  submissionsJson       String    @default("[]")
+  aiCollaborationLogsJson String  @default("[]")
+  executionResultsJson  String    @default("[]")
+  evidenceGeneratedIdsJson String @default("[]")
+  humanReviewStatus     String    @default("NONE") // NONE, PENDING, APPROVED, CHALLENGED, REJECTED
+  humanReviewerId       String?
+  humanDecisionNotes    String    @default("")
+  finalScore            Float?
+  status                String    @default("CREATED") // CREATED, IN_PROGRESS, COMPLETED, INTERRUPTED
+  startedAt             DateTime?
+  completedAt           DateTime?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @default(now()) @updatedAt
+
+  @@index([planId])
+  @@index([orgId, candidateUserId])
+  @@index([candidateUserId, status])
+}
+
+model SkillCredential {
+  id                String    @id @default(cuid())
+  userId            String
+  orgId             String?
+  credentialCode    String    @unique
+  title             String
+  format            String    @default("VEYRAI_PORTABLE_V1") // VEYRAI_PORTABLE_V1, OPEN_BADGE_3_PREVIEW, W3C_VC_PREVIEW
+  skillSnapshotJson String    @default("[]")
+  evidenceIdsJson   String    @default("[]")
+  signatureHash     String
+  status            String    @default("ACTIVE") // ACTIVE, REVOKED, EXPIRED
+  issuedAt          DateTime  @default(now())
+  expiresAt         DateTime?
+  revokedAt         DateTime?
+
+  @@index([userId, status])
+}
+
+model EvidenceSharingGrant {
+  id             String    @id @default(cuid())
+  candidateUserId String
+  orgId          String?
+  targetLabel    String    @default("Authorized Reviewer")
+  grantTokenHash String    @unique
+  scopeJson      String    @default("{}")
+  consentStatus  String    @default("ACTIVE") // ACTIVE, REVOKED, EXPIRED
+  expiresAt      DateTime
+  revokedAt      DateTime?
+  lastAccessedAt DateTime?
+  accessCount    Int       @default(0)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @default(now()) @updatedAt
+
+  @@index([candidateUserId, consentStatus])
+  @@index([orgId, consentStatus])
+}
+
+
 
 
 

@@ -109,7 +109,7 @@ async function loadSelfServiceFreePlan(sql: NonNullable<ReturnType<typeof getSql
   return DEFAULT_SELF_SERVICE_FREE_PLAN;
 }
 
-async function dispatchSignedWebhookEvent(params: {
+export async function dispatchSignedWebhookEvent(params: {
   sql: NonNullable<ReturnType<typeof getSql>>;
   env: EdgeEnv;
   orgId: string;
@@ -1206,7 +1206,7 @@ export async function handleAdminPartnerStudioEmailDraftsPost(
 // 2. PARTNER PORTAL WORKSPACE (`/api/org/partner-studio*`)
 // =============================================================================
 
-async function requireOrgStaffSession(
+export async function requireOrgStaffSession(
   req: Request,
   env: EdgeEnv,
   ctx: EdgeExecutionContext,

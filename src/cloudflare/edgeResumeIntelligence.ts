@@ -77,6 +77,7 @@ import {
   type ResumeTemplateId,
 } from "../lib/resume/resumeExporter.ts";
 import { isFounderActor } from "../lib/services/tenantAccessService.ts";
+import { ingestDeltaClaimsFromResume } from "./edgeDelta.ts";
 
 const CARTESIA_BASE_URL = "https://api.cartesia.ai";
 const CARTESIA_WS_BASE_URL = "wss://api.cartesia.ai";
@@ -565,6 +566,15 @@ export async function handleResumeIntelligenceUploadPost(
       estimatedCostUsd: 0,
     });
     if (ctx?.waitUntil) ctx.waitUntil(tracePromise);
+    const deltaClaimPromise = ingestDeltaClaimsFromResume(sql, {
+      userId: session.userId,
+      orgId: session.orgId || null,
+      documentId: docId,
+      matchedKeywords: report.matchedKeywords,
+      text: parsed.sanitizedText,
+    });
+    if (ctx?.waitUntil) ctx.waitUntil(deltaClaimPromise);
+    else await deltaClaimPromise;
 
     const matchedJobs = await fetchMatchedLiveJobs(sql, report.matchedKeywords, 5);
 
