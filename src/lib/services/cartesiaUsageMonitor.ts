@@ -217,31 +217,29 @@ export class CartesiaUsageMonitor {
       monthStart.setUTCDate(1);
       monthStart.setUTCHours(0, 0, 0, 0);
 
-      const records = await db.usageRecord.findMany({
+      const records = await db.usageRecord.groupBy({
+        by: ["metric"],
         where: {
           timestamp: { gte: monthStart },
           metric: {
             in: ["TTS_CHARS", "STT_MINUTES", "CARTESIA_AGENT_MINUTES", "CARTESIA_AGENT_LLM_TOKENS"],
           },
         },
-        select: {
-          metric: true,
-          quantity: true,
-          costUsd: true,
-        },
+        _sum: { quantity: true, costUsd: true },
+        _count: { _all: true },
       });
 
       for (const rec of records) {
         if (rec.metric === "TTS_CHARS") {
-          internalTtsCharsTracked += rec.quantity;
+          internalTtsCharsTracked += (rec._sum.quantity ?? 0);
         } else if (rec.metric === "STT_MINUTES") {
-          internalSttMinutesTracked += rec.quantity;
+          internalSttMinutesTracked += (rec._sum.quantity ?? 0);
         } else if (rec.metric === "CARTESIA_AGENT_MINUTES") {
-          internalAgentMinutesTracked += rec.quantity;
-          internalAgentCallsTracked += 1;
-          internalEstimatedUsdTracked += rec.costUsd;
+          internalAgentMinutesTracked += (rec._sum.quantity ?? 0);
+          internalAgentCallsTracked += rec._count._all;
+          internalEstimatedUsdTracked += (rec._sum.costUsd ?? 0);
         } else if (rec.metric === "CARTESIA_AGENT_LLM_TOKENS") {
-          internalEstimatedUsdTracked += rec.costUsd;
+          internalEstimatedUsdTracked += (rec._sum.costUsd ?? 0);
         }
       }
     } catch {
