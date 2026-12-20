@@ -33,9 +33,10 @@ import {
   type PresentationSimulationEvent,
 } from "@/lib/analytics/presentationScenario";
 import FounderAiControlPanel from "@/components/admin/FounderAiControlPanel";
+import { FounderInfrastructureTab } from "@/components/admin/FounderInfrastructureTab";
 import { FounderDeltaAnalyticsTab } from "@/components/admin/FounderDeltaAnalyticsTab";
 
-type DashboardTab = "overview" | "customers" | "interviews" | "ai_revenue" | "founding" | "delta" | "integrity";
+type DashboardTab = "overview" | "customers" | "interviews" | "ai_revenue" | "founding" | "delta" | "integrity" | "infrastructure";
 
 export default function AdminDashboardPage() {
   const [metrics, setMetrics] = useState<any>(null);
@@ -398,6 +399,7 @@ export default function AdminDashboardPage() {
           { id: "founding", label: "Founding 8M Offer", icon: Sparkles },
           { id: "delta", label: "DELTA Analytics", icon: TrendingUp },
           { id: "integrity", label: "Database Integrity", icon: Database },
+          { id: "infrastructure", label: "Infrastructure", icon: Database },
         ].map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
@@ -1238,6 +1240,7 @@ export default function AdminDashboardPage() {
 
           {/* TAB 6: DATABASE INTEGRITY */}
           {activeTab === "delta" && <FounderDeltaAnalyticsTab />}
+          {activeTab === "infrastructure" && <FounderInfrastructureTab />}
 
           {activeTab === "integrity" && (
             <div className="space-y-6">

@@ -10,17 +10,17 @@ const PATHWAYS = [
     id: "individuals",
     index: "01",
     label: "Veyrai For Individuals",
-    headline: "MASTER THE",
-    italicAccent: "INTERVIEW LOOP.",
-    tag: "Candidates · Engineers · Students",
+    headline: "YOUR SKILLS.",
+    italicAccent: "YOUR FUTURE.",
+    tag: "Students • Job seekers • Professionals",
     summary:
-      "Speak naturally with AI directors tuned to real staff engineering standards, write and compile live algorithms in five languages, and defend your resume claims turn by turn.",
+      "Prepare for interviews, discover your strengths and prove what you can do.",
     highlights: [
-      "Sub-200ms conversational dialogue with interruption handling",
-      "Real execution sandbox across Java 22, Python, C, C++20 & JS",
-      "Direct access to verified technical jobs & referral passes",
+      "AI interviews and live coding.",
+      "Resume Intelligence and skill reports.",
+      "Jobs and internship discovery.",
     ],
-    primary: { label: "Start Free Practice", href: "/signup" },
+    primary: { label: "Start Practicing Free", href: "/signup" },
     secondary: { label: "Explore Student Hub", href: "/students" },
     stageTitle: "LIVE ADAPTIVE SESSION",
     stageSubtitle: "Marcus Vance · Systems & Coding",
@@ -31,15 +31,15 @@ const PATHWAYS = [
     id: "business",
     index: "02",
     label: "Veyrai For Business",
-    headline: "HIRE DEPTH,",
-    italicAccent: "NOT BUZZWORDS.",
-    tag: "Employers · Universities · Training",
+    headline: "HIRE FOR SKILLS.",
+    italicAccent: "NOT JUST RÉSUMÉS.",
+    tag: "Companies • Institutions • Recruiters",
     summary:
-      "Replace keyword resume filters and repetitive screening calls with consistent, evidence-grounded voice interviews and structured interview results.",
+      "Assess candidates, identify skill gaps and develop talent with evidence-backed AI assessments.",
     highlights: [
-      "Employer portal active at /company for live role pipelines",
-      "Campus placement conditioning at departmental cohort scale",
-      "Every evaluation criterion anchored verbatim to transcript turns",
+      "Assess talent at scale.",
+      "Understand candidate strengths and gaps.",
+      "Manage assessments in one workspace.",
     ],
     primary: { label: "Explore Business Solutions", href: "/business" },
     secondary: { label: "Talk to Our Team", href: "/book-demo" },
@@ -52,22 +52,22 @@ const PATHWAYS = [
     id: "custom",
     index: "03",
     label: "Your Own Platform",
-    headline: "YOUR NAME.",
-    italicAccent: "OUR INTELLIGENCE.",
-    tag: "Veyrai Custom · Brand Studio",
+    headline: "YOUR BRAND.",
+    italicAccent: "OUR TECHNOLOGY.",
+    tag: "White-label • APIs • Integrations",
     summary:
-      "Just like private-label manufacturing perfected for hospitality brands—Veyrai builds and runs the core AI engine while your logo, domain, and identity lead every candidate screen.",
+      "Launch your own AI assessment platform without building the technology from scratch.",
     highlights: [
-      "Upload your emblem, accent colors, and AI director identity",
-      "Tailor voice, coding, system design, and resume defense modules",
-      "Launch under your own institution, academy, or enterprise experience",
+      "Customize your branding.",
+      "Configure AI interviews and assessments.",
+      "Integrate through partner APIs.",
     ],
-    primary: { label: "Open Brand Studio", href: "/white-label/demo" },
+    primary: { label: "Create Your Platform", href: "/white-label/demo" },
     secondary: { label: "How Custom Platforms Work", href: "/white-label" },
     stageTitle: "BRAND STUDIO PREVIEW",
-    stageSubtitle: "Your Domain · Your Portal Identity",
+    stageSubtitle: "Custom branding",
     stageLine:
-      "\"Students sign into talent.yourinstitute.org, speak with your custom director persona, and download scorecards carrying your emblem.\"",
+      "Your logo. Your learners. Your platform.",
   },
 ] as const;
 
@@ -83,17 +83,17 @@ export const AudiencePathwaysSection: React.FC = () => {
       <div className="max-w-7xl mx-auto">
         <EditorialReveal className="max-w-4xl mb-14 sm:mb-20 space-y-4">
           <div className="text-[11px] font-mono uppercase tracking-[0.25em] text-indigo-400">
-            02 / PLATFORM ARCHITECTURE
+            02 / AI INFRASTRUCTURE
           </div>
           <h2 className="text-4xl sm:text-6xl lg:text-7xl font-black text-white tracking-[-0.03em] leading-[0.95] uppercase">
-            ONE INTELLIGENCE.
+            ONE AI ENGINE.
             <br />
             <span className="font-serif italic font-normal text-transparent bg-clip-text bg-gradient-to-r from-[#FFE57F] via-amber-300 to-amber-100">
-              THREE WAYS TO DEPLOY.
+              THREE WAYS TO GROW.
             </span>
           </h2>
           <p className="text-slate-400 text-base sm:text-lg max-w-2xl leading-relaxed font-light">
-            Centrally maintained voice dialogue, live compiler execution, and evidence-backed grading—built to serve individual engineers, hiring teams, and organizations launching under their own brand.
+            Use Veyrai, empower your organization, or launch your own branded AI assessment platform.
           </p>
         </EditorialReveal>
 

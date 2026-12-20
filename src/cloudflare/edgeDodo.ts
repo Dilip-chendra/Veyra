@@ -35,7 +35,11 @@ import {
   type EdgeEnv,
   type EdgeExecutionContext,
   PRIVATE_NO_STORE_HEADERS,
+  executeAnalyticsSafe,
   generateId,
+  getAnalyticsSql,
+  getAssessmentsSql,
+  getCoreSql,
   getEnvVar,
   getSql,
   jsonResponse,
@@ -229,7 +233,7 @@ export async function handleDodoCheckoutEdgePost(
         ]
       )) as Array<Record<string, any>>;
 
-      recordEdgeServerMilestone(sql, "dodo_checkout_started", ctx);
+      recordEdgeServerMilestone(env, "dodo_checkout_started", ctx);
       return jsonResponse(
         {
           success: true,
@@ -290,7 +294,7 @@ export async function handleDodoCheckoutEdgePost(
       ]
     )) as Array<Record<string, any>>;
 
-    recordEdgeServerMilestone(sql, "dodo_checkout_started", ctx);
+    recordEdgeServerMilestone(env, "dodo_checkout_started", ctx);
     return jsonResponse(
       {
         success: true,
@@ -512,7 +516,7 @@ export async function handleDodoWebhookEdgePost(
              WHERE "id" = $1 AND "mode" = 'TEST' AND "status" <> 'COMPLETED_TEST'`,
             [existingSession.id, extPayId]
           );
-          recordEdgeServerMilestone(sql, "dodo_test_completed", ctx);
+          recordEdgeServerMilestone(env, "dodo_test_completed", ctx);
         } else if (eventType === "payment.failed") {
           await sql(
             `UPDATE "GlobalCheckoutSession" SET "status" = 'FAILED', "updatedAt" = NOW()
@@ -750,8 +754,17 @@ export async function handleAdminIntelligenceEdgeGet(
     return jsonResponse({ error: "Forbidden: Founder access required." }, 403, PRIVATE_NO_STORE_HEADERS);
   }
 
-  const sql = getSql(env);
-  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+  const coreSql = getCoreSql(env);
+  const assSql = getAssessmentsSql(env);
+  const anaSql = getAnalyticsSql(env);
+  if (!coreSql) return jsonResponse({ error: "Core database unavailable" }, 503, PRIVATE_NO_STORE_HEADERS);
+  if (!assSql) {
+    return jsonResponse(
+      { error: "Assessment database temporarily unavailable", code: "ASSESSMENTS_UNAVAILABLE" },
+      503,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
 
   const url = new URL(req.url);
   const tfRaw = url.searchParams.get("timeframe") || "30d";
@@ -761,9 +774,130 @@ export async function handleAdminIntelligenceEdgeGet(
   const cutoffDateKey = new Date(Date.now() - days * 86400_000).toISOString().slice(0, 10);
   const cutoffTs = new Date(Date.now() - days * 86400_000).toISOString();
 
+  const [coreBatch, assBatch, anaBatch] = await Promise.all([
+    coreSql.transaction([
+      coreSql(
+        `SELECT
+           COUNT(*) FILTER (WHERE LOWER("email") NOT LIKE '%@example.test')::int AS "total",
+           COUNT(*) FILTER (WHERE LOWER("email") LIKE '%@example.test')::int AS "syntheticCount",
+           COUNT(*) FILTER (WHERE LOWER("email") NOT LIKE '%@example.test' AND ("emailVerified" IS NOT NULL OR "phoneVerified" IS NOT NULL))::int AS "verifiedContacts",
+           COUNT(*) FILTER (WHERE LOWER("email") NOT LIKE '%@example.test' AND "emailVerified" IS NOT NULL)::int AS "emailVerified",
+           COUNT(*) FILTER (WHERE LOWER("email") NOT LIKE '%@example.test' AND "phoneVerified" IS NOT NULL)::int AS "phoneVerified",
+           COUNT(*) FILTER (WHERE LOWER("email") NOT LIKE '%@example.test' AND "emailVerified" IS NOT NULL AND "phoneVerified" IS NOT NULL)::int AS "bothVerified",
+           COUNT(*) FILTER (WHERE LOWER("email") NOT LIKE '%@example.test' AND UPPER(COALESCE("role", '')) = 'EMPLOYER')::int AS "employers",
+           COUNT(*) FILTER (WHERE LOWER("email") NOT LIKE '%@example.test' AND "createdAt" >= $1::timestamptz)::int AS "newInPeriod"
+         FROM "User"`,
+        [cutoffTs]
+      ),
+      coreSql(
+        `SELECT
+           COUNT(*)::int AS "totalOrders",
+           COUNT(*) FILTER (WHERE "status" = 'PAID')::int AS "paidCount",
+           COALESCE(SUM("amount") FILTER (WHERE "status" = 'PAID'), 0)::bigint AS "paidPaise",
+           COUNT(*) FILTER (WHERE "status" = 'FAILED')::int AS "failedCount",
+           COUNT(*) FILTER (WHERE "status" IN ('REFUNDED', 'PARTIALLY_REFUNDED'))::int AS "refundedCount",
+           COUNT(*) FILTER (WHERE "status" IN ('CREATED', 'PENDING', 'AUTHORIZED'))::int AS "abandonedCount"
+         FROM "PaymentOrder"`,
+        []
+      ),
+      coreSql(
+        `SELECT COUNT(*)::int AS "activeSubs" FROM "Subscription" WHERE "status" = 'ACTIVE' AND "currentPeriodEnd" > NOW()`,
+        []
+      ),
+      coreSql(
+        `SELECT
+           COUNT(*) FILTER (WHERE "status" = 'ACTIVE')::int AS "activeAgreements",
+           COALESCE(SUM("contractAmountMinor") FILTER (WHERE "status" = 'ACTIVE' AND "currency" = 'INR'), 0)::bigint AS "inrMinor"
+         FROM "BillingAgreement"`,
+        []
+      ),
+      coreSql(`SELECT COUNT(*)::int AS "sandboxCount" FROM "GlobalCheckoutSession"`, []),
+      coreSql(
+        `SELECT
+           COUNT(*)::int AS "totalOrgs",
+           COUNT(*) FILTER (WHERE "status" = 'ACTIVE')::int AS "activeOrgs"
+         FROM "Organization"`,
+        []
+      ),
+      coreSql(
+        `SELECT
+           COUNT(*)::int AS "totalInvites",
+           COUNT(*) FILTER (WHERE "acceptedAt" IS NOT NULL)::int AS "acceptedInvites"
+         FROM "OrganizationInvitation"`,
+        []
+      ),
+      coreSql(
+        `SELECT
+           COUNT(*)::int AS "totalLeads",
+           COUNT(*) FILTER (WHERE "stage" IN ('PILOT_PROPOSED', 'PILOT_APPROVED', 'PILOT_ACTIVE'))::int AS "pilotLeads"
+         FROM "CommercialLead"`,
+        []
+      ),
+      coreSql(
+        `SELECT
+           (SELECT COUNT(*)::int FROM "Job" WHERE "status" = 'PUBLISHED') AS "publishedJobs",
+           (SELECT COUNT(*)::int FROM "JobApplication") AS "applications",
+           (SELECT COUNT(DISTINCT "companyId")::int FROM "Job" WHERE "status" = 'PUBLISHED') AS "activeJobCompanies"`,
+        []
+      ),
+      coreSql(
+        `SELECT
+           COUNT(*) FILTER (WHERE "status" = 'ACTIVE' AND "expiresAt" > NOW())::int AS "activeGrants",
+           COUNT(*)::int AS "totalGrants",
+           COUNT(*) FILTER (WHERE "status" = 'EXPIRED' OR "expiresAt" <= NOW())::int AS "expiredGrants",
+           COUNT(*) FILTER (WHERE "status" = 'UPGRADED')::int AS "upgradedGrants"
+         FROM "FoundingAccessGrant"`,
+        []
+      ),
+      coreSql(
+        `SELECT
+           COUNT(DISTINCT "userId") FILTER (WHERE "lastActiveAt" >= NOW() - INTERVAL '1 day')::int AS "active24h",
+           COUNT(DISTINCT "userId") FILTER (WHERE "lastActiveAt" >= NOW() - INTERVAL '7 days')::int AS "active7d",
+           COUNT(DISTINCT "userId") FILTER (WHERE "lastActiveAt" >= NOW() - INTERVAL '30 days')::int AS "active30d",
+           COUNT(DISTINCT "userId") FILTER (WHERE "lastActiveAt" >= NOW() - INTERVAL '90 days')::int AS "active90d"
+         FROM "SessionRecord" WHERE "isRevoked" = false`,
+        []
+      ),
+    ]),
+    assSql.transaction([
+      assSql(
+        `SELECT
+           COUNT(*)::int AS "total",
+           COUNT(*) FILTER (WHERE i."status" = 'COMPLETED')::int AS "completed",
+           COUNT(DISTINCT ir."id")::int AS "evaluatedCount",
+           COUNT(DISTINCT i."userId")::int AS "uniqueCandidates",
+           COUNT(DISTINCT i."userId") FILTER (WHERE i."createdAt" >= NOW() - INTERVAL '1 day')::int AS "dau",
+           COUNT(DISTINCT i."userId") FILTER (WHERE i."createdAt" >= NOW() - INTERVAL '7 days')::int AS "wau",
+           COUNT(DISTINCT i."userId") FILTER (WHERE i."createdAt" >= NOW() - INTERVAL '30 days')::int AS "mau",
+           COUNT(*) FILTER (WHERE i."orgId" IS NOT NULL)::int AS "institutionalInterviews",
+           AVG(EXTRACT(EPOCH FROM (i."completedAt" - i."startedAt")))
+             FILTER (WHERE i."status" = 'COMPLETED' AND i."startedAt" IS NOT NULL AND i."completedAt" IS NOT NULL
+                     AND EXTRACT(EPOCH FROM (i."completedAt" - i."startedAt")) BETWEEN 10 AND 7200)::float AS "avgDurationSeconds",
+           (SELECT COUNT(*)::int FROM (SELECT "userId" FROM "Interview" GROUP BY "userId" HAVING COUNT(*) >= 2) r) AS "returningCandidates"
+         FROM "Interview" i
+         LEFT JOIN "InterviewReport" ir ON ir."interviewId" = i."id"`,
+        []
+      ),
+      assSql(`SELECT "interviewType", COUNT(*)::int AS "cnt" FROM "Interview" GROUP BY "interviewType"`, []),
+    ]),
+    executeAnalyticsSafe(env, async anaSql => {
+      if (!anaSql) throw new Error("Analytics unavailable");
+      const [dailyRows, rollupsList] = await anaSql.transaction([
+        anaSql(
+          `SELECT "dateKey", "metricType", "dimensionKey", "count"
+           FROM "SiteAnalyticsDaily"
+           WHERE "dateKey" >= $1
+           ORDER BY "dateKey" ASC`,
+          [cutoffDateKey]
+        ),
+        anaSql(`SELECT "metricKey", "value"::int AS "value", "updatedAt" FROM "AnalyticsLiveRollup"`, []),
+      ]);
+      return { dailyRows, rollupsList };
+    }, { dailyRows: [], rollupsList: [] }),
+  ]);
+
   const [
     userCounts,
-    interviewCounts,
     paymentCounts,
     subCounts,
     baCounts,
@@ -771,136 +905,21 @@ export async function handleAdminIntelligenceEdgeGet(
     orgStats,
     inviteStats,
     leadStats,
-    analyticsRows,
     jobStats,
     foundingStats,
-    rollupRows,
-    activityCounts,
-    modeRows,
-  ] = await sql.transaction([
-    sql(
-      `SELECT
-         COUNT(*) FILTER (WHERE LOWER("email") NOT LIKE '%@example.test')::int AS "total",
-         COUNT(*) FILTER (WHERE LOWER("email") LIKE '%@example.test')::int AS "syntheticCount",
-         COUNT(*) FILTER (WHERE LOWER("email") NOT LIKE '%@example.test' AND ("emailVerified" IS NOT NULL OR "phoneVerified" IS NOT NULL))::int AS "verifiedContacts",
-         COUNT(*) FILTER (WHERE LOWER("email") NOT LIKE '%@example.test' AND "emailVerified" IS NOT NULL)::int AS "emailVerified",
-         COUNT(*) FILTER (WHERE LOWER("email") NOT LIKE '%@example.test' AND "phoneVerified" IS NOT NULL)::int AS "phoneVerified",
-         COUNT(*) FILTER (WHERE LOWER("email") NOT LIKE '%@example.test' AND "emailVerified" IS NOT NULL AND "phoneVerified" IS NOT NULL)::int AS "bothVerified",
-         COUNT(*) FILTER (WHERE LOWER("email") NOT LIKE '%@example.test' AND UPPER(COALESCE("role", '')) = 'EMPLOYER')::int AS "employers",
-         COUNT(*) FILTER (WHERE LOWER("email") NOT LIKE '%@example.test' AND "createdAt" >= $1::timestamptz)::int AS "newInPeriod"
-       FROM "User"`,
-      [cutoffTs]
-    ),
-    sql(
-      `SELECT
-         COUNT(*)::int AS "total",
-         COUNT(*) FILTER (WHERE i."status" = 'COMPLETED')::int AS "completed",
-         COUNT(DISTINCT ir."id")::int AS "evaluatedCount",
-         COUNT(DISTINCT i."userId")::int AS "uniqueCandidates",
-         COUNT(DISTINCT i."userId") FILTER (WHERE i."createdAt" >= NOW() - INTERVAL '1 day')::int AS "dau",
-         COUNT(DISTINCT i."userId") FILTER (WHERE i."createdAt" >= NOW() - INTERVAL '7 days')::int AS "wau",
-         COUNT(DISTINCT i."userId") FILTER (WHERE i."createdAt" >= NOW() - INTERVAL '30 days')::int AS "mau",
-         COUNT(*) FILTER (WHERE i."orgId" IS NOT NULL)::int AS "institutionalInterviews",
-         AVG(EXTRACT(EPOCH FROM (i."completedAt" - i."startedAt")))
-           FILTER (WHERE i."status" = 'COMPLETED' AND i."startedAt" IS NOT NULL AND i."completedAt" IS NOT NULL
-                   AND EXTRACT(EPOCH FROM (i."completedAt" - i."startedAt")) BETWEEN 10 AND 7200)::float AS "avgDurationSeconds",
-         (SELECT COUNT(*)::int FROM (SELECT "userId" FROM "Interview" GROUP BY "userId" HAVING COUNT(*) >= 2) r) AS "returningCandidates"
-       FROM "Interview" i
-       LEFT JOIN "InterviewReport" ir ON ir."interviewId" = i."id"`,
-      []
-    ),
-    sql(
-      `SELECT
-         COUNT(*)::int AS "totalOrders",
-         COUNT(*) FILTER (WHERE "status" = 'PAID')::int AS "paidCount",
-         COALESCE(SUM("amount") FILTER (WHERE "status" = 'PAID'), 0)::bigint AS "paidPaise",
-         COUNT(*) FILTER (WHERE "status" = 'FAILED')::int AS "failedCount",
-         COUNT(*) FILTER (WHERE "status" IN ('REFUNDED', 'PARTIALLY_REFUNDED'))::int AS "refundedCount",
-         COUNT(*) FILTER (WHERE "status" IN ('CREATED', 'PENDING', 'AUTHORIZED'))::int AS "abandonedCount"
-       FROM "PaymentOrder"`,
-      []
-    ),
-    sql(
-      `SELECT COUNT(*)::int AS "activeSubs" FROM "Subscription" WHERE "status" = 'ACTIVE' AND "currentPeriodEnd" > NOW()`,
-      []
-    ),
-    sql(
-      `SELECT
-         COUNT(*) FILTER (WHERE "status" = 'ACTIVE')::int AS "activeAgreements",
-         COALESCE(SUM("contractAmountMinor") FILTER (WHERE "status" = 'ACTIVE' AND "currency" = 'INR'), 0)::bigint AS "inrMinor"
-       FROM "BillingAgreement"`,
-      []
-    ),
-    sql(`SELECT COUNT(*)::int AS "sandboxCount" FROM "GlobalCheckoutSession"`, []),
-    sql(
-      `SELECT
-         COUNT(*)::int AS "totalOrgs",
-         COUNT(*) FILTER (WHERE "status" = 'ACTIVE')::int AS "activeOrgs"
-       FROM "Organization"`,
-      []
-    ),
-    sql(
-      `SELECT
-         COUNT(*)::int AS "totalInvites",
-         COUNT(*) FILTER (WHERE "acceptedAt" IS NOT NULL)::int AS "acceptedInvites"
-       FROM "OrganizationInvitation"`,
-      []
-    ),
-    sql(
-      `SELECT
-         COUNT(*)::int AS "totalLeads",
-         COUNT(*) FILTER (WHERE "stage" IN ('PILOT_PROPOSED', 'PILOT_APPROVED', 'PILOT_ACTIVE'))::int AS "pilotLeads"
-       FROM "CommercialLead"`,
-      []
-    ),
-    sql(
-      `SELECT "dateKey", "metricType", "dimensionKey", "count"
-       FROM "SiteAnalyticsDaily"
-       WHERE "dateKey" >= $1
-       ORDER BY "dateKey" ASC`,
-      [cutoffDateKey]
-    ),
-    sql(
-      `SELECT
-         (SELECT COUNT(*)::int FROM "Job" WHERE "status" = 'PUBLISHED') AS "publishedJobs",
-         (SELECT COUNT(*)::int FROM "JobApplication") AS "applications",
-         (SELECT COUNT(DISTINCT "companyId")::int FROM "Job" WHERE "status" = 'PUBLISHED') AS "activeJobCompanies"`,
-      []
-    ),
-    sql(
-      `SELECT
-         COUNT(*) FILTER (WHERE "status" = 'ACTIVE' AND "expiresAt" > NOW())::int AS "activeGrants",
-         COUNT(*)::int AS "totalGrants",
-         COUNT(*) FILTER (WHERE "status" = 'EXPIRED' OR "expiresAt" <= NOW())::int AS "expiredGrants",
-         COUNT(*) FILTER (WHERE "status" = 'UPGRADED')::int AS "upgradedGrants"
-       FROM "FoundingAccessGrant"`,
-      []
-    ),
-    sql(
-      `SELECT "metricKey", "value"::int AS "value", "updatedAt"
-       FROM "AnalyticsLiveRollup"`,
-      []
-    ),
-    sql(
-      `SELECT
-         COUNT(DISTINCT "userId") FILTER (WHERE "ts" >= NOW() - INTERVAL '1 day')::int AS "active24h",
-         COUNT(DISTINCT "userId") FILTER (WHERE "ts" >= NOW() - INTERVAL '7 days')::int AS "active7d",
-         COUNT(DISTINCT "userId") FILTER (WHERE "ts" >= NOW() - INTERVAL '30 days')::int AS "active30d",
-         COUNT(DISTINCT "userId") FILTER (WHERE "ts" >= NOW() - INTERVAL '90 days')::int AS "active90d"
-       FROM (
-         SELECT "userId", "createdAt" AS "ts" FROM "Interview"
-         UNION ALL
-         SELECT "userId", "lastActiveAt" AS "ts" FROM "SessionRecord" WHERE "isRevoked" = false
-         UNION ALL
-         SELECT "userId", "occurredAt" AS "ts" FROM "AnalyticsMetricEvent" WHERE "userId" IS NOT NULL
-       ) a`,
-      []
-    ),
-    sql(
-      `SELECT "interviewType", COUNT(*)::int AS "cnt" FROM "Interview" GROUP BY "interviewType"`,
-      []
-    ),
-  ]);
+    sessionActCounts,
+  ] = coreBatch;
+  const [interviewCounts, modeRows] = assBatch;
+  const analyticsRows = anaBatch.data?.dailyRows || [];
+  const rollupRows = anaBatch.data?.rollupsList || [];
+  const activityCounts = [
+    {
+      active24h: Math.max(Number((sessionActCounts as any[])[0]?.active24h || 0), Number((interviewCounts as any[])[0]?.dau || 0)),
+      active7d: Math.max(Number((sessionActCounts as any[])[0]?.active7d || 0), Number((interviewCounts as any[])[0]?.wau || 0)),
+      active30d: Math.max(Number((sessionActCounts as any[])[0]?.active30d || 0), Number((interviewCounts as any[])[0]?.mau || 0)),
+      active90d: Math.max(Number((sessionActCounts as any[])[0]?.active90d || 0), Number((interviewCounts as any[])[0]?.mau || 0)),
+    },
+  ];
 
   const uc = (userCounts as any[])[0] || {};
   const ic = (interviewCounts as any[])[0] || {};
@@ -1047,6 +1066,7 @@ export async function handleAdminIntelligenceEdgeGet(
       success: true,
       intelligence: {
         generatedAt: new Date().toISOString(),
+        analyticsDegraded: !anaBatch.ok,
         timeframe,
         definitionsNote:
           "Cloudflare Edge SQL snapshot: verified PostgreSQL counts excluding @example.test synthetic accounts, zero offset padding, plus clearly labeled documented unit-cost estimates.",
@@ -1220,12 +1240,22 @@ export async function handleAdminPresentationEdgeGet(
     return jsonResponse({ error: "Forbidden: Founder access required." }, 403, PRIVATE_NO_STORE_HEADERS);
   }
 
-  const sql = getSql(env);
-  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+  const sql = getAnalyticsSql(env);
+  if (!sql) return jsonResponse({ error: "Analytics database unavailable" }, 503, PRIVATE_NO_STORE_HEADERS);
 
   try {
-    const scenario = await readOrSeedFounderPresentationScenario(sql);
-    return jsonResponse({ success: true, isolated: true, scenario }, 200, PRIVATE_NO_STORE_HEADERS);
+    const scenario = await executeAnalyticsSafe(env, readOrSeedFounderPresentationScenario, null);
+    if (!scenario.ok) return jsonResponse({ error: "Presentation unavailable" }, 503, PRIVATE_NO_STORE_HEADERS);
+    return jsonResponse(
+      {
+        success: true,
+        isolated: true,
+        analyticsDegraded: !scenario.ok,
+        scenario: scenario.data || createInitialPresentationScenario(),
+      },
+      200,
+      PRIVATE_NO_STORE_HEADERS
+    );
   } catch (err: any) {
     console.error("[edge-api presentation-get] Failed:", err?.message || err);
     return jsonResponse({ error: "Failed to load presentation scenario" }, 500, PRIVATE_NO_STORE_HEADERS);
@@ -1243,8 +1273,8 @@ export async function handleAdminPresentationEdgePost(
     return jsonResponse({ error: "Forbidden: Founder access required." }, 403, PRIVATE_NO_STORE_HEADERS);
   }
 
-  const sql = getSql(env);
-  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+  const sql = getAnalyticsSql(env);
+  if (!sql) return jsonResponse({ error: "Analytics database unavailable" }, 503, PRIVATE_NO_STORE_HEADERS);
 
   try {
     const body = (await req.json().catch(() => ({}))) as {

@@ -20,10 +20,18 @@ import {
   SESSION_COOKIE,
   PRIVATE_NO_STORE_HEADERS,
   generateId,
+  getAnalyticsSql,
+  getAssessmentsSql,
+  executeAnalyticsSafe,
   getSql,
   getCookie,
   jsonResponse,
 } from "./edgeShared.ts";
+import {
+  handleCompanyLogoGet,
+  handleAdminInfrastructureGet,
+  handleAdminInfrastructurePost,
+} from "./edgeDbInfrastructure.ts";
 import {
   verifyEdgeSession,
   clearAllEdgeSessionCache,
@@ -335,25 +343,34 @@ async function handlePublicMetrics(env: EdgeEnv): Promise<Response> {
     });
   }
 
-  const sql = getSql(env);
-  if (!sql) {
+  const coreSql = getSql(env);
+  const assSql = getAssessmentsSql(env);
+  if (!coreSql) {
     return jsonResponse({ success: false, users: null, interviewsTotal: null, interviewsCompleted: null, publishedJobs: 0 }, 500);
   }
 
   try {
-    const rows = await sql(
-      `SELECT
-        (SELECT COUNT(*)::int FROM "User") AS "userCount",
-        (SELECT COUNT(*)::int FROM "Interview") AS "interviewTotalCount",
-        (SELECT COUNT(*)::int FROM "Interview" WHERE "status" = 'COMPLETED') AS "interviewCount",
-        (SELECT COUNT(*)::int FROM "Job" WHERE "status" = 'PUBLISHED') AS "jobCount"`
-    );
-    const row = rows[0] as Record<string, any>;
+    const [coreRows, assRows] = await Promise.all([
+      coreSql(
+        `SELECT
+          (SELECT COUNT(*)::int FROM "User") AS "userCount",
+          (SELECT COUNT(*)::int FROM "Job" WHERE "status" = 'PUBLISHED') AS "jobCount"`
+      ),
+      assSql
+        ? assSql(
+            `SELECT
+              (SELECT COUNT(*)::int FROM "Interview") AS "interviewTotalCount",
+              (SELECT COUNT(*)::int FROM "Interview" WHERE "status" = 'COMPLETED') AS "interviewCount"`
+          ).catch(() => [])
+        : Promise.resolve([]),
+    ]);
+    const row = (coreRows[0] as Record<string, any>) || {};
+    const aRow = (assRows[0] as Record<string, any>) || {};
     const payload = {
       success: true,
       users: Number(row?.userCount || 0),
-      interviewsTotal: Number(row?.interviewTotalCount || 0),
-      interviewsCompleted: Number(row?.interviewCount || 0),
+      interviewsTotal: Number(aRow?.interviewTotalCount || 0),
+      interviewsCompleted: Number(aRow?.interviewCount || 0),
       publishedJobs: Number(row?.jobCount || 0),
       measurementDefinition: "Direct verified database row counts (unpadded)",
       period: "all_time",
@@ -462,15 +479,18 @@ async function handleFoundingAccessGet(
 
   let grantRow: Record<string, any> | null = null;
   let usedCycle = 0;
+  const assSql = getAssessmentsSql(env);
   if (sql) {
     try {
-      const [gRows, uRows] = await sql.transaction([
-        sql(`SELECT * FROM "FoundingAccessGrant" WHERE "userId" = $1 LIMIT 1`, [session.userId]),
-        sql(
-          `SELECT COUNT(*)::int AS cnt FROM "Interview"
-           WHERE "userId" = $1 AND "createdAt" >= NOW() - INTERVAL '30 days'`,
-          [session.userId]
-        ),
+      const [gRows, uRows] = await Promise.all([
+        sql(`SELECT "id", "accountType", "status", "activatedAt", "expiresAt", "monthlyFairUseCap", "totalInterviewsUsed" FROM "FoundingAccessGrant" WHERE "userId" = $1 LIMIT 1`, [session.userId]),
+        assSql
+          ? assSql(
+              `SELECT COUNT(*)::int AS cnt FROM "Interview"
+               WHERE "userId" = $1 AND "createdAt" >= NOW() - INTERVAL '30 days'`,
+              [session.userId]
+            ).catch(() => [])
+          : Promise.resolve([]),
       ]);
       grantRow = (gRows[0] as Record<string, any>) || null;
       usedCycle = Number((uRows[0] as Record<string, any>)?.cnt || 0);
@@ -972,6 +992,12 @@ async function handleEdgeApiInner(
     if (pathname === "/api/admin/pipeline") return handleAdminPipelineGet(request, env, ctx);
     if (pathname === "/api/admin/intelligence") return handleAdminIntelligenceEdgeGet(request, env, ctx);
     if (pathname === "/api/admin/intelligence/presentation") return handleAdminPresentationEdgeGet(request, env, ctx);
+    if (pathname === "/api/admin/infrastructure") return handleAdminInfrastructureGet(request, env, ctx);
+
+    const companyLogoMatch = pathname.match(/^\/api\/companies\/([^/]+)\/logo$/);
+    if (companyLogoMatch) {
+      return handleCompanyLogoGet(companyLogoMatch[1], env);
+    }
 
     const publicOrgMatch = pathname.match(/^\/api\/org\/public\/([^/]+)$/);
     if (publicOrgMatch) {
@@ -1159,6 +1185,7 @@ async function handleEdgeApiInner(
     if (pathname === "/api/admin/demos") return handleAdminDemosPost(request, env, ctx);
     if (pathname === "/api/admin/pipeline") return handleAdminPipelinePost(request, env, ctx);
     if (pathname === "/api/admin/intelligence/presentation") return handleAdminPresentationEdgePost(request, env, ctx);
+    if (pathname === "/api/admin/infrastructure") return handleAdminInfrastructurePost(request, env, ctx);
     const orgReqDecisionMatch = pathname.match(/^\/api\/admin\/org-requests\/([^/]+)\/decision$/);
     if (orgReqDecisionMatch) {
       return handleAdminOrgRequestDecisionPost(
@@ -1364,43 +1391,47 @@ async function handleEdgeAnalyticsCollectPost(request: Request, env: EdgeEnv): P
   if (EDGE_BOT_RE.test(ua)) {
     return jsonResponse({ ok: true, filteredBot: true }, 202, PRIVATE_NO_STORE_HEADERS);
   }
-  const sql = getSql(env);
-  if (!sql) return jsonResponse({ ok: true, recorded: 0 }, 200, PRIVATE_NO_STORE_HEADERS);
+  const res = await executeAnalyticsSafe(
+    env,
+    async (sql) => {
+      const body = (await request.json().catch(() => null)) as
+        | { items?: Array<{ metricType?: string; dimensionKey?: string }> }
+        | { metricType?: string; dimensionKey?: string }
+        | null;
+      if (!body) return { error: "Invalid payload" as const };
 
-  try {
-    const body = (await request.json().catch(() => null)) as
-      | { items?: Array<{ metricType?: string; dimensionKey?: string }> }
-      | { metricType?: string; dimensionKey?: string }
-      | null;
-    if (!body) return jsonResponse({ error: "Invalid payload" }, 400, PRIVATE_NO_STORE_HEADERS);
+      const items = Array.isArray((body as any).items)
+        ? (body as any).items.slice(0, 5)
+        : [body as { metricType?: string; dimensionKey?: string }];
 
-    const items = Array.isArray((body as any).items)
-      ? (body as any).items.slice(0, 5)
-      : [body as { metricType?: string; dimensionKey?: string }];
-
-    const dateKey = getUtcDateKey();
-    let recorded = 0;
-    for (const item of items) {
-      if (
-        item.metricType !== "PAGE_VIEW" &&
-        item.metricType !== "EVENT" &&
-        item.metricType !== "SOURCE"
-      ) {
-        continue;
+      const dateKey = getUtcDateKey();
+      let recorded = 0;
+      for (const item of items) {
+        if (
+          item.metricType !== "PAGE_VIEW" &&
+          item.metricType !== "EVENT" &&
+          item.metricType !== "SOURCE"
+        ) {
+          continue;
+        }
+        const dim = sanitizeClientBeaconDimension(item.metricType, String(item.dimensionKey || ""));
+        if (!dim) continue;
+        await sql(
+          `INSERT INTO "SiteAnalyticsDaily" ("id", "dateKey", "metricType", "dimensionKey", "count", "updatedAt")
+           VALUES ($1, $2, $3, $4, 1, NOW())
+           ON CONFLICT ("dateKey", "metricType", "dimensionKey")
+           DO UPDATE SET "count" = "SiteAnalyticsDaily"."count" + 1, "updatedAt" = NOW()`,
+          [generateId("ana"), dateKey, item.metricType, dim]
+        );
+        recorded++;
       }
-      const dim = sanitizeClientBeaconDimension(item.metricType, String(item.dimensionKey || ""));
-      if (!dim) continue;
-      await sql(
-        `INSERT INTO "SiteAnalyticsDaily" ("id", "dateKey", "metricType", "dimensionKey", "count", "updatedAt")
-         VALUES ($1, $2, $3, $4, 1, NOW())
-         ON CONFLICT ("dateKey", "metricType", "dimensionKey")
-         DO UPDATE SET "count" = "SiteAnalyticsDaily"."count" + 1, "updatedAt" = NOW()`,
-        [generateId("ana"), dateKey, item.metricType, dim]
-      ).catch(() => null);
-      recorded++;
-    }
-    return jsonResponse({ ok: true, recorded }, 200, PRIVATE_NO_STORE_HEADERS);
-  } catch {
-    return jsonResponse({ ok: true, recorded: 0 }, 200, PRIVATE_NO_STORE_HEADERS);
+      return { recorded };
+    },
+    { recorded: 0 }
+  );
+
+  if ((res.data as any)?.error === "Invalid payload") {
+    return jsonResponse({ error: "Invalid payload" }, 400, PRIVATE_NO_STORE_HEADERS);
   }
+  return jsonResponse({ ok: true, recorded: (res.data as any)?.recorded || 0, stale: res.stale }, 200, PRIVATE_NO_STORE_HEADERS);
 }

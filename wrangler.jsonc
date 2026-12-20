@@ -53,6 +53,32 @@
     "NEXT_PUBLIC_ENABLE_DODO_SANDBOX_PREVIEW": "false"
   },
   "env": {
+    "staging-isolated": {
+      "name": "veyra-staging-isolated",
+      "workers_dev": true,
+      "services": [
+        {
+          "binding": "WORKER_SELF_REFERENCE",
+          "service": "veyra-staging-isolated"
+        }
+      ],
+      "vars": {
+        "APP_URL": "https://veyra-staging-isolated.soultech351.workers.dev",
+        "NEXT_PUBLIC_APP_URL": "https://veyra-staging-isolated.soultech351.workers.dev",
+        "AUTH_URL": "https://veyra-staging-isolated.soultech351.workers.dev",
+        "VEYRAI_ENV": "staging",
+        "ENABLE_DATABASE_DOMAIN_SPLIT": "false",
+        "SKIP_DB_ENSURE_SCHEMA": "true",
+        "STRICT_FREE_MODE": "true",
+        "FREE_ONLY": "true",
+        "PAYMENT_REQUIRED": "false",
+        "SYNTHETIC_TEST_SKIP_EMAIL": "true",
+        "DODO_PAYMENTS_TEST_MODE": "true",
+        "ALLOW_LIVE_DODO_PAYMENTS": "false",
+        "ENABLE_DODO_SANDBOX_PREVIEW": "false",
+        "NEXT_PUBLIC_ENABLE_DODO_SANDBOX_PREVIEW": "false"
+      }
+    },
     "staging": {
       "name": "veyra-staging",
       "workers_dev": true,

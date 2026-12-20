@@ -35,29 +35,29 @@ export function FoundingAccessHero({ className = "" }: FoundingAccessHeroProps) 
 
         <div className="space-y-1.5">
           <h2 className="text-xl sm:text-2xl font-black tracking-tight text-white">
-            8 MONTHS FREE. YOUR NEXT CHAPTER STARTS HERE.
+            8 MONTHS FREE.
           </h2>
           <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-            Get access to Veyrai&apos;s AI-powered interview preparation, live coding, system design practice, career development and opportunity discovery for eight months without a subscription fee.
+            Practice AI interviews, coding and system design without a subscription fee.
           </p>
         </div>
 
         <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] text-slate-200">
           <li className="flex items-center gap-1.5">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            <span>8 calendar months from activation date</span>
+            <span>8 months from activation.</span>
           </li>
           <li className="flex items-center gap-1.5">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            <span>No payment card &amp; no subscription bill</span>
+            <span>No payment card required.</span>
           </li>
           <li className="flex items-center gap-1.5">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            <span>Zero automatic paid renewal at expiry</span>
+            <span>No automatic paid renewal.</span>
           </li>
           <li className="flex items-center gap-1.5">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            <span>Published fair-use limits (12 interviews / 30d)</span>
+            <span>12 interviews per 30 days.</span>
           </li>
         </ul>
 

@@ -11,6 +11,8 @@ import {
   type EdgeEnv,
   type EdgeExecutionContext,
   PRIVATE_NO_STORE_HEADERS,
+  getAnalyticsSql,
+  executeAnalyticsSafe,
   getSql,
   getClientIp,
   jsonResponse,
@@ -20,7 +22,10 @@ import {
   sha256Hex,
 } from "./edgeShared.ts";
 
-const JOBS_FACET_TTL_MS = 30_000;
+const JOBS_FACET_TTL_MS = 300_000; // 5-minute isolate facet cache (cleared immediately on admin mutations)
+const JOBS_PUBLIC_API_CACHE_HEADERS: Record<string, string> = {
+  "Cache-Control": "public, s-maxage=30, stale-while-revalidate=60",
+};
 let cachedJobsFacets: {
   expiresAt: number;
   categories: any[];
@@ -417,7 +422,10 @@ async function queryJobsAndFacets(
         'id', c."id",
         'name', c."name",
         'slug', c."slug",
-        'logoUrl', c."logoUrl",
+        'logoUrl', CASE
+          WHEN LEFT(COALESCE(c."logoUrl", ''), 5) = 'data:' THEN '/api/companies/' || c."slug" || '/logo'
+          ELSE c."logoUrl"
+        END,
         'verified', c."verified",
         'headquarters', c."headquarters"
       ) AS "company",
@@ -533,7 +541,7 @@ export async function handleJobsListApiGet(url: URL, env: EdgeEnv): Promise<Resp
     limit: Math.min(50, Math.max(1, parseInt(p.get("limit") || "12", 10) || 12)),
   });
   if (!result) return null;
-  return jsonResponse(result, 200, NO_STORE_CACHE_HEADERS);
+  return jsonResponse(result, 200, JOBS_PUBLIC_API_CACHE_HEADERS);
 }
 
 export async function handleJobDetailApiGet(
@@ -550,7 +558,22 @@ export async function handleJobDetailApiGet(
   const [deletedRows, jobRows] = await sql.transaction([
     sql(`SELECT "slug" FROM "DeletedJobSlug" WHERE "slug" = $1 LIMIT 1`, [identifier]),
     sql(
-      `SELECT j.*, row_to_json(c.*) AS "company", row_to_json(cat.*) AS "category"
+      `SELECT j.*,
+              json_build_object(
+                'id', c."id",
+                'name', c."name",
+                'slug', c."slug",
+                'logoUrl', CASE
+                  WHEN LEFT(COALESCE(c."logoUrl", ''), 5) = 'data:' THEN '/api/companies/' || c."slug" || '/logo'
+                  ELSE c."logoUrl"
+                END,
+                'websiteUrl', c."websiteUrl",
+                'verified', c."verified",
+                'headquarters', c."headquarters",
+                'description', c."description",
+                'industry', c."industry"
+              ) AS "company",
+              row_to_json(cat.*) AS "category"
        FROM "Job" j
        INNER JOIN "Company" c ON c."id" = j."companyId"
        INNER JOIN "JobCategory" cat ON cat."id" = j."categoryId"
@@ -576,8 +599,16 @@ export async function handleJobDetailApiGet(
 
   const session = await verifyEdgeSession(req, env, ctx);
   const relatedPromise = sql(
-    `SELECT j.*,
-       json_build_object('name', c."name", 'slug', c."slug", 'logoUrl', c."logoUrl") AS "company",
+    `SELECT j."id", j."title", j."slug", j."location", j."workMode",
+       j."employmentType", j."salaryRange", j."salaryCurrency", j."hasReferral", j."createdAt",
+       json_build_object(
+         'name', c."name",
+         'slug', c."slug",
+         'logoUrl', CASE
+           WHEN LEFT(COALESCE(c."logoUrl", ''), 5) = 'data:' THEN '/api/companies/' || c."slug" || '/logo'
+           ELSE c."logoUrl"
+         END
+       ) AS "company",
        json_build_object('name', cat."name", 'slug', cat."slug") AS "category"
      FROM "Job" j
      INNER JOIN "Company" c ON c."id" = j."companyId"
@@ -694,14 +725,19 @@ export async function handleJobViewOrClickPost(
 
   const ipHash = await sha256Hex(getClientIp(req));
   ctx.waitUntil(
-    sql.transaction([
-      sql(`UPDATE "Job" SET "viewCount" = "viewCount" + 1 WHERE "id" = $1`, [job.id]),
-      sql(
-        `INSERT INTO "JobView" ("id", "jobId", "userId", "userAgent", "ipHash", "viewedAt")
-         VALUES ($1, $2, $3, $4, $5, NOW())`,
-        [generateId("jv"), job.id, session?.userId || null, ua.slice(0, 500), ipHash]
+    Promise.all([
+      sql(`UPDATE "Job" SET "viewCount" = "viewCount" + 1 WHERE "id" = $1`, [job.id]).catch(() => {}),
+      executeAnalyticsSafe(
+        env,
+        async (anaSql) =>
+          anaSql(
+            `INSERT INTO "JobView" ("id", "jobId", "userId", "userAgent", "ipHash", "viewedAt")
+             VALUES ($1, $2, $3, $4, $5, NOW())`,
+            [generateId("jv"), job.id, session?.userId || null, ua.slice(0, 500), ipHash]
+          ),
+        null
       ),
-    ]).catch(() => {})
+    ])
   );
   return jsonResponse({ counted: true }, 200, NO_STORE_CACHE_HEADERS);
 }
@@ -1085,8 +1121,16 @@ export async function handleJobDetailHtmlGet(
 
   const session = await verifyEdgeSession(req, env, ctx);
   const relatedPromise = sql(
-    `SELECT j.*,
-       json_build_object('name', c."name", 'slug', c."slug", 'logoUrl', c."logoUrl") AS "company",
+    `SELECT j."id", j."title", j."slug", j."location", j."workMode",
+       j."employmentType", j."salaryRange", j."salaryCurrency", j."hasReferral", j."createdAt",
+       json_build_object(
+         'name', c."name",
+         'slug', c."slug",
+         'logoUrl', CASE
+           WHEN LEFT(COALESCE(c."logoUrl", ''), 5) = 'data:' THEN '/api/companies/' || c."slug" || '/logo'
+           ELSE c."logoUrl"
+         END
+       ) AS "company",
        json_build_object('name', cat."name", 'slug', cat."slug") AS "category"
      FROM "Job" j
      INNER JOIN "Company" c ON c."id" = j."companyId"

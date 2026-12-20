@@ -15,12 +15,7 @@ import { AIProviderOrbit } from "@/components/ai/AIProviderOrbit";
 import { FoundingAccessHero } from "@/components/promotions/FoundingAccessHero";
 import { StartupProgramSupporters } from "@/components/trust/StartupProgramSupporters";
 
-const TYPEWRITER_PHRASES = [
-  "YOUR SYSTEM ARCHITECTURE.",
-  "YOUR CODE & DATA STRUCTURES.",
-  "YOUR EXACT RESUME CLAIMS.",
-  "YOUR PROBLEM-SOLVING LOGIC.",
-];
+const TYPEWRITER_PHRASES = ["LOUDER THAN RÉSUMÉS."];
 
 export function HeroExperience() {
   const [selectedPersona] = useState<"marcus" | "elena">("marcus");
@@ -59,8 +54,8 @@ export function HeroExperience() {
   const personas = {
     marcus: {
       name: "Marcus Vance",
-      role: "VP of Engineering",
-      experience: "Ex-Staff Distributed Systems",
+      role: "AI interviewer",
+      experience: "Distributed systems",
       photo: "/avatars/interviewer_male.jpg",
       activeProbe: "Walk me through how your system handles high-scale load and the most critical architectural trade-off you faced.",
       contextTag: "System Architecture · Scalability",
@@ -68,7 +63,7 @@ export function HeroExperience() {
     },
     elena: {
       name: "Elena Rostova",
-      role: "Principal Architect",
+      role: "AI architect",
       experience: "Cloud Platforms & Infrastructure",
       photo: "/avatars/interviewer_female.jpg",
       activeProbe: "When traffic surges rapidly during peak hours, what backpressure strategy prevents database exhaustion and cascading failures?",
@@ -135,13 +130,13 @@ export function HeroExperience() {
             <div className="w-full min-h-[160px] sm:min-h-[200px] md:min-h-[230px] flex flex-col justify-start">
               <h1 className="text-3xl sm:text-5xl md:text-6xl lg:text-7xl font-black tracking-[-0.035em] leading-[1.04] text-white drop-shadow-[0_4px_30px_rgba(0,0,0,0.8)] break-words">
                 <span className="block text-sm sm:text-base font-mono tracking-widest uppercase text-indigo-400 mb-3 font-bold">
-                  Veyrai — The Human AI Interviewer
+                  VEYRAI — AI INFRASTRUCTURE FOR TALENT
                 </span>
-                THE INTERVIEW <br />
+                SKILLS{" "}
                 <span className="text-transparent bg-clip-text bg-gradient-to-r from-white via-indigo-100 to-slate-400">
-                  ADAPTS TO{" "}
+                  SPEAK
                 </span>
-                <br className="sm:hidden" />
+                <br />
                 <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#FFE57F] via-amber-300 to-amber-100 font-serif italic tracking-tight">
                   {headlineText}
                 </span>
@@ -151,10 +146,10 @@ export function HeroExperience() {
 
             {/* Subhead with commercial + individual positioning */}
             <p className="mt-5 text-base sm:text-lg text-slate-200 font-medium leading-relaxed max-w-2xl">
-              AI that empowers talent. Technology that empowers businesses.
+              Practice. Assess. Hire. Build.
             </p>
             <p className="mt-2.5 text-sm sm:text-base text-slate-300 font-light leading-relaxed max-w-2xl">
-              One intelligent platform for career development, technical assessments, recruitment, and white-label AI experiences—powered by sub-200ms conversational voice and AST code inspection.
+              AI interviews, technical assessments and skill verification for individuals, institutions and businesses. Use Veyrai or integrate it into your own platform.
             </p>
 
             {/* Primary Ecosystem Showcase: Above the Fold */}
@@ -162,16 +157,13 @@ export function HeroExperience() {
               <div className="space-y-1">
                 <div className="inline-flex items-center gap-2 text-[10px] sm:text-[11px] font-mono font-bold uppercase tracking-[0.2em] text-indigo-300">
                   <Cpu className="w-3.5 h-3.5 text-amber-300" />
-                  <span>THE INTELLIGENCE BEHIND VEYRAI</span>
+                  <span>THE TECHNOLOGY BEHIND VEYRAI</span>
                 </div>
                 <h2 className="text-lg sm:text-xl font-extrabold text-white tracking-tight">
-                  One Platform. Multiple Leading AI Models. Endless Possibilities.
+                  Powered by leading AI technologies.
                 </h2>
-                <p className="text-xs sm:text-[13px] text-slate-300 leading-relaxed">
-                  Veyrai brings together advanced AI models and voice technologies to power intelligent interviews, technical assessments, career preparation and hiring experiences.
-                </p>
               </div>
-              <AIProviderOrbit label="Explore the AI technologies powering Veyrai" />
+              <AIProviderOrbit label="EXPLORE OUR AI TECHNOLOGIES" />
             </div>
 
             {/* Autonomous Evaluators Showcase Deck */}
@@ -180,11 +172,11 @@ export function HeroExperience() {
                 <div className="flex items-center gap-2">
                   <span className="w-2 h-2 rounded-full bg-indigo-400 animate-pulse" />
                   <span className="text-[11px] sm:text-xs font-mono font-bold uppercase tracking-widest text-indigo-300">
-                    Autonomous Engineering Directors
+                    MEET YOUR AI INTERVIEWERS
                   </span>
                 </div>
                 <span className="text-[10px] sm:text-[11px] font-mono text-slate-400">
-                  Sub-200ms Neural Turn Latency
+                  AI personas
                 </span>
               </div>
 
@@ -214,7 +206,7 @@ export function HeroExperience() {
                     </div>
 
                     <span className="text-[9px] sm:text-[10px] font-mono font-semibold uppercase tracking-wider text-indigo-400/90">
-                      Lead Director
+                      AI persona
                     </span>
                   </div>
 
@@ -224,10 +216,10 @@ export function HeroExperience() {
                       Marcus Vance
                     </h4>
                     <p className="text-[11px] sm:text-xs font-semibold text-indigo-300 line-clamp-1">
-                      VP of Engineering
+                      AI interviewer
                     </p>
                     <p className="text-[10px] sm:text-[11px] text-slate-400 line-clamp-1 font-mono">
-                      Ex-Staff Distributed Systems
+                      Distributed systems
                     </p>
                   </div>
                 </div>
@@ -255,7 +247,7 @@ export function HeroExperience() {
                     </div>
 
                     <span className="text-[9px] sm:text-[10px] font-mono font-semibold uppercase tracking-wider text-purple-400/90">
-                      Principal Architect
+                      AI architect
                     </span>
                   </div>
 
@@ -265,7 +257,7 @@ export function HeroExperience() {
                       Elena Rostova
                     </h4>
                     <p className="text-[11px] sm:text-xs font-semibold text-purple-300 line-clamp-1">
-                      Principal Architect
+                      AI architect
                     </p>
                     <p className="text-[10px] sm:text-[11px] text-slate-400 line-clamp-1 font-mono">
                       Cloud Platforms & Resilience

@@ -11,6 +11,7 @@ import {
   type EdgeExecutionContext,
   PRIVATE_NO_STORE_HEADERS,
   generateId,
+  getAssessmentsSql,
   getEnvVar,
   getSql,
   jsonResponse,
@@ -81,10 +82,12 @@ export async function handleInterviewReportShareGet(
   if (!session) {
     return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
   }
-  const sql = getSql(env);
-  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+  const coreSql = getSql(env);
+  const assSql = getAssessmentsSql(env);
+  if (!coreSql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+  if (!assSql) return jsonResponse({ error: "Assessments database unavailable", code: "ASSESSMENTS_UNAVAILABLE" }, 503, PRIVATE_NO_STORE_HEADERS);
 
-  const ivRows = (await sql(
+  const ivRows = (await assSql(
     `SELECT "id", "userId", "orgId", "blueprint" FROM "Interview" WHERE "id" = $1 LIMIT 1`,
     [interviewId]
   )) as Array<Record<string, any>>;
@@ -93,7 +96,7 @@ export async function handleInterviewReportShareGet(
     return jsonResponse({ error: "Interview not found" }, 404, PRIVATE_NO_STORE_HEADERS);
   }
 
-  const canAccess = await canAccessEdgeInterviewStrict(sql, session, {
+  const canAccess = await canAccessEdgeInterviewStrict(coreSql, session, {
     userId: String(interview.userId || ""),
     orgId: interview.orgId ? String(interview.orgId) : null,
     blueprint: interview.blueprint ? String(interview.blueprint) : null,
@@ -102,7 +105,7 @@ export async function handleInterviewReportShareGet(
     return jsonResponse({ error: "Forbidden" }, 403, PRIVATE_NO_STORE_HEADERS);
   }
 
-  const rows = (await sql(
+  const rows = (await assSql(
     `SELECT "id", "targetLabel", "scopeJson", "consentStatus", "expiresAt", "revokedAt",
             "lastAccessedAt", "accessCount", "createdAt"
      FROM "EvidenceSharingGrant"
@@ -153,12 +156,12 @@ export async function handleInterviewReportSharePost(
   if (!session) {
     return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
   }
-  const sql = getSql(env);
-  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+  const assSql = getAssessmentsSql(env);
+  if (!assSql) return jsonResponse({ error: "Assessments database unavailable", code: "ASSESSMENTS_UNAVAILABLE" }, 503, PRIVATE_NO_STORE_HEADERS);
 
-  const [ivRows, rptRows] = await sql.transaction([
-    sql(`SELECT "id", "userId", "orgId", "role" FROM "Interview" WHERE "id" = $1 LIMIT 1`, [interviewId]),
-    sql(`SELECT "id" FROM "InterviewReport" WHERE "interviewId" = $1 LIMIT 1`, [interviewId]),
+  const [ivRows, rptRows] = await assSql.transaction([
+    assSql(`SELECT "id", "userId", "orgId", "role" FROM "Interview" WHERE "id" = $1 LIMIT 1`, [interviewId]),
+    assSql(`SELECT "id" FROM "InterviewReport" WHERE "interviewId" = $1 LIMIT 1`, [interviewId]),
   ]);
 
   const interview = ivRows[0] as Record<string, any> | undefined;
@@ -204,7 +207,7 @@ export async function handleInterviewReportSharePost(
   const rawToken = buildRandomShareToken();
   const tokenHash = await sha256Hex(rawToken);
 
-  await sql(
+  await assSql(
     `INSERT INTO "EvidenceSharingGrant"
      ("id", "candidateUserId", "orgId", "targetLabel", "grantTokenHash", "scopeJson", "consentStatus", "expiresAt")
      VALUES ($1, $2, $3, $4, $5, $6, 'ACTIVE', $7::timestamptz)`,
@@ -249,10 +252,10 @@ export async function handleInterviewReportShareDelete(
   if (!session) {
     return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
   }
-  const sql = getSql(env);
-  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+  const assSql = getAssessmentsSql(env);
+  if (!assSql) return jsonResponse({ error: "Assessments database unavailable", code: "ASSESSMENTS_UNAVAILABLE" }, 503, PRIVATE_NO_STORE_HEADERS);
 
-  const existing = (await sql(
+  const existing = (await assSql(
     `SELECT "id", "candidateUserId", "scopeJson" FROM "EvidenceSharingGrant" WHERE "id" = $1 LIMIT 1`,
     [grantId]
   )) as Array<Record<string, any>>;
@@ -272,7 +275,7 @@ export async function handleInterviewReportShareDelete(
     return jsonResponse({ error: "Forbidden" }, 403, PRIVATE_NO_STORE_HEADERS);
   }
 
-  const updated = (await sql(
+  const updated = (await assSql(
     `UPDATE "EvidenceSharingGrant"
      SET "consentStatus" = 'REVOKED', "revokedAt" = NOW(), "updatedAt" = NOW()
      WHERE "id" = $1
@@ -300,15 +303,15 @@ export async function handlePublicReportSharedGet(
     );
   }
 
-  const sql = getSql(env);
-  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, NOINDEX_HEADERS);
+  const assSql = getAssessmentsSql(env);
+  const coreSql = getSql(env);
+  if (!assSql) return jsonResponse({ error: "Assessments database unavailable", code: "ASSESSMENTS_UNAVAILABLE" }, 503, NOINDEX_HEADERS);
 
   const tokenHash = await sha256Hex(cleanTok);
-  const rows = (await sql(
-    `SELECT g.*, u."name" AS "candidateName"
-     FROM "EvidenceSharingGrant" g
-     LEFT JOIN "User" u ON u."id" = g."candidateUserId"
-     WHERE g."grantTokenHash" = $1
+  const rows = (await assSql(
+    `SELECT "id", "candidateUserId", "orgId", "targetLabel", "scopeJson", "consentStatus", "expiresAt", "revokedAt"
+     FROM "EvidenceSharingGrant"
+     WHERE "grantTokenHash" = $1
      LIMIT 1`,
     [tokenHash]
   )) as Array<Record<string, any>>;
@@ -368,14 +371,14 @@ export async function handlePublicReportSharedGet(
   }
 
   const interviewId = String(scope.interviewId);
-  const [ivRows, rptRows] = await sql.transaction([
-    sql(
+  const [ivRows, rptRows] = await assSql.transaction([
+    assSql(
       `SELECT "id", "userId", "orgId", "role", "title", "interviewType", "durationMinutes",
               "status", "blueprint", "createdAt", "completedAt"
        FROM "Interview" WHERE "id" = $1 LIMIT 1`,
       [interviewId]
     ),
-    sql(
+    assSql(
       `SELECT "id", "interviewId", "overallSummary", "technicalEvidence", "gaps",
               "communicationObservations", "problemSolvingObservations", "projectDepthObservations",
               "behavioralObservations", "questionBreakdown", "recommendations", "methodology",
@@ -403,15 +406,24 @@ export async function handlePublicReportSharedGet(
     integritySummary: parsedBlueprint.integritySummary ? JSON.stringify(parsedBlueprint.integritySummary) : null,
   };
 
-  await sql(
+  await assSql(
     `UPDATE "EvidenceSharingGrant" SET "accessCount" = "accessCount" + 1, "lastAccessedAt" = NOW() WHERE "id" = $1`,
     [grant.id]
   ).catch(() => null);
 
+  let resolvedCandidateName = "Candidate";
+  if (coreSql && scope.discloseName !== false) {
+    const uRows = (await coreSql(
+      `SELECT "name" FROM "User" WHERE "id" = $1 LIMIT 1`,
+      [String(grant.candidateUserId || "")]
+    ).catch(() => [])) as Array<Record<string, any>>;
+    if (uRows[0]?.name) resolvedCandidateName = String(uRows[0].name);
+  }
+
   const reportRow = (rptRows[0] as Record<string, any> | undefined) || null;
   let orgBrand: Record<string, any> | null = null;
-  if (interview.orgId) {
-    const oRows = (await sql(
+  if (interview.orgId && coreSql) {
+    const oRows = (await coreSql(
       `SELECT "name", "slug", "displayName", "logoUrl", "primaryColor", "secondaryColor",
               "enabledFeaturesJson", "partnerTier", "commercialModel"
        FROM "Organization" WHERE "id" = $1 LIMIT 1`,
@@ -432,7 +444,7 @@ export async function handlePublicReportSharedGet(
   }
 
   let deltaLinkedSkills: DeltaSkillLinkageItem[] = [];
-  const seRows = (await sql(
+  const seRows = (await assSql(
     `SELECT sd."slug" AS "skillSlug", sd."displayName", se."isVerified", se."isSelfReported",
             se."humanReviewStatus", se."proficiencyAwarded", se."observedScore",
             csp."verificationStatus", csp."observedLevel", csp."independentScore"
@@ -479,7 +491,7 @@ export async function handlePublicReportSharedGet(
     interview,
     report: reportRow,
     candidateSummary: {
-      name: scope.discloseName !== false ? grant.candidateName || "Candidate" : "Veyrai Candidate",
+      name: scope.discloseName !== false ? resolvedCandidateName : "Veyrai Candidate",
       maskedEmail: null,
     },
     organizationBrand: orgBrand,
