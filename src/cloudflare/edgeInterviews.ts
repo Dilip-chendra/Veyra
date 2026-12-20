@@ -1,6 +1,7 @@
 import { verifyEdgeSession } from "./edgeAuth.ts";
 import { loadShellHtml } from "./edgeJobs.ts";
 import { canAccessEdgeInterviewStrict, enforceEdgeOrgExecutionPolicy } from "./edgeTenant.ts";
+import { ingestDeltaEvidenceFromInterview } from "./edgeDelta.ts";
 import { getCurrentMonthKey, isFounderActor } from "../lib/services/tenantAccessService.ts";
 import {
   type EdgeEnv,
@@ -2754,6 +2755,24 @@ ${hasWhiteboardTask ? `\nSystem Design Whiteboard Components (${bp.whiteboardSta
   if (interview.status !== "COMPLETED") {
     await recordEdgeServerMilestone(sql, "interview_completed");
   }
+
+  const deltaQuotes = (Array.isArray(reportData.technicalEvidence) ? reportData.technicalEvidence : [])
+    .map((e: any) => String(e?.quote || e?.evidenceQuote || e?.snippet || e || "").trim())
+    .filter(Boolean);
+  await ingestDeltaEvidenceFromInterview(sql, {
+    userId: interview.userId,
+    orgId: interview.orgId || null,
+    interviewId,
+    role: interview.role,
+    interviewType: interview.interviewType,
+    overallScore: Number(reportData.rubricScores?.overallScore ?? 0),
+    hasCodingTask,
+    hasWhiteboardTask,
+    quotes: deltaQuotes,
+    competenciesDetailed: Array.isArray(reportData.competenciesDetailed) ? reportData.competenciesDetailed : [],
+    rubricVersion: String(reportData.rubricVersion || "veyrai-eval-v1"),
+    modelAttribution: String(reportData.evaluationProvider || "Veyrai Evaluator"),
+  });
 
   return {
     success: true,

@@ -101,6 +101,30 @@ export function buildPartnerOpenApiSpec(baseUrl = "https://veyrai.world") {
       "/api/partner/v1/usage": {
         get: { summary: "Fetch API key quota, partner org status, and monthly interview consumption", responses: { "200": { description: "Usage metrics" } } },
       },
+      "/api/partner/v1/delta/requirements": {
+        post: { summary: "Create or extract employer role skill requirements & evidence policy", responses: { "201": { description: "RoleSkillRequirement created" } } },
+      },
+      "/api/partner/v1/delta/evidence": {
+        get: { summary: "Retrieve candidate-consented verified skill evidence", responses: { "200": { description: "Authorized SkillEvidence summary" } } },
+      },
+      "/api/partner/v1/delta/plan": {
+        post: { summary: "Generate deterministic DELTA assessment plan (greedy set-cover)", responses: { "201": { description: "DeltaAssessmentPlan generated" } } },
+      },
+      "/api/partner/v1/delta/plan/{planId}/approve": {
+        post: { summary: "Approve a generated DELTA assessment plan before execution", responses: { "200": { description: "Plan approved" } } },
+      },
+      "/api/partner/v1/delta/sessions": {
+        post: { summary: "Create targeted DELTA assessment session for an approved plan", responses: { "201": { description: "DeltaAssessmentSession created" } } },
+      },
+      "/api/partner/v1/delta/sessions/{sessionId}": {
+        get: { summary: "Retrieve completed DELTA assessment results & evidence", responses: { "200": { description: "Session results" } } },
+      },
+      "/api/partner/v1/delta/consent": {
+        post: { summary: "Request candidate evidence sharing consent or validate a shareToken", responses: { "200": { description: "Consent instructions or scoped passport" } } },
+      },
+      "/api/partner/v1/delta/credentials/{credentialCode}": {
+        get: { summary: "Verify portable DELTA credential authenticity & revocation status", responses: { "200": { description: "Credential verification payload" } } },
+      },
     },
   };
 }
@@ -146,6 +170,17 @@ export function buildPartnerPostmanCollection(baseUrl = "https://veyrai.world") 
         targetRoleKey: "fullstack_nextjs_ts",
       }),
       mkReq("7. Get Usage & Quota", "GET", "/api/partner/v1/usage"),
+      mkReq("8. DELTA: Create Role Requirement", "POST", "/api/partner/v1/delta/requirements", {
+        jobTitle: "Senior Backend Engineer",
+        jobDescriptionText: "Python, SQL, REST APIs, distributed caching, and database transactions.",
+        maxEvidenceAgeDays: 180,
+        allowAiAssistedEvidence: false,
+      }),
+      mkReq("9. DELTA: Generate Targeted Plan", "POST", "/api/partner/v1/delta/plan", {
+        roleRequirementId: "drsr_replace_me",
+        shareToken: "vdshr_replace_me",
+        idempotencyKey: "delta-req-001",
+      }),
     ],
   };
 }
@@ -267,6 +302,16 @@ Integrate our backend with Veyrai Partner Studio (${host}):
 3. Add POST /api/webhooks/veyrai reading raw request text and verifying header X-Veyrai-Signature (t=...,v1=HMAC-SHA256(secret, t + "." + rawBody)) with timingSafeEqual and a 300s replay window, then storing assessment.completed scores idempotently by eventId.
 4. Keep all secrets out of NEXT_PUBLIC_* / client bundles.
 \`\`\`
+
+---
+
+## 6. VEYRAI DELTA — Adaptive Skill Verification API
+- **Principle**: Verify skills once. Assess what is missing. Reduce unnecessary repeated interviews.
+- **Scopes**: Write actions (\`/requirements\`, \`/plan\`, \`/plan/{planId}/approve\`, \`/sessions\`) require \`assessments:launch\` (or \`assessments:write\`); read actions (\`/evidence\`, \`/sessions/{sessionId}\`, \`/consent\`) require \`results:read\` (or \`interviews:read\`). Read scopes never authorize write mutations.
+- **Flow**: \`POST /api/partner/v1/delta/requirements\` -> \`POST /api/partner/v1/delta/consent\` -> \`POST /api/partner/v1/delta/plan\` -> \`POST /api/partner/v1/delta/plan/{planId}/approve\` -> \`POST /api/partner/v1/delta/sessions\` -> \`GET /api/partner/v1/delta/sessions/{sessionId}\`.
+- **Portable Credentials**: \`GET /api/partner/v1/delta/credentials/{credentialCode}\` verifies platform HMAC integrity & live revocation status for **preview credentials** (\`PREVIEW_LOCAL_HMAC_ONLY\`) prior to external DID/KMS verification.
+- **Idempotency & Rate Limits**: Include \`idempotencyKey\` on \`/delta/plan\`; Partner API keys enforce \`monthlyQuota\` (\`429\`) and \`Organization.status === 'ACTIVE'\` (\`403\`).
+- **Errors**: \`400 PLAN_APPROVAL_REQUIRED\`, \`403 GRANT_INACTIVE\`, \`403 DELTA_ROLLOUT_GATED\`, \`401\` invalid key, \`404\` missing session/credential.
 `;
 }
 

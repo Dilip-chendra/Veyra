@@ -48,6 +48,13 @@ export const AUTH_PREP_LINKS: readonly AuthenticatedNavItem[] = [
     desc: "ATS analysis, role matching & AI career guidance.",
     iconName: "file-text",
   },
+  {
+    href: "/delta",
+    label: "Skill Passport (DELTA)",
+    desc: "Reusable verified evidence & adaptive assessments.",
+    iconName: "trending-up",
+    isNew: true,
+  },
   { href: "/panel", label: "Interview Panel", desc: "Behavioral & HR rounds", iconName: "users" },
   { href: "/progress", label: "Readiness Tracker", desc: "Skill benchmark radar", iconName: "trending-up" },
 ];

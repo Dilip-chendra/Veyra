@@ -101,6 +101,7 @@ const AUTH_SHELL_ALLOWLIST = new Set([
   "admin/organisations.html",
   "admin/partner-studio.html",
   "org.html",
+  "delta.html",
 ]);
 
 const EDGE_SHELL_MAP = {

@@ -593,7 +593,7 @@ export async function handleOrgPartnerKeysPost(
 export async function authenticatePartnerBearerKey(
   req: Request,
   sql: NonNullable<ReturnType<typeof getSql>>,
-  requiredScope: string
+  requiredScope: string | string[]
 ) {
   const authHeader = req.headers.get("authorization") || req.headers.get("x-veyrai-api-key") || "";
   const rawToken = authHeader.replace(/^Bearer\s+/i, "").trim();
@@ -623,8 +623,9 @@ export async function authenticatePartnerBearerKey(
   const scopes: string[] = (() => {
     try { return JSON.parse(keyRec.scopesJson || "[]"); } catch { return []; }
   })();
-  if (!scopes.includes(requiredScope) && !scopes.includes("*")) {
-    return { errorStatus: 403 as const, error: `Missing scope "${requiredScope}".` };
+  const allowedScopes = Array.isArray(requiredScope) ? requiredScope : [requiredScope];
+  if (!allowedScopes.some((s) => scopes.includes(s)) && !scopes.includes("*")) {
+    return { errorStatus: 403 as const, error: `Missing scope "${allowedScopes.join(" | ")}".` };
   }
   if (Number(keyRec.monthlyUsed || 0) >= Number(keyRec.monthlyQuota || 0)) {
     return { errorStatus: 429 as const, error: "Partner API monthly quota exhausted." };

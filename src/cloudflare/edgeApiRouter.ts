@@ -172,6 +172,31 @@ import {
   handlePartnerV1OpenApiOrPackageGet,
   handlePublicPortalLaunch,
 } from "./edgePartnerStudio.ts";
+import {
+  handleAdminDeltaAnalyticsGet,
+  handleAdminDeltaAnalyticsPost,
+  handleDeltaCredentialCreatePost,
+  handleDeltaPassportGet,
+  handleDeltaSessionChallengePost,
+  handleDeltaSessionGet,
+  handleDeltaSessionSubmitPost,
+  handleDeltaSharePost,
+  handleDeltaShareRevokeDelete,
+  handleDeltaSharedTokenGet,
+  handleDeltaTaxonomyGet,
+  handleOrgDeltaEvidenceReviewPost,
+  handleOrgDeltaGet,
+  handleOrgDeltaPlanPost,
+  handleOrgDeltaRequirementsPost,
+  handlePartnerV1DeltaConsentPost,
+  handlePartnerV1DeltaCredentialVerifyGet,
+  handlePartnerV1DeltaEvidenceGet,
+  handlePartnerV1DeltaPlanApprovePost,
+  handlePartnerV1DeltaPlanPost,
+  handlePartnerV1DeltaRequirementsPost,
+  handlePartnerV1DeltaSessionCreatePost,
+  handlePartnerV1DeltaSessionGet,
+} from "./edgeDelta.ts";
 
 export type { EdgeEnv, EdgeExecutionContext };
 
@@ -1023,6 +1048,39 @@ async function handleEdgeApiInner(
       return handleAdminAiControlGet(request, env, ctx);
     }
 
+    // VEYRAI DELTA GET endpoints
+    if (pathname === "/api/delta/taxonomy") {
+      return handleDeltaTaxonomyGet(request, env);
+    }
+    if (pathname === "/api/delta/passport") {
+      return handleDeltaPassportGet(request, env, ctx);
+    }
+    const deltaSharedMatch = pathname.match(/^\/api\/delta\/shared\/([^/]+)$/);
+    if (deltaSharedMatch) {
+      return handleDeltaSharedTokenGet(decodeURIComponent(deltaSharedMatch[1]), env);
+    }
+    const deltaSessionGetMatch = pathname.match(/^\/api\/delta\/sessions\/([^/]+)$/);
+    if (deltaSessionGetMatch) {
+      return handleDeltaSessionGet(decodeURIComponent(deltaSessionGetMatch[1]), request, env, ctx);
+    }
+    if (pathname === "/api/org/delta") {
+      return handleOrgDeltaGet(request, env, ctx);
+    }
+    if (pathname === "/api/admin/delta-analytics") {
+      return handleAdminDeltaAnalyticsGet(request, env, ctx);
+    }
+    if (pathname === "/api/partner/v1/delta/evidence") {
+      return handlePartnerV1DeltaEvidenceGet(request, env);
+    }
+    const partnerDeltaSessionGetMatch = pathname.match(/^\/api\/partner\/v1\/delta\/sessions\/([^/]+)$/);
+    if (partnerDeltaSessionGetMatch) {
+      return handlePartnerV1DeltaSessionGet(decodeURIComponent(partnerDeltaSessionGetMatch[1]), request, env);
+    }
+    const partnerDeltaCredMatch = pathname.match(/^\/api\/partner\/v1\/delta\/credentials\/([^/]+)$/);
+    if (partnerDeltaCredMatch) {
+      return handlePartnerV1DeltaCredentialVerifyGet(decodeURIComponent(partnerDeltaCredMatch[1]), env);
+    }
+
     // Jobs APIs
     if (pathname === "/api/jobs") return handleJobsListApiGet(url, env);
     const jobSlugApiMatch = pathname.match(/^\/api\/jobs\/([^/]+)$/);
@@ -1177,6 +1235,51 @@ async function handleEdgeApiInner(
       return handlePublicPortalLaunch(decodeURIComponent(pubLaunchPostMatch[1]), request, env, ctx);
     }
 
+    // VEYRAI DELTA POST endpoints
+    if (pathname === "/api/delta/passport/share") {
+      return handleDeltaSharePost(request, env, ctx);
+    }
+    if (pathname === "/api/delta/passport/credentials") {
+      return handleDeltaCredentialCreatePost(request, env, ctx);
+    }
+    const deltaSessSubmitMatch = pathname.match(/^\/api\/delta\/sessions\/([^/]+)\/submit$/);
+    if (deltaSessSubmitMatch) {
+      return handleDeltaSessionSubmitPost(decodeURIComponent(deltaSessSubmitMatch[1]), request, env, ctx);
+    }
+    const deltaSessChallengeMatch = pathname.match(/^\/api\/delta\/sessions\/([^/]+)\/challenge$/);
+    if (deltaSessChallengeMatch) {
+      return handleDeltaSessionChallengePost(decodeURIComponent(deltaSessChallengeMatch[1]), request, env, ctx);
+    }
+    if (pathname === "/api/org/delta/requirements") {
+      return handleOrgDeltaRequirementsPost(request, env, ctx);
+    }
+    if (pathname === "/api/org/delta/plan") {
+      return handleOrgDeltaPlanPost(request, env, ctx);
+    }
+    const orgDeltaRevMatch = pathname.match(/^\/api\/org\/delta\/evidence\/([^/]+)\/review$/);
+    if (orgDeltaRevMatch) {
+      return handleOrgDeltaEvidenceReviewPost(decodeURIComponent(orgDeltaRevMatch[1]), request, env, ctx);
+    }
+    if (pathname === "/api/partner/v1/delta/requirements") {
+      return handlePartnerV1DeltaRequirementsPost(request, env);
+    }
+    if (pathname === "/api/partner/v1/delta/plan") {
+      return handlePartnerV1DeltaPlanPost(request, env);
+    }
+    const partnerDeltaPlanApproveMatch = pathname.match(/^\/api\/partner\/v1\/delta\/plan\/([^/]+)\/approve$/);
+    if (partnerDeltaPlanApproveMatch) {
+      return handlePartnerV1DeltaPlanApprovePost(decodeURIComponent(partnerDeltaPlanApproveMatch[1]), request, env);
+    }
+    if (pathname === "/api/partner/v1/delta/sessions") {
+      return handlePartnerV1DeltaSessionCreatePost(request, env);
+    }
+    if (pathname === "/api/partner/v1/delta/consent") {
+      return handlePartnerV1DeltaConsentPost(request, env);
+    }
+    if (pathname === "/api/admin/delta-analytics") {
+      return handleAdminDeltaAnalyticsPost(request, env, ctx);
+    }
+
     if (
       (pathname === "/api/payments/create-order" ||
         pathname.startsWith("/api/admin/")) &&
@@ -1207,6 +1310,10 @@ async function handleEdgeApiInner(
     }
     if (pathname === "/api/auth/sessions") return handleSessionsDelete(request, env, ctx);
     if (pathname === "/api/org/invitations") return handleOrgInvitationsDelete(request, env, ctx);
+    const deltaShareDelMatch = pathname.match(/^\/api\/delta\/passport\/share\/([^/]+)$/);
+    if (deltaShareDelMatch) {
+      return handleDeltaShareRevokeDelete(decodeURIComponent(deltaShareDelMatch[1]), request, env, ctx);
+    }
   }
 
   return null;

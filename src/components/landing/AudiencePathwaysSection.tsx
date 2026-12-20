@@ -197,6 +197,25 @@ export const AudiencePathwaysSection: React.FC = () => {
             </div>
           </div>
         </div>
+
+        {/* Concise Veyrai DELTA Skill Verification Callout */}
+        <div className="mt-14 pt-8 border-t border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="text-[10px] font-mono uppercase tracking-[0.22em] text-[#FFE57F]">
+              VEYRAI DELTA · ADAPTIVE SKILL VERIFICATION
+            </div>
+            <p className="text-base sm:text-lg font-semibold text-white">
+              Verify skills once. Assess what is missing. Reduce unnecessary repeated interviews.
+            </p>
+          </div>
+          <Link
+            href="/delta"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl border border-white/15 bg-white/[0.04] hover:border-[#FFE57F]/50 text-xs font-bold text-[#FFE57F] shrink-0 transition-colors"
+          >
+            <span>Explore Skill Passport</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
       </div>
     </section>
   );
