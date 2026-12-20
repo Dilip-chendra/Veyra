@@ -254,11 +254,15 @@ export async function handleInterviewReportDataGet(
     logoUrl: string | null;
     primaryColor: string;
     secondaryColor: string;
+    enabledFeaturesJson?: string | null;
+    partnerTier?: string | null;
+    commercialModel?: string | null;
   } | null = null;
   if (interview.orgId) {
     try {
       const oRows = (await sql(
-        `SELECT "name", "slug", "displayName", "logoUrl", "primaryColor", "secondaryColor"
+        `SELECT "name", "slug", "displayName", "logoUrl", "primaryColor", "secondaryColor",
+                "enabledFeaturesJson", "partnerTier", "commercialModel"
          FROM "Organization" WHERE "id" = $1 LIMIT 1`,
         [interview.orgId]
       )) as Array<Record<string, any>>;
@@ -269,10 +273,81 @@ export async function handleInterviewReportDataGet(
           logoUrl: oRows[0].logoUrl ?? null,
           primaryColor: oRows[0].primaryColor || "#D4AF37",
           secondaryColor: oRows[0].secondaryColor || "#4F46E5",
+          enabledFeaturesJson: oRows[0].enabledFeaturesJson ?? null,
+          partnerTier: oRows[0].partnerTier ?? null,
+          commercialModel: oRows[0].commercialModel ?? null,
         };
       }
     } catch {}
   }
+
+  let deltaLinkedSkills: Array<{
+    skillSlug: string;
+    displayName: string;
+    relationState:
+      | "EVIDENCE_ACCEPTED"
+      | "ASSESSMENT_OBSERVED"
+      | "ADDITIONAL_EVIDENCE_REQUIRED"
+      | "HUMAN_REVIEW_REQUIRED"
+      | "SELF_REPORTED_SKILL"
+      | "NOT_LINKED_INCOMPLETE";
+    observedLevel: string;
+    independentScore: number | null;
+  }> = [];
+
+  try {
+    const seRows = (await sql(
+      `SELECT sd."slug" AS "skillSlug", sd."displayName", se."isVerified", se."isSelfReported",
+              se."humanReviewStatus", se."proficiencyAwarded", se."observedScore",
+              csp."verificationStatus", csp."observedLevel", csp."independentScore"
+       FROM "SkillEvidence" se
+       JOIN "SkillDefinition" sd ON sd."id" = se."skillId"
+       LEFT JOIN "CandidateSkillProfile" csp ON csp."userId" = se."userId" AND csp."skillId" = se."skillId"
+       WHERE se."userId" = $1 AND se."sourceRecordId" = $2
+       ORDER BY se."capturedAt" DESC
+       LIMIT 24`,
+      [String(interview.userId || ""), interviewId]
+    ).catch(() => [])) as Array<Record<string, any>>;
+
+    const seenSlugs = new Set<string>();
+    for (const row of seRows) {
+      const slug = String(row.skillSlug || "");
+      if (!slug || seenSlugs.has(slug)) continue;
+      seenSlugs.add(slug);
+      let relationState:
+        | "EVIDENCE_ACCEPTED"
+        | "ASSESSMENT_OBSERVED"
+        | "ADDITIONAL_EVIDENCE_REQUIRED"
+        | "HUMAN_REVIEW_REQUIRED"
+        | "SELF_REPORTED_SKILL"
+        | "NOT_LINKED_INCOMPLETE" = "ASSESSMENT_OBSERVED";
+
+      const hrStatus = String(row.humanReviewStatus || "NONE").toUpperCase();
+      const verStatus = String(row.verificationStatus || "").toUpperCase();
+      if (hrStatus === "PENDING" || hrStatus === "CHALLENGED" || verStatus === "HUMAN_REVIEW_REQUIRED" || verStatus === "DISPUTED") {
+        relationState = "HUMAN_REVIEW_REQUIRED";
+      } else if (row.isSelfReported || verStatus === "SELF_REPORTED_ONLY") {
+        relationState = "SELF_REPORTED_SKILL";
+      } else if (row.isVerified && verStatus === "VERIFIED") {
+        relationState = "EVIDENCE_ACCEPTED";
+      } else if (verStatus === "PARTIAL" || verStatus === "INSUFFICIENT" || verStatus === "OUTDATED") {
+        relationState = "ADDITIONAL_EVIDENCE_REQUIRED";
+      }
+
+      deltaLinkedSkills.push({
+        skillSlug: slug,
+        displayName: String(row.displayName || slug),
+        relationState,
+        observedLevel: String(row.observedLevel || row.proficiencyAwarded || "NONE"),
+        independentScore:
+          typeof row.independentScore === "number"
+            ? row.independentScore
+            : typeof row.observedScore === "number"
+            ? row.observedScore
+            : null,
+      });
+    }
+  } catch {}
 
   const rawCandEmail = String(interview.candidateEmail || "");
   const emailParts = rawCandEmail.split("@");
@@ -302,6 +377,7 @@ export async function handleInterviewReportDataGet(
       trainingPlan,
       viewerRole: session.role,
       organizationBrand,
+      deltaLinkedSkills,
     },
     200,
     PRIVATE_NO_STORE_HEADERS

@@ -16,13 +16,14 @@ test("1. jspdf upgraded past GHSA-f8cm-6447-x5h2 (critical <=4.2.0 resolved)", (
 });
 
 test("2. Scorecard PDF export handles V2 rubricScores, competenciesDetailed, non-blank gaps, pagination footer & Unicode", () => {
-  const reportSrc = readText("src/app/interviews/[id]/report/page.tsx");
-  assert.ok(reportSrc.includes("competenciesDetailed"), "PDF must include competenciesDetailed");
-  assert.ok(reportSrc.includes("rScores.technicalCorrectness"), "PDF must extract RubricScoresV2 objects");
-  assert.ok(reportSrc.includes("g.reason || g.description || g.detail"), "PDF gaps must read reason property");
-  assert.ok(reportSrc.includes(".filter((line: string) => line.length > 0)"), "PDF must filter empty gap bullets");
-  assert.ok(reportSrc.includes("writeUnicodeCanvasBlock"), "PDF must support multilingual non-WinAnsi Unicode scripts");
-  assert.ok(reportSrc.includes("Page ${p} of ${totalPages}"), "PDF must number pages");
+  const vmSrc = readText("src/lib/reports/assessmentReportViewModel.ts");
+  const pdfSrc = readText("src/lib/reports/pdfReportExporter.ts");
+  assert.ok(vmSrc.includes("competenciesDetailed"), "ViewModel must include competenciesDetailed");
+  assert.ok(vmSrc.includes("technicalCorrectness"), "ViewModel must extract RubricScoresV2 objects");
+  assert.ok(vmSrc.includes("g.reason || g.description || g.detail"), "ViewModel gaps must read reason property");
+  assert.ok(vmSrc.includes(".filter((x): x is ReportAreaItem => x !== null)"), "ViewModel must filter empty gap entries");
+  assert.ok(pdfSrc.includes("writeUnicodeCanvasBlock"), "PDF must support multilingual non-WinAnsi Unicode scripts");
+  assert.ok(pdfSrc.includes("Page ${p} of ${totalPages}"), "PDF must number pages");
 
   const edgeIvSrc = readText("src/cloudflare/edgeInterviews.ts");
   assert.ok(edgeIvSrc.includes("competenciesDetailed: fallbackCompetencies"), "Fallback engine must populate aligned competenciesDetailed");

@@ -142,7 +142,9 @@ test("Phase 5.2 Overrides: Zero $55,000 fundraising claims in app, DODO_PAYMENTS
   assert.ok(p5Rollback.includes("ON CONFLICT (\"id\") DO UPDATE"));
 
   const reportSrc = fs.readFileSync(path.join(ROOT, "src/app/interviews/[id]/report/page.tsx"), "utf8");
-  assert.ok(reportSrc.includes("ensureSpace") && reportSrc.includes("Human Review Notice"));
+  const pdfSrc = fs.readFileSync(path.join(ROOT, "src/lib/reports/pdfReportExporter.ts"), "utf8");
+  const vmSrc = fs.readFileSync(path.join(ROOT, "src/lib/reports/assessmentReportViewModel.ts"), "utf8");
+  assert.ok(pdfSrc.includes("ensureSpace") && (reportSrc.includes("Human Review Notice") || vmSrc.includes("Human Review")));
 
   const prodProviders = await handleEdgeApi(
     new Request("https://veyrai.world/api/billing/providers"),

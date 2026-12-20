@@ -188,13 +188,15 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
     window.location.href = "/";
   };
 
-  // Do not render standard navbar inside full-screen live interview rooms, Edge shells, dedicated tenant portals, or demo previews
+  // Do not render standard navbar inside full-screen live interview rooms, Edge shells, dedicated tenant portals, demo previews, or public verification views
   if (
     pathname.includes("/live") || pathname === "/edge-shell/interview-live" ||
     pathname === "/edge-shell/org-portal" ||
     pathname === "/edge-shell/demo-preview" ||
+    pathname === "/edge-shell/verify-report" ||
     pathname.startsWith("/p/") ||
-    pathname.startsWith("/demo/")
+    pathname.startsWith("/demo/") ||
+    pathname.startsWith("/verify/report/")
   ) {
     return null;
   }

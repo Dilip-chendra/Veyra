@@ -51,6 +51,13 @@ import {
   handleJobDetailHtmlGet,
 } from "./edgeJobs.ts";
 import {
+  handleInterviewReportShareGet,
+  handleInterviewReportSharePost,
+  handleInterviewReportShareDelete,
+  handlePublicReportSharedGet,
+  handlePublicVerifyReportHtmlGet,
+} from "./edgeReportSharing.ts";
+import {
   handleAuthenticatedShellGet,
   handleInterviewsListGet,
   handleInterviewReportDataGet,
@@ -890,6 +897,11 @@ async function handleEdgeApiInner(
       const demoRes = await handlePublicDemoHtmlGet(decodeURIComponent(demoPageMatch[1]), env, ctx);
       if (demoRes) return demoRes;
     }
+    const verifyReportMatch = pathname.match(/^\/verify\/report\/([^/]+)$/);
+    if (verifyReportMatch && !isRscRequest) {
+      const verifyRes = await handlePublicVerifyReportHtmlGet(decodeURIComponent(verifyReportMatch[1]), request, env);
+      if (verifyRes) return verifyRes;
+    }
 
     // Analytics Geo Jurisdiction Policy (zero DB, < 1ms)
     if (pathname === "/api/analytics/policy") {
@@ -978,6 +990,16 @@ async function handleEdgeApiInner(
     const reportDataMatch = pathname.match(/^\/api\/interviews\/([^/]+)\/report-data$/);
     if (reportDataMatch) {
       return handleInterviewReportDataGet(decodeURIComponent(reportDataMatch[1]), request, env, ctx);
+    }
+
+    const reportShareGetMatch = pathname.match(/^\/api\/interviews\/([^/]+)\/share$/);
+    if (reportShareGetMatch) {
+      return handleInterviewReportShareGet(decodeURIComponent(reportShareGetMatch[1]), request, env, ctx);
+    }
+
+    const publicReportShareMatch = pathname.match(/^\/api\/reports\/shared\/([^/]+)$/);
+    if (publicReportShareMatch) {
+      return handlePublicReportSharedGet(decodeURIComponent(publicReportShareMatch[1]), env);
     }
 
     // Resume Intelligence, Org Analytics, Partner API & Admin AI Control
@@ -1115,6 +1137,9 @@ async function handleEdgeApiInner(
 
     const ivSwitchMatch = pathname.match(/^\/api\/interviews\/([^/]+)\/switch-interviewer$/);
     if (ivSwitchMatch) return handleInterviewSwitchInterviewerPost(decodeURIComponent(ivSwitchMatch[1]), request, env, ctx);
+
+    const ivSharePostMatch = pathname.match(/^\/api\/interviews\/([^/]+)\/share$/);
+    if (ivSharePostMatch) return handleInterviewReportSharePost(decodeURIComponent(ivSharePostMatch[1]), request, env, ctx);
 
     const adjudicateMatch = pathname.match(/^\/api\/company\/assessments\/([^/]+)\/adjudicate$/);
     if (adjudicateMatch) return handleAssessmentAdjudicateEdgePost(decodeURIComponent(adjudicateMatch[1]), request, env, ctx);
@@ -1313,6 +1338,16 @@ async function handleEdgeApiInner(
     const deltaShareDelMatch = pathname.match(/^\/api\/delta\/passport\/share\/([^/]+)$/);
     if (deltaShareDelMatch) {
       return handleDeltaShareRevokeDelete(decodeURIComponent(deltaShareDelMatch[1]), request, env, ctx);
+    }
+    const reportShareDelMatch = pathname.match(/^\/api\/interviews\/([^/]+)\/share\/([^/]+)$/);
+    if (reportShareDelMatch) {
+      return handleInterviewReportShareDelete(
+        decodeURIComponent(reportShareDelMatch[1]),
+        decodeURIComponent(reportShareDelMatch[2]),
+        request,
+        env,
+        ctx
+      );
     }
   }
 

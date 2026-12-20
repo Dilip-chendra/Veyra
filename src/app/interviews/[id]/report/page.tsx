@@ -1,1683 +1,830 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
-  Award,
-  CheckCircle2,
   AlertTriangle,
-  FileText,
-  Download,
-  ArrowRight,
-  TrendingUp,
-  Brain,
-  MessageSquare,
-  Sparkles,
+  ArrowLeft,
   BookOpen,
-  X,
-  ShieldCheck,
-  ShieldAlert,
-  Code2,
-  Maximize2,
-  Eye,
-  Camera,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Cpu,
+  Download,
+  FileText,
+  Image as ImageIcon,
   Layers,
-  Check,
-  Clock,
-  UserCheck,
+  Loader2,
+  RefreshCw,
+  Share2,
+  ShieldAlert,
+  ShieldCheck,
+  Sparkles,
+  Target,
+  X,
 } from "lucide-react";
-import { GithubIcon } from "@/components/ui/GithubIcon";
-import { MarkdownRenderer, renderInlineContent } from "@/components/ui/MarkdownRenderer";
 import { AIModelToolbar } from "@/components/ai/AIModelToolbar";
+import { MarkdownRenderer, renderInlineContent } from "@/components/ui/MarkdownRenderer";
+import { VeyraiSkillCard } from "@/components/reports/VeyraiSkillCard";
+import { SkillCardDownloadModal } from "@/components/reports/SkillCardDownloadModal";
+import { ShareAssessmentModal } from "@/components/reports/ShareAssessmentModal";
+import {
+  buildAssessmentReportViewModel,
+  type DeltaSkillLinkageItem,
+} from "@/lib/reports/assessmentReportViewModel";
+import { exportVeyraiAssessmentPdf } from "@/lib/reports/pdfReportExporter";
+
+interface OrganizationBrandPayload {
+  displayName: string;
+  slug: string;
+  logoUrl: string | null;
+  primaryColor: string;
+  secondaryColor: string;
+  enabledFeaturesJson?: string | null;
+  partnerTier?: string | null;
+  commercialModel?: string | null;
+}
 
 export default function InterviewReportPage() {
   const params = useParams();
-  const id =
-    (params?.id as string) ||
-    (typeof window !== "undefined"
-      ? window.location.pathname.match(/^\/interviews\/([^/]+)\/report/)?.[1] || ""
-      : "");
-
-  const [report, setReport] = useState<any>(null);
-  const [interview, setInterview] = useState<any>(null);
-  const [trainingPlan, setTrainingPlan] = useState<any>(null);
-  const [organizationBrand, setOrganizationBrand] = useState<{
-    displayName: string;
-    slug: string;
-    logoUrl: string | null;
-    primaryColor: string;
-    secondaryColor: string;
-  } | null>(null);
-  const [candidateSummary, setCandidateSummary] = useState<{
-    name: string;
-    maskedEmail: string | null;
-  } | null>(null);
-  const [selectedExercise, setSelectedExercise] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
-  const [evaluating, setEvaluating] = useState(false);
-  const [evalError, setEvalError] = useState<string | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
-  // Enterprise Adjudication & Viewer Role States
-  const [viewerRole, setViewerRole] = useState<string | null>(null);
-  const [adjudicating, setAdjudicating] = useState(false);
-  const [adjudicationAction, setAdjudicationAction] = useState<
-    "MARK_REVIEWED" | "DISMISS_FALSE_POSITIVE" | "REQUEST_FOLLOW_UP" | "CONFIRM_BREACH"
-  >("MARK_REVIEWED");
-  const [adjudicationNotes, setAdjudicationNotes] = useState("");
-  const [adjudicationFeedback, setAdjudicationFeedback] = useState<{
-    type: "success" | "error";
-    message: string;
-  } | null>(null);
-
-  const loadReportData = React.useCallback(async () => {
-    const r = await fetch(`/api/interviews/${id}/report-data`, { cache: "no-store" });
-    if (!r.ok) {
-      const errData = await r.json().catch(() => ({}));
-      throw new Error(errData.error || "Failed to load scorecard");
-    }
-    return r.json();
-  }, [id]);
-
-  const triggerEvaluation = React.useCallback(async (force = false) => {
-    if (!id) return;
-    setEvaluating(true);
-    setEvalError(null);
-    try {
-      const evalRes = await fetch(
-        `/api/interviews/${id}/evaluate${force ? "?force=true" : ""}`,
-        { method: "POST", headers: { "Content-Type": "application/json" } }
-      );
-      if (!evalRes.ok) {
-        const errData = await evalRes.json().catch(() => ({}));
-        throw new Error(errData.error || "Evaluation service returned an error");
-      }
-      const fresh = await loadReportData();
-      if (fresh) {
-        setReport(fresh.report);
-        setInterview(fresh.interview);
-        setTrainingPlan(fresh.trainingPlan);
-        setViewerRole(fresh.viewerRole || null);
-        setOrganizationBrand(fresh.organizationBrand || null);
-        setCandidateSummary(fresh.candidateSummary || null);
-      }
-    } catch (err: any) {
-      setEvalError(err?.message || "Failed to generate scorecard. Please retry.");
-    } finally {
-      setEvaluating(false);
-    }
-  }, [id, loadReportData]);
+  const [resolvedId, setResolvedId] = useState<string>("");
 
   useEffect(() => {
-    if (!id) return;
-    let cancelled = false;
+    const paramId = typeof params?.id === "string" ? params.id : "";
+    if (paramId && paramId !== "placeholder") {
+      setResolvedId(paramId);
+      return;
+    }
+    if (typeof window !== "undefined") {
+      const m = window.location.pathname.match(/\/interviews\/([^/]+)\/report/);
+      if (m?.[1]) setResolvedId(decodeURIComponent(m[1]));
+    }
+  }, [params]);
 
-    loadReportData()
-      .then(async (data) => {
-        if (cancelled || !data) return;
-        setReport(data.report);
-        setInterview(data.interview);
-        setTrainingPlan(data.trainingPlan);
-        setViewerRole(data.viewerRole || null);
-        setOrganizationBrand(data.organizationBrand || null);
-        setCandidateSummary(data.candidateSummary || null);
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [interview, setInterview] = useState<any>(null);
+  const [report, setReport] = useState<any>(null);
+  const [trainingPlan, setTrainingPlan] = useState<any>(null);
+  const [candidateSummary, setCandidateSummary] = useState<{ name?: string; maskedEmail?: string } | null>(null);
+  const [viewerRole, setViewerRole] = useState<string>("CANDIDATE");
+  const [organizationBrand, setOrganizationBrand] = useState<OrganizationBrandPayload | null>(null);
+  const [deltaLinkedSkills, setDeltaLinkedSkills] = useState<DeltaSkillLinkageItem[]>([]);
 
-        if (!data.report && data.interview?.status === "COMPLETED") {
-          setLoading(false);
-          await triggerEvaluation(false);
-        }
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        console.error(err);
-        setErrorMsg(err.message);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
+  const [regenerating, setRegenerating] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [skillCardModalOpen, setSkillCardModalOpen] = useState(false);
+  const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [activeVerificationUrl, setActiveVerificationUrl] = useState<string | null>(null);
+
+  const [evidenceExpanded, setEvidenceExpanded] = useState(false);
+  const [techDetailsExpanded, setTechDetailsExpanded] = useState(false);
+  const [selectedExercise, setSelectedExercise] = useState<{
+    title: string;
+    exerciseType: string;
+    content: string;
+  } | null>(null);
+
+  // Employer / Institutional Reviewer Adjudication Form
+  const [adjAction, setAdjAction] = useState<string>("MARK_REVIEWED");
+  const [adjNotes, setAdjNotes] = useState<string>("");
+  const [adjSubmitting, setAdjSubmitting] = useState(false);
+  const [adjFeedback, setAdjFeedback] = useState<string | null>(null);
+
+  const loadReportData = async (id: string) => {
+    setLoading(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch(`/api/interviews/${encodeURIComponent(id)}/report-data`, {
+        cache: "no-store",
       });
+      const data = (await res.json().catch(() => ({}))) as any;
+      if (!res.ok) {
+        setErrorMsg(data.error || "Unable to load assessment report.");
+        return;
+      }
+      setInterview(data.interview || null);
+      setReport(data.report || null);
+      setTrainingPlan(data.trainingPlan || null);
+      setCandidateSummary(data.candidateSummary || null);
+      setViewerRole(String(data.viewerRole || "CANDIDATE").toUpperCase());
+      setOrganizationBrand(data.organizationBrand || null);
+      setDeltaLinkedSkills(Array.isArray(data.deltaLinkedSkills) ? data.deltaLinkedSkills : []);
+    } catch {
+      setErrorMsg("Network error loading assessment report.");
+    } finally {
+      setLoading(false);
+    }
+  };
 
-    return () => {
-      cancelled = true;
-    };
-  }, [id, loadReportData, triggerEvaluation]);
+  useEffect(() => {
+    if (resolvedId) loadReportData(resolvedId);
+  }, [resolvedId]);
+
+  const handleEvaluateOrRegenerate = async (regenerate = false) => {
+    if (!resolvedId) return;
+    setRegenerating(true);
+    try {
+      const id = encodeURIComponent(resolvedId);
+      const res = await fetch(`/api/interviews/${id}/evaluate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ regenerate }),
+      });
+      if (res.ok) {
+        await loadReportData(resolvedId);
+      } else {
+        const d = (await res.json().catch(() => ({}))) as any;
+        setErrorMsg(d.error || "Scorecard generation is still queued. Please retry shortly.");
+      }
+    } catch {
+      setErrorMsg("Network error requesting evaluation.");
+    } finally {
+      setRegenerating(false);
+    }
+  };
 
   const handleAdjudicate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!id) return;
-    if (
-      (adjudicationAction === "DISMISS_FALSE_POSITIVE" || adjudicationAction === "CONFIRM_BREACH") &&
-      !adjudicationNotes.trim()
-    ) {
-      setAdjudicationFeedback({
-        type: "error",
-        message: "Rationale notes are required when dismissing false positives or confirming violations.",
-      });
-      return;
-    }
-
-    setAdjudicating(true);
-    setAdjudicationFeedback(null);
+    if (!resolvedId) return;
+    setAdjSubmitting(true);
+    setAdjFeedback(null);
     try {
-      const res = await fetch(`/api/company/assessments/${id}/adjudicate`, {
+      const res = await fetch(`/api/company/assessments/${encodeURIComponent(resolvedId)}/adjudicate`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: adjudicationAction,
-          notes: adjudicationNotes.trim(),
-        }),
+        body: JSON.stringify({ action: adjAction, notes: adjNotes }),
       });
-      const data = await res.json();
+      const data = (await res.json().catch(() => ({}))) as any;
       if (!res.ok) {
-        throw new Error(data.error || "Failed to record adjudication");
+        setAdjFeedback(data.error || "Failed to record reviewer determination.");
+      } else {
+        setAdjNotes("");
+        setAdjFeedback("Reviewer adjudication recorded.");
+        await loadReportData(resolvedId);
       }
-      setAdjudicationFeedback({
-        type: "success",
-        message: `Adjudication successfully recorded: ${adjudicationAction.replace(/_/g, " ")}.`,
-      });
-      setAdjudicationNotes("");
-      if (data.summary) {
-        setReport((prev: any) => ({
-          ...prev,
-          integrityAudit: data.summary,
-        }));
-      }
-    } catch (err: any) {
-      setAdjudicationFeedback({
-        type: "error",
-        message: err.message || "Failed to submit adjudication.",
+    } catch {
+      setAdjFeedback("Network error recording review.");
+    } finally {
+      setAdjSubmitting(false);
+    }
+  };
+
+  const viewModel = useMemo(
+    () =>
+      buildAssessmentReportViewModel({
+        interview,
+        report,
+        trainingPlan,
+        candidateSummary,
+        organizationBrand,
+        deltaLinkedSkills,
+        publicMode: false,
+      }),
+    [interview, report, trainingPlan, candidateSummary, organizationBrand, deltaLinkedSkills]
+  );
+
+  const isPendingReview =
+    viewModel.qualityState === "EVALUATION_UNAVAILABLE" ||
+    report?.assessmentStatus === "ASSESSMENT_PENDING_REVIEW";
+
+  const isReviewer = ["ADMIN", "COFOUNDER", "EMPLOYER"].includes(viewerRole);
+
+  const handlePdfDownload = async () => {
+    setDownloadingPdf(true);
+    try {
+      await exportVeyraiAssessmentPdf(viewModel, {
+        showCandidateName: true,
+        verificationUrl: activeVerificationUrl,
       });
     } finally {
-      setAdjudicating(false);
+      setDownloadingPdf(false);
     }
   };
 
-  const handleExportPDF = async () => {
-    if (!report || !interview) return;
-    const jspdfMod: any = await import("jspdf");
-    const JsPdfCtor = jspdfMod.jsPDF || jspdfMod.default;
-    const doc = new JsPdfCtor({ orientation: "portrait", unit: "mm", format: "a4" });
-    const marginX = 14;
-    const maxWidth = 182;
-    const pageBottom = 274;
-    let y = 18;
-
-    const sanitizeControlChars = (val: unknown) =>
-      String(val ?? "")
-        .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, " ")
-        .trim();
-
-    const toWinAnsiSafe = (str: string) =>
-      str
-        .replace(/[\u2010-\u2015]/g, "-")
-        .replace(/[•·]/g, "*")
-        .replace(/[“”]/g, '"')
-        .replace(/[‘’]/g, "'")
-        .replace(/\u2026/g, "...")
-        .replace(/\u2192/g, "->")
-        .replace(/\u2190/g, "<-")
-        .replace(/\u2264/g, "<=")
-        .replace(/\u2265/g, ">=")
-        .replace(/[\u200B-\u200D\uFEFF]/g, "")
-        .replace(/\u00A0/g, " ")
-        .replace(/₹/g, "INR ");
-
-    const ensureSpace = (neededMm: number) => {
-      if (y + neededMm > pageBottom) {
-        doc.addPage();
-        y = 18;
-      }
-    };
-
-    const writeUnicodeCanvasBlock = (
-      text: string,
-      opts: { size?: number; style?: "normal" | "bold" | "italic"; gapAfter?: number; color?: [number, number, number] }
-    ): boolean => {
-      if (typeof document === "undefined") return false;
-      try {
-        const ptSize = opts.size ?? 9.5;
-        const scale = 2;
-        const pxWidth = 720;
-        const pxFont = Math.round(ptSize * 1.45 * scale);
-        const lineHeightPx = Math.round(pxFont * 1.38);
-        const canvas = document.createElement("canvas");
-        const ctx = canvas.getContext("2d");
-        if (!ctx) return false;
-        const fontSpec = `${opts.style === "bold" ? "700" : opts.style === "italic" ? "italic" : "400"} ${pxFont}px "Segoe UI", "Noto Sans", system-ui, sans-serif`;
-        ctx.font = fontSpec;
-
-        const words = text.split(/\s+/);
-        const lines: string[] = [];
-        let cur = "";
-        for (const w of words) {
-          const cand = cur ? `${cur} ${w}` : w;
-          if (ctx.measureText(cand).width <= pxWidth * scale - 8) {
-            cur = cand;
-          } else {
-            if (cur) lines.push(cur);
-            cur = w;
-          }
-        }
-        if (cur) lines.push(cur);
-        if (lines.length === 0) return false;
-
-        canvas.width = pxWidth * scale;
-        canvas.height = lines.length * lineHeightPx + 10;
-        ctx.font = fontSpec;
-        ctx.textBaseline = "top";
-        const [r, g, b] = opts.color || [25, 30, 42];
-        ctx.fillStyle = `rgb(${r},${g},${b})`;
-        lines.forEach((ln, idx) => ctx.fillText(ln, 0, idx * lineHeightPx + 2));
-
-        const mmHeight = (canvas.height / canvas.width) * maxWidth;
-        ensureSpace(mmHeight + 1.5);
-        doc.addImage(canvas.toDataURL("image/png"), "PNG", marginX, y - 2, maxWidth, mmHeight);
-        y += mmHeight + (opts.gapAfter ?? 2.2);
-        return true;
-      } catch {
-        return false;
-      }
-    };
-
-    const writeWrapped = (
-      rawText: string,
-      opts: { size?: number; style?: "normal" | "bold" | "italic"; gapAfter?: number; color?: [number, number, number] } = {}
-    ) => {
-      const size = opts.size ?? 9.5;
-      const style = opts.style ?? "normal";
-      const gapAfter = opts.gapAfter ?? 2.5;
-      const clean = sanitizeControlChars(rawText);
-      if (!clean) return;
-
-      const winAnsiCand = toWinAnsiSafe(clean);
-      const hasNonWinAnsi = /[^\u0000-\u00FF]/.test(winAnsiCand);
-      if (hasNonWinAnsi && writeUnicodeCanvasBlock(clean, opts)) {
-        return;
-      }
-
-      const renderStr = hasNonWinAnsi ? winAnsiCand.replace(/[^\u0020-\u00FF]/g, "?") : winAnsiCand;
-      doc.setFont("helvetica", style);
-      doc.setFontSize(size);
-      if (opts.color) doc.setTextColor(opts.color[0], opts.color[1], opts.color[2]);
-      else doc.setTextColor(25, 30, 42);
-      const lines: string[] = doc.splitTextToSize(renderStr, maxWidth);
-      const lineHeight = size * 0.44;
-      for (const line of lines) {
-        ensureSpace(lineHeight + 1.5);
-        doc.text(line, marginX, y);
-        y += lineHeight;
-      }
-      y += gapAfter;
-    };
-
-    const writeHeading = (heading: string) => {
-      ensureSpace(12);
-      y += 2;
-      doc.setDrawColor(210, 214, 224);
-      doc.line(marginX, y - 2, marginX + maxWidth, y - 2);
-      writeWrapped(heading, { size: 11.5, style: "bold", gapAfter: 2, color: [30, 41, 82] });
-    };
-
-    const brandLabel = organizationBrand?.displayName || "Veyrai";
-    writeWrapped(`${brandLabel} - Evidence-Based Assessment Scorecard`, { size: 16, style: "bold", gapAfter: 2 });
-    writeWrapped(
-      `Role: ${interview.role} | Type: ${interview.interviewType || "TECHNICAL"} | Duration: ${interview.durationMinutes} min | Date: ${new Date().toISOString().slice(0, 10)}`,
-      { size: 9, color: [80, 90, 110], gapAfter: 1.5 }
-    );
-    writeWrapped(
-      `Candidate: ${candidateSummary?.name || "Candidate"}${candidateSummary?.maskedEmail ? ` (${candidateSummary.maskedEmail})` : ""} | Session ID: ${interview.id || id}`,
-      { size: 9, color: [60, 70, 90], gapAfter: 1.5 }
-    );
-    writeWrapped(
-      `Evaluation Engine: ${report.evaluationProvider || "Veyrai Evaluator"} (${report.evaluationModel || report.rubricVersion || "v4.0"})`,
-      { size: 8.5, color: [90, 100, 120], gapAfter: 2 }
-    );
-    if (report.fallbackActivated) {
-      writeWrapped(
-        `Fallback Notice: ${report.fallbackLabel || "Deterministic Rule-Based Evaluation - Primary AI Unavailable"}`,
-        { size: 8.5, style: "bold", color: [155, 85, 10], gapAfter: 2 }
-      );
-    }
-
-    const rScores = report.rubricScores || {};
-    const finalDisplayScore = report.overallScore ?? rScores.overallScore ?? rScores.overallComposite ?? null;
-    const isPendingReview =
-      report.assessmentStatus === "ASSESSMENT_PENDING_REVIEW" ||
-      (Boolean(report.fallbackActivated) && (finalDisplayScore === null || finalDisplayScore === undefined));
-    const isInsufficient =
-      !isPendingReview &&
-      (report.assessmentStatus === "INSUFFICIENT_EVIDENCE" ||
-        report.assessmentStatus === "INCOMPLETE_INSUFFICIENT_EVIDENCE" ||
-        finalDisplayScore === null ||
-        finalDisplayScore === undefined);
-
-    writeHeading("Overall & Dimensional Scores (Zero Unexplained Scores Policy)");
-    writeWrapped(
-      isPendingReview
-        ? "Composite Rubric Score: PENDING AI / HUMAN REVIEW (All recorded responses preserved — regenerate scorecard or review transcript before decision)"
-        : isInsufficient
-        ? "Composite Rubric Score: NOT AVAILABLE (Insufficient Technical Evidence - No invented or default score)"
-        : `Composite Rubric Score: ${finalDisplayScore}/100 (Coverage: ${report.assessmentCoverage ?? 0}% | Confidence: ${report.scoreConfidence || "MEDIUM"})`,
-      { size: 10.5, style: "bold", gapAfter: 2.5 }
-    );
-
-    const compDetailedArr = Array.isArray(report.competenciesDetailed) ? report.competenciesDetailed : [];
-    if (compDetailedArr.length > 0) {
-      for (const comp of compDetailedArr) {
-        const compScoreText =
-          typeof comp.scoreOutOf100 === "number"
-            ? `${comp.scoreOutOf100}/100 (${comp.rating ?? "-"}/5)`
-            : comp.rating === 0
-            ? "0/100 (0/5)"
-            : "Not Assessed";
-        const metaLine = `* ${comp.name || "Competency"}: ${compScoreText} [${String(comp.status || "NOT_ASSESSED").replace(/_/g, " ")}, Confidence: ${comp.confidence || "MEDIUM"}]`;
-        writeWrapped(metaLine, { size: 9, style: "bold", gapAfter: 1, color: [30, 41, 59] });
-        if (comp.reasoning) {
-          writeWrapped(`  Rationale: ${comp.reasoning}`, { size: 8.5, gapAfter: 1, color: [60, 70, 90] });
-        }
-        const firstEv = Array.isArray(comp.evidence) && comp.evidence[0]?.quote ? comp.evidence[0].quote : null;
-        if (firstEv) {
-          writeWrapped(`  Citation: "${firstEv}"`, { size: 8.2, style: "italic", gapAfter: 1.8, color: [20, 83, 45] });
-        }
-      }
-    }
-
-    const readDimScore = (v2Obj: any, v1Fallback: any): string => {
-      if (v2Obj && typeof v2Obj === "object") {
-        if (typeof v2Obj.score === "number") {
-          return `${v2Obj.score}/100 (${String(v2Obj.status || "ASSESSED").replace(/_/g, " ")})`;
-        }
-        return String(v2Obj.status || "NOT_ASSESSED").replace(/_/g, " ");
-      }
-      if (typeof v1Fallback === "number") return `${v1Fallback}/100`;
-      return "Not Assessed";
-    };
-
-    const dimEntries = [
-      `Technical Correctness & Foundations: ${readDimScore(rScores.technicalCorrectness, rScores.technicalDepth)}`,
-      `Problem Decomposition & Structure: ${readDimScore(rScores.problemDecomposition, rScores.problemSolving)}`,
-      `Edge-Case & Resilience Handling: ${readDimScore(rScores.edgeCaseHandling, null)}`,
-      `Algorithmic & Coding Efficiency: ${readDimScore(rScores.algorithmicEfficiency, rScores.codeQuality)}`,
-      `Architectural Trade-Offs: ${readDimScore(rScores.architecturalTradeoffs, rScores.systemDesign)}`,
-      `Reliability & Security Foundations: ${readDimScore(rScores.reliabilityAndSecurity, null)}`,
-      `Communication Clarity & Pacing: ${readDimScore(rScores.communicationClarity, rScores.communication)}`,
-    ];
-    for (const dimLine of dimEntries) {
-      writeWrapped(`- ${dimLine}`, { size: 8.5, color: [55, 65, 81], gapAfter: 1.2 });
-    }
-    y += 1.5;
-
-    writeHeading("Executive Summary");
-    writeWrapped(report.overallSummary || "No verified summary available.", { size: 9.5, gapAfter: 3 });
-
-    writeHeading("Supporting Verbatim Technical Evidence");
-    const evidenceList = typeof report.technicalEvidence === "string"
-      ? (() => { try { return JSON.parse(report.technicalEvidence); } catch { return []; } })()
-      : Array.isArray(report.technicalEvidence) ? report.technicalEvidence : [];
-    const cleanedEvidence = evidenceList.filter((item: any) => sanitizeControlChars(item?.evidenceQuote || item?.quote || item?.summary || "").length > 0);
-    if (cleanedEvidence.length === 0) {
-      writeWrapped("No verified technical evidence quotes were recorded during this session.", { size: 9, style: "italic", gapAfter: 2 });
-    } else {
-      for (const item of cleanedEvidence.slice(0, 15)) {
-        const label = sanitizeControlChars(item.competency || item.topic || "Verified Evidence");
-        const quote = sanitizeControlChars(item.evidenceQuote || item.quote || item.summary || "");
-        if (!quote) continue;
-        writeWrapped(`* ${label}: "${quote.replace(/^"+|"+$/g, "")}"`, { size: 9, gapAfter: 1.8 });
-      }
-    }
-
-    writeHeading("Areas Requiring Improvement & Knowledge Gaps");
-    const gapsRaw = typeof report.gaps === "string"
-      ? (() => { try { return JSON.parse(report.gaps); } catch { return [report.gaps]; } })()
-      : Array.isArray(report.gaps) ? report.gaps : [];
-    const cleanedGaps = gapsRaw
-      .map((g: any) => {
-        if (typeof g === "string") return sanitizeControlChars(g);
-        if (!g || typeof g !== "object") return "";
-        const area = sanitizeControlChars(g.area || g.topic || "");
-        const detail = sanitizeControlChars(g.reason || g.description || g.detail || "");
-        const impact = sanitizeControlChars(g.impact || "");
-        return [area && detail ? `${area}: ${detail}` : area || detail, impact].filter(Boolean).join(" - ");
-      })
-      .filter((line: string) => line.length > 0);
-
-    if (cleanedGaps.length === 0) {
-      writeWrapped("No specific technical knowledge gaps itemized.", { size: 9, style: "italic", gapAfter: 2 });
-    } else {
-      for (const gapLine of cleanedGaps.slice(0, 12)) {
-        writeWrapped(`* ${gapLine}`, { size: 9, gapAfter: 1.6 });
-      }
-    }
-
-    writeHeading("Recommended Next Steps & Practice Exercises");
-    const recArr = typeof report.recommendations === "string"
-      ? (() => { try { return JSON.parse(report.recommendations); } catch { return []; } })()
-      : Array.isArray(report.recommendations) ? report.recommendations : [];
-    const cleanedRecs = recArr
-      .map((rec: any) =>
-        typeof rec === "string"
-          ? sanitizeControlChars(rec)
-          : [sanitizeControlChars(rec?.title || ""), sanitizeControlChars(rec?.description || "")].filter(Boolean).join(": ")
-      )
-      .filter((s: string) => s.length > 0);
-    if (cleanedRecs.length === 0) {
-      writeWrapped("Complete a focused follow-up interview with verified spoken and coding responses.", { size: 9, gapAfter: 2 });
-    } else {
-      for (const recLine of cleanedRecs.slice(0, 10)) {
-        writeWrapped(`* ${recLine}`, { size: 9, gapAfter: 1.6 });
-      }
-    }
-
-    const exercises = Array.isArray(trainingPlan?.exercises) ? trainingPlan.exercises : [];
-    if (exercises.length > 0) {
-      for (const ex of exercises.slice(0, 8)) {
-        const line = [sanitizeControlChars(ex.title || "Practice Drill"), sanitizeControlChars(ex.focusArea || ""), sanitizeControlChars(ex.instructions || ex.prompt || "")].filter(Boolean).join(" - ");
-        if (line) writeWrapped(`  > Drill: ${line}`, { size: 8.5, gapAfter: 1.5, color: [55, 65, 81] });
-      }
-    }
-
-    const qBreakdown = Array.isArray(report.questionBreakdown) ? report.questionBreakdown : [];
-    if (qBreakdown.length > 0) {
-      writeHeading("Question-by-Question Evidence Breakdown");
-      qBreakdown.forEach((qb: any, idx: number) => {
-        const qText = sanitizeControlChars(qb.questionText || "");
-        const cText = sanitizeControlChars(qb.candidateSummary || "No answer recorded.");
-        const aText = sanitizeControlChars(qb.assessment || "");
-        if (!qText && !cText) return;
-        writeWrapped(`Q${idx + 1}: ${qText}`, { size: 9, style: "bold", gapAfter: 1, color: [30, 41, 59] });
-        writeWrapped(`Candidate Response: ${cText}`, { size: 8.5, gapAfter: 1, color: [55, 65, 81] });
-        if (aText) writeWrapped(`Assessment: ${aText}`, { size: 8.2, style: "italic", gapAfter: 2, color: [75, 85, 99] });
-      });
-    }
-
-    writeHeading("Interview Integrity Observations & Limitations");
-    const audit = report.integrityAudit || {};
-    writeWrapped(
-      `Signal Summary (Strictly Separate from Competency Score): Status=${audit.overallFlag || "NORMAL"} | Tab Switches=${audit.tabSwitches ?? 0} | Fullscreen Exits=${audit.fullscreenExits ?? 0} | Blocked Pastes=${audit.blockedPastesCount ?? 0} | Multi-Person Signals=${audit.multiFaceEvents ?? 0}`,
-      { size: 8.5, gapAfter: 1.5 }
-    );
-    writeWrapped(
-      `Limitations: ${sanitizeControlChars(report.limitations || "Evaluation covers only prompts attempted within this session.")}`,
-      { size: 8.5, color: [75, 85, 99], gapAfter: 1.5 }
-    );
-    writeWrapped(
-      "Governance & Human Review Notice: Observed browser/environment signals never automatically fail a candidate. For all employer, college, and consequential hiring assessments, human reviewer confirmation is required.",
-      { size: 8.5, style: "bold", color: [40, 50, 75], gapAfter: 3 }
-    );
-
-    const totalPages = doc.getNumberOfPages();
-    for (let p = 1; p <= totalPages; p++) {
-      doc.setPage(p);
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(8);
-      doc.setTextColor(120, 130, 145);
-      doc.text(`${brandLabel} Scorecard | Session ${interview.id || id} | Page ${p} of ${totalPages}`, marginX, 287);
-    }
-
-    const safeFilePrefix = sanitizeControlChars(organizationBrand?.slug || "Veyrai").replace(/[^A-Za-z0-9_-]/g, "_");
-    const safeRole = sanitizeControlChars(interview.role || "Interview").replace(/\s+/g, "_").replace(/[^A-Za-z0-9_-]/g, "");
-    doc.save(`${safeFilePrefix}_Scorecard_${safeRole}.pdf`);
-  };
-
-  const handleExportJSON = () => {
-    const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify({ interview, report, trainingPlan }, null, 2));
-    const a = document.createElement("a");
-    a.href = dataStr;
-    a.download = `Veyra_Evidence_${id}.json`;
-    a.click();
-  };
-
-  if (loading || evaluating) {
+  if (loading) {
     return (
-      <div className="flex-1 flex items-center justify-center p-8 sm:p-12">
-        <div className="max-w-md w-full bg-slate-900/90 border border-indigo-500/30 rounded-2xl p-6 text-center space-y-3 shadow-xl">
-          <Sparkles className="w-7 h-7 text-indigo-400 animate-spin mx-auto" />
-          <h2 className="text-base font-bold text-white">
-            {evaluating ? "Generating Evidence-Based Scorecard..." : "Loading Interview Assessment..."}
-          </h2>
-          <p className="text-xs text-slate-400 leading-relaxed">
-            {evaluating
-              ? "Evaluating recorded candidate responses, technical artifacts, and rubric criteria."
-              : "Retrieving interview session transcript and verification evidence."}
+      <div className="min-h-screen bg-[#080C18] text-[#F8FAFC] flex items-center justify-center p-6">
+        <div className="text-center space-y-3 max-w-sm">
+          <Loader2 className="w-8 h-8 animate-spin text-[#635BEE] mx-auto" />
+          <div className="text-sm font-semibold">Generating Evidence-Based Scorecard</div>
+          <p className="text-xs text-[#94A3B8]">
+            Retrieving verified competency evaluations and supporting assessment artifacts...
           </p>
         </div>
       </div>
     );
   }
 
-  if (!report) {
-    const isForbidden = errorMsg?.includes("Forbidden");
-    const isCompletedPendingEval = interview?.status === "COMPLETED";
-
+  if (errorMsg || !interview) {
     return (
-      <div className="flex-1 max-w-4xl mx-auto p-8 sm:p-12 text-center space-y-4">
-        <AlertTriangle className="w-8 h-8 text-amber-400 mx-auto" />
-        <h2 className="text-lg font-bold text-white">
-          {isForbidden
-            ? "Scorecard Access Restricted"
-            : isCompletedPendingEval
-            ? "Scorecard Generation Delayed"
-            : "Scorecard Not Available"}
-        </h2>
-        <p className="text-xs text-slate-400 max-w-md mx-auto leading-relaxed">
-          {evalError ||
-            errorMsg ||
-            (isCompletedPendingEval
-              ? "Your interview is safely saved as completed, and we can generate your evaluation scorecard now."
-              : "This session has not been concluded yet. Return to the live room to complete your interview.")}
-        </p>
-        <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
-          {!isForbidden && isCompletedPendingEval && (
-            <button
-              type="button"
-              onClick={() => triggerEvaluation(false)}
-              className="inline-flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 rounded-xl text-xs font-semibold text-white transition-colors cursor-pointer"
+      <div className="min-h-screen bg-[#080C18] text-[#F8FAFC] flex items-center justify-center p-6">
+        <div className="max-w-md w-full rounded-2xl border border-white/15 bg-[#111827] p-6 text-center space-y-4">
+          <AlertTriangle className="w-8 h-8 text-[#FFE57F] mx-auto" />
+          <h1 className="text-lg font-bold">Report Unavailable</h1>
+          <p className="text-xs text-[#94A3B8]">{errorMsg || "Assessment session could not be located."}</p>
+          <div className="flex flex-wrap justify-center gap-2 pt-2">
+            <Link
+              href="/dashboard"
+              className="px-4 py-2 rounded-xl border border-white/15 text-xs font-semibold hover:bg-white/10 transition-colors"
             >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Retry Scorecard Generation</span>
-            </button>
-          )}
-          <Link
-            href={isForbidden || isCompletedPendingEval ? "/dashboard" : `/interviews/${id}/live`}
-            className="inline-block px-4 py-2.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl text-xs font-semibold text-slate-200 transition-colors"
-          >
-            {isForbidden || isCompletedPendingEval ? "Return to Dashboard" : "Return to Room"}
-          </Link>
+              Return to Dashboard
+            </Link>
+            {resolvedId && (
+              <button
+                type="button"
+                onClick={() => handleEvaluateOrRegenerate(false)}
+                disabled={regenerating}
+                className="px-4 py-2 rounded-xl bg-[#635BEE] text-white text-xs font-bold hover:bg-[#534BE0] transition-colors"
+              >
+                {regenerating ? "Retrying..." : "Retry Scorecard Generation"}
+              </button>
+            )}
+          </div>
         </div>
       </div>
     );
   }
-
-  const technicalEvidence = typeof report.technicalEvidence === "string" ? JSON.parse(report.technicalEvidence) : report.technicalEvidence || [];
-  const gaps = typeof report.gaps === "string" ? JSON.parse(report.gaps) : report.gaps || [];
-  const questions = typeof report.questionBreakdown === "string" ? JSON.parse(report.questionBreakdown) : report.questionBreakdown || [];
-  const recommendations = typeof report.recommendations === "string" ? JSON.parse(report.recommendations) : report.recommendations || [];
-  const comm = typeof report.communicationObservations === "string" ? JSON.parse(report.communicationObservations) : report.communicationObservations || {};
-  const prob = typeof report.problemSolvingObservations === "string" ? JSON.parse(report.problemSolvingObservations) : report.problemSolvingObservations || {};
-
-  let projectEvaluation = report.projectEvaluation;
-  if (!projectEvaluation && report.projectDepthObservations) {
-    try {
-      const pdo = typeof report.projectDepthObservations === "string" ? JSON.parse(report.projectDepthObservations) : report.projectDepthObservations;
-      if (pdo.projectEvaluation) projectEvaluation = pdo.projectEvaluation;
-    } catch {}
-  }
-
-  let integrityAudit = report.integrityAudit;
-  if (!integrityAudit && report.communicationObservations) {
-    try {
-      const commObs = typeof report.communicationObservations === "string" ? JSON.parse(report.communicationObservations) : report.communicationObservations;
-      if (commObs.integrityAudit) integrityAudit = commObs.integrityAudit;
-    } catch {}
-  }
-  if (!integrityAudit && interview?.integritySummary) {
-    try {
-      integrityAudit = typeof interview.integritySummary === "string" ? JSON.parse(interview.integritySummary) : interview.integritySummary;
-    } catch {}
-  }
-
-  const rubricScores = report.rubricScores || prob.rubricScores || null;
-  const evidenceSufficiency = report.evidenceSufficiency || comm.evidenceSufficiency || prob.evidenceSufficiency || null;
-  const assessmentStatus = report.assessmentStatus || comm.assessmentStatus || null;
-  const competenciesDetailed = report.competenciesDetailed || prob.competenciesDetailed || null;
-  const strengthsList: string[] = report.strengths || prob.strengths || [];
-  const evalProvider = report.evaluationProvider || comm.evaluationProvider || "Veyrai Evidence Evaluator";
-  const evalModel = report.evaluationModel || comm.evaluationModel || comm.rubricVersion || "v4.0";
-  const evalTimestamp = report.evaluationTimestamp || comm.evaluationTimestamp || report.createdAt;
-  const evalCoverage =
-    report.assessmentCoverage ??
-    prob.assessmentCoverage ??
-    evidenceSufficiency?.metrics?.evidenceCoveragePercentage ??
-    0;
-  const scoreConfidence = report.scoreConfidence || prob.scoreConfidence || (report.confidenceScore >= 0.8 ? "HIGH" : report.confidenceScore >= 0.55 ? "MEDIUM" : "LOW");
-  const fallbackActivated = Boolean(report.fallbackActivated ?? comm.fallbackActivated);
-  const fallbackLabel = report.fallbackLabel || comm.fallbackLabel || "Rule-Based Evaluation — AI Evaluation Unavailable";
-  const questionsAskedCount = report.questionsAskedCount ?? prob.questionsAskedCount ?? evidenceSufficiency?.metrics?.questionsPresented ?? questions.length;
-  const questionsAnsweredCount = report.questionsAnsweredCount ?? prob.questionsAnsweredCount ?? evidenceSufficiency?.metrics?.questionsAnswered ?? 0;
-  const technicalTasksCompleted = report.technicalTasksCompleted ?? prob.technicalTasksCompleted ?? evidenceSufficiency?.metrics?.codingSubmissionsReceived ?? 0;
-  const rubricCategory = report.rubricCategory || prob.rubricCategory || interview?.interviewType || "TECHNICAL";
-
-  const finalScoreValue = report.overallScore ?? rubricScores?.overallScore ?? null;
-  const isPendingReview =
-    assessmentStatus === "ASSESSMENT_PENDING_REVIEW" ||
-    (fallbackActivated && (finalScoreValue === null || finalScoreValue === undefined));
-
-  const isInsufficientEvidence =
-    !isPendingReview &&
-    (evidenceSufficiency?.gateStatus === "INSUFFICIENT_EVIDENCE" ||
-      assessmentStatus === "INCOMPLETE_INSUFFICIENT_EVIDENCE" ||
-      rubricScores?.overallScore === null ||
-      report.overallScore === null);
-
-  const isLimitedEvidence =
-    !isPendingReview &&
-    !isInsufficientEvidence &&
-    (evidenceSufficiency?.gateStatus === "LIMITED_EVIDENCE" ||
-      assessmentStatus === "PARTIALLY_COMPLETED_LIMITED_EVIDENCE");
-
-  const rubricDimensions = rubricScores ? [
-    { key: "technicalCorrectness", name: "Technical Correctness & Foundations", data: rubricScores.technicalCorrectness },
-    { key: "problemDecomposition", name: "Problem Decomposition & Structure", data: rubricScores.problemDecomposition },
-    { key: "edgeCaseHandling", name: "Edge-Case & Resilience Handling", data: rubricScores.edgeCaseHandling },
-    { key: "algorithmicEfficiency", name: "Algorithmic & Resource Efficiency", data: rubricScores.algorithmicEfficiency },
-    { key: "architecturalTradeoffs", name: "Architectural & Operational Trade-Offs", data: rubricScores.architecturalTradeoffs },
-    { key: "reliabilityAndSecurity", name: "Reliability & Security Foundations", data: rubricScores.reliabilityAndSecurity },
-    { key: "communicationClarity", name: "Communication Clarity & Pacing", data: rubricScores.communicationClarity },
-  ] : [];
 
   return (
-    <div className="flex-1 max-w-5xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-28 pb-16 space-y-8">
-      {/* Top Banner */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-xl">
-        <div className="space-y-2">
-          {isPendingReview ? (
-            <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-amber-950/90 border border-amber-700 text-[11px] font-mono text-amber-200">
-              <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
-              <span>Assessment Pending AI / Human Review — Recorded Responses Preserved</span>
-            </div>
-          ) : isInsufficientEvidence ? (
-            <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-rose-950/90 border border-rose-800 text-[11px] font-mono text-rose-300">
-              <AlertTriangle className="w-3.5 h-3.5 text-rose-400" />
-              <span>Assessment Incomplete — Insufficient Technical Evidence</span>
-            </div>
-          ) : isLimitedEvidence ? (
-            <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-amber-950/90 border border-amber-800 text-[11px] font-mono text-amber-300">
-              <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
-              <span>Partial Assessment — Limited Technical Evidence</span>
-            </div>
-          ) : (
-            <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-emerald-950 border border-emerald-800/80 text-[11px] font-mono text-emerald-300">
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Evidence Verification Complete</span>
-            </div>
-          )}
-
-          <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-            {organizationBrand && (
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-xl border border-white/15 bg-white/5 text-xs font-semibold text-white w-fit">
-                {organizationBrand.logoUrl && (
-                  <img
-                    src={organizationBrand.logoUrl}
-                    alt={organizationBrand.displayName}
-                    className="w-4 h-4 rounded object-contain"
-                  />
-                )}
-                <span>{organizationBrand.displayName}</span>
-                <span className="text-[10px] font-mono text-slate-400">· Powered by Veyrai</span>
-              </div>
-            )}
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-              {interview?.role} Scorecard
-            </h1>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
-            <span className="text-xs font-mono px-3 py-1 rounded-xl bg-slate-950 border border-slate-800 text-slate-300 flex items-center gap-1.5">
-              <Award className="w-3.5 h-3.5 text-indigo-400" />
-              <span>Overall Competency Score:</span>
-              {isPendingReview ? (
-                <strong className="text-amber-300 font-bold">PENDING AI / HUMAN REVIEW</strong>
-              ) : finalScoreValue !== null && finalScoreValue !== undefined && !isInsufficientEvidence ? (
-                <strong className="text-emerald-400 font-bold">{finalScoreValue}/100</strong>
-              ) : (
-                <strong className="text-amber-400 font-bold">NOT AVAILABLE (INSUFFICIENT EVIDENCE)</strong>
-              )}
-            </span>
-            <span className="text-xs font-mono px-3 py-1 rounded-xl bg-slate-950 border border-slate-800 text-slate-300">
-              Evidence Coverage:{" "}
-              <strong className={evalCoverage >= 60 ? "text-emerald-300" : "text-amber-300"}>
-                {evalCoverage}%
-              </strong>
-            </span>
-            <span className="text-xs font-mono px-3 py-1 rounded-xl bg-slate-950 border border-slate-800 text-slate-300">
-              Confidence: <strong className="text-indigo-300">{scoreConfidence}</strong>
-            </span>
-            {evidenceSufficiency?.overallResult && (
-              <span className="text-xs font-mono px-3 py-1 rounded-xl bg-slate-950 border border-slate-800 text-slate-400">
-                Status:{" "}
-                <strong className={isInsufficientEvidence ? "text-rose-400 font-bold" : "text-emerald-400 font-bold"}>
-                  {evidenceSufficiency.overallResult}
-                </strong>
-              </span>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-400 pt-1">
-            <span>Questions Asked: <strong className="text-slate-200">{questionsAskedCount}</strong></span>
-            <span>Answered: <strong className="text-slate-200">{questionsAnsweredCount}</strong></span>
-            <span>Technical Tasks: <strong className="text-slate-200">{technicalTasksCompleted}</strong></span>
-            <span>Rubric: <strong className="text-slate-200">{String(rubricCategory).replace(/_/g, " ")}</strong></span>
-            <span>Engine: <strong className="text-indigo-300">{evalProvider} ({evalModel})</strong></span>
-            {evalTimestamp && (
-              <span>Evaluated: <strong className="text-slate-300">{new Date(evalTimestamp).toLocaleString()}</strong></span>
-            )}
-          </div>
-
-          {fallbackActivated && (
-            <div className="mt-2 px-3 py-2 rounded-xl bg-amber-950/60 border border-amber-600/50 text-amber-200 text-xs flex items-center gap-2 font-medium">
-              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
-              <span>{fallbackLabel}</span>
-            </div>
-          )}
-
-          {report.wasRegenerated && Array.isArray(report.regenerationHistory) && report.regenerationHistory.length > 0 && (
-            <div className="mt-2 px-3 py-2 rounded-xl bg-indigo-950/50 border border-indigo-700/50 text-indigo-200 text-[11px] flex flex-wrap items-center gap-2">
-              <span className="font-mono font-bold uppercase tracking-wider text-indigo-300">Deliberately Regenerated</span>
-              <span>
-                ({report.regenerationHistory.length} prior evaluation record{report.regenerationHistory.length === 1 ? "" : "s"} preserved; latest prior score:{" "}
-                <strong className="text-white">
-                  {report.regenerationHistory[report.regenerationHistory.length - 1]?.previousScore ?? "Pending"}
-                </strong>
-                )
-              </span>
-            </div>
-          )}
-
-          <p className="text-xs text-slate-400 pt-1">
-            Session ID: <strong className="text-slate-200">{id}</strong> • Mode: <strong className="text-slate-200">{interview?.interviewType}</strong> • Proctoring Integrity Independent of Competency Score
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3">
-          {isPendingReview && (
-            <button
-              onClick={() => triggerEvaluation(true)}
-              disabled={evaluating}
-              className="flex items-center gap-1.5 px-4 py-2 bg-amber-600 hover:bg-amber-500 text-slate-950 rounded-xl text-xs font-semibold shadow-lg transition-all disabled:opacity-50"
+    <div className="min-h-screen bg-[#080C18] text-[#F8FAFC] overflow-x-hidden pt-24 sm:pt-28">
+      {/* Clean Top Action Bar below Navbar */}
+      <div className="border-b border-white/10 bg-[#0B1020]/90">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <Link
+              href="/dashboard"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-[#111827] px-2.5 py-1.5 text-xs font-medium text-[#94A3B8] hover:text-white transition-colors shrink-0"
             >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>{evaluating ? "Regenerating..." : "Regenerate Scorecard"}</span>
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Dashboard</span>
+            </Link>
+            <div className="min-w-0">
+              <div className="text-xs font-bold tracking-tight text-white truncate">
+                {viewModel.roleTitle}
+              </div>
+              <div className="text-[11px] text-[#94A3B8] truncate">
+                {viewModel.publicReportRef} · {viewModel.assessedAtFormatted}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {(isPendingReview || viewModel.qualityState === "ASSESSMENT_PROCESSING") && (
+              <button
+                type="button"
+                disabled={regenerating}
+                onClick={() => handleEvaluateOrRegenerate(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#FFE57F]/35 bg-[#FFE57F]/10 text-[#FFE57F] text-xs font-bold hover:bg-[#FFE57F]/20 transition-colors disabled:opacity-60"
+              >
+                {regenerating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+                <span>{isPendingReview ? "Regenerate Scorecard" : "Retry Scorecard Generation"}</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setSkillCardModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-white/15 bg-[#111827] hover:bg-white/10 text-xs font-semibold text-white transition-colors"
+            >
+              <ImageIcon className="w-3.5 h-3.5 text-[#B4A8FF]" />
+              <span>Download Skill Card</span>
             </button>
-          )}
-          <button
-            onClick={handleExportPDF}
-            className="flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-lg shadow-indigo-600/20 transition-all"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Export PDF</span>
-          </button>
+
+            <button
+              type="button"
+              disabled={downloadingPdf}
+              onClick={handlePdfDownload}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-white/15 bg-[#111827] hover:bg-white/10 text-xs font-semibold text-white transition-colors disabled:opacity-60"
+            >
+              {downloadingPdf ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileText className="w-3.5 h-3.5 text-[#48D6A8]" />}
+              <span>Download Full Report</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShareModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#635BEE] hover:bg-[#534BE0] text-white text-xs font-bold shadow-lg shadow-[#635BEE]/25 transition-colors"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              <span>Share Assessment</span>
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Overall Assessment Summary & Demonstrated Strengths */}
-      <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-4 shadow-xl">
-        <h2 className="text-sm font-bold uppercase tracking-wider text-indigo-400">Summary Findings</h2>
-        <div className="text-xs sm:text-sm text-slate-200 leading-relaxed font-normal">
-          {renderInlineContent(report.overallSummary || "")}
-        </div>
-        {strengthsList.length > 0 && (
-          <div className="pt-2 space-y-1.5">
-            <h3 className="text-xs font-bold text-emerald-300 uppercase tracking-wider">Verified Strengths</h3>
-            <ul className="space-y-1 text-xs text-slate-300 list-disc pl-5">
-              {strengthsList.map((st, idx) => (
-                <li key={idx}>{st}</li>
-              ))}
-            </ul>
+      <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-7 sm:py-9 space-y-8">
+        {/* Pending AI / Human Review Callout (truthful, never disguised) */}
+        {isPendingReview && (
+          <div className="rounded-2xl border border-[#FFE57F]/35 bg-[#FFE57F]/10 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-start gap-3 min-w-0">
+              <AlertTriangle className="w-5 h-5 text-[#FFE57F] shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <div className="text-xs font-bold tracking-wider uppercase text-[#FFE57F]">
+                  PENDING AI / HUMAN REVIEW
+                </div>
+                <p className="text-xs text-[#F8FAFC]/90 leading-relaxed">
+                  Automated scoring was deferred or fell back without complete competency evaluation. Trigger Regenerate Scorecard below to evaluate directly from recorded session evidence.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={regenerating}
+              onClick={() => handleEvaluateOrRegenerate(true)}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#FFE57F] text-[#080C18] text-xs font-bold hover:bg-[#FFE57F]/90 transition-colors"
+            >
+              {regenerating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+              Regenerate Scorecard
+            </button>
           </div>
         )}
-        <div className="text-[11px] text-slate-500 italic pt-2 border-t border-slate-800">
-          <strong>Methodology:</strong> {report.methodology}
-        </div>
-        <div className="pt-2 space-y-2">
-          <AIModelToolbar
-            context="scorecard"
-            title="Evidence Synthesis Stack (Scores Require Verified Transcript & Code Proof)"
-            includePlanned={false}
-            showCaption={true}
-          />
-          <p className="text-[10px] text-slate-400 leading-relaxed">
-            Scores are derived strictly from recorded transcript quotes and sandboxed code execution under 0–5 weighted rubrics. Proctoring integrity metrics remain strictly separate from technical ratings.
-          </p>
-        </div>
-      </div>
 
-      {/* Dynamic v4 Role-Specific Competency Breakdown (Primary when available) */}
-      {Array.isArray(competenciesDetailed) && competenciesDetailed.length > 0 && (
-        <div className="p-6 sm:p-8 rounded-3xl bg-slate-900 border border-slate-800 space-y-6 shadow-xl">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <Award className="w-5 h-5 text-indigo-400" />
-                <h2 className="text-base font-bold text-white tracking-tight">
-                  Dynamic Competency Breakdown ({String(rubricCategory).replace(/_/g, " ")})
-                </h2>
-              </div>
-              <p className="text-xs text-slate-400">
-                Each criterion shows weighted contribution (0–5 scale), verbatim transcript/code evidence, confidence, and gaps. Unassessed areas display NOT ASSESSED cleanly.
-              </p>
+        {/* Signature Hero: Veyrai Skill Card */}
+        <VeyraiSkillCard
+          viewModel={viewModel}
+          privacy={{
+            showCandidateName: true,
+            showScoreDetails: true,
+            showCompetencies: true,
+            showDeltaStatus: true,
+            verificationUrl: activeVerificationUrl,
+          }}
+        />
+
+        {/* Institutional / White-Label Identity Strip (only when organizationBrand is active) */}
+        {organizationBrand && (
+          <div className="rounded-xl border border-white/10 bg-[#111827] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 text-[#F8FAFC] font-semibold">
+              <span>Issued under {viewModel.branding.issuerName}</span>
             </div>
-            <span className="text-xs font-mono px-3 py-1 rounded-full bg-indigo-950 border border-indigo-700 text-indigo-300">
-              {report.rubricVersion || "v4.0-ai-evidence-grounded"}
+            <span className="text-[#94A3B8]">
+              {viewModel.branding.poweredByText || "Powered by Veyrai"}
             </span>
           </div>
+        )}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {competenciesDetailed.map((comp: any) => {
-              const isAssessed = comp.status === "ASSESSED" && comp.rating !== null;
-              return (
-                <div
-                  key={comp.id || comp.name}
-                  className="p-4 rounded-2xl bg-slate-950 border border-slate-800/90 space-y-3 text-xs flex flex-col justify-between"
-                >
-                  <div className="space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <span className="font-bold text-white block">{comp.name}</span>
-                        <span className="text-[10px] font-mono text-slate-500">
-                          Weight: {comp.weight}% • Confidence: {comp.confidence || "MEDIUM"}
-                        </span>
-                      </div>
-                      <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold shrink-0 border ${
-                          isAssessed
-                            ? "bg-emerald-950/80 border-emerald-800 text-emerald-300"
-                            : comp.status === "SKIPPED" || comp.status === "NOT_DEMONSTRATED"
-                            ? "bg-rose-950/80 border-rose-800 text-rose-300"
-                            : "bg-slate-900 border-slate-800 text-slate-400"
-                        }`}
-                      >
-                        {String(comp.status || "NOT_ASSESSED").replace(/_/g, " ")}
-                      </span>
-                    </div>
-
-                    <div className="flex items-baseline gap-2">
-                      <span className="text-lg font-bold text-white">
-                        {isAssessed
-                          ? `${comp.rating}/5 (${comp.scoreOutOf100}/100)`
-                          : comp.rating === 0
-                          ? "0/5 (0/100)"
-                          : "NOT ASSESSED"}
-                      </span>
-                    </div>
-
-                    {Array.isArray(comp.supportingQuestions) && comp.supportingQuestions.length > 0 && (
-                      <div className="text-[10.5px] text-indigo-300/90">
-                        <strong>Asked:</strong> {comp.supportingQuestions[0]}
-                      </div>
-                    )}
-
-                    <p className="text-[11px] text-slate-300 leading-relaxed">{comp.reasoning}</p>
-                  </div>
-
-                  {Array.isArray(comp.evidence) && comp.evidence.length > 0 && (
-                    <div className="pt-2 border-t border-slate-900 space-y-1">
-                      <span className="text-[10px] font-mono text-emerald-400 uppercase font-semibold">
-                        Verified Verbatim Evidence:
-                      </span>
-                      <div className="text-[10.5px] text-emerald-200 font-mono italic bg-emerald-950/30 p-2 rounded-xl border border-emerald-900/40">
-                        &ldquo;{comp.evidence[0].quote}&rdquo;
-                      </div>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* Evidence-Grounded Competency Rubric (v3.0) Grid */}
-      {rubricDimensions.length > 0 && (
-        <div className="p-6 sm:p-8 rounded-3xl bg-slate-900 border border-slate-800 space-y-6 shadow-xl">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <Award className="w-5 h-5 text-indigo-400" />
-                <h2 className="text-base font-bold text-white tracking-tight">
-                  Evidence-Grounded Competency Rubric (v3.0)
-                </h2>
-              </div>
-              <p className="text-xs text-slate-400">
-                Rigorous evaluation across 7 core engineering competencies. Scores require transcript citations; unassessed or skipped areas receive no points.
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-mono px-3 py-1 rounded-full bg-indigo-950 border border-indigo-700 text-indigo-300">
-                Rubric v3.0 Evidence Grounded
-              </span>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {rubricDimensions.map((dim) => {
-              const d = dim.data;
-              if (!d) return null;
-              const status = d.status || "NOT_ASSESSED";
-              const isAssessed = d.score !== null && d.score !== undefined;
-
-              return (
-                <div
-                  key={dim.key}
-                  className="p-4 rounded-2xl bg-slate-950 border border-slate-800/90 space-y-3 text-xs flex flex-col justify-between"
-                >
-                  <div className="space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <span className="font-bold text-slate-200 leading-tight">{dim.name}</span>
-                      <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold shrink-0 border ${
-                          status === "DEMONSTRATED"
-                            ? "bg-emerald-950/80 border-emerald-800 text-emerald-300"
-                            : status === "PARTIALLY_DEMONSTRATED"
-                            ? "bg-blue-950/80 border-blue-800 text-blue-300"
-                            : status === "NOT_DEMONSTRATED"
-                            ? "bg-amber-950/80 border-amber-800 text-amber-300"
-                            : status === "INSUFFICIENT_EVIDENCE"
-                            ? "bg-rose-950/80 border-rose-800 text-rose-300"
-                            : "bg-slate-900 border-slate-800 text-slate-400"
-                        }`}
-                      >
-                        {status.replace(/_/g, " ")}
-                      </span>
-                    </div>
-
-                    <div className="flex items-baseline gap-2">
-                      <span className="text-lg font-bold text-white">
-                        {isAssessed ? `${d.score}/100` : "Not Assessed"}
-                      </span>
-                      {!isAssessed && (
-                        <span className="text-[10px] text-slate-500 font-mono">(No valid technical turn)</span>
-                      )}
-                    </div>
-
-                    <p className="text-[11px] text-slate-400 leading-relaxed">
-                      {d.rationale}
-                    </p>
-                  </div>
-
-                  {d.evidenceQuotes && d.evidenceQuotes.length > 0 && (
-                    <div className="pt-2 border-t border-slate-900 space-y-1">
-                      <span className="text-[10px] font-mono text-indigo-400 uppercase font-semibold">Verbatim Evidence:</span>
-                      <div className="text-[10.5px] text-emerald-300/90 font-mono italic bg-emerald-950/30 p-2 rounded-xl border border-emerald-900/40 line-clamp-3">
-                        {d.evidenceQuotes[0]?.quote}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* Deep Project Defense & Intelligence Card */}
-      {projectEvaluation && (
-        <div className="p-6 sm:p-8 rounded-3xl bg-slate-900 border border-slate-800 space-y-6 shadow-xl">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <Code2 className="w-5 h-5 text-indigo-400" />
-                <h2 className="text-base font-bold text-white tracking-tight">
-                  Project Defense & Architectural Intelligence
-                </h2>
-              </div>
-              <p className="text-xs text-slate-400">
-                Target Project: <strong className="text-white">{projectEvaluation.projectName}</strong>
-                {projectEvaluation.projectCategory && (
-                  <span className="text-slate-500">
-                    {" "}
-                    • {String(projectEvaluation.projectCategory).replace(/_/g, " ")}
-                  </span>
-                )}
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="px-3 py-1 rounded-full text-xs font-mono font-bold bg-indigo-950 border border-indigo-700 text-indigo-300">
-                Defense Level {projectEvaluation.levelDemonstrated} / 5
-              </span>
-              {projectEvaluation.innovation?.noveltyLevel && (
-                <span className="px-2.5 py-1 rounded-full text-[11px] font-mono font-medium bg-purple-950 border border-purple-800 text-purple-300">
-                  {String(projectEvaluation.innovation.noveltyLevel).replace(/_/g, " ")}
-                </span>
-              )}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* Quadrant 1: Understanding & Motivation */}
-            <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 space-y-2.5 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-slate-200">Level 1: Problem & Motivation</span>
-                <span className="px-2 py-0.5 rounded-md bg-indigo-950 text-indigo-300 font-mono text-[10px]">
-                  {projectEvaluation.understanding.score}/100
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-400 leading-relaxed">
-                {projectEvaluation.understanding.summary}
-              </p>
-              {projectEvaluation.understanding.quotes && projectEvaluation.understanding.quotes.length > 0 && (
-                <div className="text-[11px] text-emerald-300/90 font-mono italic bg-emerald-950/20 p-2.5 rounded-xl border border-emerald-900/30">
-                  Citation: {projectEvaluation.understanding.quotes[0]}
-                </div>
-              )}
-            </div>
-
-            {/* Quadrant 2: Implementation & Stack Verification */}
-            <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 space-y-2.5 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-slate-200">Level 2: Implementation & Stack Verification</span>
-                <span className="px-2 py-0.5 rounded-md bg-indigo-950 text-indigo-300 font-mono text-[10px]">
-                  {projectEvaluation.implementation.score}/100
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-400 leading-relaxed">
-                {projectEvaluation.implementation.summary}
-              </p>
-              <div className="flex flex-wrap gap-1.5 pt-1">
-                {projectEvaluation.implementation.verifiedStack?.map((tech: string, tIdx: number) => (
-                  <span
-                    key={tIdx}
-                    className="px-2 py-0.5 rounded-md text-[10px] font-mono bg-emerald-950/50 border border-emerald-800/80 text-emerald-300 flex items-center gap-1"
-                  >
-                    <Check className="w-2.5 h-2.5 text-emerald-400" />
-                    {tech}
-                  </span>
-                ))}
-                {projectEvaluation.implementation.unverifiedClaims?.map((claim: string, cIdx: number) => (
-                  <span
-                    key={cIdx}
-                    className="px-2 py-0.5 rounded-md text-[10px] font-mono bg-slate-900 border border-slate-800 text-slate-500"
-                    title="Not verbally verified during technical probe"
-                  >
-                    {claim} (unverified)
-                  </span>
-                ))}
-              </div>
-            </div>
-
-            {/* Quadrant 3: Engineering Depth & Scalability */}
-            <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 space-y-2.5 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-slate-200">Level 3: Engineering Depth & Scale</span>
-                <span className="px-2 py-0.5 rounded-md bg-indigo-950 text-indigo-300 font-mono text-[10px]">
-                  {projectEvaluation.engineeringDepth.score}/100
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-400 leading-relaxed">
-                {projectEvaluation.engineeringDepth.summary}
-              </p>
-              {projectEvaluation.engineeringDepth.bottlenecksIdentified?.length > 0 && (
-                <div className="text-[11px] text-slate-300 bg-slate-900/80 p-2.5 rounded-xl border border-slate-800">
-                  <strong className="text-slate-200">Bottlenecks Evaluated:</strong>{" "}
-                  {projectEvaluation.engineeringDepth.bottlenecksIdentified[0]}
-                </div>
-              )}
-            </div>
-
-            {/* Quadrant 4: Ownership & Defence */}
-            <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 space-y-2.5 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-slate-200">Level 4-5: Differentiation & Ownership</span>
-                <span className="px-2 py-0.5 rounded-md bg-indigo-950 text-indigo-300 font-mono text-[10px]">
-                  {projectEvaluation.ownershipAndDefense.score}/100
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-400 leading-relaxed">
-                <strong className="text-slate-200">Personal Contribution:</strong>{" "}
-                {projectEvaluation.ownershipAndDefense.candidateContribution}
-              </p>
-              <div className="text-[11px] text-purple-300/90 font-mono italic bg-purple-950/20 p-2.5 rounded-xl border border-purple-900/30">
-                Resolved Incident: {projectEvaluation.ownershipAndDefense.nastiestBugRecounted}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Technical Evidence vs Gaps Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {/* Demonstrated Evidence */}
-        <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-4 shadow-xl">
-          <h3 className="text-sm font-bold text-emerald-400 flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4" />
-            <span>Demonstrated Technical Evidence</span>
-          </h3>
-          <div className="space-y-3">
-            {technicalEvidence.length === 0 ? (
-              <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 text-xs text-slate-400 leading-relaxed">
-                No substantive technical answers or code solutions were submitted during this assessment to record demonstrated evidence.
-              </div>
-            ) : (
-              technicalEvidence.map((item: any, idx: number) => (
-                <div key={idx} className="p-3 rounded-2xl bg-slate-950 border border-slate-800/80 space-y-1.5 text-xs">
-                  <div className="font-bold text-slate-200">{item.competency}</div>
-                  <div className="text-[11px] text-emerald-300/90 font-mono italic bg-emerald-950/30 p-2 rounded-lg border border-emerald-900/40">
-                    {item.evidenceQuote}
-                  </div>
-                  <div className="text-[10px] text-slate-500">{item.context}</div>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-
-        {/* Identified Gaps */}
-        <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-4 shadow-xl">
-          <h3 className="text-sm font-bold text-amber-400 flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4" />
-            <span>Identified Competency Gaps</span>
-          </h3>
-          <div className="space-y-3">
-            {gaps.length === 0 ? (
-              <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 text-xs text-slate-400 leading-relaxed">
-                {isInsufficientEvidence
-                  ? "No technical answers were provided during this session to calibrate specific technical gaps. Re-take the assessment with full technical responses to identify targeted areas for development."
-                  : "No critical technical gaps identified from demonstrated answers."}
-              </div>
-            ) : (
-              gaps.map((item: any, idx: number) => (
-                <div key={idx} className="p-3 rounded-2xl bg-slate-950 border border-slate-800/80 space-y-1.5 text-xs">
-                  <div className="font-bold text-slate-200">{item.area}</div>
-                  <p className="text-[11px] text-slate-400">{item.reason}</p>
-                  <div className="text-[10px] text-amber-400/90 font-medium">Impact: {item.impact}</div>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Independent Technical Verification Card */}
-      <div className="p-6 sm:p-8 rounded-3xl bg-slate-900 border border-slate-800 space-y-4 shadow-xl">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <Sparkles className="w-5 h-5 text-indigo-400" />
-              <h2 className="text-base font-bold text-white tracking-tight">
-                Independent Technical Verification
+        {/* 1. Executive Assessment Summary + DELTA Integration */}
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="lg:col-span-8 rounded-2xl border border-white/10 bg-[#111827] p-5 sm:p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-bold uppercase tracking-wider text-[#B4A8FF] flex items-center gap-2">
+                <Sparkles className="w-4 h-4" />
+                Executive Assessment Summary
               </h2>
+              <span className="text-[11px] font-mono text-[#94A3B8]">
+                {viewModel.questionsAnsweredCount}/{Math.max(viewModel.questionsAskedCount, viewModel.questionsAnsweredCount)} responses ·{" "}
+                {viewModel.technicalTasksCompleted} technical tasks
+              </span>
             </div>
-            <p className="text-xs text-slate-400">
-              Evaluates whether the candidate demonstrated authentic, unassisted reasoning during live problem solving, interactive follow-up probes, and constraint mutations.
+
+            <p className="text-sm sm:text-[15px] text-[#E2E8F0] leading-relaxed">
+              {renderInlineContent(viewModel.executiveSummary)}
             </p>
-          </div>
-          {(() => {
-            const verificationOutcome: "STRONG" | "PARTIAL" | "INSUFFICIENT" | "NOT_ASSESSED" =
-              integrityAudit?.independentVerificationOutcome ||
-              (report?.overallRecommendation === "STRONG_NO_HIRE" || report?.competencyAssessment?.overallConfidence === "LOW"
-                ? "INSUFFICIENT"
-                : (integrityAudit?.phoneDetections || 0) > 0 || (integrityAudit?.blockedPastesCount || 0) > 0
-                ? "PARTIAL"
-                : (report?.competencyAssessment?.overallConfidence === "HIGH" && (report?.technicalEvidenceGate?.passed ?? true))
-                ? "STRONG"
-                : "PARTIAL");
-            return (
-              <span
-                className={`px-3.5 py-1.5 rounded-full text-xs font-mono font-bold border shrink-0 ${
-                  verificationOutcome === "STRONG"
-                    ? "bg-emerald-950 border-emerald-700 text-emerald-300"
-                    : verificationOutcome === "PARTIAL"
-                    ? "bg-amber-950 border-amber-700 text-amber-300"
-                    : verificationOutcome === "INSUFFICIENT"
-                    ? "bg-rose-950 border-rose-700 text-rose-300"
-                    : "bg-slate-800 border-slate-700 text-slate-400"
-                }`}
-              >
-                Verification: {verificationOutcome.replace("_", " ")}
-              </span>
-            );
-          })()}
-        </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-1">
-            <span className="text-[10px] uppercase font-mono text-slate-500">First-Principles Defense</span>
-            <div className="text-sm font-bold text-white">
-              {report?.competencyAssessment?.overallConfidence === "HIGH"
-                ? "Substantiated"
-                : "Evaluated via Probes"}
-            </div>
-            <p className="text-[10px] text-slate-400">Tested via adaptive algorithmic follow-up probes</p>
-          </div>
-
-          <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-1">
-            <span className="text-[10px] uppercase font-mono text-slate-500">Code Development</span>
-            <div className="text-sm font-bold text-white">
-              {(integrityAudit?.blockedPastesCount || 0) > 0
-                ? `${integrityAudit.blockedPastesCount} paste(s) blocked`
-                : (integrityAudit?.pastesRecorded || 0) > 0
-                ? `${integrityAudit.pastesRecorded} paste(s) audited`
-                : "Authored Directly"}
-            </div>
-            <p className="text-[10px] text-slate-400">Solution authored in controlled assessment editor</p>
-          </div>
-
-          <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-1">
-            <span className="text-[10px] uppercase font-mono text-slate-500">Live Challenge Mutation</span>
-            <div className="text-sm font-bold text-white">Tested in Real Time</div>
-            <p className="text-[10px] text-slate-400">Verified resilience to dynamic constraint shifts</p>
-          </div>
-        </div>
-      </div>
-
-      {/* Controlled Environment & Proctoring Audit Report Card */}
-      {integrityAudit && (
-        <div className="p-6 sm:p-8 rounded-3xl bg-slate-900 border border-slate-800 space-y-6 shadow-xl">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-emerald-400" />
-                <h2 className="text-base font-bold text-white tracking-tight">
-                  Assessment Environment & Proctoring Audit
-                </h2>
+            {viewModel.missingEvidenceGuidance.length > 0 && (
+              <div className="rounded-xl border border-[#FFE57F]/30 bg-[#FFE57F]/5 p-4 space-y-2">
+                <div className="text-xs font-bold text-[#FFE57F]">
+                  Evidence Required for Full Verification
+                </div>
+                <ul className="space-y-1 text-xs text-[#F8FAFC]/85 list-disc pl-4">
+                  {viewModel.missingEvidenceGuidance.map((item, i) => (
+                    <li key={i}>{item}</li>
+                  ))}
+                </ul>
               </div>
-              <p className="text-xs text-slate-400">
-                Objective telemetry recorded during live assessment. Independent of technical competence scoring.
-              </p>
-            </div>
+            )}
+          </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              {integrityAudit.riskTier && (
-                <span
-                  className={`px-3 py-1 rounded-full text-xs font-mono font-bold border ${
-                    integrityAudit.riskTier === "LOW"
-                      ? "bg-emerald-950 border-emerald-800 text-emerald-300"
-                      : integrityAudit.riskTier === "MEDIUM"
-                      ? "bg-blue-950 border-blue-800 text-blue-300"
-                      : integrityAudit.riskTier === "HIGH"
-                      ? "bg-amber-950 border-amber-800 text-amber-300"
-                      : "bg-rose-950 border-rose-800 text-rose-300"
-                  }`}
-                >
-                  Risk: {integrityAudit.riskTier}
-                </span>
-              )}
-
-              <span
-                className={`px-3 py-1 rounded-full text-xs font-mono font-bold border ${
-                  integrityAudit.overallFlag === "NORMAL" || (integrityAudit.adherenceScore || 100) >= 80
-                    ? "bg-emerald-950 border-emerald-800 text-emerald-300"
-                    : integrityAudit.overallFlag === "NOTED_ANOMALIES" || (integrityAudit.adherenceScore || 100) >= 60
-                    ? "bg-amber-950 border-amber-800 text-amber-300"
-                    : "bg-rose-950 border-rose-800 text-rose-300"
-                }`}
-              >
-                {integrityAudit.overallFlag === "NORMAL" || (integrityAudit.adherenceScore || 100) >= 80
-                  ? `High Adherence (${integrityAudit.adherenceScore ?? 95}%)`
-                  : integrityAudit.overallFlag === "NOTED_ANOMALIES"
-                  ? `Noted Focus Shifts (${integrityAudit.adherenceScore}%)`
-                  : `Manual Review Recommended (${integrityAudit.adherenceScore}%)`}
+          <div className="lg:col-span-4 rounded-2xl border border-white/10 bg-[#111827] p-5 sm:p-6 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-bold uppercase tracking-wider text-[#48D6A8] flex items-center gap-2">
+                <Layers className="w-4 h-4" />
+                Veyrai DELTA
+              </h2>
+              <span className="text-[10px] font-semibold px-2.5 py-0.5 rounded-full border border-white/15 bg-[#080C18] text-[#F8FAFC]">
+                {viewModel.deltaIntegration.relationLabel}
               </span>
             </div>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-            <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-1">
-              <span className="text-[10px] uppercase font-mono text-slate-500">Adherence Score</span>
-              <div className="text-lg font-bold text-white">{integrityAudit.adherenceScore ?? 100}%</div>
-              <div className="text-[10px] text-slate-400">Continuous presence</div>
-            </div>
-
-            <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-1">
-              <span className="text-[10px] uppercase font-mono text-slate-500">Fullscreen Exits</span>
-              <div className="text-lg font-bold text-white">{integrityAudit.fullscreenExits || 0}</div>
-              <div className="text-[10px] text-slate-400">Window minimize</div>
-            </div>
-
-            <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-1">
-              <span className="text-[10px] uppercase font-mono text-slate-500">Tab Switches</span>
-              <div className="text-lg font-bold text-white">{integrityAudit.tabSwitches || 0}</div>
-              <div className="text-[10px] text-slate-400">Visibility loss</div>
-            </div>
-
-            <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-1">
-              <span className="text-[10px] uppercase font-mono text-slate-500">Pastes Audited</span>
-              <div className="text-lg font-bold text-white">{integrityAudit.pastesRecorded || 0}</div>
-              <div className="text-[10px] text-slate-400">Clipboard inserts</div>
-            </div>
-
-            <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-1">
-              <span className="text-[10px] uppercase font-mono text-slate-500">Gaze Shifts</span>
-              <div className="text-lg font-bold text-white">{integrityAudit.cameraAnomalies || 0}</div>
-              <div className="text-[10px] text-slate-400">On-device vision</div>
-            </div>
-          </div>
-
-          {/* Additional Multi-Signal Metrics if observed */}
-          {((integrityAudit.multiFaceEvents || 0) > 0 ||
-            (integrityAudit.concurrentSessions || 0) > 0 ||
-            (integrityAudit.codeSimilarityScore || 0) > 0 ||
-            (integrityAudit.phoneDetections || 0) > 0 ||
-            (integrityAudit.blockedPastesCount || 0) > 0 ||
-            (integrityAudit.readingGlancesCount || 0) > 0) && (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
-              {(integrityAudit.phoneDetections || 0) > 0 && (
-                <div className="p-3 rounded-xl bg-rose-950/40 border border-rose-800/60 text-xs space-y-1">
-                  <span className="text-[10px] font-mono uppercase text-rose-400 font-bold">Secondary Device</span>
-                  <div className="text-sm font-bold text-white">{integrityAudit.phoneDetections} detection(s)</div>
-                  <p className="text-[10px] text-slate-400">Mobile phone observed in camera view</p>
-                </div>
-              )}
-              {(integrityAudit.blockedPastesCount || 0) > 0 && (
-                <div className="p-3 rounded-xl bg-amber-950/40 border border-amber-800/60 text-xs space-y-1">
-                  <span className="text-[10px] font-mono uppercase text-amber-400 font-bold">Blocked Pastes</span>
-                  <div className="text-sm font-bold text-white">{integrityAudit.blockedPastesCount} attempt(s)</div>
-                  <p className="text-[10px] text-slate-400">External paste blocked by strict policy</p>
-                </div>
-              )}
-              {(integrityAudit.readingGlancesCount || 0) > 0 && (
-                <div className="p-3 rounded-xl bg-blue-950/40 border border-blue-800/60 text-xs space-y-1">
-                  <span className="text-[10px] font-mono uppercase text-blue-400 font-bold">Downward Reading Focus</span>
-                  <div className="text-sm font-bold text-white">{integrityAudit.readingGlancesCount} glance(s)</div>
-                  <p className="text-[10px] text-slate-400">Sustained downward reading posture noted</p>
-                </div>
-              )}
-              {(integrityAudit.multiFaceEvents || 0) > 0 && (
-                <div className="p-3 rounded-xl bg-purple-950/30 border border-purple-800/40 text-xs space-y-1">
-                  <span className="text-[10px] font-mono uppercase text-purple-400 font-bold">Multi-Person Events</span>
-                  <div className="text-sm font-bold text-white">{integrityAudit.multiFaceEvents} interval(s)</div>
-                  <p className="text-[10px] text-slate-400">Multiple faces observed in frame</p>
-                </div>
-              )}
-              {(integrityAudit.concurrentSessions || 0) > 0 && (
-                <div className="p-3 rounded-xl bg-rose-950/30 border border-rose-800/40 text-xs space-y-1">
-                  <span className="text-[10px] font-mono uppercase text-rose-400 font-bold">Concurrent Clients</span>
-                  <div className="text-sm font-bold text-white">{integrityAudit.concurrentSessions} conflict(s)</div>
-                  <p className="text-[10px] text-slate-400">Simultaneous sessions detected</p>
-                </div>
-              )}
-              {(integrityAudit.codeSimilarityScore || 0) > 0 && (
-                <div className="p-3 rounded-xl bg-amber-950/30 border border-amber-800/40 text-xs space-y-1">
-                  <span className="text-[10px] font-mono uppercase text-amber-400 font-bold">Benchmark Similarity</span>
-                  <div className="text-sm font-bold text-white">{integrityAudit.codeSimilarityScore}% structural match</div>
-                  <p className="text-[10px] text-slate-400">Evaluated against canonical solutions</p>
-                </div>
-              )}
-            </div>
-          )}
-
-          {integrityAudit.events && integrityAudit.events.length > 0 && (
-            <div className="space-y-2 pt-2 border-t border-slate-800/80">
-              <h4 className="text-xs font-bold text-slate-300">Recorded Focus Events</h4>
-              <div className="space-y-1.5 max-h-48 overflow-y-auto">
-                {integrityAudit.events.slice(-6).map((ev: any, eIdx: number) => (
+            <p className="text-xs text-[#94A3B8] leading-relaxed">
+              {viewModel.deltaIntegration.explanation}
+            </p>
+            {viewModel.deltaIntegration.linkedSkills.length > 0 && (
+              <div className="space-y-2 pt-1">
+                {viewModel.deltaIntegration.linkedSkills.slice(0, 6).map((sk) => (
                   <div
-                    key={eIdx}
-                    className="p-2.5 rounded-xl bg-slate-950 border border-slate-800/60 flex items-center justify-between text-[11px]"
+                    key={sk.skillSlug}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-[#080C18] px-3 py-1.5 text-xs"
                   >
-                    <div className="flex items-center gap-2">
-                      <Clock className="w-3.5 h-3.5 text-slate-500" />
-                      <span className="font-mono text-indigo-400 text-[10px]">{ev.eventType}</span>
-                      <span className="text-slate-300">
-                        {ev.context ||
-                          ev.details?.reason ||
-                          (ev.durationMs ? `${Math.round(ev.durationMs / 1000)}s duration` : "Focus altered")}
-                      </span>
-                    </div>
-                    <span className="text-slate-500 text-[10px] font-mono">
-                      {new Date(ev.timestamp).toLocaleTimeString([], {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                        second: "2-digit",
-                      })}
+                    <span className="text-[#F8FAFC] truncate">{sk.displayName}</span>
+                    <span className="text-[10px] font-semibold text-[#B4A8FF] shrink-0">
+                      {sk.observedLevel !== "NONE" ? sk.observedLevel : sk.relationState.replace(/_/g, " ")}
                     </span>
                   </div>
                 ))}
               </div>
+            )}
+          </div>
+        </section>
+
+        {/* 2. Unified Competency Profile */}
+        <section className="rounded-2xl border border-white/10 bg-[#111827] p-5 sm:p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold uppercase tracking-wider text-[#B4A8FF] flex items-center gap-2">
+                <Target className="w-4 h-4" />
+                Competency Profile
+              </h2>
+              <p className="text-xs text-[#94A3B8] mt-0.5">
+                Calibrated competency breakdown derived solely from observed assessment evidence.
+              </p>
+            </div>
+          </div>
+
+          {viewModel.competencies.length === 0 ? (
+            <div className="rounded-xl border border-white/10 bg-[#080C18] px-4 py-5 text-xs text-[#94A3B8]">
+              No evaluated competencies are available for this session yet. Complete additional interactive interview turns, live coding tasks, or system design exercises to establish competency evidence.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {viewModel.competencies.map((comp) => {
+                const isVerifiedScore = comp.isAssessed && comp.score !== null;
+                const barWidth = isVerifiedScore ? `${comp.score}%` : "0%";
+                const barColor =
+                  comp.score !== null && comp.score >= 85
+                    ? "bg-[#48D6A8]"
+                    : comp.score !== null && comp.score >= 70
+                    ? "bg-[#635BEE]"
+                    : "bg-[#FFE57F]";
+
+                return (
+                  <div
+                    key={comp.id}
+                    className="rounded-xl border border-white/10 bg-[#080C18] p-4 space-y-2.5 flex flex-col justify-between"
+                  >
+                    <div className="space-y-2">
+                      <div className="flex items-start justify-between gap-3">
+                        <span className="text-sm font-semibold text-white">{comp.name}</span>
+                        <span className="text-xs font-bold font-mono text-[#F8FAFC] shrink-0">
+                          {isVerifiedScore ? `${comp.score}/100` : "Not Assessed"}
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                        <div className={`h-full rounded-full ${barColor}`} style={{ width: barWidth }} />
+                      </div>
+                      {comp.rationale && (
+                        <p className="text-xs text-[#94A3B8] leading-relaxed">
+                          {renderInlineContent(comp.rationale)}
+                        </p>
+                      )}
+                    </div>
+                    {comp.supportingCitations.length > 0 && (
+                      <div className="pt-2 border-t border-white/10 text-[11px] text-[#CBD5E1] italic">
+                        "{comp.supportingCitations[0]}"
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
+        </section>
 
-          {/* Employer Adjudication & Integrity Review Panel */}
-          {(viewerRole === "EMPLOYER" || viewerRole === "ADMIN" || viewerRole === "COFOUNDER") && (
-            <div className="mt-6 pt-6 border-t border-slate-800/80 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <UserCheck className="w-4 h-4 text-indigo-400" />
-                  <h3 className="text-sm font-bold text-white">Employer Adjudication & Decision Workflow</h3>
-                </div>
-                <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded bg-indigo-950 text-indigo-300 border border-indigo-800">
-                  Authorized Reviewer ({viewerRole})
-                </span>
-              </div>
-
-              <p className="text-xs text-slate-400 leading-relaxed">
-                As a hiring manager or administrator, review the objective telemetry above. You have final authority to adjudicate flagged anomalies, dismiss false positives (e.g. dual monitor setups), or confirm violations.
+        {/* 3. Demonstrated Strengths & Areas for Development */}
+        <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="rounded-2xl border border-white/10 bg-[#111827] p-5 sm:p-6 space-y-3">
+            <h2 className="text-sm font-bold uppercase tracking-wider text-[#48D6A8] flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4" />
+              Demonstrated Strengths
+            </h2>
+            {viewModel.strengths.length === 0 ? (
+              <p className="text-xs text-[#94A3B8]">
+                Insufficient completed responses in this session to establish verified strengths.
               </p>
+            ) : (
+              <ul className="space-y-2.5 text-xs sm:text-sm text-[#E2E8F0]">
+                {viewModel.strengths.map((s, idx) => (
+                  <li key={idx} className="flex items-start gap-2.5 rounded-xl border border-white/10 bg-[#080C18] px-3.5 py-2.5">
+                    <span className="text-[#48D6A8] font-bold mt-0.5">+</span>
+                    <span>{renderInlineContent(s)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
 
-              {/* Existing Reviewer Actions History */}
-              {integrityAudit.reviewerActions && integrityAudit.reviewerActions.length > 0 && (
-                <div className="p-3 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-2">
-                  <span className="text-[10px] font-mono uppercase text-slate-500 font-semibold">Prior Adjudication History</span>
-                  <div className="space-y-1.5">
-                    {integrityAudit.reviewerActions.map((act: any, aIdx: number) => (
-                      <div key={aIdx} className="p-2.5 rounded-xl bg-slate-900 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                        <div className="space-y-0.5">
-                          <div className="flex items-center gap-2">
-                            <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
-                              act.action === "MARK_REVIEWED" ? "bg-emerald-950 text-emerald-300 border border-emerald-800" :
-                              act.action === "DISMISS_FALSE_POSITIVE" ? "bg-blue-950 text-blue-300 border border-blue-800" :
-                              act.action === "REQUEST_FOLLOW_UP" ? "bg-amber-950 text-amber-300 border border-amber-800" :
-                              "bg-rose-950 text-rose-300 border border-rose-800"
-                            }`}>
-                              {act.action.replace(/_/g, " ")}
-                            </span>
-                            <span className="text-slate-400 text-[11px]">by {act.reviewerEmail}</span>
-                          </div>
-                          <p className="text-[11px] text-slate-300">{act.notes}</p>
-                        </div>
-                        <span className="text-slate-500 text-[10px] font-mono whitespace-nowrap">
-                          {new Date(act.timestamp).toLocaleString()}
-                        </span>
+          <div className="rounded-2xl border border-white/10 bg-[#111827] p-5 sm:p-6 space-y-3">
+            <h2 className="text-sm font-bold uppercase tracking-wider text-[#FFE57F] flex items-center gap-2">
+              <Target className="w-4 h-4" />
+              Areas for Development
+            </h2>
+            {viewModel.areasForDevelopment.length === 0 ? (
+              <p className="text-xs text-[#94A3B8]">
+                Complete a broader set of technical prompts to receive targeted growth diagnostics.
+              </p>
+            ) : (
+              <ul className="space-y-2.5">
+                {viewModel.areasForDevelopment.map((item, idx) => (
+                  <li key={idx} className="rounded-xl border border-white/10 bg-[#080C18] px-3.5 py-3 space-y-1">
+                    <div className="text-xs font-semibold text-white">{renderInlineContent(item.area)}</div>
+                    {item.reason && <div className="text-xs text-[#94A3B8]">{renderInlineContent(item.reason)}</div>}
+                    {item.impact && <div className="text-[11px] text-[#FFE57F]/90">{renderInlineContent(item.impact)}</div>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </section>
+
+        {/* 4. Supporting Evidence (Expandable Accordion) */}
+        <section className="rounded-2xl border border-white/10 bg-[#111827] overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setEvidenceExpanded((v) => !v)}
+            className="w-full px-5 sm:px-6 py-4 flex items-center justify-between gap-4 text-left hover:bg-white/[0.03] transition-colors"
+          >
+            <div>
+              <h2 className="text-sm font-bold uppercase tracking-wider text-[#F8FAFC]">
+                Supporting Evidence & Diagnostic Q&A
+              </h2>
+              <p className="text-xs text-[#94A3B8] mt-0.5">
+                {viewModel.supportingEvidence.length} evidence citations · {viewModel.questionBreakdown.length} question records
+                {viewModel.projectEvaluation ? " · project defense summary included" : ""}
+              </p>
+            </div>
+            {evidenceExpanded ? <ChevronUp className="w-4 h-4 text-[#94A3B8]" /> : <ChevronDown className="w-4 h-4 text-[#94A3B8]" />}
+          </button>
+
+          {evidenceExpanded && (
+            <div className="px-5 sm:px-6 pb-6 pt-2 border-t border-white/10 space-y-5">
+              {viewModel.projectEvaluation && (
+                <div className="rounded-xl border border-[#635BEE]/30 bg-[#635BEE]/10 p-4 space-y-2">
+                  <div className="text-xs font-bold text-[#B4A8FF] uppercase tracking-wider">
+                    Project Defense Evaluation
+                  </div>
+                  {viewModel.projectEvaluation.architectureReasoning && (
+                    <p className="text-xs text-[#E2E8F0]">
+                      {renderInlineContent(String(viewModel.projectEvaluation.architectureReasoning))}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {viewModel.supportingEvidence.length > 0 && (
+                <div className="space-y-2.5">
+                  <div className="text-xs font-semibold text-[#94A3B8]">Observed Session Quotes</div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {viewModel.supportingEvidence.map((ev, i) => (
+                      <div key={i} className="rounded-xl border border-white/10 bg-[#080C18] p-3.5 space-y-1">
+                        <div className="text-[11px] font-bold text-[#B4A8FF]">{ev.competency}</div>
+                        <p className="text-xs text-[#F8FAFC] italic">"{ev.quote}"</p>
+                        {ev.context && <div className="text-[11px] text-[#94A3B8]">{ev.context}</div>}
                       </div>
                     ))}
                   </div>
                 </div>
               )}
 
-              {/* Adjudication Form */}
-              <form onSubmit={handleAdjudicate} className="p-4 rounded-2xl bg-slate-950 border border-slate-800 space-y-3.5">
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-slate-300">Select Reviewer Determination</label>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    {[
-                      { action: "MARK_REVIEWED", label: "Mark Reviewed Clean" },
-                      { action: "DISMISS_FALSE_POSITIVE", label: "Dismiss False Positive" },
-                      { action: "REQUEST_FOLLOW_UP", label: "Request Follow-Up" },
-                      { action: "CONFIRM_BREACH", label: "Confirm Violation" },
-                    ].map((opt) => (
-                      <button
-                        key={opt.action}
-                        type="button"
-                        onClick={() => setAdjudicationAction(opt.action as any)}
-                        className={`p-2.5 rounded-xl border text-xs font-medium text-left transition-all cursor-pointer ${
-                          adjudicationAction === opt.action
-                            ? "bg-indigo-600/20 border-indigo-500 text-white shadow-md shadow-indigo-600/20"
-                            : "bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200"
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
+              {viewModel.questionBreakdown.length > 0 && (
+                <div className="space-y-2.5">
+                  <div className="text-xs font-semibold text-[#94A3B8]">Question-Level Breakdown</div>
+                  <div className="space-y-2.5">
+                    {viewModel.questionBreakdown.map((q) => (
+                      <div key={q.index} className="rounded-xl border border-white/10 bg-[#080C18] p-3.5 space-y-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                          <span className="font-bold text-[#B4A8FF]">
+                            Q{q.index} · {q.stage}
+                          </span>
+                          <span className="text-[#94A3B8]">{q.competency}</span>
+                        </div>
+                        <div className="text-xs font-semibold text-white">{q.question}</div>
+                        {q.answerSummary && <div className="text-xs text-[#CBD5E1]">{q.answerSummary}</div>}
+                        {q.verbatimQuote && <div className="text-[11px] text-[#94A3B8] italic">"{q.verbatimQuote}"</div>}
+                      </div>
                     ))}
                   </div>
                 </div>
+              )}
+            </div>
+          )}
+        </section>
 
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-slate-300">
-                    Reviewer Rationale & Audit Notes
-                    {(adjudicationAction === "DISMISS_FALSE_POSITIVE" || adjudicationAction === "CONFIRM_BREACH") && (
-                      <span className="text-rose-400 ml-1">*required</span>
-                    )}
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={adjudicationNotes}
-                    onChange={(e) => setAdjudicationNotes(e.target.value)}
-                    placeholder="Enter objective reviewer rationale (e.g., 'Candidate explained second monitor setup during verbal debrief; false positive dismissed.')"
-                    className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 transition-colors"
-                  />
-                </div>
+        {/* 5. Personalized Improvement Roadmap */}
+        <section className="rounded-2xl border border-white/10 bg-[#111827] p-5 sm:p-6 space-y-4">
+          <h2 className="text-sm font-bold uppercase tracking-wider text-[#B4A8FF] flex items-center gap-2">
+            <BookOpen className="w-4 h-4" />
+            Personalized Improvement Roadmap
+          </h2>
 
-                {adjudicationFeedback && (
-                  <div className={`p-2.5 rounded-xl text-xs flex items-center gap-2 ${
-                    adjudicationFeedback.type === "success"
-                      ? "bg-emerald-950/60 border border-emerald-800 text-emerald-300"
-                      : "bg-rose-950/60 border border-rose-800 text-rose-300"
-                  }`}>
-                    {adjudicationFeedback.type === "success" ? (
-                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                    ) : (
-                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                    )}
-                    <span>{adjudicationFeedback.message}</span>
-                  </div>
-                )}
+          {viewModel.roadmapRecommendations.length > 0 && (
+            <ul className="space-y-2 text-xs sm:text-sm text-[#E2E8F0]">
+              {viewModel.roadmapRecommendations.map((step, i) => (
+                <li key={i} className="rounded-xl border border-white/10 bg-[#080C18] px-4 py-2.5">
+                  {renderInlineContent(step)}
+                </li>
+              ))}
+            </ul>
+          )}
 
-                <div className="flex justify-end pt-1">
-                  <button
-                    type="submit"
-                    disabled={adjudicating}
-                    className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-xs font-semibold text-white shadow-lg shadow-indigo-600/25 transition-all cursor-pointer"
-                  >
-                    {adjudicating ? "Recording..." : "Record Adjudication Decision"}
-                  </button>
-                </div>
-              </form>
+          {viewModel.trainingSummary && (
+            <div className="rounded-xl border border-white/10 bg-[#080C18] p-4 text-xs text-[#CBD5E1]">
+              <MarkdownRenderer content={viewModel.trainingSummary} />
             </div>
           )}
 
-          <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800 text-[11px] text-slate-400 leading-relaxed">
-            <strong className="text-slate-300">Privacy & Calibration Policy:</strong> Integrity telemetry is recorded
-            objectively to verify authentic examination engagement. Focus alterations can occur legitimately due to
-            multi-monitor arrangements, operating system notifications, or peripheral interaction. Technical competence
-            scores remain completely independent.
-          </div>
-        </div>
-      )}
-
-      {/* &ldquo;Why Did I Struggle?&rdquo; Actionable Diagnostics (Section 40) */}
-      <div className="p-6 rounded-3xl bg-indigo-950/20 border border-indigo-800/40 space-y-4 shadow-xl">
-        <h3 className="text-sm font-bold text-indigo-300 flex items-center gap-2">
-          <Brain className="w-4 h-4 text-indigo-400" />
-          <span>Why Did I Struggle? Pattern Analysis</span>
-        </h3>
-        <div className="text-xs text-slate-300 leading-relaxed">
-          {renderInlineContent(`${prob.tradeoffReasoning || ""} ${comm.clarity || ""}`)}
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
-          {recommendations.map((rec: string, idx: number) => (
-            <div key={idx} className="p-3 rounded-xl bg-slate-900 border border-indigo-900/40 text-xs text-slate-300 space-y-1">
-              <span className="font-bold text-indigo-400 font-mono">0{idx + 1}.</span>
-              <div className="text-[11px] text-slate-300 leading-relaxed">{renderInlineContent(rec)}</div>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Question-by-Question Deep Dive */}
-      <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-4 shadow-xl">
-        <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
-          <MessageSquare className="w-4 h-4 text-indigo-400" />
-          <span>Question-by-Question Breakdown & Verbatim Citations</span>
-        </h3>
-        <div className="space-y-4">
-          {questions.map((q: any, idx: number) => (
-            <div key={idx} className="p-4 rounded-2xl bg-slate-950 border border-slate-800 space-y-2.5 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-[10px] font-bold text-indigo-400 uppercase">Question {idx + 1} • {q.stage}</span>
-                <span className="text-slate-500 font-mono text-[10px]">{q.turnPacingSeconds}s response</span>
-              </div>
-              <div className="font-semibold text-slate-200">&ldquo;{q.question}&rdquo;</div>
-              <div className="p-2.5 rounded-xl bg-slate-900/80 border border-slate-800 text-[11px] space-y-1">
-                <div className="text-slate-400 font-semibold">Answer Summary:</div>
-                <div className="text-slate-300">{q.answerSummary}</div>
-                <div className="text-indigo-300 font-mono text-[10px] pt-1">Citation: {q.verbatimQuote}</div>
-              </div>
-              <div className="flex flex-wrap gap-4 text-[11px] pt-1 border-t border-slate-900 text-slate-400">
-                <span>Strength: <strong className="text-emerald-400">{q.demonstratedCompetency}</strong></span>
-                <span>Recommendation: <strong className="text-slate-300">{q.recommendedPractice}</strong></span>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Personalized Training Plan (Section 41) */}
-      {trainingPlan && (
-        <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-4 shadow-xl">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-white flex items-center gap-2">
-              <BookOpen className="w-4 h-4 text-purple-400" />
-              <span>Personalized Remediation Curriculum</span>
-            </h3>
-            <span className="text-[10px] font-mono uppercase px-2 py-0.5 bg-purple-950 text-purple-300 rounded border border-purple-800">
-              5-Part Gap Remediation
-            </span>
-          </div>
-          <p className="text-xs text-slate-400">{trainingPlan.summary}</p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-2">
-            {(trainingPlan.exercises || []).map((ex: any, idx: number) => {
-              const cleanSnippet = (ex.content || "")
-                .replace(/^###\s+[^\n]+\n+/gm, "")
-                .replace(/###\s+/g, "")
-                .replace(/\*\*/g, "")
-                .replace(/`+/g, "")
-                .replace(/\n+/g, " ")
-                .trim();
-
-              return (
-                <div
-                  key={idx}
-                  className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-2 text-xs flex flex-col justify-between hover:border-purple-500/40 transition-colors"
+          {viewModel.trainingExercises.length > 0 && (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 pt-1">
+              {viewModel.trainingExercises.map((ex, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => setSelectedExercise(ex)}
+                  className="text-left rounded-xl border border-white/10 bg-[#080C18] hover:border-[#635BEE]/60 p-4 space-y-1.5 transition-all"
                 >
-                  <div className="space-y-1.5">
-                    <div className="text-[10px] font-mono font-bold text-purple-400 uppercase">
-                      {ex.exerciseType.replace("_", " ")}
-                    </div>
-                    <div className="font-bold text-slate-200">{ex.title}</div>
-                    <p className="text-[11px] text-slate-400 line-clamp-3 leading-relaxed">
-                      {cleanSnippet}
-                    </p>
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#B4A8FF]">
+                    {ex.exerciseType}
                   </div>
-                  <button
-                    onClick={() => setSelectedExercise(ex)}
-                    className="pt-2 text-[11px] text-indigo-400 hover:text-indigo-300 font-semibold flex items-center gap-1 transition-colors text-left"
-                  >
-                    <span>View Module Details</span>
-                    <ArrowRight className="w-3 h-3" />
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
+                  <div className="text-xs font-bold text-white">{ex.title}</div>
+                  <div className="text-[11px] text-[#94A3B8] line-clamp-2">{ex.snippet}</div>
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
 
-      {/* Exercise Modal Detail Viewer */}
+        {/* 6. Interview Integrity & Limitations */}
+        <section className="rounded-2xl border border-white/10 bg-[#111827] p-5 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-bold uppercase tracking-wider text-[#F8FAFC] flex items-center gap-2">
+              {viewModel.integrityAndLimitations.humanReviewRequired ? (
+                <ShieldAlert className="w-4 h-4 text-[#FFE57F]" />
+              ) : (
+                <ShieldCheck className="w-4 h-4 text-[#48D6A8]" />
+              )}
+              Interview Integrity & Limitations
+            </h2>
+            {viewModel.integrityAndLimitations.adherenceScore !== null && (
+              <span className="text-xs font-mono text-[#94A3B8]">
+                Environment Adherence: {viewModel.integrityAndLimitations.adherenceScore}%
+              </span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+            <div className="rounded-xl border border-white/10 bg-[#080C18] p-3">
+              <div className="text-[#94A3B8] text-[11px]">Tab Switches</div>
+              <div className="font-bold text-white mt-0.5">{viewModel.integrityAndLimitations.tabSwitches}</div>
+            </div>
+            <div className="rounded-xl border border-white/10 bg-[#080C18] p-3">
+              <div className="text-[#94A3B8] text-[11px]">Fullscreen Exits</div>
+              <div className="font-bold text-white mt-0.5">{viewModel.integrityAndLimitations.fullscreenExits}</div>
+            </div>
+            <div className="rounded-xl border border-white/10 bg-[#080C18] p-3">
+              <div className="text-[#94A3B8] text-[11px]">Blocked Pastes</div>
+              <div className="font-bold text-white mt-0.5">{viewModel.integrityAndLimitations.blockedPastesCount}</div>
+            </div>
+            <div className="rounded-xl border border-white/10 bg-[#080C18] p-3">
+              <div className="text-[#94A3B8] text-[11px]">Camera Anomalies</div>
+              <div className="font-bold text-white mt-0.5">{viewModel.integrityAndLimitations.cameraAnomalies}</div>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-white/10 bg-[#080C18] p-4 space-y-1.5 text-xs text-[#CBD5E1]">
+            <div className="font-bold text-white">Human Review Notice</div>
+            <p>{viewModel.integrityAndLimitations.humanReviewNotice}</p>
+            <p className="text-[#94A3B8]">{viewModel.integrityAndLimitations.limitations}</p>
+          </div>
+
+          {/* Authorized Reviewer Adjudication Controls */}
+          {isReviewer && (
+            <form onSubmit={handleAdjudicate} className="rounded-xl border border-white/10 bg-[#080C18] p-4 space-y-3">
+              <div className="text-xs font-bold text-[#B4A8FF]">Authorized Reviewer Adjudication</div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <select
+                  value={adjAction}
+                  onChange={(e) => setAdjAction(e.target.value)}
+                  className="rounded-lg border border-white/15 bg-[#111827] px-3 py-2 text-xs text-white"
+                >
+                  <option value="MARK_REVIEWED">Mark Reviewed</option>
+                  <option value="DISMISS_FALSE_POSITIVE">Dismiss False Positive</option>
+                  <option value="REQUEST_FOLLOW_UP">Request Follow-up Assessment</option>
+                  <option value="CONFIRM_BREACH">Confirm Policy Violation</option>
+                </select>
+                <input
+                  type="text"
+                  placeholder="Reviewer rationale notes..."
+                  value={adjNotes}
+                  onChange={(e) => setAdjNotes(e.target.value)}
+                  className="sm:col-span-2 rounded-lg border border-white/15 bg-[#111827] px-3 py-2 text-xs text-white"
+                />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {adjFeedback ? <span className="text-xs text-[#48D6A8]">{adjFeedback}</span> : <span />}
+                <button
+                  type="submit"
+                  disabled={adjSubmitting}
+                  className="px-4 py-1.5 rounded-lg bg-[#635BEE] text-white text-xs font-bold hover:bg-[#534BE0] disabled:opacity-50"
+                >
+                  {adjSubmitting ? "Saving..." : "Record Adjudication"}
+                </button>
+              </div>
+            </form>
+          )}
+        </section>
+
+        {/* 7. Assessment Methodology & Authorized Technical Details (collapsed by default) */}
+        <section className="rounded-2xl border border-white/10 bg-[#111827] overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setTechDetailsExpanded((v) => !v)}
+            className="w-full px-5 sm:px-6 py-4 flex items-center justify-between gap-4 text-left hover:bg-white/[0.03] transition-colors"
+          >
+            <div className="flex items-center gap-2">
+              <Cpu className="w-4 h-4 text-[#94A3B8]" />
+              <span className="text-xs font-bold uppercase tracking-wider text-[#94A3B8]">
+                Assessment Methodology & Authorized Technical Details
+              </span>
+            </div>
+            {techDetailsExpanded ? <ChevronUp className="w-4 h-4 text-[#94A3B8]" /> : <ChevronDown className="w-4 h-4 text-[#94A3B8]" />}
+          </button>
+
+          {techDetailsExpanded && (
+            <div className="px-5 sm:px-6 pb-6 pt-3 border-t border-white/10 space-y-4 text-xs text-[#94A3B8]">
+              <p>{viewModel.methodology}</p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="rounded-lg border border-white/10 bg-[#080C18] p-3">
+                  <div>Evaluation Provider</div>
+                  <div className="font-mono text-white mt-0.5">{viewModel.technicalMetadata.evaluationProvider}</div>
+                </div>
+                <div className="rounded-lg border border-white/10 bg-[#080C18] p-3">
+                  <div>Model / Engine</div>
+                  <div className="font-mono text-white mt-0.5">{viewModel.technicalMetadata.evaluationModel}</div>
+                </div>
+                <div className="rounded-lg border border-white/10 bg-[#080C18] p-3">
+                  <div>Rubric Version</div>
+                  <div className="font-mono text-white mt-0.5">{viewModel.technicalMetadata.rubricVersion}</div>
+                </div>
+                <div className="rounded-lg border border-white/10 bg-[#080C18] p-3">
+                  <div>Internal Session ID</div>
+                  <div className="font-mono text-white mt-0.5 truncate">{viewModel.technicalMetadata.internalSessionId}</div>
+                </div>
+              </div>
+              {viewModel.technicalMetadata.wasRegenerated && (
+                <div className="rounded-lg border border-[#B4A8FF]/30 bg-[#B4A8FF]/10 px-3 py-2 text-[#B4A8FF]">
+                  Deliberately Regenerated · Evidence-rechecked report state active.
+                </div>
+              )}
+              <AIModelToolbar
+                context="scorecard"
+                includePlanned={true}
+                title="Authorized AI & Deterministic Evaluation Ecosystem"
+              />
+            </div>
+          )}
+        </section>
+      </main>
+
+      {/* Modals */}
+      <SkillCardDownloadModal
+        open={skillCardModalOpen}
+        onClose={() => setSkillCardModalOpen(false)}
+        viewModel={viewModel}
+        activeVerificationUrl={activeVerificationUrl}
+      />
+
+      <ShareAssessmentModal
+        open={shareModalOpen}
+        onClose={() => setShareModalOpen(false)}
+        interviewId={resolvedId}
+        viewModel={viewModel}
+        onActiveShareUrlChange={setActiveVerificationUrl}
+      />
+
       {selectedExercise && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fadeIn">
-          <div className="bg-[#08090f] border border-white/10 rounded-3xl max-w-2xl w-full max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
-            {/* Modal Header */}
-            <div className="p-6 border-b border-white/10 flex items-start justify-between gap-4 bg-white/[0.02]">
-              <div className="space-y-1.5">
-                <span className="px-2.5 py-0.5 rounded-full bg-purple-500/10 border border-purple-500/20 text-purple-300 text-[10px] font-mono uppercase font-bold">
-                  {selectedExercise.exerciseType.replace("_", " ")}
-                </span>
-                <h3 className="text-lg font-bold text-white tracking-tight">
-                  {selectedExercise.title}
-                </h3>
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-2xl rounded-2xl border border-white/15 bg-[#0B1020] text-[#F8FAFC] overflow-hidden shadow-2xl">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-white/10 bg-[#080C18]">
+              <div>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-[#B4A8FF]">
+                  {selectedExercise.exerciseType}
+                </div>
+                <h3 className="text-sm font-bold text-white">{selectedExercise.title}</h3>
               </div>
               <button
+                type="button"
                 onClick={() => setSelectedExercise(null)}
-                className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
-                title="Close"
+                className="p-1.5 rounded-lg text-[#94A3B8] hover:text-white hover:bg-white/10"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
-
-            {/* Modal Body with MarkdownRenderer */}
-            <div className="p-6 overflow-y-auto space-y-4">
+            <div className="p-5 max-h-[75vh] overflow-y-auto text-xs sm:text-sm">
               <MarkdownRenderer content={selectedExercise.content} />
-            </div>
-
-            {/* Modal Footer */}
-            <div className="p-4 border-t border-white/10 flex items-center justify-end bg-white/[0.02]">
-              <button
-                onClick={() => setSelectedExercise(null)}
-                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold transition-colors"
-              >
-                Done Reading
-              </button>
             </div>
           </div>
         </div>

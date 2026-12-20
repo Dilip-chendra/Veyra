@@ -112,6 +112,7 @@ const EDGE_SHELL_MAP = {
   "edge-shell/dashboard.html": "/_auth_shells/dashboard.html",
   "edge-shell/org-portal.html": "/_edge_shells/org-portal.html",
   "edge-shell/demo-preview.html": "/_edge_shells/demo-preview.html",
+  "edge-shell/verify-report.html": "/_edge_shells/verify-report.html",
 };
 
 function copyPublicStaticHtml() {
