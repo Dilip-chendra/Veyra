@@ -382,8 +382,9 @@ async function defaultLlmJsonTransport(params: {
     return null;
   };
 
-  // On attempt 2+, rotate provider order (Gemini first -> Groq fallback) to avoid single-model blind spots
-  if (attemptNo >= 2) {
+  // On attempts 1 & 2, keep Groq -> Gemini so targeted repair runs on the fast primary reasoning model.
+  // On attempts 3+, rotate Gemini first -> Groq fallback.
+  if (attemptNo >= 3) {
     const g = await tryGemini();
     if (g) return g;
     const q = await tryGroq();
@@ -781,24 +782,33 @@ function buildReferenceValidationScript(params: {
     }))
   );
 
-  // Use Python ast/eval on the controlled server-generated test arguments against the reference solution
   const caseCalls = params.testCases
     .map((tc, i) => {
       return `
 try:
     _got_${i} = ${params.entryFunctionName}(${tc.inputArgsPython})
     _exp_${i} = _parse_expected(${JSON.stringify(tc.expectedJson)})
-    if _normalize_val(_got_${i}) != _normalize_val(_exp_${i}):
-        raise AssertionError(f"Case '${tc.name.replace(/"/g, "'")}' mismatch: got={json.dumps(_normalize_val(_got_${i}))} expected={json.dumps(_normalize_val(_exp_${i}))}")
-except AssertionError:
-    raise
+    _norm_got_${i} = _normalize_val(_got_${i})
+    _norm_exp_${i} = _normalize_val(_exp_${i})
+    _ok_${i} = (_norm_got_${i} == _norm_exp_${i})
+    _results.append({
+        "name": ${JSON.stringify(tc.name)},
+        "ok": _ok_${i},
+        "actualJson": json.dumps(_norm_got_${i}),
+        "expectedJson": json.dumps(_norm_exp_${i})
+    })
 except Exception as _exc:
-    raise AssertionError(f"Case '${tc.name.replace(/"/g, "'")}' runtime error: {_exc}")
+    _results.append({
+        "name": ${JSON.stringify(tc.name)},
+        "ok": False,
+        "error": str(_exc),
+        "expectedJson": ${JSON.stringify(tc.expectedJson)}
+    })
 `;
     })
     .join("\n");
 
-  return `import json, ast, math
+  return `import json, ast, math, sys
 from collections import deque, defaultdict, Counter
 import heapq
 
@@ -823,7 +833,13 @@ def _normalize_val(v):
     return v
 
 _cases_meta = ${casesLiteral}
+_results = []
 ${caseCalls}
+_failures = [r for r in _results if not r.get("ok")]
+if _failures:
+    print("__VALIDATION_REPORT__:" + json.dumps(_results))
+    sys.stderr.write("VALIDATION_MISMATCHES: " + json.dumps(_failures) + "\\n")
+    sys.exit(1)
 print("ALL_TESTS_PASSED:" + str(len(_cases_meta)))
 `;
 }
@@ -1135,8 +1151,16 @@ Generate a genuinely novel, self-contained coding challenge tailored to this con
     const passedAll =
       runRes.exitCode === 0 && runRes.stdout.includes(`ALL_TESTS_PASSED:${shaped.allTestItems.length}`);
     if (!passedAll) {
+      const reportMatch = runRes.stdout.match(/__VALIDATION_REPORT__:(\[.*\])/);
+      let fullCaseReport = "";
+      if (reportMatch?.[1]) {
+        try {
+          const parsedRep = JSON.parse(reportMatch[1]);
+          fullCaseReport = JSON.stringify(parsedRep);
+        } catch {}
+      }
       const rawErr = (runRes.stderr || runRes.stdout || "non-zero exit").trim();
-      const tailErr = rawErr.length > 420 ? rawErr.slice(-420) : rawErr;
+      const tailErr = rawErr.length > 520 ? rawErr.slice(-520) : rawErr;
       lastError = `Reference solution verification failed: ${tailErr}`;
       lastCode = "CODING_REFERENCE_VALIDATION_FAILED";
       const prevCasesSnapshot = JSON.stringify(
@@ -1148,8 +1172,9 @@ Generate a genuinely novel, self-contained coding challenge tailored to this con
         }))
       );
       retryFeedback = `TARGETED REPAIR REQUIRED ON YOUR PREVIOUS PROBLEM "${shaped.spec.title}":
-Previous reference solution failed sandbox verification with:
+Previous reference solution failed sandbox verification:
 ${tailErr}
+${fullCaseReport ? `\nComplete Python execution results across ALL cases:\n${fullCaseReport}` : ""}
 
 Previous referenceSolutionPython:
 ${shaped.refPython}
@@ -1157,7 +1182,7 @@ ${shaped.refPython}
 Previous test cases:
 ${prevCasesSnapshot}
 
-REPAIR THIS EXACT PROBLEM (keep it novel and keep all required fields) by checking why actual vs expected differed: either fix the logic bug in \`referenceSolutionPython\` OR correct the faulty \`expectedJson\`/examples so every single public and hidden test passes 100%.`;
+REPAIR THIS EXACT PROBLEM (keep all required fields) by checking EVERY failing case above: fix either the bug in \`referenceSolutionPython\` OR update the miscalculated \`expectedJson\` / \`examples\` values so 100% of public and hidden tests pass identically.`;
       continue;
     }
 
