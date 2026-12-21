@@ -489,6 +489,12 @@ export interface CodeRunResult {
     actual: string;
     isHidden?: boolean;
   }[];
+  hiddenTestsSummary?: {
+    total: number;
+    passed: number;
+    failed: number;
+    allPassed: boolean;
+  };
 }
 
 export interface WhiteboardNode {

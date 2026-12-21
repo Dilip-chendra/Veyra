@@ -67,6 +67,39 @@ test("Full multi-round transition preserves code drafts, whiteboard diagrams, an
     initialQuestion: "Tell me about your recent architecture.",
   };
 
+  // 0. Without generatedCodingProblem or explicit employer template, transition refuses static fallback
+  const missingCodingAi = applyRoundTransitionToBlueprint({
+    interviewType: "TECHNICAL",
+    role: "Senior Backend Engineer",
+    difficulty: "MEDIUM",
+    blueprint: bp,
+    targetRoundRaw: "coding",
+    source: "voice_agent",
+  });
+  assert.equal(missingCodingAi.ok, false);
+  assert.equal(missingCodingAi.code, "AI_CODING_GENERATION_REQUIRED");
+
+  const sampleAiCoding = {
+    id: "ai_code_test_1",
+    title: "Tenant Rate Limiter Window",
+    difficulty: "MEDIUM",
+    focusArea: "Backend Sliding Window",
+    statement: "Implement a sliding-window counter per tenant key returning boolean admission decisions.",
+    constraints: ["1 <= requests <= 10^5", "O(1) amortized time per check"],
+    examples: [{ input: '[["t1", 1], ["t1", 5]]', output: "[true, true]" }],
+    starterCode: {
+      python: "def allow_requests(events, limit, window):\n    pass\n",
+      javascript: "function allowRequests(events, limit, window) { return []; }\n",
+      typescript: "function allowRequests(events: any[], limit: number, window: number): boolean[] { return []; }\n",
+      go: "package main\n",
+    },
+    testCases: [{ name: "Basic window", input: '[["t1",1],["t1",2]], 1, 5', expected: "[True, False]" }],
+    hiddenTestCases: [{ name: "Boundary reset", input: '[["t1",1],["t1",6]], 1, 5', expected: "[True, True]", isHidden: true }],
+    referenceSolutionPython: "def allow_requests(events, limit, window): return [True]",
+    generatedByProvider: "groq",
+    generatedByModel: "qwen/qwen3.8-27b",
+  };
+
   // 1. Technical -> Coding
   const t1 = applyRoundTransitionToBlueprint({
     interviewType: "TECHNICAL",
@@ -75,15 +108,31 @@ test("Full multi-round transition preserves code drafts, whiteboard diagrams, an
     blueprint: bp,
     targetRoundRaw: "coding",
     source: "voice_agent",
+    generatedCodingProblem: sampleAiCoding,
   });
   assert.equal(t1.ok, true);
   assert.equal(t1.activeMode, "coding");
   assert.equal(t1.previousRound, "avatar");
   assert.ok(t1.codingProblem?.title);
+  assert.equal(t1.codingProblem?.hiddenTestCases, undefined, "Client codingProblem must strip hiddenTestCases");
+  assert.equal(t1.codingProblem?.referenceSolutionPython, undefined, "Client codingProblem must strip referenceSolutionPython");
+  assert.equal(t1.codingProblem?.hiddenTestCount, 1);
   assert.ok((t1.codingProblem?.constraints?.length || 0) > 0);
   assert.ok((t1.codingProblem?.starterCode?.python?.length || 0) > 20);
   const pid = t1.codingProblem?.id || "";
   assert.ok(pid);
+
+  const sampleAiDesign = {
+    id: "ai_design_test_1",
+    title: "Multi-Region Webhook Relay",
+    difficulty: "SENIOR",
+    prompt: "Design a multi-region webhook delivery engine with exponential backoff and DLQ isolation.",
+    requirements: ["Ordered per-tenant delivery", "Idempotency keys", "Real-time metrics"],
+    scaleTargets: ["50,000 events/sec", "p99 dispatch < 200ms"],
+    evaluationCriteria: ["Backpressure isolation", "Poison pill handling"],
+    generatedByProvider: "groq",
+    generatedByModel: "qwen/qwen3.8-27b",
+  };
 
   // 2. Coding -> System Design while preserving candidate code
   const candidateCode = "def custom_solution(x): return x * 42";
@@ -94,6 +143,7 @@ test("Full multi-round transition preserves code drafts, whiteboard diagrams, an
     blueprint: t1.updatedBlueprint,
     targetRoundRaw: "system_design",
     source: "manual_ui",
+    generatedSystemDesignProblem: sampleAiDesign,
     currentCodeState: {
       problemId: pid,
       language: "python",

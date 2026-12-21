@@ -36,7 +36,7 @@ export class GeminiProvider {
   }
 
   public static getActiveModel(): string {
-    return process.env.GEMINI_MODEL || "gemini-3.5-flash";
+    return process.env.GEMINI_MODEL || "gemini-flash-lite-latest";
   }
 
   public static getProjectId(): string | undefined {
@@ -61,9 +61,11 @@ export class GeminiProvider {
       // In strict free mode, verify model is free-tier eligible
       const freeEligible =
         model.includes("flash") ||
+        model.includes("latest") ||
         model.startsWith("gemini-1.5-flash") ||
         model.startsWith("gemini-2.0-flash") ||
         model.startsWith("gemini-2.5-flash") ||
+        model.startsWith("gemini-3-flash") ||
         model.startsWith("gemini-3.5-flash") ||
         model.startsWith("gemini-3.8-flash");
 

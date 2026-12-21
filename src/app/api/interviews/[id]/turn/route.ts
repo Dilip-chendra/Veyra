@@ -12,6 +12,13 @@ import { QuestionAnswerMappingService } from "@/lib/services/questionAnswerMappi
 import { UniversalAssessmentGuard } from "@/lib/services/universalAssessmentGuard";
 import { InterviewTurnResponse } from "@/types";
 import { InfraMonitor } from "@/lib/observability/infraMonitor";
+import {
+  detectNaturalLanguageRoundSwitch,
+  getRoundDisplayName,
+  hydrateRoundStateFromBlueprint,
+  sanitizeInterviewerSpokenText,
+} from "@/lib/services/interviewRoundService";
+import { orchestrateRoundTransitionWithAI } from "@/lib/services/adaptiveQuestionOrchestrator";
 
 export const runtime = "nodejs";
 
@@ -137,14 +144,97 @@ export async function POST(
     let interviewerGender: "female" | "male" = "female";
     let interviewerName = "Elena Rostova";
     let initialQuestionText = "Welcome to our session. To start, give me a concise overview of your background and the most architecturally challenging project you've owned recently.";
+    let parsedBpObj: Record<string, any> = {};
     try {
-      const parsedBp = JSON.parse(interview.blueprint || "{}");
-      const activePersonaHint = clientInterviewerName || clientInterviewerGender || parsedBp.interviewerName || parsedBp.interviewerGender || interview.title;
+      parsedBpObj = JSON.parse(interview.blueprint || "{}");
+      const activePersonaHint = clientInterviewerName || clientInterviewerGender || parsedBpObj.interviewerName || parsedBpObj.interviewerGender || interview.title;
       const persona = InterviewerPersonaRegistry.getPersona(activePersonaHint);
       interviewerGender = persona.gender;
       interviewerName = persona.displayName;
-      if (parsedBp.initialQuestion) initialQuestionText = parsedBp.initialQuestion;
+      if (parsedBpObj.initialQuestion) initialQuestionText = parsedBpObj.initialQuestion;
     } catch {}
+
+    const nodeRoundState = hydrateRoundStateFromBlueprint(
+      interview.interviewType,
+      interview.role,
+      interview.difficulty,
+      parsedBpObj
+    );
+    const detectedSwitch = detectNaturalLanguageRoundSwitch(
+      candidateAnswer,
+      nodeRoundState.activeMode,
+      nodeRoundState.previousRound
+    );
+    if (detectedSwitch) {
+      const switchTransition = await orchestrateRoundTransitionWithAI({
+        interviewType: interview.interviewType,
+        role: interview.role,
+        difficulty: interview.difficulty,
+        blueprint: parsedBpObj,
+        targetRoundRaw: detectedSwitch.targetRound,
+        source: "voice_turn",
+        focusArea: detectedSwitch.focusArea,
+        difficultyOverride: detectedSwitch.difficultyOverride,
+        candidateRequestReason: detectedSwitch.reason,
+        forceNewProblem: detectedSwitch.forceNewProblem,
+        currentCodeState: codeState
+          ? {
+              problemId: body.codeState?.problemId,
+              language: codeState.language,
+              code: codeState.code,
+              lastRunSummary: codeState.testResults,
+            }
+          : undefined,
+        currentWhiteboardState: body.whiteboardState || undefined,
+        context: {
+          interviewId: interview.id,
+          userId: interview.userId,
+          orgId: interview.orgId || null,
+          role: interview.role,
+          interviewType: interview.interviewType,
+          difficulty: interview.difficulty,
+          interviewerName,
+          previousQuestions: interview.questions.map((q) => q.questionText),
+        },
+        deps: { env: process.env as Record<string, string | undefined> },
+      });
+      if (switchTransition.ok) {
+        await db.interview.update({
+          where: { id: interview.id },
+          data: { status: "WAITING_FOR_INPUT", blueprint: JSON.stringify(switchTransition.updatedBlueprint) },
+        }).catch(() => {});
+      }
+      const safeSwitchPrompt = sanitizeInterviewerSpokenText(switchTransition.authoritativeSpokenPrompt);
+      return NextResponse.json(
+        {
+          ok: switchTransition.ok,
+          error: switchTransition.error,
+          code: switchTransition.code,
+          speaker: interviewerName,
+          question: safeSwitchPrompt,
+          objective: switchTransition.ok ? `Switch to ${getRoundDisplayName(switchTransition.activeMode)}` : "Round policy enforcement",
+          difficulty: interview.difficulty === "ADAPTIVE" ? "MEDIUM" : interview.difficulty || "MEDIUM",
+          followUpReason: switchTransition.ok ? "Requested round transition" : "Round generation or policy restriction",
+          expectedEvidence: [],
+          behavior: {
+            state: switchTransition.ok ? "QUESTIONING" : "CLARIFYING",
+            emotion: switchTransition.ok ? "attentive" : "thoughtful",
+            gaze: "CANDIDATE",
+            gesture: "open_hand",
+          },
+          isStageTransition: Boolean(switchTransition.ok),
+          isComplete: false,
+          shouldSwitchMode: switchTransition.ok ? switchTransition.activeMode : null,
+          activeMode: switchTransition.activeMode,
+          roundState: switchTransition.roundState,
+          codingProblem: switchTransition.codingProblem,
+          systemDesignProblem: switchTransition.systemDesignProblem,
+          generationMeta: switchTransition.generationMeta,
+          blockedByPolicy: Boolean(switchTransition.blockedByPolicy),
+        },
+        { status: switchTransition.ok ? 200 : switchTransition.status || 503 }
+      );
+    }
 
     // Ensure Question 1 exists in DB so history and repeat requests always have context
     if (interview.questions.length === 0) {

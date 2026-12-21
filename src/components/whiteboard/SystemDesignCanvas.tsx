@@ -35,6 +35,9 @@ interface SystemDesignCanvasProps {
   onArchitectureSubmitted?: (graph: WhiteboardGraph) => void;
   onSimulationTriggered?: (scenario: "10x_traffic" | "regional_outage") => void;
   onGraphChange?: (graph: WhiteboardGraph) => void;
+  onRequestNewProblem?: () => void;
+  isGenerating?: boolean;
+  generationError?: string | null;
   problem?: SystemDesignProblemSpec | null;
   initialGraph?: WhiteboardGraph | null;
   storageScopeId?: string;
@@ -119,6 +122,9 @@ export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
   onArchitectureSubmitted,
   onSimulationTriggered,
   onGraphChange,
+  onRequestNewProblem,
+  isGenerating = false,
+  generationError = null,
   problem = null,
   initialGraph = null,
   storageScopeId,
@@ -379,8 +385,8 @@ export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
       {/* System Design Problem & Scale Targets Brief */}
       {problem && (
         <div className="bg-slate-900/90 border-b border-slate-800 px-3 sm:px-4 py-2 text-xs z-20 shrink-0">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 text-[10px] font-bold uppercase tracking-wider shrink-0">
                 <Layers className="w-2.5 h-2.5" />
                 {problem.difficulty || "SENIOR"}
@@ -388,36 +394,92 @@ export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
               <h4 className="font-bold text-slate-100 truncate text-xs sm:text-sm">
                 {problem.title}
               </h4>
+              {problem.generatedByModel && (
+                <span className="hidden xl:inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/25 text-[10px] font-mono text-emerald-300 shrink-0">
+                  AI · {problem.generatedByModel}
+                </span>
+              )}
             </div>
-            <button
-              type="button"
-              onClick={() => setIsPromptCollapsed((prev) => !prev)}
-              className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-semibold cursor-pointer shrink-0"
-            >
-              {isPromptCollapsed ? "Show Brief" : "Hide Brief"}
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {onRequestNewProblem && (
+                <button
+                  type="button"
+                  disabled={isGenerating}
+                  onClick={onRequestNewProblem}
+                  className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-60 text-slate-200 hover:text-white border border-slate-700 text-[10px] font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  {isGenerating ? "Generating..." : "New Problem"}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setIsPromptCollapsed((prev) => !prev)}
+                className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-semibold cursor-pointer whitespace-nowrap"
+              >
+                {isPromptCollapsed ? "Show Brief" : "Hide Brief"}
+              </button>
+            </div>
           </div>
+          {generationError && (
+            <div className="mt-1.5 px-2.5 py-1 rounded-lg bg-rose-950/70 border border-rose-500/40 text-[11px] text-rose-200">
+              {generationError}
+            </div>
+          )}
           {!isPromptCollapsed && (
-            <div className="mt-1.5 space-y-1.5 max-h-28 overflow-y-auto pr-1 select-text">
-              <p className="text-[11px] sm:text-xs text-slate-300 leading-relaxed">{problem.prompt}</p>
+            <div className="mt-1.5 space-y-1.5 max-h-36 overflow-y-auto pr-1 select-text">
+              <p className="text-[11px] sm:text-xs text-slate-300 leading-relaxed whitespace-pre-wrap break-words">
+                {problem.prompt}
+              </p>
               <div className="flex flex-wrap gap-1.5">
-                {problem.scaleTargets.slice(0, 3).map((t, idx) => (
+                {problem.scaleTargets.slice(0, 4).map((t, idx) => (
                   <span
                     key={idx}
-                    className="px-2 py-0.5 rounded-md bg-slate-950 border border-slate-800 text-[10px] text-emerald-300 font-mono"
+                    className="px-2 py-0.5 rounded-md bg-slate-950 border border-slate-800 text-[10px] text-emerald-300 font-mono break-words"
                   >
                     {t}
                   </span>
                 ))}
-                {problem.requirements.slice(0, 2).map((req, idx) => (
+                {problem.requirements.slice(0, 3).map((req, idx) => (
                   <span
                     key={`r_${idx}`}
-                    className="px-2 py-0.5 rounded-md bg-slate-950 border border-slate-800 text-[10px] text-slate-300"
+                    className="px-2 py-0.5 rounded-md bg-slate-950 border border-slate-800 text-[10px] text-slate-300 break-words"
                   >
                     {req}
                   </span>
                 ))}
+                {(problem.nonFunctionalRequirements || []).slice(0, 2).map((nfr, idx) => (
+                  <span
+                    key={`nfr_${idx}`}
+                    className="px-2 py-0.5 rounded-md bg-indigo-950/40 border border-indigo-500/25 text-[10px] text-indigo-200 break-words"
+                  >
+                    {nfr}
+                  </span>
+                ))}
               </div>
+              {(problem.latencyExpectations || problem.storageRequirements || problem.availabilityRequirements || problem.securityConsiderations) && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1 text-[10px] text-slate-300">
+                  {problem.latencyExpectations && (
+                    <div className="rounded bg-slate-950/70 border border-slate-800/80 px-2 py-1 break-words">
+                      <span className="font-semibold text-slate-400">Latency:</span> {problem.latencyExpectations}
+                    </div>
+                  )}
+                  {problem.availabilityRequirements && (
+                    <div className="rounded bg-slate-950/70 border border-slate-800/80 px-2 py-1 break-words">
+                      <span className="font-semibold text-slate-400">Availability:</span> {problem.availabilityRequirements}
+                    </div>
+                  )}
+                  {problem.storageRequirements && (
+                    <div className="rounded bg-slate-950/70 border border-slate-800/80 px-2 py-1 break-words">
+                      <span className="font-semibold text-slate-400">Storage:</span> {problem.storageRequirements}
+                    </div>
+                  )}
+                  {problem.securityConsiderations && (
+                    <div className="rounded bg-slate-950/70 border border-slate-800/80 px-2 py-1 break-words">
+                      <span className="font-semibold text-slate-400">Security:</span> {problem.securityConsiderations}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>

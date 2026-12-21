@@ -166,7 +166,7 @@ export class AIProviderRouter {
         if (hasGemini) {
           return {
             provider: "gemini",
-            model: "gemini-3.5-flash",
+            model: "gemini-flash-lite-latest",
             isFree: true,
             reason: "Fast multimodal intelligence via Google Gemini 3.5 Flash",
           };
@@ -202,7 +202,7 @@ export class AIProviderRouter {
         if (hasGemini) {
           return {
             provider: "gemini",
-            model: "gemini-3.5-flash",
+            model: "gemini-flash-lite-latest",
             isFree: true,
             reason: "High reasoning capability on Google Gemini 3.5 Flash",
           };
@@ -254,7 +254,7 @@ export class AIProviderRouter {
         if (hasGemini) {
           return {
             provider: "gemini",
-            model: "gemini-3.5-flash",
+            model: "gemini-flash-lite-latest",
             isFree: true,
             reason: "Universal fallback on Gemini 3.5 Flash",
           };
@@ -368,7 +368,7 @@ export class AIProviderRouter {
             fallback === "cloudflare"
               ? "@cf/meta/llama-3.1-8b-instruct"
               : fallback === "gemini"
-              ? "gemini-3.5-flash"
+              ? "gemini-flash-lite-latest"
               : fallback === "openrouter"
               ? "openrouter/free"
               : fallback === "mistral"

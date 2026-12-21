@@ -287,10 +287,11 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
     [interviewId]
   );
 
+  const autoRoundInitRef = useRef<string | null>(null);
   const handleRoundTransition = useCallback(
     async (
       targetRound: SwitchableRoundMode | "previous",
-      opts?: { forceNewProblem?: boolean; focusArea?: string }
+      opts?: { forceNewProblem?: boolean; focusArea?: string; difficultyOverride?: "EASY" | "MEDIUM" | "HARD" }
     ) => {
       if (roundSwitchLockRef.current || isSessionTerminatedRef.current) return;
       roundSwitchLockRef.current = true;
@@ -307,6 +308,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
             source: "manual_ui",
             forceNewProblem: Boolean(opts?.forceNewProblem),
             focusArea: opts?.focusArea,
+            difficultyOverride: opts?.difficultyOverride,
             transitionId,
             currentCodeState: latestCodeDraftRef.current || undefined,
             currentWhiteboardState: latestWhiteboardRef.current || undefined,
@@ -316,14 +318,16 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
         if (!res.ok || data.ok === false) {
           setRoundNotice({
             kind: "error",
-            text: String(data.error || "This round transition is restricted by assessment policy."),
+            text: String(data.error || "Unable to switch round or generate a new problem right now."),
           });
           return;
         }
         applyAuthoritativeRoundPayload(data);
         setRoundNotice({
           kind: "info",
-          text: `Active Round: ${getRoundDisplayName((data.activeMode || "avatar") as InterviewRoundMode)}`,
+          text: opts?.forceNewProblem
+            ? `New AI ${getRoundDisplayName((data.activeMode || "avatar") as InterviewRoundMode)} Challenge Ready`
+            : `Switched to ${getRoundDisplayName((data.activeMode || "avatar") as InterviewRoundMode)}`,
         });
         setTimeout(() => {
           setRoundNotice((cur) => (cur?.kind === "info" ? null : cur));
@@ -343,21 +347,24 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
 
   // Sync round metadata cleanly if LiveRoom starts in coding/whiteboard via initialType without problem loaded
   useEffect(() => {
-    if (
+    const needsProblem =
       (activeMode === "coding" && !codingProblem) ||
-      (activeMode === "whiteboard" && !systemDesignProblem)
-    ) {
-      fetch(`/api/interviews/${encodeURIComponent(interviewId)}/round`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ targetRound: activeMode, source: "manual_ui" }),
+      (activeMode === "whiteboard" && !systemDesignProblem);
+    if (!needsProblem) return;
+    if (autoRoundInitRef.current === activeMode) return;
+    autoRoundInitRef.current = activeMode;
+    setIsSwitchingRound(true);
+    fetch(`/api/interviews/${encodeURIComponent(interviewId)}/round`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ targetRound: activeMode, source: "manual_ui" }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: any) => {
+        if (d?.ok) applyAuthoritativeRoundPayload(d);
       })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d: any) => {
-          if (d?.ok) applyAuthoritativeRoundPayload(d);
-        })
-        .catch(() => {});
-    }
+      .catch(() => {})
+      .finally(() => setIsSwitchingRound(false));
   }, [activeMode, codingProblem, systemDesignProblem, interviewId, applyAuthoritativeRoundPayload]);
 
   // Interviewer Persona is fixed at session setup (no mid-interview role/persona switching)
@@ -2117,6 +2124,8 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                     assessmentId={interviewId}
                     candidateId={candidateEmail || candidateName}
                     problem={codingProblem}
+                    isGenerating={isSwitchingRound}
+                    generationError={roundNotice?.kind === "error" ? roundNotice.text : null}
                     savedDraft={
                       codingProblem?.id
                         ? savedCodeByProblem[codingProblem.id] || null
@@ -2259,6 +2268,11 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                 >
                   <SystemDesignCanvas
                     problem={systemDesignProblem}
+                    isGenerating={isSwitchingRound}
+                    generationError={roundNotice?.kind === "error" ? roundNotice.text : null}
+                    onRequestNewProblem={() =>
+                      handleRoundTransition("whiteboard", { forceNewProblem: true })
+                    }
                     initialGraph={whiteboardGraph}
                     storageScopeId={interviewId}
                     onGraphChange={(nextGraph: WhiteboardGraph) => {

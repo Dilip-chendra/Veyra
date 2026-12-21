@@ -3,9 +3,10 @@ import { getSessionFromRequest } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { AuthorizationService } from "@/lib/auth/authorization";
 import {
-  applyRoundTransitionToBlueprint,
   hydrateRoundStateFromBlueprint,
+  sanitizeRoundStateForClient,
 } from "@/lib/services/interviewRoundService";
+import { orchestrateRoundTransitionWithAI } from "@/lib/services/adaptiveQuestionOrchestrator";
 
 export const runtime = "nodejs";
 
@@ -78,11 +79,21 @@ export async function POST(
       where: { id: interviewId },
       data: { blueprint: JSON.stringify(bp) },
     });
-    return NextResponse.json({ ok: true, saved: true, roundState: state });
+    return NextResponse.json({
+      ok: true,
+      saved: true,
+      roundState: sanitizeRoundStateForClient(state),
+    });
   }
 
   const targetRound = String(body.targetRound || body.mode || "").trim();
-  const transition = applyRoundTransitionToBlueprint({
+  const diffOverrideRaw = String(body.difficultyOverride || body.difficulty || "").toUpperCase();
+  const difficultyOverride =
+    diffOverrideRaw === "EASY" || diffOverrideRaw === "MEDIUM" || diffOverrideRaw === "HARD"
+      ? (diffOverrideRaw as "EASY" | "MEDIUM" | "HARD")
+      : undefined;
+
+  const transition = await orchestrateRoundTransitionWithAI({
     interviewType: interview.interviewType,
     role: interview.role,
     difficulty: interview.difficulty,
@@ -90,10 +101,22 @@ export async function POST(
     targetRoundRaw: targetRound,
     source: body.source === "voice_agent" || body.source === "voice_turn" ? body.source : "manual_ui",
     focusArea: typeof body.focusArea === "string" ? body.focusArea : undefined,
+    difficultyOverride,
+    candidateRequestReason: typeof body.reason === "string" ? body.reason : undefined,
     forceNewProblem: Boolean(body.forceNewProblem),
     transitionId: typeof body.transitionId === "string" ? body.transitionId : undefined,
     currentCodeState: body.currentCodeState || null,
     currentWhiteboardState: body.currentWhiteboardState || null,
+    context: {
+      interviewId,
+      userId: session.userId,
+      orgId: interview.orgId || null,
+      role: interview.role,
+      interviewType: interview.interviewType,
+      difficulty: interview.difficulty,
+      candidateName: session.name || undefined,
+    },
+    deps: { env: process.env as Record<string, string | undefined> },
   });
 
   if (!transition.ok) {
@@ -105,8 +128,11 @@ export async function POST(
         error: transition.error || "Round switch is restricted.",
         activeMode: transition.activeMode,
         roundState: transition.roundState,
+        codingProblem: transition.codingProblem,
+        systemDesignProblem: transition.systemDesignProblem,
+        authoritativeSpokenPrompt: transition.authoritativeSpokenPrompt,
       },
-      { status: transition.blockedByPolicy ? 403 : 400 }
+      { status: transition.blockedByPolicy ? 403 : transition.status || 503 }
     );
   }
 
@@ -123,5 +149,6 @@ export async function POST(
     codingProblem: transition.codingProblem,
     systemDesignProblem: transition.systemDesignProblem,
     authoritativeSpokenPrompt: transition.authoritativeSpokenPrompt,
+    generationMeta: transition.generationMeta,
   });
 }

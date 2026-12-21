@@ -9,6 +9,7 @@ import {
   isSchemaNotMigratedError,
 } from "@/lib/services/organizationProvisioningService";
 import { ResumeService } from "@/lib/services/resumeService";
+import { generateAdaptiveOpeningQuestion } from "@/lib/services/adaptiveQuestionOrchestrator";
 import {
   EntitlementService,
   PaymentRequiredError,
@@ -245,13 +246,15 @@ export async function POST(req: NextRequest) {
       blueprint.stages = GapAnalysisService.generateGapInformedStages(effectiveRole, gapAnalysis, durationMinutes);
     }
 
-    // Tailor initial question dynamically based on candidate's real resume, projects, and technologies
     let tailoredInitialQuestion = blueprint.initialQuestion;
     let topTechs: string[] = [];
     let topProjectName = "";
+    let resumeRawText = "";
+    let projectArch = "";
 
     if (resolvedResumeId) {
       const resumeDoc = await db.resume.findUnique({ where: { id: resolvedResumeId } });
+      if (resumeDoc?.rawText) resumeRawText = String(resumeDoc.rawText).slice(0, 700);
       if (resumeDoc?.parsedData) {
         try {
           const parsed = JSON.parse(resumeDoc.parsedData);
@@ -263,26 +266,56 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    if (resolvedProjectId && !topProjectName) {
+    if (resolvedProjectId) {
       const proj = await db.project.findUnique({ where: { id: resolvedProjectId } });
-      if (proj?.name) topProjectName = proj.name;
+      if (proj?.name && !topProjectName) topProjectName = proj.name;
+      if (proj?.architectureSummary) projectArch = proj.architectureSummary;
     }
-
-    if (topProjectName && topTechs.length > 0) {
-      tailoredInitialQuestion = `Welcome. I've reviewed your background, noting your experience with ${topTechs.slice(0, 3).join(", ")} and your work on ${topProjectName}. To start our session for the ${effectiveRole} role, walk me through the high-level architecture of that system and the most critical engineering trade-off you had to navigate.`;
-    } else if (topProjectName) {
-      tailoredInitialQuestion = `Welcome. I've reviewed your work on ${topProjectName}. To kick off our session for the ${effectiveRole} position, walk me through the architecture of that project and how you handled reliability and scale.`;
-    } else if (topTechs.length > 0) {
-      tailoredInitialQuestion = `Welcome. I reviewed your technical experience with ${topTechs.slice(0, 3).join(", ")}. To begin our session for the ${effectiveRole} position, tell me about the most complex production system you've engineered with these technologies and the key constraints you faced.`;
-    }
-
-    blueprint.initialQuestion = tailoredInitialQuestion;
 
     (blueprint as any).interviewerGender = resolvedGender;
     (blueprint as any).interviewerName = resolvedName;
     (blueprint as any).interviewerTitle = resolvedTitle;
     (blueprint as any).candidateMemory = candidateMemory;
     (blueprint as any).gapAnalysis = gapAnalysis;
+    (blueprint as any).candidateContext = {
+      targetRole: effectiveRole,
+      experienceLevel: (candidateMemory as any)?.experienceLevel || "Senior",
+      technicalDomains: topTechs,
+      projectName: topProjectName,
+      projectArchitecture: projectArch,
+      resumeExcerpt: resumeRawText,
+    };
+
+    const openingAi = await generateAdaptiveOpeningQuestion(
+      {
+        interviewId: "pending_create",
+        userId: session.userId,
+        orgId: session.orgId || null,
+        role: effectiveRole,
+        interviewType,
+        difficulty: effectiveDifficulty,
+        interviewerName: resolvedName,
+        candidateName: session.name || undefined,
+        resumeExcerpt: resumeRawText || undefined,
+        technicalDomains: topTechs,
+        githubOrProjectSummary: [topProjectName, projectArch].filter(Boolean).join(" — ") || undefined,
+        currentRound: "avatar",
+      },
+      { env: process.env as Record<string, string | undefined> }
+    );
+    if (openingAi.ok && openingAi.questionText) {
+      tailoredInitialQuestion = openingAi.questionText;
+      (blueprint as any).initialQuestionSource = "AI_GENERATED";
+      (blueprint as any).initialQuestionMeta = {
+        provider: openingAi.provider,
+        model: openingAi.model,
+        traceId: openingAi.traceId,
+      };
+    } else {
+      (blueprint as any).initialQuestionSource = "JD_PLANNER_FALLBACK";
+    }
+
+    blueprint.initialQuestion = tailoredInitialQuestion;
     // Universal Mandatory Examination Security Protocol: Enforced globally for all interviews
     (blueprint as any).secureAssessmentMode = true;
     (blueprint as any).policyTier = "PROCTORED";

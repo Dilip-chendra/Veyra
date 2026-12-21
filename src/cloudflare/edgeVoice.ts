@@ -17,7 +17,10 @@ import {
   INTERVIEW_BRAIN_CLIENT_TOOLS,
   buildManagedAgentEdgeInstructions,
 } from "../lib/ai/managedAgentToolSpecs.ts";
-import { hydrateRoundStateFromBlueprint } from "../lib/services/interviewRoundService.ts";
+import {
+  hydrateRoundStateFromBlueprint,
+  sanitizeRoundStateForClient,
+} from "../lib/services/interviewRoundService.ts";
 import { CodeExecutionService } from "../lib/services/codeExecutionService.ts";
 import {
   CARTESIA_API_VERSION as POLICY_CARTESIA_API_VERSION,
@@ -82,15 +85,19 @@ async function ensureEdgeManagedAgentToolsAttached(
     for (const spec of INTERVIEW_BRAIN_CLIENT_TOOLS) {
       const existing = byName.get(spec.name);
       if (existing) {
-        // Ensure legacy get_active_interview_context with interview_id parameter is updated cleanly
-        if (
-          spec.name === "get_active_interview_context" &&
-          existing.parameters?.properties?.interview_id
-        ) {
+        // Ensure legacy tool definitions or missing new adaptive parameters are updated cleanly
+        const needsToolSchemaPatch =
+          (spec.name === "get_active_interview_context" && Boolean(existing.parameters?.properties?.interview_id)) ||
+          (["switch_interview_round", "request_coding_task", "request_system_design_task", "request_mode_change"].includes(
+            spec.name
+          ) &&
+            !existing.parameters?.properties?.difficulty_preference);
+        if (needsToolSchemaPatch) {
+          const { type: _t, name: _n, ...patchBody } = spec;
           await fetch(`${CARTESIA_BASE_URL}/v1/agents/tools/${encodeURIComponent(existing.id)}`, {
             method: "PATCH",
             headers,
-            body: JSON.stringify(spec),
+            body: JSON.stringify(patchBody),
             signal: AbortSignal.timeout(3500),
           }).catch(() => {});
         }
@@ -694,6 +701,8 @@ export async function handleCartesiaAgentSessionPost(
     bp
   );
 
+  const safeRoundState = sanitizeRoundStateForClient(hydratedRoundState);
+
   const openingQuestion =
     (qRows[0] as any)?.questionText ||
     bp.initialQuestion ||
@@ -705,7 +714,7 @@ export async function handleCartesiaAgentSessionPost(
     interviewType: interview.interviewType,
     candidateName: session.name || "Candidate",
     openingQuestion,
-    roundState: hydratedRoundState,
+    roundState: safeRoundState,
   });
 
   const sessionCreatePayload = {
@@ -1253,8 +1262,39 @@ export async function handleCodeExecutePost(
     const executionResult = await CodeExecutionService.executeCode(language, code, stdin, testCases);
     const complexityAnalysis = CodeExecutionService.analyzeComplexity(code);
 
+    let hiddenTestsSummary: { total: number; passed: number; failed: number; allPassed: boolean } | undefined;
+    const sql = getSql(env);
+
+    if (sql && session && body.interviewId && body.verifyHiddenTests === true) {
+      const ivRows = (await sql(
+        `SELECT "id", "userId", "orgId", "blueprint" FROM "Interview"
+         WHERE "id" = $1
+           AND ("userId" = $2 OR $3 IN ('ADMIN', 'COFOUNDER') OR ($3 = 'EMPLOYER' AND $4::text IS NOT NULL AND "orgId" = $4))
+         LIMIT 1`,
+        [body.interviewId, session.userId, session.role, session.orgId || null]
+      ).catch(() => [])) as Array<Record<string, any>>;
+      if (ivRows[0]?.blueprint) {
+        try {
+          const ivBp = JSON.parse(String(ivRows[0].blueprint));
+          const hiddenCases = Array.isArray(ivBp?.roundState?.codingProblem?.hiddenTestCases)
+            ? ivBp.roundState.codingProblem.hiddenTestCases
+            : [];
+          if (hiddenCases.length > 0) {
+            const hiddenExec = await CodeExecutionService.executeCode(language, code, "", hiddenCases);
+            const resultsArr = Array.isArray(hiddenExec.testResults) ? hiddenExec.testResults : [];
+            const passedCount = resultsArr.filter((r: any) => Boolean(r?.passed)).length;
+            hiddenTestsSummary = {
+              total: hiddenCases.length,
+              passed: passedCount,
+              failed: Math.max(0, hiddenCases.length - passedCount),
+              allPassed: hiddenCases.length > 0 && passedCount === hiddenCases.length,
+            };
+          }
+        } catch {}
+      }
+    }
+
     if (session && ctx?.waitUntil) {
-      const sql = getSql(env);
       if (sql) {
         const queries: any[] = [
           sql(
@@ -1289,6 +1329,7 @@ export async function handleCodeExecutePost(
                   exitCode: executionResult.exitCode,
                   executionTimeMs: executionResult.executionTimeMs,
                   testResults: executionResult.testResults || [],
+                  ...(hiddenTestsSummary ? { hiddenTestsSummary } : {}),
                 }),
                 session.userId,
                 session.role,
@@ -1302,7 +1343,7 @@ export async function handleCodeExecutePost(
     }
 
     return jsonResponse(
-      { ...executionResult, complexityAnalysis, isGuest },
+      { ...executionResult, ...(hiddenTestsSummary ? { hiddenTestsSummary } : {}), complexityAnalysis, isGuest },
       200,
       PRIVATE_NO_STORE_HEADERS
     );

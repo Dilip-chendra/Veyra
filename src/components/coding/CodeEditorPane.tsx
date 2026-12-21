@@ -43,6 +43,8 @@ interface CodeEditorPaneProps {
   onRequestCodeReview?: (code: string, language: string) => void;
   onDraftChange?: (code: string, language: string, problemId?: string) => void;
   onRequestNewProblem?: () => void;
+  isGenerating?: boolean;
+  generationError?: string | null;
   problem?: CodingProblemSpec | null;
   savedDraft?: SavedCodeDraft | null;
   className?: string;
@@ -140,6 +142,8 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
   onRequestCodeReview,
   onDraftChange,
   onRequestNewProblem,
+  isGenerating = false,
+  generationError = null,
   problem = null,
   savedDraft = null,
   className = "",
@@ -351,19 +355,19 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
     if (outputMode === "collapsed") {
       setOutputMode("normal");
     }
-    const activeTests =
-      problem?.testCases && problem.testCases.length > 0
-        ? problem.testCases
-        : [
-            { name: "Sample Target 9", input: "[2, 7, 11, 15], 9", expected: "[0, 1]" },
-            { name: "Sample Target 6", input: "[3, 2, 4], 6", expected: "[1, 2]" },
-          ];
+    const activeTests = problem
+      ? problem.testCases || []
+      : [
+          { name: "Sample Target 9", input: "[2, 7, 11, 15], 9", expected: "[0, 1]" },
+          { name: "Sample Target 6", input: "[3, 2, 4], 6", expected: "[1, 2]" },
+        ];
     try {
       const res = await fetch("/api/code/execute", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           interviewId: assessmentId,
+          verifyHiddenTests: Boolean(assessmentId && problem?.id),
           language,
           code,
           stdin: "",
@@ -656,8 +660,8 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
       {/* Role-Specific Coding Problem Brief (Statement, Constraints & Examples) */}
       {problem && (
         <div className="bg-slate-900/80 border-b border-slate-800 px-3 sm:px-4 py-2 text-xs shrink-0">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 text-[10px] font-bold uppercase tracking-wider shrink-0">
                 <Sparkles className="w-2.5 h-2.5" />
                 {problem.difficulty || "MEDIUM"}
@@ -668,32 +672,73 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
               <span className="hidden md:inline text-[10px] text-slate-400 truncate">
                 • {problem.focusArea}
               </span>
+              {problem.generatedByModel && (
+                <span className="hidden xl:inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/25 text-[10px] font-mono text-emerald-300 shrink-0">
+                  AI · {problem.generatedByModel}
+                </span>
+              )}
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
               {onRequestNewProblem && (
                 <button
                   type="button"
+                  disabled={isGenerating}
                   onClick={onRequestNewProblem}
-                  className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 text-[10px] font-semibold transition-colors cursor-pointer"
+                  className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-60 text-slate-200 hover:text-white border border-slate-700 text-[10px] font-semibold transition-colors cursor-pointer whitespace-nowrap"
                 >
-                  New Problem
+                  {isGenerating ? "Generating..." : "New Problem"}
                 </button>
               )}
               <button
                 type="button"
                 onClick={() => setIsProblemCollapsed((prev) => !prev)}
-                className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-semibold cursor-pointer"
+                className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-semibold cursor-pointer whitespace-nowrap"
               >
                 {isProblemCollapsed ? "Show Brief" : "Hide Brief"}
               </button>
             </div>
           </div>
 
+          {generationError && (
+            <div className="mt-1.5 px-2.5 py-1 rounded-lg bg-rose-950/70 border border-rose-500/40 text-[11px] text-rose-200">
+              {generationError}
+            </div>
+          )}
+
           {!isProblemCollapsed && (
-            <div className="mt-2 space-y-2 max-h-36 sm:max-h-44 overflow-y-auto pr-1 select-text">
-              <p className="text-[11px] sm:text-xs text-slate-300 leading-relaxed">
+            <div className="mt-2 space-y-2 max-h-40 sm:max-h-48 overflow-y-auto pr-1 select-text">
+              <p className="text-[11px] sm:text-xs text-slate-300 leading-relaxed whitespace-pre-wrap break-words">
                 {problem.statement}
               </p>
+              {(problem.inputFormat || problem.outputFormat || problem.expectedTimeComplexity || problem.hiddenTestCount) && (
+                <div className="flex flex-wrap gap-1.5 text-[10px] text-slate-300">
+                  {problem.expectedTimeComplexity && (
+                    <span className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 font-mono text-indigo-300">
+                      Target Time: {problem.expectedTimeComplexity}
+                    </span>
+                  )}
+                  {problem.expectedSpaceComplexity && (
+                    <span className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 font-mono text-indigo-300">
+                      Space: {problem.expectedSpaceComplexity}
+                    </span>
+                  )}
+                  {typeof problem.hiddenTestCount === "number" && problem.hiddenTestCount > 0 && (
+                    <span className="px-2 py-0.5 rounded bg-emerald-950/50 border border-emerald-500/30 font-mono text-emerald-300">
+                      +{problem.hiddenTestCount} server hidden tests
+                    </span>
+                  )}
+                  {problem.inputFormat && (
+                    <span className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-slate-300 break-words">
+                      In: {problem.inputFormat}
+                    </span>
+                  )}
+                  {problem.outputFormat && (
+                    <span className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-slate-300 break-words">
+                      Out: {problem.outputFormat}
+                    </span>
+                  )}
+                </div>
+              )}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                 {problem.constraints.length > 0 && (
                   <div className="rounded-lg bg-slate-950/70 border border-slate-800/90 p-2">
@@ -702,7 +747,7 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
                     </div>
                     <ul className="space-y-0.5 text-[11px] text-slate-300 list-disc pl-4">
                       {problem.constraints.map((c, idx) => (
-                        <li key={idx}>{c}</li>
+                        <li key={idx} className="break-words">{c}</li>
                       ))}
                     </ul>
                   </div>
@@ -712,11 +757,18 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
                     <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
                       Examples
                     </div>
-                    <div className="space-y-1 font-mono text-[10px] text-slate-300">
+                    <div className="space-y-1.5 font-mono text-[10px] text-slate-300">
                       {problem.examples.slice(0, 2).map((ex, idx) => (
-                        <div key={idx} className="truncate" title={`${ex.input} -> ${ex.output}`}>
-                          <span className="text-slate-400">In:</span> {ex.input}{" "}
-                          <span className="text-emerald-400">Out:</span> {ex.output}
+                        <div key={idx} className="whitespace-pre-wrap break-words leading-snug">
+                          <div>
+                            <span className="text-slate-400">In:</span> {ex.input}{" "}
+                            <span className="text-emerald-400">Out:</span> {ex.output}
+                          </div>
+                          {ex.explanation && (
+                            <div className="text-[10px] font-sans text-slate-400 mt-0.5">
+                              {ex.explanation}
+                            </div>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -1027,6 +1079,24 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
                       </div>
                     ))}
                   </div>
+                </div>
+              )}
+              {/* Hidden Server Verification Summary (never reveals hidden inputs/outputs) */}
+              {outputResult.hiddenTestsSummary && outputResult.hiddenTestsSummary.total > 0 && (
+                <div
+                  className={`p-2 rounded-lg border text-xs flex items-center justify-between gap-2 ${
+                    outputResult.hiddenTestsSummary.allPassed
+                      ? "bg-emerald-950/40 border-emerald-700/60 text-emerald-200"
+                      : "bg-amber-950/40 border-amber-700/60 text-amber-200"
+                  }`}
+                >
+                  <span className="font-semibold">
+                    Server Hidden Test Cases ({outputResult.hiddenTestsSummary.passed}/
+                    {outputResult.hiddenTestsSummary.total} passed)
+                  </span>
+                  <span className="font-mono text-[10px]">
+                    {outputResult.hiddenTestsSummary.allPassed ? "ALL HIDDEN PASSED" : "PARTIAL"}
+                  </span>
                 </div>
               )}
             </div>

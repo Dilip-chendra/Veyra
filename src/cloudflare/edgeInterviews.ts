@@ -21,12 +21,21 @@ import { QuestionAnswerMappingService } from "../lib/services/questionAnswerMapp
 import { RubricBuilder, type RubricCriterion } from "../lib/ai/rubricBuilder.ts";
 import { TrainingEngine } from "../lib/services/trainingEngine.ts";
 import {
-  applyRoundTransitionToBlueprint,
   detectNaturalLanguageRoundSwitch,
   getRoundDisplayName,
   hydrateRoundStateFromBlueprint,
+  sanitizeCodingProblemForClient,
   sanitizeInterviewerSpokenText,
+  sanitizeRoundStateForClient,
 } from "../lib/services/interviewRoundService.ts";
+import {
+  generateAdaptiveFollowUpTurn,
+  generateAdaptiveOpeningQuestion,
+  orchestrateRoundTransitionWithAI,
+  type AdaptiveInterviewContext,
+  type AdaptiveRuntimeDeps,
+} from "../lib/services/adaptiveQuestionOrchestrator.ts";
+import { CodeExecutionService } from "../lib/services/codeExecutionService.ts";
 import { AudioIsolationService } from "../lib/services/audioIsolationService.ts";
 import {
   authorizeExternalLlmExecution,
@@ -146,8 +155,8 @@ async function callEdgeLlmJson(
   const groqKey = getEnvVar(env, "GROQ_API_KEY");
   if (groqKey) {
     const groqModels = fastTurn
-      ? ["openai/gpt-oss-120b"]
-      : ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "llama-3.3-70b-versatile"];
+      ? ["qwen/qwen3.8-27b", "openai/gpt-oss-120b"]
+      : ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"];
     for (const groqModel of groqModels) {
       const attemptTimeout = remainingTimeout();
       if (!attemptTimeout) break;
@@ -184,11 +193,12 @@ async function callEdgeLlmJson(
 
   const geminiKey = getEnvVar(env, "GEMINI_API_KEY");
   if (geminiKey) {
-    const attemptTimeout = remainingTimeout();
-    if (attemptTimeout) {
+    for (const gemModel of ["gemini-flash-lite-latest", "gemini-3-flash-preview"]) {
+      const attemptTimeout = remainingTimeout();
+      if (!attemptTimeout) break;
       try {
         const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(geminiKey)}`,
+          `https://generativelanguage.googleapis.com/v1beta/models/${gemModel}:generateContent?key=${encodeURIComponent(geminiKey)}`,
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -208,7 +218,7 @@ async function callEdgeLlmJson(
           const data: any = await res.json();
           const content = data?.candidates?.[0]?.content?.parts?.[0]?.text;
           if (typeof content === "string" && content.trim()) {
-            return { content, provider: "Google Gemini", model: "gemini-3.5-flash-lite" };
+            return { content, provider: "Google Gemini", model: gemModel };
           }
         }
       } catch {}
@@ -452,12 +462,77 @@ export async function handleInterviewLiveDataGet(
       candidateEmail: session.email || undefined,
       policyTier: effectivePolicy.tier,
       interviewType: interview.interviewType,
-      initialRoundState,
+      initialRoundState: sanitizeRoundStateForClient(initialRoundState),
       orgBrand,
     },
     200,
     PRIVATE_NO_STORE_HEADERS
   );
+}
+
+function buildEdgeAdaptiveContext(params: {
+  interviewId: string;
+  interview: Record<string, any>;
+  bp: Record<string, any>;
+  candidateName?: string;
+  interviewerName?: string;
+  elapsedSeconds?: number;
+  currentRound?: "avatar" | "coding" | "whiteboard" | "screen";
+  previousQuestions?: string[];
+  recentDialogue?: Array<{ role: "interviewer" | "candidate"; text: string }>;
+  codingSubmissions?: Array<{ title?: string; language?: string; code?: string; testSummary?: string }>;
+  claims?: string[];
+}) {
+  const { interview, bp } = params;
+  const candCtx = (bp.candidateContext && typeof bp.candidateContext === "object" ? bp.candidateContext : {}) as Record<string, any>;
+  const totalSecs = Math.max(300, Number(interview.durationMinutes || 30) * 60);
+  const elapsed = Math.max(0, Number(params.elapsedSeconds || 0));
+  const wb = bp.whiteboardState || bp.roundState?.whiteboardState;
+  const whiteboardSummary =
+    wb && Array.isArray(wb.nodes) && wb.nodes.length > 0
+      ? {
+          nodeLabels: wb.nodes
+            .slice(0, 12)
+            .map((n: any) => String(n?.data?.label || n?.label || n?.type || "node")),
+          edgeCount: Array.isArray(wb.edges) ? wb.edges.length : 0,
+        }
+      : null;
+
+  return {
+    interviewId: params.interviewId,
+    userId: interview.userId ? String(interview.userId) : undefined,
+    orgId: interview.orgId ? String(interview.orgId) : null,
+    role: String(interview.role || candCtx.targetRole || "Software Engineer"),
+    experienceLevel: String(candCtx.experienceLevel || "Senior"),
+    interviewType: String(interview.interviewType || "TECHNICAL"),
+    difficulty: String(interview.difficulty || "MEDIUM"),
+    interviewerName: params.interviewerName || String(bp.interviewerName || "Elena Rostova"),
+    candidateName: params.candidateName || undefined,
+    resumeExcerpt: typeof candCtx.resumeExcerpt === "string" ? candCtx.resumeExcerpt : undefined,
+    technicalDomains: Array.isArray(candCtx.technicalDomains) ? candCtx.technicalDomains : undefined,
+    githubOrProjectSummary:
+      [candCtx.projectName, candCtx.projectArchitecture].filter(Boolean).join(" — ") || undefined,
+    jobDescriptionSummary:
+      Array.isArray(bp.competencies) && bp.competencies.length > 0
+        ? bp.competencies.map((c: any) => c?.name || c).filter(Boolean).join(", ")
+        : undefined,
+    claims: params.claims,
+    remainingTimeSeconds: Math.max(0, totalSecs - elapsed),
+    currentRound: params.currentRound,
+    previousQuestions: params.previousQuestions,
+    recentDialogue: params.recentDialogue,
+    codingSubmissions: params.codingSubmissions,
+    whiteboardSummary,
+    questionHistory: Array.isArray(bp.roundState?.questionHistory) ? bp.roundState.questionHistory : undefined,
+  };
+}
+
+function makeEdgeAdaptiveDeps(env: EdgeEnv, ctx: EdgeExecutionContext, sql: any) {
+  return {
+    env: env as Record<string, string | undefined>,
+    sql,
+    waitUntil: ctx && typeof ctx.waitUntil === "function" ? ctx.waitUntil.bind(ctx) : undefined,
+  };
 }
 
 export async function handleInterviewCreatePost(
@@ -625,24 +700,16 @@ export async function handleInterviewCreatePost(
     } catch {}
   }
 
-  let initialQuestionText = blueprint.initialQuestion;
-  if (topProjectName && topTechs.length > 0) {
-    initialQuestionText = `Welcome. I've reviewed your background for this ${effectiveRole} role, including your work with ${topTechs.slice(0, 2).join(" and ")} and your project ${topProjectName}. Walk me through the architecture of ${topProjectName}—specifically what technical trade-offs you made and how you designed it for scale in production.`;
-  } else if (topProjectName) {
-    initialQuestionText = `Welcome. I've reviewed your background for this ${effectiveRole} role and noticed your project ${topProjectName}. Walk me through the core architectural decisions you made while building ${topProjectName}—what technologies you selected, what bottlenecks you anticipated, and why.`;
-  } else if (topTechs.length > 0) {
-    initialQuestionText = `Welcome. I've reviewed your background for this ${effectiveRole} role, noting your experience in ${topTechs.slice(0, 3).join(", ")}. Walk me through the most technically demanding system you've built recently—what specific architectural decisions you made and how they held up in production.`;
-  } else if (manualProjectDescription) {
-    initialQuestionText = `Welcome. I've reviewed your work on ${manualProjectName}. Walk me through the architecture and key technical trade-offs you navigated.`;
-  }
-
-  blueprint.initialQuestion = initialQuestionText;
   blueprint.interviewerGender = resolvedGender;
   blueprint.interviewerName = resolvedName;
   blueprint.interviewerTitle = resolvedTitle;
   blueprint.secureAssessmentMode = true;
   blueprint.policyTier = "PROCTORED";
   blueprint.proctoringConsent = true;
+  const resumeExcerptParts: string[] = [];
+  if ((availResumes[0] as any)?.rawText) {
+    resumeExcerptParts.push(String((availResumes[0] as any).rawText).slice(0, 700));
+  }
   blueprint.candidateContext = {
     targetRole: effectiveRole,
     experienceLevel: profile.experienceLevel || "Senior",
@@ -652,7 +719,41 @@ export async function handleInterviewCreatePost(
     projectName: topProjectName,
     projectTechStack: (availProjects[0] as any)?.techStack || "[]",
     projectArchitecture: (availProjects[0] as any)?.architectureSummary || manualProjectDescription || "",
+    resumeExcerpt: resumeExcerptParts.join("\n"),
   };
+
+  let initialQuestionText = blueprint.initialQuestion;
+  const openingAiRes = await generateAdaptiveOpeningQuestion(
+    buildEdgeAdaptiveContext({
+      interviewId: "pending_create",
+      interview: {
+        userId: session.userId,
+        orgId: (user.orgId as string | null) || session.orgId || null,
+        role: effectiveRole,
+        interviewType,
+        difficulty: effectiveDifficulty,
+        durationMinutes,
+      },
+      bp: blueprint,
+      candidateName: session.name || undefined,
+      interviewerName: resolvedName,
+      currentRound: "avatar",
+    }),
+    makeEdgeAdaptiveDeps(env, ctx, sql)
+  );
+  if (openingAiRes.ok && openingAiRes.questionText) {
+    initialQuestionText = openingAiRes.questionText;
+    blueprint.initialQuestionSource = "AI_GENERATED";
+    blueprint.initialQuestionMeta = {
+      provider: openingAiRes.provider,
+      model: openingAiRes.model,
+      traceId: openingAiRes.traceId,
+    };
+  } else {
+    blueprint.initialQuestionSource = "JD_PLANNER_FALLBACK";
+    blueprint.initialQuestionError = openingAiRes.error || "AI opening generation unavailable";
+  }
+  blueprint.initialQuestion = initialQuestionText;
 
   // Reuse recent unstarted scheduled session (< 24h)
   const existingScheduledId = (existingSchedRows[0] as any)?.id as string | undefined;
@@ -1257,7 +1358,12 @@ export async function handleInterviewTurnPost(
     currentRoundState.previousRound
   );
   if (detectedSwitch) {
-    const transition = applyRoundTransitionToBlueprint({
+    const previousQuestions = (qRows as any[]).map((q) => String(q.questionText || "")).filter(Boolean);
+    const recentDialogue = (turnRows as any[]).slice(-4).flatMap((t) => [
+      ...(t.candidateTranscript ? [{ role: "candidate" as const, text: String(t.candidateTranscript) }] : []),
+      ...(t.assistantResponse ? [{ role: "interviewer" as const, text: String(t.assistantResponse) }] : []),
+    ]);
+    const transition = await orchestrateRoundTransitionWithAI({
       interviewType: String(interview.interviewType || "TECHNICAL"),
       role: String(interview.role || "Software Engineer"),
       difficulty: String(interview.difficulty || "MEDIUM"),
@@ -1265,6 +1371,8 @@ export async function handleInterviewTurnPost(
       targetRoundRaw: detectedSwitch.targetRound,
       source: "voice_turn",
       focusArea: detectedSwitch.focusArea,
+      difficultyOverride: detectedSwitch.difficultyOverride,
+      candidateRequestReason: detectedSwitch.reason,
       forceNewProblem: detectedSwitch.forceNewProblem,
       currentCodeState: codeState
         ? {
@@ -1275,6 +1383,18 @@ export async function handleInterviewTurnPost(
           }
         : undefined,
       currentWhiteboardState: whiteboardState,
+      context: buildEdgeAdaptiveContext({
+        interviewId,
+        interview,
+        bp,
+        candidateName: session.name || undefined,
+        interviewerName,
+        elapsedSeconds,
+        currentRound: currentRoundState.activeMode,
+        previousQuestions,
+        recentDialogue,
+      }),
+      deps: makeEdgeAdaptiveDeps(env, ctx, sql),
     });
 
     if (transition.ok) {
@@ -1288,7 +1408,7 @@ export async function handleInterviewTurnPost(
            ("id", "interviewId", "sequence", "candidateTranscript", "intent", "answerCompleteness",
             "confidence", "strategy", "assistantResponse", "activeQuestionId", "shouldAdvanceQuestion",
             "shouldAdvanceStage", "latencies", "providerUsed")
-           VALUES ($1, $2, $3, $4, 'mode_change', 'complete', 0.95, 'ROUND_TRANSITION', $5, $6, false, true, $7, 'veyrai-round-router')`,
+           VALUES ($1, $2, $3, $4, 'mode_change', 'complete', 0.95, 'ROUND_TRANSITION', $5, $6, false, true, $7, $8)`,
           [
             generateId("turn"),
             interviewId,
@@ -1297,6 +1417,9 @@ export async function handleInterviewTurnPost(
             transition.authoritativeSpokenPrompt,
             lastQuestion?.id || null,
             JSON.stringify({ turnElapsedSeconds: elapsedSeconds }),
+            transition.generationMeta?.provider
+              ? `${transition.generationMeta.provider}/${transition.generationMeta.model}`
+              : "veyrai-round-router",
           ]
         ),
         sql(
@@ -1314,6 +1437,8 @@ export async function handleInterviewTurnPost(
               source: "natural_language_turn",
               targetMode: transition.activeMode,
               previousRound: transition.previousRound,
+              forceNewProblem: Boolean(detectedSwitch.forceNewProblem),
+              generationMeta: transition.generationMeta || null,
               timestamp: elapsedSeconds,
             }),
           ]
@@ -1324,11 +1449,14 @@ export async function handleInterviewTurnPost(
     const safePrompt = sanitizeInterviewerSpokenText(transition.authoritativeSpokenPrompt);
     return jsonResponse(
       {
+        ok: transition.ok,
+        error: transition.error,
+        code: transition.code,
         speaker: interviewerName,
         question: safePrompt,
         objective: transition.ok ? `Switch to ${getRoundDisplayName(transition.activeMode)}` : "Round policy enforcement",
         difficulty: interview.difficulty === "ADAPTIVE" ? "MEDIUM" : interview.difficulty || "MEDIUM",
-        followUpReason: transition.ok ? "Requested round transition" : "Employer assessment restriction",
+        followUpReason: transition.ok ? "Requested round transition" : "Round generation or policy restriction",
         expectedEvidence: [],
         behavior: {
           state: transition.ok ? "QUESTIONING" : "CLARIFYING",
@@ -1344,72 +1472,74 @@ export async function handleInterviewTurnPost(
         roundState: transition.roundState,
         codingProblem: transition.codingProblem,
         systemDesignProblem: transition.systemDesignProblem,
+        generationMeta: transition.generationMeta,
         blockedByPolicy: Boolean(transition.blockedByPolicy),
       },
-      200,
+      transition.ok ? 200 : transition.status || 503,
       PRIVATE_NO_STORE_HEADERS
     );
   }
-  const recentHistoryText = (turnRows as any[])
-    .slice(-5)
-    .map((t) => `Candidate: ${t.candidateTranscript}\n${interviewerName}: ${t.assistantResponse}`)
-    .join("\n\n");
+  const previousQuestions = (qRows as any[]).map((q) => String(q.questionText || "")).filter(Boolean);
+  const recentDialogue = (turnRows as any[]).slice(-5).flatMap((t) => [
+    ...(t.candidateTranscript ? [{ role: "candidate" as const, text: String(t.candidateTranscript) }] : []),
+    ...(t.assistantResponse ? [{ role: "interviewer" as const, text: String(t.assistantResponse) }] : []),
+  ]);
 
-  const systemPrompt = `You are ${interviewerName}, conducting a realistic technical interview for the ${interview.role} (${interview.interviewType}) role.
-Return STRICT JSON ONLY with this exact schema:
-{
-  "intent": "technical_explanation" | "clarification" | "knowledge_gap" | "off_topic" | "disagreement",
-  "answerCompleteness": "complete" | "partial" | "none",
-  "spokenResponse": "concise natural spoken follow-up question or clarification (2-3 sentences max, never JSON)",
-  "shouldAdvanceQuestion": true | false,
-  "behaviorState": "QUESTIONING" | "CLARIFYING" | "CHALLENGING" | "ENCOURAGING" | "LISTENING",
-  "emotion": "attentive" | "thoughtful" | "warm" | "analytical"
-}`;
-
-  const userPrompt = `Role: ${interview.role} | Difficulty: ${interview.difficulty} | Elapsed: ${elapsedSeconds}s | Remaining: ${remainingSeconds}s
-Current Question: ${priorQuestionText}
-${recentHistoryText ? `Recent Dialogue:\n${recentHistoryText}\n` : ""}
-Candidate Response: "${candidateAnswer}"
-${codeState?.code ? `\nCandidate Code (${codeState.language || "unknown"}):\n${String(codeState.code).slice(0, 1500)}\nOutput: ${String(codeState.testResults || "").slice(0, 400)}` : ""}
-${whiteboardState?.nodes?.length ? `\nSystem Design Whiteboard nodes: ${whiteboardState.nodes.length}, edges: ${whiteboardState.edges?.length || 0}` : ""}
-
-Respond naturally as ${interviewerName}. If the candidate gave specifics, probe architectural trade-offs, bottlenecks, failure modes, or edge cases. Keep it spoken and focused.`;
-
-  const llmRes = await callEdgeLlmJson(env, systemPrompt, userPrompt, {
-    temperature: 0.35,
-    maxTokens: 450,
-    timeoutMs: 2600,
-    maxTotalBudgetMs: 4800,
-    fastTurn: true,
-    sql,
-    ctx,
-    workflow: "EDGE_INTERVIEW_TURN",
-    userId: session.userId,
-    orgId: interview.orgId || session.orgId || null,
-    entityId: interviewId,
+  const followUpRes = await generateAdaptiveFollowUpTurn({
+    ctx: buildEdgeAdaptiveContext({
+      interviewId,
+      interview,
+      bp,
+      candidateName: session.name || undefined,
+      interviewerName,
+      elapsedSeconds,
+      currentRound: currentRoundState.activeMode,
+      previousQuestions,
+      recentDialogue,
+      codingSubmissions: codeState?.code
+        ? [
+            {
+              title: currentRoundState.codingProblem?.title,
+              language: codeState.language,
+              code: codeState.code,
+              testSummary: String(codeState.testResults || ""),
+            },
+          ]
+        : undefined,
+    }),
+    currentQuestion: priorQuestionText,
+    candidateAnswer,
+    codeContext: codeState?.code
+      ? {
+          code: String(codeState.code),
+          language: String(codeState.language || "python"),
+          testResults: String(codeState.testResults || ""),
+        }
+      : undefined,
+    deps: makeEdgeAdaptiveDeps(env, ctx, sql),
   });
 
-  let parsedAi: any = null;
-  if (llmRes?.content) {
-    try {
-      parsedAi = JSON.parse(llmRes.content);
-    } catch {}
+  if (!followUpRes.ok || !followUpRes.spokenResponse) {
+    return jsonResponse(
+      {
+        error:
+          followUpRes.error ||
+          "Live AI interviewer response generation is temporarily unavailable. Please retry your turn.",
+        code: followUpRes.errorCode || "AI_FOLLOWUP_UNAVAILABLE",
+      },
+      503,
+      PRIVATE_NO_STORE_HEADERS
+    );
   }
 
-  const intent = String(parsedAi?.intent || "technical_explanation");
-  const answerCompleteness = String(parsedAi?.answerCompleteness || "partial");
-  const shouldAdvanceQuestion = Boolean(parsedAi?.shouldAdvanceQuestion ?? true);
-  let spokenResponse =
-    typeof parsedAi?.spokenResponse === "string" && parsedAi.spokenResponse.trim()
-      ? parsedAi.spokenResponse.trim()
-      : "";
-
-  if (!spokenResponse) {
-    spokenResponse =
-      candidateAnswer.split(/\s+/).length < 6
-        ? "Could you elaborate further on the specific architecture decisions, constraints, and failure handling you used there?"
-        : `Thank you for walking through that. Digging deeper into the ${interview.role} domain, what specific failure modes or scaling bottlenecks did that approach expose, and how would you measure its impact in production?`;
-  }
+  const parsedAi = followUpRes;
+  const intent = String(followUpRes.intent || "technical_explanation");
+  const answerCompleteness = String(followUpRes.answerCompleteness || "partial");
+  const shouldAdvanceQuestion = Boolean(followUpRes.shouldAdvanceQuestion ?? true);
+  const spokenResponse = followUpRes.spokenResponse;
+  const llmRes = followUpRes.provider
+    ? { provider: followUpRes.provider, model: followUpRes.model || "adaptive" }
+    : null;
 
   const nextSequence = turnRows.length + 1;
   const answerId = generateId("ans");
@@ -2945,7 +3075,11 @@ export async function handleInterviewRoundPost(
       JSON.stringify(bp),
       interviewId,
     ]);
-    return jsonResponse({ ok: true, saved: true, roundState: state }, 200, PRIVATE_NO_STORE_HEADERS);
+    return jsonResponse(
+      { ok: true, saved: true, roundState: sanitizeRoundStateForClient(state) },
+      200,
+      PRIVATE_NO_STORE_HEADERS
+    );
   }
 
   const targetRound = String(body.targetRound || body.mode || "").trim();
@@ -2969,7 +3103,13 @@ export async function handleInterviewRoundPost(
     }
   }
 
-  const transition = applyRoundTransitionToBlueprint({
+  const diffOverrideRaw = String(body.difficultyOverride || body.difficulty || "").toUpperCase();
+  const difficultyOverride =
+    diffOverrideRaw === "EASY" || diffOverrideRaw === "MEDIUM" || diffOverrideRaw === "HARD"
+      ? (diffOverrideRaw as "EASY" | "MEDIUM" | "HARD")
+      : undefined;
+
+  const transition = await orchestrateRoundTransitionWithAI({
     interviewType: String(interview.interviewType || "TECHNICAL"),
     role: String(interview.role || "Software Engineer"),
     difficulty: String(interview.difficulty || "MEDIUM"),
@@ -2977,10 +3117,19 @@ export async function handleInterviewRoundPost(
     targetRoundRaw: targetRound,
     source: body.source === "voice_agent" || body.source === "voice_turn" ? body.source : "manual_ui",
     focusArea: typeof body.focusArea === "string" ? body.focusArea : undefined,
+    difficultyOverride,
+    candidateRequestReason: typeof body.reason === "string" ? body.reason : undefined,
     forceNewProblem: Boolean(body.forceNewProblem),
     transitionId: typeof body.transitionId === "string" ? body.transitionId : undefined,
     currentCodeState: body.currentCodeState || null,
     currentWhiteboardState: body.currentWhiteboardState || null,
+    context: buildEdgeAdaptiveContext({
+      interviewId,
+      interview,
+      bp,
+      candidateName: session.name || undefined,
+    }),
+    deps: makeEdgeAdaptiveDeps(env, ctx, sql),
   });
 
   if (!transition.ok) {
@@ -2992,8 +3141,11 @@ export async function handleInterviewRoundPost(
         error: transition.error || "Round switch is restricted.",
         activeMode: transition.activeMode,
         roundState: transition.roundState,
+        codingProblem: transition.codingProblem,
+        systemDesignProblem: transition.systemDesignProblem,
+        authoritativeSpokenPrompt: transition.authoritativeSpokenPrompt,
       },
-      transition.blockedByPolicy ? 403 : 400,
+      transition.blockedByPolicy ? 403 : transition.status || 503,
       PRIVATE_NO_STORE_HEADERS
     );
   }
@@ -3018,6 +3170,8 @@ export async function handleInterviewRoundPost(
           source: body.source || "manual_ui",
           targetMode: transition.activeMode,
           previousRound: transition.previousRound,
+          forceNewProblem: Boolean(body.forceNewProblem),
+          generationMeta: transition.generationMeta || null,
           idempotent: Boolean(transition.idempotent),
         }),
       ]
@@ -3033,6 +3187,7 @@ export async function handleInterviewRoundPost(
       codingProblem: transition.codingProblem,
       systemDesignProblem: transition.systemDesignProblem,
       authoritativeSpokenPrompt: transition.authoritativeSpokenPrompt,
+      generationMeta: transition.generationMeta,
     },
     200,
     PRIVATE_NO_STORE_HEADERS
@@ -3068,7 +3223,7 @@ export async function handleInterviewAgentToolPost(
     sql(`SELECT * FROM "Interview" WHERE "id" = $1 LIMIT 1`, [interviewId]),
     sql(`SELECT * FROM "InterviewQuestion" WHERE "interviewId" = $1 ORDER BY "order" ASC`, [interviewId]),
     sql(`SELECT * FROM "InterviewStage" WHERE "interviewId" = $1 ORDER BY "order" ASC`, [interviewId]),
-    sql(`SELECT "id", "sequence" FROM "ConversationTurn" WHERE "interviewId" = $1 ORDER BY "sequence" ASC`, [interviewId]),
+    sql(`SELECT "id", "sequence", "candidateTranscript", "assistantResponse" FROM "ConversationTurn" WHERE "interviewId" = $1 ORDER BY "sequence" ASC`, [interviewId]),
     sql(`SELECT "claimText", "status", "source" FROM "CandidateClaim" WHERE "interviewId" = $1 LIMIT 6`, [interviewId]),
   ]);
 
@@ -3152,6 +3307,12 @@ export async function handleInterviewAgentToolPost(
           : String(args.target_round || args.target_mode || "coding");
     const focusArea = typeof args.focus_area === "string" ? args.focus_area : undefined;
     const forceNewProblem = Boolean(args.new_problem);
+    const diffPrefRaw = String(args.difficulty_preference || "").toUpperCase();
+    const difficultyOverride =
+      diffPrefRaw === "EASY" || diffPrefRaw === "MEDIUM" || diffPrefRaw === "HARD"
+        ? (diffPrefRaw as "EASY" | "MEDIUM" | "HARD")
+        : undefined;
+    const changeReason = typeof args.change_reason === "string" ? args.change_reason : undefined;
 
     const effectiveOrgId = interview.orgId || session.orgId || null;
     if (effectiveOrgId) {
@@ -3168,7 +3329,13 @@ export async function handleInterviewAgentToolPost(
       }
     }
 
-    const transition = applyRoundTransitionToBlueprint({
+    const previousQuestions = (qRows as any[]).map((q) => String(q.questionText || "")).filter(Boolean);
+    const recentDialogue = (turnRows as any[]).slice(-5).flatMap((t) => [
+      ...(t.candidateTranscript ? [{ role: "candidate" as const, text: String(t.candidateTranscript) }] : []),
+      ...(t.assistantResponse ? [{ role: "interviewer" as const, text: String(t.assistantResponse) }] : []),
+    ]);
+
+    const transition = await orchestrateRoundTransitionWithAI({
       interviewType: String(interview.interviewType || "TECHNICAL"),
       role: String(interview.role || "Software Engineer"),
       difficulty: String(interview.difficulty || "MEDIUM"),
@@ -3176,7 +3343,20 @@ export async function handleInterviewAgentToolPost(
       targetRoundRaw: rawTarget,
       source: "voice_agent",
       focusArea,
+      difficultyOverride,
+      candidateRequestReason: changeReason,
       forceNewProblem,
+      context: buildEdgeAdaptiveContext({
+        interviewId,
+        interview,
+        bp,
+        candidateName: session.name || undefined,
+        elapsedSeconds,
+        currentRound: roundState.activeMode,
+        previousQuestions,
+        recentDialogue,
+      }),
+      deps: makeEdgeAdaptiveDeps(env, ctx, sql),
     });
 
     if (!transition.ok) {
@@ -3188,10 +3368,12 @@ export async function handleInterviewAgentToolPost(
           toolName,
           activeMode: transition.activeMode,
           roundState: transition.roundState,
+          codingProblem: transition.codingProblem,
+          systemDesignProblem: transition.systemDesignProblem,
           authoritativeSpokenPrompt: sanitizeInterviewerSpokenText(transition.authoritativeSpokenPrompt),
           error: transition.error || "Unable to transition interview round.",
         },
-        transition.blockedByPolicy ? 403 : 400,
+        transition.blockedByPolicy ? 403 : transition.status || 503,
         PRIVATE_NO_STORE_HEADERS
       );
     }
@@ -3218,6 +3400,8 @@ export async function handleInterviewAgentToolPost(
             targetMode: transition.activeMode,
             previousRound: transition.previousRound,
             focusArea: focusArea || null,
+            forceNewProblem,
+            generationMeta: transition.generationMeta || null,
             callId: callId || null,
             timestamp: elapsedSeconds,
           }),
@@ -3234,6 +3418,7 @@ export async function handleInterviewAgentToolPost(
         roundState: transition.roundState,
         codingProblem: transition.codingProblem,
         systemDesignProblem: transition.systemDesignProblem,
+        generationMeta: transition.generationMeta,
         authoritativeSpokenPrompt: sanitizeInterviewerSpokenText(transition.authoritativeSpokenPrompt),
       },
       200,
@@ -3242,17 +3427,18 @@ export async function handleInterviewAgentToolPost(
   }
 
   if (toolName === "get_active_interview_context") {
+    const safeRoundState = sanitizeRoundStateForClient(roundState);
     return jsonResponse(
       {
         ok: true,
         toolName,
         activeQuestionId: currentQuestion?.id || null,
         activeQuestionText: currentQuestion?.questionText || bp.initialQuestion || "",
-        stageName: currentStage?.name || getRoundDisplayName(roundState.activeMode),
-        activeMode: roundState.activeMode,
-        roundState,
-        codingProblem: roundState.codingProblem,
-        systemDesignProblem: roundState.systemDesignProblem,
+        stageName: currentStage?.name || getRoundDisplayName(safeRoundState.activeMode),
+        activeMode: safeRoundState.activeMode,
+        roundState: safeRoundState,
+        codingProblem: safeRoundState.codingProblem,
+        systemDesignProblem: safeRoundState.systemDesignProblem,
         data: {
           role: interview.role,
           interviewType: interview.interviewType,
@@ -3343,8 +3529,14 @@ export async function handleInterviewAgentToolPost(
       roundState.activeMode,
       roundState.previousRound
     );
+    const previousQuestions = (qRows as any[]).map((q) => String(q.questionText || "")).filter(Boolean);
+    const recentDialogue = (turnRows as any[]).slice(-5).flatMap((t) => [
+      ...(t.candidateTranscript ? [{ role: "candidate" as const, text: String(t.candidateTranscript) }] : []),
+      ...(t.assistantResponse ? [{ role: "interviewer" as const, text: String(t.assistantResponse) }] : []),
+    ]);
+
     if (detectedSwitch) {
-      const transition = applyRoundTransitionToBlueprint({
+      const transition = await orchestrateRoundTransitionWithAI({
         interviewType: String(interview.interviewType || "TECHNICAL"),
         role: String(interview.role || "Software Engineer"),
         difficulty: String(interview.difficulty || "MEDIUM"),
@@ -3352,7 +3544,20 @@ export async function handleInterviewAgentToolPost(
         targetRoundRaw: detectedSwitch.targetRound,
         source: "voice_agent",
         focusArea: detectedSwitch.focusArea,
+        difficultyOverride: detectedSwitch.difficultyOverride,
+        candidateRequestReason: detectedSwitch.reason,
         forceNewProblem: detectedSwitch.forceNewProblem,
+        context: buildEdgeAdaptiveContext({
+          interviewId,
+          interview,
+          bp,
+          candidateName: session.name || undefined,
+          elapsedSeconds,
+          currentRound: roundState.activeMode,
+          previousQuestions,
+          recentDialogue,
+        }),
+        deps: makeEdgeAdaptiveDeps(env, ctx, sql),
       });
       if (transition.ok) {
         await sql(`UPDATE "Interview" SET "blueprint" = $1 WHERE "id" = $2`, [
@@ -3370,10 +3575,11 @@ export async function handleInterviewAgentToolPost(
           roundState: transition.roundState,
           codingProblem: transition.codingProblem,
           systemDesignProblem: transition.systemDesignProblem,
+          generationMeta: transition.generationMeta,
           authoritativeSpokenPrompt: sanitizeInterviewerSpokenText(transition.authoritativeSpokenPrompt),
           error: transition.error,
         },
-        transition.ok ? 200 : transition.blockedByPolicy ? 403 : 400,
+        transition.ok ? 200 : transition.blockedByPolicy ? 403 : transition.status || 503,
         PRIVATE_NO_STORE_HEADERS
       );
     }
@@ -3389,10 +3595,36 @@ export async function handleInterviewAgentToolPost(
 
     const wordsCount = candidateTranscript.split(/\s+/).filter(Boolean).length;
     const isShort = wordsCount < 14;
-    const stageNextPrompt = isShort
-      ? `Can you walk me through the concrete engineering trade-offs, edge cases, and latency/consistency mechanisms behind that approach for ${interview.role}?`
-      : `Solid explanation. Taking that design for ${interview.role} further, how would you handle peak failure recovery and quantify the bottlenecks?`;
+    const followUpRes = await generateAdaptiveFollowUpTurn({
+      ctx: buildEdgeAdaptiveContext({
+        interviewId,
+        interview,
+        bp,
+        candidateName: session.name || undefined,
+        elapsedSeconds,
+        currentRound: roundState.activeMode,
+        previousQuestions,
+        recentDialogue,
+      }),
+      currentQuestion: activeQText,
+      candidateAnswer: candidateTranscript,
+      deps: makeEdgeAdaptiveDeps(env, ctx, sql),
+    });
 
+    if (!followUpRes.ok || !followUpRes.spokenResponse) {
+      return jsonResponse(
+        {
+          ok: false,
+          toolName,
+          code: followUpRes.errorCode || "AI_FOLLOWUP_UNAVAILABLE",
+          error: followUpRes.error || "Live AI follow-up generation failed. Please retry.",
+        },
+        503,
+        PRIVATE_NO_STORE_HEADERS
+      );
+    }
+
+    const stageNextPrompt = followUpRes.spokenResponse;
     const nextQId = generateId("q");
     const nextSeq = turnRows.length + 1;
     const tx: any[] = [
@@ -3401,28 +3633,32 @@ export async function handleInterviewAgentToolPost(
          ("id", "interviewId", "sequence", "candidateTranscript", "intent", "answerCompleteness",
           "confidence", "strategy", "assistantResponse", "activeQuestionId", "shouldAdvanceQuestion",
           "shouldAdvanceStage", "latencies", "providerUsed")
-         VALUES ($1, $2, $3, $4, 'technical_explanation', $5, 0.9, $6, $7, $8, true, false, $9, 'cartesia-managed-agent')`,
+         VALUES ($1, $2, $3, $4, $5, $6, 0.9, $7, $8, $9, $10, false, $11, $12)`,
         [
           generateId("turn"),
           interviewId,
           nextSeq,
           candidateTranscript,
-          wordsCount >= 28 ? "complete" : "partial",
+          followUpRes.intent || "technical_explanation",
+          followUpRes.answerCompleteness || (wordsCount >= 28 ? "complete" : "partial"),
           isShort ? "PROBE_DEPTH" : "MOVE_TO_NEXT_TOPIC",
           stageNextPrompt,
           currentQuestion?.id || null,
+          Boolean(followUpRes.shouldAdvanceQuestion ?? true),
           JSON.stringify({ elapsedSeconds }),
+          followUpRes.provider ? `${followUpRes.provider}/${followUpRes.model}` : "cartesia-managed-agent",
         ]
       ),
       sql(
         `INSERT INTO "InterviewQuestion" ("id", "interviewId", "stageId", "objective", "questionText", "difficulty", "order")
-         VALUES ($1, $2, $3, $4, $5, 'MEDIUM', $6)`,
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
         [
           nextQId,
           interviewId,
           currentStage?.id || null,
-          isShort ? "probe_depth" : "follow_up",
+          followUpRes.intent || (isShort ? "probe_depth" : "follow_up"),
           stageNextPrompt,
+          followUpRes.adaptedDifficulty || "MEDIUM",
           qRows.length + 1,
         ]
       ),

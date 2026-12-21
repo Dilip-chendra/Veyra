@@ -16,15 +16,19 @@ import { InterviewStateMachine } from "./interviewStateMachine.ts";
 import { UniversalAssessmentGuard } from "./universalAssessmentGuard.ts";
 import { InterviewerPersonaRegistry } from "./interviewerPersonaRegistry.ts";
 import {
-  applyRoundTransitionToBlueprint,
   detectNaturalLanguageRoundSwitch,
   getRoundDisplayName,
   hydrateRoundStateFromBlueprint,
   sanitizeInterviewerSpokenText,
+  sanitizeRoundStateForClient,
   type CodingProblemSpec,
   type InterviewRoundState,
   type SystemDesignProblemSpec,
 } from "./interviewRoundService.ts";
+import {
+  generateAdaptiveFollowUpTurn,
+  orchestrateRoundTransitionWithAI,
+} from "./adaptiveQuestionOrchestrator.ts";
 
 export interface AgentToolDispatchInput {
   interviewId: string;
@@ -120,6 +124,7 @@ export class InterviewBrainAgentBridge {
 
     switch (input.toolName) {
       case "get_active_interview_context": {
+        const safeRoundState = sanitizeRoundStateForClient(hydratedRoundState);
         const totalSecs = Math.max(300, (interview.durationMinutes || 30) * 60);
         const elapsed = Math.max(0, input.elapsedSeconds || 0);
         return {
@@ -127,20 +132,20 @@ export class InterviewBrainAgentBridge {
           toolName: input.toolName,
           activeQuestionId: currentQuestion?.id || null,
           activeQuestionText: currentQuestion?.questionText || "",
-          stageName: currentStage?.name || getRoundDisplayName(hydratedRoundState.activeMode),
+          stageName: currentStage?.name || getRoundDisplayName(safeRoundState.activeMode),
           stageIndex: interview.currentStageIndex,
-          activeMode: hydratedRoundState.activeMode,
-          roundState: hydratedRoundState,
-          codingProblem: hydratedRoundState.codingProblem,
-          systemDesignProblem: hydratedRoundState.systemDesignProblem,
+          activeMode: safeRoundState.activeMode,
+          roundState: safeRoundState,
+          codingProblem: safeRoundState.codingProblem,
+          systemDesignProblem: safeRoundState.systemDesignProblem,
           data: {
             role: interview.role,
             interviewType: interview.interviewType,
             interviewerName: persona.displayName,
             difficulty: interview.difficulty,
-            activeMode: hydratedRoundState.activeMode,
-            allowedRounds: hydratedRoundState.allowedRounds,
-            currentStageName: currentStage?.name || getRoundDisplayName(hydratedRoundState.activeMode),
+            activeMode: safeRoundState.activeMode,
+            allowedRounds: safeRoundState.allowedRounds,
+            currentStageName: currentStage?.name || getRoundDisplayName(safeRoundState.activeMode),
             currentStageIndex: interview.currentStageIndex,
             totalStages: interview.stages.length,
             timeRemainingSeconds: Math.max(0, totalSecs - elapsed),
@@ -200,8 +205,14 @@ export class InterviewBrainAgentBridge {
               : String(input.args?.target_round || input.args?.target_mode || "coding");
         const focusArea = typeof input.args?.focus_area === "string" ? input.args.focus_area : undefined;
         const forceNewProblem = Boolean(input.args?.new_problem);
+        const diffPrefRaw = String(input.args?.difficulty_preference || "").toUpperCase();
+        const difficultyOverride =
+          diffPrefRaw === "EASY" || diffPrefRaw === "MEDIUM" || diffPrefRaw === "HARD"
+            ? (diffPrefRaw as "EASY" | "MEDIUM" | "HARD")
+            : undefined;
+        const changeReason = typeof input.args?.change_reason === "string" ? input.args.change_reason : undefined;
 
-        const transition = applyRoundTransitionToBlueprint({
+        const transition = await orchestrateRoundTransitionWithAI({
           interviewType: interview.interviewType,
           role: interview.role,
           difficulty: interview.difficulty,
@@ -209,7 +220,22 @@ export class InterviewBrainAgentBridge {
           targetRoundRaw: rawTarget,
           source: "voice_agent",
           focusArea,
+          difficultyOverride,
+          candidateRequestReason: changeReason,
           forceNewProblem,
+          context: {
+            interviewId: interview.id,
+            userId: interview.userId,
+            orgId: interview.orgId || null,
+            role: interview.role,
+            interviewType: interview.interviewType,
+            difficulty: interview.difficulty,
+            interviewerName: persona.displayName,
+            resumeExcerpt: interview.resume?.rawText?.slice(0, 600),
+            githubOrProjectSummary: interview.project?.architectureSummary || undefined,
+            previousQuestions: interview.questions.map((q) => q.questionText),
+          },
+          deps: { env: process.env as Record<string, string | undefined> },
         });
 
         if (!transition.ok) {
@@ -320,7 +346,7 @@ export class InterviewBrainAgentBridge {
           hydratedRoundState.previousRound
         );
         if (detectedSwitch) {
-          const transition = applyRoundTransitionToBlueprint({
+          const transition = await orchestrateRoundTransitionWithAI({
             interviewType: interview.interviewType,
             role: interview.role,
             difficulty: interview.difficulty,
@@ -328,7 +354,21 @@ export class InterviewBrainAgentBridge {
             targetRoundRaw: detectedSwitch.targetRound,
             source: "voice_agent",
             focusArea: detectedSwitch.focusArea,
+            difficultyOverride: detectedSwitch.difficultyOverride,
+            candidateRequestReason: detectedSwitch.reason,
             forceNewProblem: detectedSwitch.forceNewProblem,
+            context: {
+              interviewId: interview.id,
+              userId: interview.userId,
+              orgId: interview.orgId || null,
+              role: interview.role,
+              interviewType: interview.interviewType,
+              difficulty: interview.difficulty,
+              interviewerName: persona.displayName,
+              resumeExcerpt: interview.resume?.rawText?.slice(0, 600),
+              previousQuestions: interview.questions.map((q) => q.questionText),
+            },
+            deps: { env: process.env as Record<string, string | undefined> },
           });
           if (transition.ok) {
             await db.interview.update({
@@ -363,9 +403,6 @@ export class InterviewBrainAgentBridge {
         const totalSecs = Math.max(300, (interview.durationMinutes || 30) * 60);
         const timeRemainingSeconds = Math.max(0, totalSecs - elapsed);
 
-        // Deterministic classification & progression under Cartesia-First policy:
-        // The Cartesia Managed Agent LLM owns conversational wording; InterviewBrain deterministically
-        // owns question state, evidence attribution, stage budget, and probing direction.
         const utteranceCheck = QuestionAnswerMappingService.classifyUtterance(
           candidateTranscript,
           activeQuestionText
@@ -396,18 +433,38 @@ export class InterviewBrainAgentBridge {
           : "MOVE_TO_NEXT_TOPIC";
 
         const shouldAdvanceQuestion = !isGreetingOrMeta && (utteranceCheck.isTechnicalEvidence || wordsCount >= 14);
-        const targetMode: "avatar" | "coding" | "whiteboard" | null =
-          lowerUtterance.includes("code") || lowerUtterance.includes("editor")
-            ? "coding"
-            : lowerUtterance.includes("diagram") || lowerUtterance.includes("whiteboard")
-            ? "whiteboard"
-            : null;
-
-        const stageNextPrompt = isTimeNearlyUp
-          ? `We are nearing the end of our session for ${interview.role}. Do you have any closing questions before we wrap up?`
-          : strategyAction === "PROBE_DEPTH"
-          ? `Can you go deeper into the exact technical mechanisms, constraints, and failure modes in your ${interview.role} approach?`
-          : `Building on that point for ${interview.role}, how would your design handle production latency spikes, state consistency, and observability?`;
+        const aiFollowUp = await generateAdaptiveFollowUpTurn({
+          ctx: {
+            interviewId: interview.id,
+            userId: interview.userId,
+            orgId: interview.orgId || null,
+            role: interview.role,
+            interviewType: interview.interviewType,
+            difficulty: interview.difficulty,
+            interviewerName: persona.displayName,
+            resumeExcerpt: interview.resume?.rawText?.slice(0, 600),
+            githubOrProjectSummary: interview.project?.architectureSummary || undefined,
+            remainingTimeSeconds: timeRemainingSeconds,
+            currentRound: hydratedRoundState.activeMode,
+            previousQuestions: interview.questions.map((q) => q.questionText),
+            recentDialogue: existingTurns.slice(-5).flatMap((t) => [
+              ...(t.candidateTranscript ? [{ role: "candidate" as const, text: t.candidateTranscript }] : []),
+              ...(t.assistantResponse ? [{ role: "interviewer" as const, text: t.assistantResponse }] : []),
+            ]),
+            questionHistory: hydratedRoundState.questionHistory,
+          },
+          currentQuestion: activeQuestionText,
+          candidateAnswer: candidateTranscript,
+          deps: { env: process.env as Record<string, string | undefined> },
+        });
+        if (!aiFollowUp.ok || !aiFollowUp.spokenResponse) {
+          return {
+            ok: false,
+            toolName: input.toolName,
+            error: aiFollowUp.error || "Live AI follow-up generation failed.",
+          };
+        }
+        const stageNextPrompt = aiFollowUp.spokenResponse;
 
         let nextQuestionId = currentQuestion?.id || null;
 
@@ -497,7 +554,7 @@ export class InterviewBrainAgentBridge {
           activeQuestionText: stageNextPrompt,
           stageName: currentStage?.name || "Technical Discussion",
           shouldAdvanceQuestion,
-          shouldSwitchMode: targetMode,
+          shouldSwitchMode: null,
           isComplete: strategyAction === "END_INTERVIEW",
           data: {
             intent,

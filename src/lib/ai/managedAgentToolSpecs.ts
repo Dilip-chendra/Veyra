@@ -29,7 +29,7 @@ export const INTERVIEW_BRAIN_CLIENT_TOOLS: ManagedAgentToolSpec[] = [
     pre_tool_speech: "auto",
     execution_mode: "async",
     expects_response: true,
-    response_timeout_secs: 15,
+    response_timeout_secs: 25,
     parameters: {
       type: "object",
       properties: {
@@ -40,11 +40,20 @@ export const INTERVIEW_BRAIN_CLIENT_TOOLS: ManagedAgentToolSpec[] = [
         },
         focus_area: {
           type: "string",
-          description: "Optional topic or engineering focus for problem selection.",
+          description: "Optional topic or engineering focus (e.g. machine learning, distributed systems, caching).",
         },
         new_problem: {
           type: "boolean",
-          description: "Set true only if the candidate asked for a different/new coding or design problem.",
+          description: "Set true whenever the candidate asks for a different, new, skipped, harder, easier, or topic-specific problem.",
+        },
+        difficulty_preference: {
+          type: "string",
+          description: "Optional requested difficulty adjustment.",
+          enum: ["easier", "harder", "easy", "medium", "hard"],
+        },
+        change_reason: {
+          type: "string",
+          description: "Optional reason such as skip, already_known, topic_change.",
         },
       },
       required: ["target_round"],
@@ -167,15 +176,22 @@ export const INTERVIEW_BRAIN_CLIENT_TOOLS: ManagedAgentToolSpec[] = [
     type: "client",
     name: "request_coding_task",
     description:
-      "Transitions the candidate UI into Live Coding mode and retrieves the authorized coding problem from Veyrai. Interview session context is bound automatically—never ask the candidate for an interview ID.",
+      "Transitions the candidate UI into Live Coding mode or generates a fresh, validated coding problem on request (different, harder, easier, skip, already known, or specific topic). Session context is bound automatically—never ask the candidate for an interview ID.",
     pre_tool_speech: "auto",
     execution_mode: "async",
     expects_response: true,
-    response_timeout_secs: 15,
+    response_timeout_secs: 25,
     parameters: {
       type: "object",
       properties: {
-        focus_area: { type: "string", description: "Algorithmic or implementation topic for coding task." },
+        focus_area: { type: "string", description: "Algorithmic, ML, concurrency, or implementation topic." },
+        new_problem: { type: "boolean", description: "Set true if the candidate asked for another/different/harder/easier/skipped coding problem." },
+        difficulty_preference: {
+          type: "string",
+          description: "Optional difficulty shift.",
+          enum: ["easier", "harder", "easy", "medium", "hard"],
+        },
+        change_reason: { type: "string", description: "Reason if changing problem (e.g. already_known, skip)." },
       },
       required: [],
     },
@@ -184,15 +200,22 @@ export const INTERVIEW_BRAIN_CLIENT_TOOLS: ManagedAgentToolSpec[] = [
     type: "client",
     name: "request_system_design_task",
     description:
-      "Transitions the candidate UI into System Design whiteboard mode and retrieves the role-appropriate architecture problem from Veyrai. Interview session context is bound automatically—never ask the candidate for an interview ID.",
+      "Transitions the candidate UI into System Design whiteboard mode or generates a new architecture challenge on request (different challenge, harder, AI infrastructure, distributed systems, etc.). Interview session context is bound automatically—never ask the candidate for an interview ID.",
     pre_tool_speech: "auto",
     execution_mode: "async",
     expects_response: true,
-    response_timeout_secs: 15,
+    response_timeout_secs: 25,
     parameters: {
       type: "object",
       properties: {
-        focus_area: { type: "string", description: "Optional architecture or distributed systems focus area." },
+        focus_area: { type: "string", description: "Optional architecture or domain focus (e.g. AI infrastructure, distributed systems)." },
+        new_problem: { type: "boolean", description: "Set true if the candidate asked for another/different/harder/easier system design challenge." },
+        difficulty_preference: {
+          type: "string",
+          description: "Optional difficulty shift.",
+          enum: ["easier", "harder", "easy", "medium", "hard"],
+        },
+        change_reason: { type: "string", description: "Reason if changing problem." },
       },
       required: [],
     },
@@ -205,7 +228,7 @@ export const INTERVIEW_BRAIN_CLIENT_TOOLS: ManagedAgentToolSpec[] = [
     pre_tool_speech: "auto",
     execution_mode: "async",
     expects_response: true,
-    response_timeout_secs: 15,
+    response_timeout_secs: 25,
     parameters: {
       type: "object",
       properties: {
@@ -217,6 +240,15 @@ export const INTERVIEW_BRAIN_CLIENT_TOOLS: ManagedAgentToolSpec[] = [
         focus_area: {
           type: "string",
           description: "Optional topic when opening coding or whiteboard.",
+        },
+        new_problem: {
+          type: "boolean",
+          description: "Set true when generating a fresh problem.",
+        },
+        difficulty_preference: {
+          type: "string",
+          description: "Optional difficulty preference.",
+          enum: ["easier", "harder", "easy", "medium", "hard"],
         },
       },
       required: ["target_mode"],
@@ -260,11 +292,13 @@ export function buildManagedAgentEdgeInstructions(params: {
     "- The authenticated interview session is ALREADY automatically bound by Veyrai's runtime. You must NEVER ask the candidate to provide an interview ID, session ID, user ID, database identifier, API key, or authentication token.",
     "- If any action temporarily fails, NEVER ask the candidate for an ID—give a simple, helpful explanation and invite them to retry or use the round buttons.",
     "",
-    "ROUND SWITCHING & CONVERSATION PROTOCOL:",
+    "ROUND SWITCHING, DYNAMIC PROBLEM GENERATION & CONVERSATION PROTOCOL:",
     `- Active round right now: ${activeRoundLabel}. Permitted rounds for this assessment: ${allowedList}.`,
-    "- When the candidate asks to move between rounds (for example: 'switch to coding', 'start the coding round', 'give me a coding problem', 'move to system design', 'switch back to technical questions', 'continue the previous round', 'I want to write code'), IMMEDIATELY call `switch_interview_round` (or `request_coding_task` / `request_system_design_task` / `request_mode_change`) with no ID arguments.",
-    "- Only confirm that the round changed AFTER the tool returns `ok: true`. If a tool returns `ok: false` (e.g. restricted by employer policy), clearly explain the policy or offer a safe retry in plain spoken English.",
-    "- For technical answers, let the candidate finish speaking, keep replies concise (2-4 spoken sentences), natural, and free of markdown or raw JSON, and use `submit_candidate_response` when recording substantive answers or requesting InterviewBrain follow-ups.",
+    "- When the candidate asks to move between rounds ('switch to coding', 'move to system design', 'switch back to technical questions', 'continue previous round') OR asks for a NEW/DIFFERENT/SKIPPED/HARDER/EASIER/TOPIC-SPECIFIC coding or system design problem ('change the problem', 'give me another coding problem', 'I already know this problem', 'give me a harder system design challenge', 'give me a problem related to machine learning'), IMMEDIATELY call `switch_interview_round` / `request_coding_task` / `request_system_design_task` with `new_problem: true` (and `focus_area` / `difficulty_preference` when specified).",
+    "- NEVER invent or discuss a different problem before the tool succeeds and returns the authoritative generated problem title & prompt—speaker and workspace must always stay strictly synchronized.",
+    "- NEVER reveal solutions, answers to your own assessment questions, or hidden test details.",
+    "- Only confirm that the round/problem changed AFTER the tool returns `ok: true`. If a tool returns `ok: false`, explain the policy or error clearly and invite them to retry.",
+    "- For technical answers, call `submit_candidate_response` to persist evidence and receive adaptive probing guidance tailored to what the candidate actually said; keep replies concise (2-4 spoken sentences), natural, and free of markdown or raw JSON.",
     params.candidateName ? `Candidate Name: ${params.candidateName}` : "",
     params.openingQuestion ? `Current Question Context: ${params.openingQuestion}` : "",
     rs?.codingProblem ? `Loaded Coding Problem: ${rs.codingProblem.title}` : "",
