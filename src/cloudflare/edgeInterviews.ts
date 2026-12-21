@@ -105,9 +105,18 @@ async function callEdgeLlmJson(
     ? await loadEdgeAIPolicyConfig(opts.sql, env as Record<string, string | undefined>, opts.orgId)
     : await loadEdgeAIPolicyConfig(async () => [], env as Record<string, string | undefined>, opts.orgId);
 
+  const edgeCandidateProviders = ["groq", "gemini", "openrouter"];
+  const requestedProvider =
+    edgeCandidateProviders.find(
+      (p) =>
+        policy.approvedExternalProviders.length === 0 ||
+        policy.approvedExternalProviders.includes("*") ||
+        policy.approvedExternalProviders.includes(p)
+    ) || "groq";
+
   const authDecision = authorizeExternalLlmExecution({
     workflow,
-    requestedProvider: "groq/gemini/openrouter",
+    requestedProvider,
     policy,
   });
   if (!authDecision.allowed) {
