@@ -1212,6 +1212,7 @@ STRICT HONESTY RULE: Never tell the candidate to invent metrics, fake experience
   let callId: string | undefined;
   let requestId: string | undefined;
 
+  const advisorSessionId = generateId("radv");
   const sessRes = await fetch(
     `${CARTESIA_BASE_URL}/v1/agents/websocket/${encodeURIComponent(agentId)}/sessions`,
     {
@@ -1230,6 +1231,7 @@ STRICT HONESTY RULE: Never tell the candidate to invent metrics, fake experience
         },
         dynamic_variables: {
           veyrai_resume_doc_id: docId,
+          veyrai_resume_advisor_session_id: advisorSessionId,
           candidate_name: session.name || "Candidate",
         },
       }),
@@ -1275,7 +1277,6 @@ STRICT HONESTY RULE: Never tell the candidate to invent metrics, fake experience
     wsUrl = `${CARTESIA_WS_BASE_URL}/v1/agents/websocket/${encodeURIComponent(agentId)}?access_token=${encodeURIComponent(token)}&cartesia_version=${encodeURIComponent(CARTESIA_API_VERSION)}`;
   }
 
-  const advisorSessionId = generateId("radv");
   await sql(
     `INSERT INTO "ResumeAdvisorSession" (
       "id", "documentId", "analysisId", "userId", "orgId", "agentId", "agentName", "callId",
@@ -1361,27 +1362,56 @@ export async function handleResumeAdvisorPatch(
     return jsonResponse({ error: "sessionId is required" }, 400, PRIVATE_NO_STORE_HEADERS);
   }
 
+  const advisorRows = await sql(
+    `SELECT "id", "callId", "agentId" FROM "ResumeAdvisorSession"
+     WHERE "id" = $1 AND "documentId" = $2 AND "userId" = $3 LIMIT 1`,
+    [body.sessionId, docId, session.userId]
+  );
+  const advisor = advisorRows[0];
+  if (!advisor) {
+    return jsonResponse({ error: "Advisor session not found." }, 404, PRIVATE_NO_STORE_HEADERS);
+  }
+  const requestedCallId = body.callId || advisor.callId || null;
+  if (body.callId && advisor.callId && body.callId !== advisor.callId) {
+    return jsonResponse({ error: "Call is not associated with this advisor session." }, 403, PRIVATE_NO_STORE_HEADERS);
+  }
+  const storedCallMatches = Boolean(requestedCallId && advisor.callId === requestedCallId);
+  let verifiedCall = false;
+
   let cartesiaSummary: Record<string, any> = {};
   let mergedTranscript = Array.isArray(body.transcript) ? body.transcript.slice(0, 100) : [];
   let redactedRemoteCall = false;
   const apiKey = getEnvVar(env, "CARTESIA_API_KEY");
   const shouldRedact = getEnvVar(env, "CARTESIA_AGENT_RECORDING_REDACT_ON_COMPLETE") !== "false";
 
-  if (body.callId && apiKey) {
+  if (requestedCallId && apiKey) {
     try {
       // Retrieve Cartesia Managed Agent native post-call summary & transcript BEFORE redacting
       const callRes = await fetch(
-        `${CARTESIA_BASE_URL}/agents/calls/${encodeURIComponent(body.callId)}`,
+        `${CARTESIA_BASE_URL}/agents/calls/${encodeURIComponent(requestedCallId)}`,
         {
           headers: { Authorization: `Bearer ${apiKey}`, "Cartesia-Version": CARTESIA_API_VERSION },
           signal: AbortSignal.timeout(5000),
         }
       );
-      if (callRes.ok) {
+      if (callRes.status === 404 && storedCallMatches) {
+        verifiedCall = true;
+        redactedRemoteCall = true;
+      } else if (callRes.ok) {
         const callJson: any = await callRes.json();
+        const variables = callJson.dynamic_variables || {};
+        const matchesSession = variables.veyrai_resume_advisor_session_id === body.sessionId;
+        const matchesLegacySession = storedCallMatches && !variables.veyrai_resume_advisor_session_id;
+        verifiedCall =
+          variables.veyrai_resume_doc_id === docId &&
+          (matchesSession || matchesLegacySession) &&
+          callJson.agent_id === advisor.agentId;
+        if (!verifiedCall) {
+          return jsonResponse({ error: "Call is not associated with this advisor session." }, 403, PRIVATE_NO_STORE_HEADERS);
+        }
         cartesiaSummary = {
           provider: "Cartesia Managed Agents",
-          callId: body.callId,
+          callId: requestedCallId,
           summary: callJson.summary || null,
           status: callJson.status || null,
           startTime: callJson.start_time || null,
@@ -1397,6 +1427,10 @@ export async function handleResumeAdvisorPatch(
     } catch {}
   }
 
+  if (requestedCallId && !verifiedCall && !(storedCallMatches && !apiKey)) {
+    return jsonResponse({ error: "Unable to verify the advisor call association." }, 403, PRIVATE_NO_STORE_HEADERS);
+  }
+
   await sql(
     `UPDATE "ResumeAdvisorSession"
      SET "status" = 'COMPLETED',
@@ -1405,21 +1439,22 @@ export async function handleResumeAdvisorPatch(
          "summaryJson" = $3,
          "durationSeconds" = GREATEST(0, $4::int),
          "endedAt" = NOW()
-     WHERE "id" = $5 AND "documentId" = $6`,
+     WHERE "id" = $5 AND "documentId" = $6 AND "userId" = $7`,
     [
-      body.callId || null,
+      requestedCallId,
       JSON.stringify(mergedTranscript),
       JSON.stringify(cartesiaSummary),
       Math.round(body.durationSeconds || 0),
       body.sessionId,
       docId,
+      session.userId,
     ]
   );
 
-  if (body.callId && apiKey && shouldRedact) {
+  if (requestedCallId && verifiedCall && apiKey && shouldRedact && !redactedRemoteCall) {
     try {
       const delRes = await fetch(
-        `${CARTESIA_BASE_URL}/agents/calls/${encodeURIComponent(body.callId)}`,
+        `${CARTESIA_BASE_URL}/agents/calls/${encodeURIComponent(requestedCallId)}`,
         {
           method: "DELETE",
           headers: { Authorization: `Bearer ${apiKey}`, "Cartesia-Version": CARTESIA_API_VERSION },

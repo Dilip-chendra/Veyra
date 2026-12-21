@@ -61,7 +61,10 @@ interface VoiceControllerProps {
   elapsedSecondsProvider?: () => number;
   onManagedAgentTranscript?: (candidateText: string) => void;
   onManagedAgentResponse?: (interviewerText: string) => void;
-  onManagedAgentModeSwitch?: (mode: "avatar" | "coding" | "whiteboard" | "screen") => void;
+  onManagedAgentModeSwitch?: (
+    mode: "avatar" | "coding" | "whiteboard" | "screen",
+    payload?: Record<string, unknown>
+  ) => void;
   onTransportModeChange?: (mode: "probing" | "managed_agent" | "standalone") => void;
 }
 
@@ -359,8 +362,8 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
       setAudioLifecycle("AUDIO_COMPLETED");
       onAiSpeechEnd?.();
     },
-    onModeSwitchRequested: (mode) => {
-      onManagedAgentModeSwitchRef.current?.(mode);
+    onModeSwitchRequested: (mode, payload) => {
+      onManagedAgentModeSwitchRef.current?.(mode, payload);
     },
     onRecordingStateChange: (state) => {
       onRecordingStateChangeRef.current?.(state);

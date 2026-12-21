@@ -15,6 +15,16 @@ import { QuestionAnswerMappingService } from "./questionAnswerMappingService.ts"
 import { InterviewStateMachine } from "./interviewStateMachine.ts";
 import { UniversalAssessmentGuard } from "./universalAssessmentGuard.ts";
 import { InterviewerPersonaRegistry } from "./interviewerPersonaRegistry.ts";
+import {
+  applyRoundTransitionToBlueprint,
+  detectNaturalLanguageRoundSwitch,
+  getRoundDisplayName,
+  hydrateRoundStateFromBlueprint,
+  sanitizeInterviewerSpokenText,
+  type CodingProblemSpec,
+  type InterviewRoundState,
+  type SystemDesignProblemSpec,
+} from "./interviewRoundService.ts";
 
 export interface AgentToolDispatchInput {
   interviewId: string;
@@ -35,7 +45,12 @@ export interface AgentToolDispatchResult {
   stageIndex?: number;
   shouldAdvanceQuestion?: boolean;
   shouldSwitchMode?: "avatar" | "coding" | "whiteboard" | "screen" | null;
+  activeMode?: "avatar" | "coding" | "whiteboard" | "screen";
+  roundState?: InterviewRoundState;
+  codingProblem?: CodingProblemSpec | null;
+  systemDesignProblem?: SystemDesignProblemSpec | null;
   isComplete?: boolean;
+  blockedByPolicy?: boolean;
   data?: Record<string, unknown>;
   error?: string;
 }
@@ -63,6 +78,21 @@ export class InterviewBrainAgentBridge {
       return { ok: false, toolName: input.toolName, error: "Interview session not found." };
     }
 
+    // Security check: Never trust any spoken/tool-supplied interview_id to switch sessions
+    const suppliedExternalId =
+      typeof input.args?.interview_id === "string"
+        ? input.args.interview_id.trim()
+        : typeof input.args?.interviewId === "string"
+          ? input.args.interviewId.trim()
+          : "";
+    if (suppliedExternalId && suppliedExternalId !== interview.id) {
+      return {
+        ok: false,
+        toolName: input.toolName,
+        error: "Session mismatch rejected. The active interview is bound automatically.",
+      };
+    }
+
     const activeCheck = UniversalAssessmentGuard.assertSessionActive(interview);
     if (!activeCheck.allowed && input.toolName !== "get_active_interview_context") {
       return { ok: false, toolName: input.toolName, error: activeCheck.error };
@@ -81,6 +111,12 @@ export class InterviewBrainAgentBridge {
       (parsedBp.interviewerGender as string) ||
       interview.title;
     const persona = InterviewerPersonaRegistry.getPersona(personaHint);
+    const hydratedRoundState = hydrateRoundStateFromBlueprint(
+      interview.interviewType,
+      interview.role,
+      interview.difficulty,
+      parsedBp
+    );
 
     switch (input.toolName) {
       case "get_active_interview_context": {
@@ -91,15 +127,20 @@ export class InterviewBrainAgentBridge {
           toolName: input.toolName,
           activeQuestionId: currentQuestion?.id || null,
           activeQuestionText: currentQuestion?.questionText || "",
-          stageName: currentStage?.name || "Technical Discussion",
+          stageName: currentStage?.name || getRoundDisplayName(hydratedRoundState.activeMode),
           stageIndex: interview.currentStageIndex,
+          activeMode: hydratedRoundState.activeMode,
+          roundState: hydratedRoundState,
+          codingProblem: hydratedRoundState.codingProblem,
+          systemDesignProblem: hydratedRoundState.systemDesignProblem,
           data: {
-            interviewId: interview.id,
             role: interview.role,
             interviewType: interview.interviewType,
             interviewerName: persona.displayName,
             difficulty: interview.difficulty,
-            currentStageName: currentStage?.name || "Technical Discussion",
+            activeMode: hydratedRoundState.activeMode,
+            allowedRounds: hydratedRoundState.allowedRounds,
+            currentStageName: currentStage?.name || getRoundDisplayName(hydratedRoundState.activeMode),
             currentStageIndex: interview.currentStageIndex,
             totalStages: interview.stages.length,
             timeRemainingSeconds: Math.max(0, totalSecs - elapsed),
@@ -147,62 +188,88 @@ export class InterviewBrainAgentBridge {
         };
       }
 
-      case "request_mode_change": {
-        const requested = String(input.args?.target_mode || "coding").toLowerCase();
-        const validMode =
-          requested === "coding" || requested === "whiteboard" || requested === "screen" || requested === "avatar"
-            ? requested
-            : "coding";
+      case "switch_interview_round":
+      case "request_mode_change":
+      case "request_coding_task":
+      case "request_system_design_task": {
+        const rawTarget =
+          input.toolName === "request_coding_task"
+            ? "coding"
+            : input.toolName === "request_system_design_task"
+              ? "whiteboard"
+              : String(input.args?.target_round || input.args?.target_mode || "coding");
+        const focusArea = typeof input.args?.focus_area === "string" ? input.args.focus_area : undefined;
+        const forceNewProblem = Boolean(input.args?.new_problem);
+
+        const transition = applyRoundTransitionToBlueprint({
+          interviewType: interview.interviewType,
+          role: interview.role,
+          difficulty: interview.difficulty,
+          blueprint: parsedBp,
+          targetRoundRaw: rawTarget,
+          source: "voice_agent",
+          focusArea,
+          forceNewProblem,
+        });
+
+        if (!transition.ok) {
+          return {
+            ok: false,
+            blockedByPolicy: transition.blockedByPolicy,
+            toolName: input.toolName,
+            activeMode: transition.activeMode,
+            roundState: transition.roundState,
+            authoritativeSpokenPrompt: transition.authoritativeSpokenPrompt,
+            error: transition.error || "Unable to transition interview round.",
+          };
+        }
+
+        await db.interview.update({
+          where: { id: interview.id },
+          data: { blueprint: JSON.stringify(transition.updatedBlueprint) },
+        }).catch(() => {});
 
         await db.interviewEvent.create({
           data: {
             interviewId: interview.id,
-            eventType: "MODE_SWITCH_REQUESTED",
+            eventType:
+              transition.activeMode === "coding"
+                ? "CODE_STARTED"
+                : transition.activeMode === "whiteboard"
+                  ? "SYSTEM_DESIGN_STARTED"
+                  : "MODE_SWITCH_REQUESTED",
             payload: JSON.stringify({
               source: "cartesia_managed_agent",
-              targetMode: validMode,
+              toolName: input.toolName,
+              targetMode: transition.activeMode,
+              previousRound: transition.previousRound,
+              focusArea: focusArea || null,
+              problemId:
+                transition.activeMode === "coding"
+                  ? transition.codingProblem?.id || null
+                  : transition.activeMode === "whiteboard"
+                    ? transition.systemDesignProblem?.id || null
+                    : null,
               callId: input.callId || null,
               timestamp: input.elapsedSeconds || 0,
             }),
           },
         }).catch(() => {});
 
-        const spoken =
-          validMode === "coding"
-            ? "Let's switch into the live coding workspace now so you can write and test this implementation directly."
-            : validMode === "whiteboard"
-            ? "Let's open the architecture whiteboard so you can map out the components and data flow."
-            : "Let's continue our discussion right here.";
-
         return {
           ok: true,
           toolName: input.toolName,
-          authoritativeSpokenPrompt: spoken,
-          shouldSwitchMode: validMode,
-          data: { targetMode: validMode },
-        };
-      }
-
-      case "request_coding_task": {
-        const focus = String(input.args?.focus_area || interview.role);
-        await db.interviewEvent.create({
+          authoritativeSpokenPrompt: transition.authoritativeSpokenPrompt,
+          shouldSwitchMode: transition.activeMode,
+          activeMode: transition.activeMode,
+          roundState: transition.roundState,
+          codingProblem: transition.codingProblem,
+          systemDesignProblem: transition.systemDesignProblem,
           data: {
-            interviewId: interview.id,
-            eventType: "CODE_STARTED",
-            payload: JSON.stringify({
-              source: "cartesia_managed_agent",
-              focusArea: focus,
-              timestamp: input.elapsedSeconds || 0,
-            }),
+            targetMode: transition.activeMode,
+            previousRound: transition.previousRound,
+            focusArea: focusArea || interview.role,
           },
-        }).catch(() => {});
-
-        return {
-          ok: true,
-          toolName: input.toolName,
-          shouldSwitchMode: "coding",
-          authoritativeSpokenPrompt: `I have opened the live coding editor for ${focus}. Implement a clean, production-ready solution and explain your complexity trade-offs as you code.`,
-          data: { targetMode: "coding", focusArea: focus },
         };
       }
 
@@ -244,6 +311,46 @@ export class InterviewBrainAgentBridge {
             ok: false,
             toolName: input.toolName,
             error: "Acoustic echo detected: input duplicated active interviewer question.",
+          };
+        }
+
+        const detectedSwitch = detectNaturalLanguageRoundSwitch(
+          candidateTranscript,
+          hydratedRoundState.activeMode,
+          hydratedRoundState.previousRound
+        );
+        if (detectedSwitch) {
+          const transition = applyRoundTransitionToBlueprint({
+            interviewType: interview.interviewType,
+            role: interview.role,
+            difficulty: interview.difficulty,
+            blueprint: parsedBp,
+            targetRoundRaw: detectedSwitch.targetRound,
+            source: "voice_agent",
+            focusArea: detectedSwitch.focusArea,
+            forceNewProblem: detectedSwitch.forceNewProblem,
+          });
+          if (transition.ok) {
+            await db.interview.update({
+              where: { id: interview.id },
+              data: { blueprint: JSON.stringify(transition.updatedBlueprint) },
+            }).catch(() => {});
+          }
+          return {
+            ok: transition.ok,
+            blockedByPolicy: transition.blockedByPolicy,
+            toolName: input.toolName,
+            authoritativeSpokenPrompt: sanitizeInterviewerSpokenText(transition.authoritativeSpokenPrompt),
+            activeQuestionId: currentQuestion?.id || null,
+            activeQuestionText: transition.authoritativeSpokenPrompt,
+            stageName: getRoundDisplayName(transition.activeMode),
+            shouldAdvanceQuestion: false,
+            shouldSwitchMode: transition.ok ? transition.activeMode : null,
+            activeMode: transition.activeMode,
+            roundState: transition.roundState,
+            codingProblem: transition.codingProblem,
+            systemDesignProblem: transition.systemDesignProblem,
+            error: transition.error,
           };
         }
 

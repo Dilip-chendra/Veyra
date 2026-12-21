@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import { WhiteboardNode, WhiteboardEdge, WhiteboardGraph } from "@/types";
+import type { SystemDesignProblemSpec } from "@/lib/services/interviewRoundService";
 import {
   Server,
   Database,
@@ -33,6 +34,10 @@ import {
 interface SystemDesignCanvasProps {
   onArchitectureSubmitted?: (graph: WhiteboardGraph) => void;
   onSimulationTriggered?: (scenario: "10x_traffic" | "regional_outage") => void;
+  onGraphChange?: (graph: WhiteboardGraph) => void;
+  problem?: SystemDesignProblemSpec | null;
+  initialGraph?: WhiteboardGraph | null;
+  storageScopeId?: string;
   className?: string;
 }
 
@@ -113,10 +118,26 @@ const STORAGE_KEY = "veyra_whiteboard_architecture_v1";
 export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
   onArchitectureSubmitted,
   onSimulationTriggered,
+  onGraphChange,
+  problem = null,
+  initialGraph = null,
+  storageScopeId,
   className = "",
 }) => {
-  const [nodes, setNodes] = useState<WhiteboardNode[]>(DEFAULT_NODES);
-  const [edges, setEdges] = useState<WhiteboardEdge[]>(DEFAULT_EDGES);
+  const scopedStorageKey = storageScopeId
+    ? `${STORAGE_KEY}_${storageScopeId}`
+    : STORAGE_KEY;
+  const [nodes, setNodes] = useState<WhiteboardNode[]>(
+    initialGraph?.nodes && Array.isArray(initialGraph.nodes) && initialGraph.nodes.length > 0
+      ? initialGraph.nodes
+      : DEFAULT_NODES
+  );
+  const [edges, setEdges] = useState<WhiteboardEdge[]>(
+    initialGraph?.edges && Array.isArray(initialGraph.edges) && initialGraph.edges.length > 0
+      ? initialGraph.edges
+      : DEFAULT_EDGES
+  );
+  const [isPromptCollapsed, setIsPromptCollapsed] = useState<boolean>(false);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [connectSourceId, setConnectSourceId] = useState<string | null>(null);
   const [activeSimulation, setActiveSimulation] = useState<string | null>(null);
@@ -134,10 +155,13 @@ export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
   const draggingNodeRef = useRef<{ id: string; startX: number; startY: number; nodeStartX: number; nodeStartY: number } | null>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
 
-  // Restore saved diagram on mount
+  // Restore saved diagram on mount (DB initialGraph takes precedence, else scoped localStorage)
   useEffect(() => {
+    if (initialGraph?.nodes && Array.isArray(initialGraph.nodes) && initialGraph.nodes.length > 0) {
+      return;
+    }
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
+      const saved = localStorage.getItem(scopedStorageKey);
       if (saved) {
         const parsed = JSON.parse(saved);
         if (parsed.nodes && Array.isArray(parsed.nodes)) {
@@ -148,12 +172,25 @@ export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
         }
       }
     } catch {}
-  }, []);
+  }, [initialGraph, scopedStorageKey]);
+
+  // Persist locally + notify parent whenever architecture changes
+  const didMountRef = useRef(false);
+  useEffect(() => {
+    if (!didMountRef.current) {
+      didMountRef.current = true;
+      return;
+    }
+    try {
+      localStorage.setItem(scopedStorageKey, JSON.stringify({ nodes, edges }));
+    } catch {}
+    onGraphChange?.({ nodes, edges });
+  }, [nodes, edges, scopedStorageKey, onGraphChange]);
 
   // Save to localStorage
   const handleSaveDiagram = () => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ nodes, edges }));
+      localStorage.setItem(scopedStorageKey, JSON.stringify({ nodes, edges }));
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 2500);
     } catch (err) {
@@ -176,7 +213,7 @@ export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
     setActiveSimulation(null);
     setSimulationAlert(null);
     try {
-      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(scopedStorageKey);
     } catch {}
   };
 
@@ -339,6 +376,53 @@ export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
 
   return (
     <div className={`flex flex-col h-full w-full min-h-0 bg-slate-950 border border-slate-800 rounded-2xl overflow-hidden shadow-2xl relative ${className}`}>
+      {/* System Design Problem & Scale Targets Brief */}
+      {problem && (
+        <div className="bg-slate-900/90 border-b border-slate-800 px-3 sm:px-4 py-2 text-xs z-20 shrink-0">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 text-[10px] font-bold uppercase tracking-wider shrink-0">
+                <Layers className="w-2.5 h-2.5" />
+                {problem.difficulty || "SENIOR"}
+              </span>
+              <h4 className="font-bold text-slate-100 truncate text-xs sm:text-sm">
+                {problem.title}
+              </h4>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsPromptCollapsed((prev) => !prev)}
+              className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-semibold cursor-pointer shrink-0"
+            >
+              {isPromptCollapsed ? "Show Brief" : "Hide Brief"}
+            </button>
+          </div>
+          {!isPromptCollapsed && (
+            <div className="mt-1.5 space-y-1.5 max-h-28 overflow-y-auto pr-1 select-text">
+              <p className="text-[11px] sm:text-xs text-slate-300 leading-relaxed">{problem.prompt}</p>
+              <div className="flex flex-wrap gap-1.5">
+                {problem.scaleTargets.slice(0, 3).map((t, idx) => (
+                  <span
+                    key={idx}
+                    className="px-2 py-0.5 rounded-md bg-slate-950 border border-slate-800 text-[10px] text-emerald-300 font-mono"
+                  >
+                    {t}
+                  </span>
+                ))}
+                {problem.requirements.slice(0, 2).map((req, idx) => (
+                  <span
+                    key={`r_${idx}`}
+                    className="px-2 py-0.5 rounded-md bg-slate-950 border border-slate-800 text-[10px] text-slate-300"
+                  >
+                    {req}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Mobile-First Compact Bar (< md) */}
       <div className="flex md:hidden items-center justify-between px-3 py-2 bg-slate-900 border-b border-slate-800 text-xs gap-2 z-20 shrink-0">
         <button

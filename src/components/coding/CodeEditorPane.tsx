@@ -30,6 +30,7 @@ import {
   IntegrityAuditEvent,
   CodeEvolutionSnapshot,
 } from "@/types";
+import type { CodingProblemSpec, SavedCodeDraft } from "@/lib/services/interviewRoundService";
 
 // Monaco dynamically loaded with SSR disabled
 const MonacoEditor = dynamic(() => import("@monaco-editor/react"), {
@@ -38,8 +39,12 @@ const MonacoEditor = dynamic(() => import("@monaco-editor/react"), {
 });
 
 interface CodeEditorPaneProps {
-  onCodeExecuted?: (code: string, language: string, result: CodeRunResult) => void;
+  onCodeExecuted?: (code: string, language: string, result: CodeRunResult, problemId?: string) => void;
   onRequestCodeReview?: (code: string, language: string) => void;
+  onDraftChange?: (code: string, language: string, problemId?: string) => void;
+  onRequestNewProblem?: () => void;
+  problem?: CodingProblemSpec | null;
+  savedDraft?: SavedCodeDraft | null;
   className?: string;
   pastePolicy?: PastePolicyMode;
   assessmentId?: string;
@@ -133,6 +138,10 @@ const MOBILE_SYMBOLS = [
 export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
   onCodeExecuted,
   onRequestCodeReview,
+  onDraftChange,
+  onRequestNewProblem,
+  problem = null,
+  savedDraft = null,
   className = "",
   pastePolicy = "SUPERVISED",
   assessmentId,
@@ -140,8 +149,23 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
   onIntegrityEvent,
   onEvolutionSnapshot,
 }) => {
-  const [language, setLanguage] = useState<string>("python");
-  const [code, setCode] = useState<string>(STARTER_CODE.python);
+  const resolveStarter = useCallback(
+    (lang: string, prob: CodingProblemSpec | null): string => {
+      if (prob?.starterCode && prob.starterCode[lang as keyof typeof prob.starterCode]) {
+        return prob.starterCode[lang as keyof typeof prob.starterCode];
+      }
+      return STARTER_CODE[lang] || "// Write your solution here\n";
+    },
+    []
+  );
+
+  const initialLang = savedDraft?.language || "python";
+  const [language, setLanguage] = useState<string>(initialLang);
+  const [code, setCode] = useState<string>(() =>
+    savedDraft?.code ? savedDraft.code : resolveStarter(initialLang, problem)
+  );
+  const [isProblemCollapsed, setIsProblemCollapsed] = useState<boolean>(false);
+  const activeProblemIdRef = useRef<string | null>(problem?.id || null);
   const [isRunning, setIsRunning] = useState<boolean>(false);
   const [outputResult, setOutputResult] = useState<CodeRunResult | null>(null);
   const [monacoLoaded, setMonacoLoaded] = useState<boolean>(false);
@@ -198,6 +222,7 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
       lastCodeLengthRef.current = newCode.length;
       lastCodeTimeRef.current = now;
       setCode(newCode);
+      onDraftChange?.(newCode, language, problem?.id);
 
       onEvolutionSnapshot?.({
         id: `snap_${now}`,
@@ -209,8 +234,28 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
         timeSinceStartSeconds: Math.round((now - startTimeRef.current) / 1000),
       });
     },
-    [onIntegrityEvent, onEvolutionSnapshot]
+    [onIntegrityEvent, onEvolutionSnapshot, onDraftChange, language, problem?.id]
   );
+
+  // Synchronize editor when switching to a role-generated coding problem or restoring saved code
+  useEffect(() => {
+    const nextPid = problem?.id || null;
+    if (nextPid !== activeProblemIdRef.current) {
+      activeProblemIdRef.current = nextPid;
+      if (savedDraft?.code) {
+        const nextLang = savedDraft.language || language;
+        setLanguage(nextLang);
+        setCode(savedDraft.code);
+        lastCodeLengthRef.current = savedDraft.code.length;
+      } else {
+        const nextStarter = resolveStarter(language, problem);
+        setCode(nextStarter);
+        lastCodeLengthRef.current = nextStarter.length;
+      }
+      setOutputResult(null);
+      setIsProblemCollapsed(false);
+    }
+  }, [problem, savedDraft, language, resolveStarter]);
 
   // ResizeObserver to ensure Monaco always updates its layout to match container
   useEffect(() => {
@@ -292,8 +337,10 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
 
   const handleLanguageChange = (newLang: string) => {
     setLanguage(newLang);
-    const newStarter = STARTER_CODE[newLang] || "// Write your solution here\n";
-    handleCodeChange(newStarter, "typing");
+    const newStarter = resolveStarter(newLang, problem);
+    setCode(newStarter);
+    lastCodeLengthRef.current = newStarter.length;
+    onDraftChange?.(newStarter, newLang, problem?.id);
     setOutputResult(null);
   };
 
@@ -304,18 +351,23 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
     if (outputMode === "collapsed") {
       setOutputMode("normal");
     }
+    const activeTests =
+      problem?.testCases && problem.testCases.length > 0
+        ? problem.testCases
+        : [
+            { name: "Sample Target 9", input: "[2, 7, 11, 15], 9", expected: "[0, 1]" },
+            { name: "Sample Target 6", input: "[3, 2, 4], 6", expected: "[1, 2]" },
+          ];
     try {
       const res = await fetch("/api/code/execute", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          interviewId: assessmentId,
           language,
           code,
           stdin: "",
-          testCases: [
-            { name: "Sample Target 9", input: "[2, 7, 11, 15], 9", expected: "[0, 1]" },
-            { name: "Sample Target 6", input: "[3, 2, 4], 6", expected: "[1, 2]" },
-          ],
+          testCases: activeTests,
         }),
       });
 
@@ -326,7 +378,7 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
         setMobileTab("output");
       }
       if (onCodeExecuted) {
-        onCodeExecuted(code, language, data);
+        onCodeExecuted(code, language, data, problem?.id);
       }
     } catch {
       setOutputResult({
@@ -565,7 +617,10 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             onClick={() => {
-              setCode(STARTER_CODE[language] || "");
+              const resetText = resolveStarter(language, problem);
+              setCode(resetText);
+              lastCodeLengthRef.current = resetText.length;
+              onDraftChange?.(resetText, language, problem?.id);
               setOutputResult(null);
             }}
             className="p-1.5 sm:px-2.5 sm:py-1 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800 transition-colors cursor-pointer"
@@ -597,6 +652,81 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Role-Specific Coding Problem Brief (Statement, Constraints & Examples) */}
+      {problem && (
+        <div className="bg-slate-900/80 border-b border-slate-800 px-3 sm:px-4 py-2 text-xs shrink-0">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 text-[10px] font-bold uppercase tracking-wider shrink-0">
+                <Sparkles className="w-2.5 h-2.5" />
+                {problem.difficulty || "MEDIUM"}
+              </span>
+              <h4 className="font-bold text-slate-100 truncate text-xs sm:text-sm">
+                {problem.title}
+              </h4>
+              <span className="hidden md:inline text-[10px] text-slate-400 truncate">
+                • {problem.focusArea}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {onRequestNewProblem && (
+                <button
+                  type="button"
+                  onClick={onRequestNewProblem}
+                  className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 text-[10px] font-semibold transition-colors cursor-pointer"
+                >
+                  New Problem
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setIsProblemCollapsed((prev) => !prev)}
+                className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-semibold cursor-pointer"
+              >
+                {isProblemCollapsed ? "Show Brief" : "Hide Brief"}
+              </button>
+            </div>
+          </div>
+
+          {!isProblemCollapsed && (
+            <div className="mt-2 space-y-2 max-h-36 sm:max-h-44 overflow-y-auto pr-1 select-text">
+              <p className="text-[11px] sm:text-xs text-slate-300 leading-relaxed">
+                {problem.statement}
+              </p>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                {problem.constraints.length > 0 && (
+                  <div className="rounded-lg bg-slate-950/70 border border-slate-800/90 p-2">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                      Constraints
+                    </div>
+                    <ul className="space-y-0.5 text-[11px] text-slate-300 list-disc pl-4">
+                      {problem.constraints.map((c, idx) => (
+                        <li key={idx}>{c}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {problem.examples.length > 0 && (
+                  <div className="rounded-lg bg-slate-950/70 border border-slate-800/90 p-2">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                      Examples
+                    </div>
+                    <div className="space-y-1 font-mono text-[10px] text-slate-300">
+                      {problem.examples.slice(0, 2).map((ex, idx) => (
+                        <div key={idx} className="truncate" title={`${ex.input} -> ${ex.output}`}>
+                          <span className="text-slate-400">In:</span> {ex.input}{" "}
+                          <span className="text-emerald-400">Out:</span> {ex.output}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Mobile-First Segmented Workspace Tabs (< md) */}
       <div className="flex md:hidden items-center bg-slate-900 border-b border-slate-800 p-1 gap-1 shrink-0">

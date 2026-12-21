@@ -20,6 +20,12 @@ import {
   type CartesiaManagedModel,
 } from "../services/cartesiaModelDiscoveryService.ts";
 import { InterviewerPersonaRegistry } from "../services/interviewerPersonaRegistry.ts";
+import {
+  INTERVIEW_BRAIN_CLIENT_TOOLS,
+  type ManagedAgentToolSpec,
+} from "../ai/managedAgentToolSpecs.ts";
+
+export { INTERVIEW_BRAIN_CLIENT_TOOLS, type ManagedAgentToolSpec };
 
 const CARTESIA_BASE_URL = "https://api.cartesia.ai";
 const CARTESIA_WS_BASE_URL = "wss://api.cartesia.ai";
@@ -33,21 +39,6 @@ export interface CartesiaVoiceMetadata {
   tagline?: string;
   is_pro?: boolean;
   access?: string;
-}
-
-export interface ManagedAgentToolSpec {
-  type: "client";
-  name: string;
-  description: string;
-  pre_tool_speech: "auto" | "none";
-  execution_mode: "async";
-  expects_response: boolean;
-  response_timeout_secs: number;
-  parameters: {
-    type: "object";
-    properties: Record<string, { type: string; description: string; enum?: string[] }>;
-    required: string[];
-  };
 }
 
 export interface ManagedAgentRecord {
@@ -88,174 +79,6 @@ export interface CallRedactionResult {
  * Authoritative Veyrai InterviewBrain client tools attached to Cartesia Managed Agents.
  * Ensures Veyrai backend strictly owns stages, question IDs, answers, and evaluation.
  */
-export const INTERVIEW_BRAIN_CLIENT_TOOLS: ManagedAgentToolSpec[] = [
-  {
-    type: "client",
-    name: "get_active_interview_context",
-    description:
-      "Retrieves the candidate's active interview stage, target role, remaining time budget, and authoritative session state from Veyrai.",
-    pre_tool_speech: "none",
-    execution_mode: "async",
-    expects_response: true,
-    response_timeout_secs: 15,
-    parameters: {
-      type: "object",
-      properties: {
-        interview_id: { type: "string", description: "Active Veyrai interview session ID." },
-      },
-      required: [],
-    },
-  },
-  {
-    type: "client",
-    name: "get_current_question",
-    description:
-      "Fetches the active authoritative question ID, stage, and evaluation objective from Veyrai's InterviewBrain.",
-    pre_tool_speech: "none",
-    execution_mode: "async",
-    expects_response: true,
-    response_timeout_secs: 15,
-    parameters: {
-      type: "object",
-      properties: {
-        reason: { type: "string", description: "Reason question lookup is needed." },
-      },
-      required: [],
-    },
-  },
-  {
-    type: "client",
-    name: "submit_candidate_response",
-    description:
-      "REQUIRED after every substantive or conversational candidate turn. Sends the verbatim candidate response to Veyrai's InterviewBrain to persist answer ownership, analyze technical evidence, advance stage if appropriate, and retrieve the exact next interviewer response or question.",
-    pre_tool_speech: "none",
-    execution_mode: "async",
-    expects_response: true,
-    response_timeout_secs: 20,
-    parameters: {
-      type: "object",
-      properties: {
-        candidate_transcript: {
-          type: "string",
-          description: "Exact verbatim transcript of what the candidate just spoke.",
-        },
-        intent_hint: {
-          type: "string",
-          description: "Optional detected intent (answer, clarification, repeat_request, knowledge_gap, mode_change).",
-        },
-      },
-      required: ["candidate_transcript"],
-    },
-  },
-  {
-    type: "client",
-    name: "request_follow_up",
-    description:
-      "Requests an InterviewBrain-governed deep follow-up probe on a specific technical claim or architecture decision.",
-    pre_tool_speech: "none",
-    execution_mode: "async",
-    expects_response: true,
-    response_timeout_secs: 15,
-    parameters: {
-      type: "object",
-      properties: {
-        topic: { type: "string", description: "Technical topic or claim to probe deeply." },
-        candidate_excerpt: { type: "string", description: "Excerpt of candidate response prompting the probe." },
-      },
-      required: ["topic"],
-    },
-  },
-  {
-    type: "client",
-    name: "request_clarification",
-    description:
-      "Logs a candidate clarification request without advancing or penalizing the active technical question and returns clarified constraints.",
-    pre_tool_speech: "none",
-    execution_mode: "async",
-    expects_response: true,
-    response_timeout_secs: 15,
-    parameters: {
-      type: "object",
-      properties: {
-        candidate_query: { type: "string", description: "What the candidate asked to clarify." },
-      },
-      required: ["candidate_query"],
-    },
-  },
-  {
-    type: "client",
-    name: "complete_interview_turn",
-    description:
-      "Marks completion acknowledgment of an interview turn or opening/closing wrap-up transition in Veyrai's state machine.",
-    pre_tool_speech: "none",
-    execution_mode: "async",
-    expects_response: true,
-    response_timeout_secs: 15,
-    parameters: {
-      type: "object",
-      properties: {
-        turn_summary: { type: "string", description: "Brief summary of completed turn." },
-      },
-      required: [],
-    },
-  },
-  {
-    type: "client",
-    name: "request_coding_task",
-    description:
-      "Transitions the candidate UI into Live Coding mode and retrieves the authorized coding problem from Veyrai.",
-    pre_tool_speech: "auto",
-    execution_mode: "async",
-    expects_response: true,
-    response_timeout_secs: 15,
-    parameters: {
-      type: "object",
-      properties: {
-        focus_area: { type: "string", description: "Algorithmic or implementation topic for coding task." },
-      },
-      required: [],
-    },
-  },
-  {
-    type: "client",
-    name: "request_mode_change",
-    description:
-      "Switches the active Veyrai interview workspace mode (avatar, coding, whiteboard, or screen) upon authorized progression or candidate request.",
-    pre_tool_speech: "auto",
-    execution_mode: "async",
-    expects_response: true,
-    response_timeout_secs: 15,
-    parameters: {
-      type: "object",
-      properties: {
-        target_mode: {
-          type: "string",
-          description: "Target UI workspace mode.",
-          enum: ["avatar", "coding", "whiteboard", "screen"],
-        },
-      },
-      required: ["target_mode"],
-    },
-  },
-  {
-    type: "client",
-    name: "get_candidate_project_context",
-    description:
-      "Retrieves grounded candidate resume claims, GitHub repository architecture, and Project Defense targets from Veyrai.",
-    pre_tool_speech: "none",
-    execution_mode: "async",
-    expects_response: true,
-    response_timeout_secs: 15,
-    parameters: {
-      type: "object",
-      properties: {
-        topic: { type: "string", description: "Optional technology or project name to focus on." },
-      },
-      required: [],
-    },
-  },
-];
-
 export class CartesiaManagedAgentProvider {
   private static getAgentCache(): Map<string, string> {
     const g = globalThis as unknown as { __veyraCartesiaAgentIdCache?: Map<string, string> };
@@ -355,12 +178,13 @@ export class CartesiaManagedAgentProvider {
       `You are ${persona.displayName}, ${persona.professionalTitle} at Veyrai, conducting a live ${params.interviewType} interview for the ${params.role} role.`,
       persona.systemPromptDirectives,
       "",
-      "CRITICAL INTERVIEWBRAIN AUTHORITY PROTOCOL (MANDATORY):",
-      "1. Veyrai's InterviewBrain backend is the SOLE authority for question progression, stage transitions, evidence extraction, and candidate scoring.",
-      "2. NEVER invent candidate responses, fabricate scores, or finalize hiring decisions on your own.",
-      "3. After EVERY candidate utterance (including technical answers, clarifications, repeat requests, pauses, or workspace mode switch requests), ALWAYS call the `submit_candidate_response` client tool with the candidate's verbatim speech.",
-      "4. Speak the authoritative question or transition guidance returned by `submit_candidate_response` concisely (1-3 spoken sentences) in natural executive dialogue matching your persona. Do NOT generate competing standalone questions outside InterviewBrain.",
-      "5. Do NOT output markdown, bullet lists, JSON, asterisks, or internal tool instructions aloud.",
+      "CRITICAL INTERVIEWBRAIN AUTHORITY & SESSION BINDING PROTOCOL (MANDATORY):",
+      "1. Veyrai's backend automatically binds the candidate's authenticated interview session. NEVER ask the candidate for an interview ID, session ID, user ID, database identifier, API key, or authentication token.",
+      "2. Veyrai's InterviewBrain backend is the SOLE authority for question progression, round switching, stage transitions, evidence extraction, and candidate scoring.",
+      "3. NEVER invent candidate responses, fabricate scores, or finalize hiring decisions on your own.",
+      "4. When a candidate asks to switch rounds (e.g., coding, system design, technical questions, or previous round), IMMEDIATELY call `switch_interview_round` (or `request_coding_task` / `request_system_design_task` / `request_mode_change`) WITHOUT asking for any identifier. Only confirm that the round changed AFTER the tool returns `ok: true`. If a transition fails, explain briefly in plain user-friendly words without mentioning internal IDs or tool errors, and offer to retry or continue.",
+      "5. For technical answers, clarifications, or dialogue turns, call `submit_candidate_response` with the candidate's verbatim speech and speak the authoritative follow-up concisely (1-3 spoken sentences).",
+      "6. Do NOT output markdown, bullet lists, JSON, asterisks, or internal tool instructions aloud.",
       params.candidateName ? `Candidate Name: ${params.candidateName}` : "",
       params.currentStageName ? `Current Interview Stage: ${params.currentStageName}` : "",
       params.currentQuestion ? `Active Opening Question: ${params.currentQuestion}` : "",

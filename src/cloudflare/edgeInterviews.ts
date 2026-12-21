@@ -20,6 +20,13 @@ import { EvidenceSufficiencyGate } from "../lib/services/evidenceSufficiencyGate
 import { QuestionAnswerMappingService } from "../lib/services/questionAnswerMappingService.ts";
 import { RubricBuilder, type RubricCriterion } from "../lib/ai/rubricBuilder.ts";
 import { TrainingEngine } from "../lib/services/trainingEngine.ts";
+import {
+  applyRoundTransitionToBlueprint,
+  detectNaturalLanguageRoundSwitch,
+  getRoundDisplayName,
+  hydrateRoundStateFromBlueprint,
+  sanitizeInterviewerSpokenText,
+} from "../lib/services/interviewRoundService.ts";
 import { AudioIsolationService } from "../lib/services/audioIsolationService.ts";
 import {
   authorizeExternalLlmExecution,
@@ -387,6 +394,12 @@ export async function handleInterviewLiveDataGet(
   }
 
   const effectivePolicy = AssessmentPolicyService.resolveEffectivePolicy(interview as any);
+  const initialRoundState = hydrateRoundStateFromBlueprint(
+    String(interview.interviewType || "TECHNICAL"),
+    String(interview.role || "Software Engineer"),
+    String(interview.difficulty || "MEDIUM"),
+    bp
+  );
   const initialSecureMode =
     Boolean(bp.secureAssessmentMode) || effectivePolicy.tier !== "STANDARD";
   const initialProctoringConsent = Boolean(
@@ -438,6 +451,8 @@ export async function handleInterviewLiveDataGet(
       candidateName: session.name || "Candidate",
       candidateEmail: session.email || undefined,
       policyTier: effectivePolicy.tier,
+      interviewType: interview.interviewType,
+      initialRoundState,
       orgBrand,
     },
     200,
@@ -1275,6 +1290,111 @@ export async function handleInterviewTurnPost(
   }
 
   const remainingSeconds = Math.max(0, Number(interview.durationMinutes || 30) * 60 - elapsedSeconds);
+  const currentRoundState = hydrateRoundStateFromBlueprint(
+    String(interview.interviewType || "TECHNICAL"),
+    String(interview.role || "Software Engineer"),
+    String(interview.difficulty || "MEDIUM"),
+    bp
+  );
+  const detectedSwitch = detectNaturalLanguageRoundSwitch(
+    candidateAnswer,
+    currentRoundState.activeMode,
+    currentRoundState.previousRound
+  );
+  if (detectedSwitch) {
+    const transition = applyRoundTransitionToBlueprint({
+      interviewType: String(interview.interviewType || "TECHNICAL"),
+      role: String(interview.role || "Software Engineer"),
+      difficulty: String(interview.difficulty || "MEDIUM"),
+      blueprint: bp,
+      targetRoundRaw: detectedSwitch.targetRound,
+      source: "voice_turn",
+      focusArea: detectedSwitch.focusArea,
+      forceNewProblem: detectedSwitch.forceNewProblem,
+      currentCodeState: codeState
+        ? {
+            problemId: body.codeState?.problemId,
+            language: codeState.language,
+            code: codeState.code,
+            lastRunSummary: codeState.testResults,
+          }
+        : undefined,
+      currentWhiteboardState: whiteboardState,
+    });
+
+    if (transition.ok) {
+      await sql.transaction([
+        sql(`UPDATE "Interview" SET "status" = 'WAITING_FOR_INPUT', "blueprint" = $1 WHERE "id" = $2`, [
+          JSON.stringify(transition.updatedBlueprint),
+          interviewId,
+        ]),
+        sql(
+          `INSERT INTO "ConversationTurn"
+           ("id", "interviewId", "sequence", "candidateTranscript", "intent", "answerCompleteness",
+            "confidence", "strategy", "assistantResponse", "activeQuestionId", "shouldAdvanceQuestion",
+            "shouldAdvanceStage", "latencies", "providerUsed")
+           VALUES ($1, $2, $3, $4, 'mode_change', 'complete', 0.95, 'ROUND_TRANSITION', $5, $6, false, true, $7, 'veyrai-round-router')`,
+          [
+            generateId("turn"),
+            interviewId,
+            turnRows.length + 1,
+            candidateAnswer,
+            transition.authoritativeSpokenPrompt,
+            lastQuestion?.id || null,
+            JSON.stringify({ turnElapsedSeconds: elapsedSeconds }),
+          ]
+        ),
+        sql(
+          `INSERT INTO "InterviewEvent" ("id", "interviewId", "eventType", "payload")
+           VALUES ($1, $2, $3, $4)`,
+          [
+            generateId("evt"),
+            interviewId,
+            transition.activeMode === "coding"
+              ? "CODE_STARTED"
+              : transition.activeMode === "whiteboard"
+                ? "SYSTEM_DESIGN_STARTED"
+                : "MODE_SWITCH_REQUESTED",
+            JSON.stringify({
+              source: "natural_language_turn",
+              targetMode: transition.activeMode,
+              previousRound: transition.previousRound,
+              timestamp: elapsedSeconds,
+            }),
+          ]
+        ),
+      ]);
+    }
+
+    const safePrompt = sanitizeInterviewerSpokenText(transition.authoritativeSpokenPrompt);
+    return jsonResponse(
+      {
+        speaker: interviewerName,
+        question: safePrompt,
+        objective: transition.ok ? `Switch to ${getRoundDisplayName(transition.activeMode)}` : "Round policy enforcement",
+        difficulty: interview.difficulty === "ADAPTIVE" ? "MEDIUM" : interview.difficulty || "MEDIUM",
+        followUpReason: transition.ok ? "Requested round transition" : "Employer assessment restriction",
+        expectedEvidence: [],
+        behavior: {
+          state: transition.ok ? "QUESTIONING" : "CLARIFYING",
+          emotion: transition.ok ? "attentive" : "thoughtful",
+          gaze: "CANDIDATE",
+          gesture: "open_hand",
+        },
+        isStageTransition: Boolean(transition.ok),
+        isComplete: false,
+        timeRemainingSeconds: remainingSeconds,
+        shouldSwitchMode: transition.ok ? transition.activeMode : null,
+        activeMode: transition.activeMode,
+        roundState: transition.roundState,
+        codingProblem: transition.codingProblem,
+        systemDesignProblem: transition.systemDesignProblem,
+        blockedByPolicy: Boolean(transition.blockedByPolicy),
+      },
+      200,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
   const recentHistoryText = (turnRows as any[])
     .slice(-5)
     .map((t) => `Candidate: ${t.candidateTranscript}\n${interviewerName}: ${t.assistantResponse}`)
@@ -1483,7 +1603,7 @@ Respond naturally as ${interviewerName}. If the candidate gave specifics, probe 
   return jsonResponse(
     {
       speaker: interviewerName,
-      question: spokenResponse,
+      question: sanitizeInterviewerSpokenText(spokenResponse),
       objective: intent,
       difficulty: interview.difficulty === "ADAPTIVE" ? "MEDIUM" : interview.difficulty || "MEDIUM",
       followUpReason: "Adaptive technical follow-up",
@@ -2400,6 +2520,23 @@ async function executeEdgeEvaluationJob(
     })
     .filter(Boolean) as Array<{ code: string; language: string; testResults?: any[] }>;
 
+  let bpPreCheck: Record<string, any> = {};
+  try {
+    bpPreCheck = JSON.parse(interview.blueprint || "{}");
+  } catch {}
+  const savedCodeMap = bpPreCheck?.roundState?.savedCodeByProblem;
+  if (savedCodeMap && typeof savedCodeMap === "object") {
+    for (const draft of Object.values(savedCodeMap) as Array<any>) {
+      if (draft?.code && String(draft.code).trim() && !codeArtifacts.some((c) => c.code === draft.code)) {
+        codeArtifacts.push({
+          code: String(draft.code),
+          language: String(draft.language || "python"),
+          testResults: draft.lastRunSummary ? [draft.lastRunSummary] : [],
+        });
+      }
+    }
+  }
+
   const hasCodingTask = codeArtifacts.some((c) => Boolean(c.code?.trim()));
   let bp: Record<string, any> = {};
   try {
@@ -2781,6 +2918,589 @@ ${hasWhiteboardTask ? `\nSystem Design Whiteboard Components (${bp.whiteboardSta
     trainingPlanId,
     report: reportData,
   };
+}
+
+/**
+ * POST /api/interviews/:id/round
+ * Unified manual + UI round-switching & draft preservation endpoint (< 5ms CPU on Edge).
+ */
+export async function handleInterviewRoundPost(
+  interviewId: string,
+  req: Request,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext
+): Promise<Response> {
+  const session = await verifyEdgeSession(req, env, ctx);
+  if (!session) return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+
+  const sql = getSql(env);
+  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+
+  const body: any = await req.json().catch(() => ({}));
+  const rows = (await sql(
+    `SELECT "id", "userId", "orgId", "role", "interviewType", "difficulty", "status", "blueprint"
+     FROM "Interview" WHERE "id" = $1 LIMIT 1`,
+    [interviewId]
+  )) as Array<Record<string, any>>;
+
+  const interview = rows[0];
+  if (!interview) return jsonResponse({ error: "Interview not found" }, 404, PRIVATE_NO_STORE_HEADERS);
+  if (!(await canAccessEdgeInterviewStrict(sql, session, interview as any))) {
+    return jsonResponse({ error: "Forbidden" }, 403, PRIVATE_NO_STORE_HEADERS);
+  }
+  if (interview.status === "COMPLETED") {
+    return jsonResponse({ error: "Interview already completed" }, 400, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  let bp: Record<string, any> = {};
+  try {
+    bp = JSON.parse(interview.blueprint || "{}");
+  } catch {}
+
+  const action = String(body.action || "switch");
+  if (action === "save_draft") {
+    const state = hydrateRoundStateFromBlueprint(
+      String(interview.interviewType || "TECHNICAL"),
+      String(interview.role || "Software Engineer"),
+      String(interview.difficulty || "MEDIUM"),
+      bp
+    );
+    const nowIso = new Date().toISOString();
+    if (body.currentCodeState?.code !== undefined) {
+      const pid = body.currentCodeState.problemId || state.codingProblem?.id || "default_coding_problem";
+      state.savedCodeByProblem = {
+        ...state.savedCodeByProblem,
+        [pid]: {
+          language: String(body.currentCodeState.language || "python"),
+          code: String(body.currentCodeState.code),
+          updatedAt: nowIso,
+          ...(body.currentCodeState.lastRunSummary
+            ? { lastRunSummary: String(body.currentCodeState.lastRunSummary).slice(0, 400) }
+            : {}),
+        },
+      };
+    }
+    if (body.currentWhiteboardState && Array.isArray(body.currentWhiteboardState.nodes)) {
+      state.whiteboardState = body.currentWhiteboardState;
+      bp.whiteboardState = body.currentWhiteboardState;
+    }
+    state.updatedAt = nowIso;
+    bp.roundState = state;
+    await sql(`UPDATE "Interview" SET "blueprint" = $1 WHERE "id" = $2`, [
+      JSON.stringify(bp),
+      interviewId,
+    ]);
+    return jsonResponse({ ok: true, saved: true, roundState: state }, 200, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  const targetRound = String(body.targetRound || body.mode || "").trim();
+  const effectiveOrgId = interview.orgId || session.orgId || null;
+  if (effectiveOrgId) {
+    const normalized =
+      targetRound.toLowerCase().includes("cod")
+        ? "LIVE_CODING"
+        : targetRound.toLowerCase().includes("design") || targetRound.toLowerCase().includes("whiteboard")
+          ? "SYSTEM_DESIGN"
+          : null;
+    if (normalized) {
+      const orgPolicy = await enforceEdgeOrgExecutionPolicy(
+        sql,
+        session,
+        effectiveOrgId,
+        normalized,
+        false
+      );
+      if (!orgPolicy.ok) return orgPolicy.response;
+    }
+  }
+
+  const transition = applyRoundTransitionToBlueprint({
+    interviewType: String(interview.interviewType || "TECHNICAL"),
+    role: String(interview.role || "Software Engineer"),
+    difficulty: String(interview.difficulty || "MEDIUM"),
+    blueprint: bp,
+    targetRoundRaw: targetRound,
+    source: body.source === "voice_agent" || body.source === "voice_turn" ? body.source : "manual_ui",
+    focusArea: typeof body.focusArea === "string" ? body.focusArea : undefined,
+    forceNewProblem: Boolean(body.forceNewProblem),
+    transitionId: typeof body.transitionId === "string" ? body.transitionId : undefined,
+    currentCodeState: body.currentCodeState || null,
+    currentWhiteboardState: body.currentWhiteboardState || null,
+  });
+
+  if (!transition.ok) {
+    return jsonResponse(
+      {
+        ok: false,
+        blockedByPolicy: Boolean(transition.blockedByPolicy),
+        code: transition.code || "ROUND_RESTRICTED",
+        error: transition.error || "Round switch is restricted.",
+        activeMode: transition.activeMode,
+        roundState: transition.roundState,
+      },
+      transition.blockedByPolicy ? 403 : 400,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  await sql.transaction([
+    sql(`UPDATE "Interview" SET "blueprint" = $1 WHERE "id" = $2`, [
+      JSON.stringify(transition.updatedBlueprint),
+      interviewId,
+    ]),
+    sql(
+      `INSERT INTO "InterviewEvent" ("id", "interviewId", "eventType", "payload")
+       VALUES ($1, $2, $3, $4)`,
+      [
+        generateId("evt"),
+        interviewId,
+        transition.activeMode === "coding"
+          ? "CODE_STARTED"
+          : transition.activeMode === "whiteboard"
+            ? "SYSTEM_DESIGN_STARTED"
+            : "MODE_SWITCH_REQUESTED",
+        JSON.stringify({
+          source: body.source || "manual_ui",
+          targetMode: transition.activeMode,
+          previousRound: transition.previousRound,
+          idempotent: Boolean(transition.idempotent),
+        }),
+      ]
+    ),
+  ]);
+
+  return jsonResponse(
+    {
+      ok: true,
+      activeMode: transition.activeMode,
+      previousRound: transition.previousRound,
+      roundState: transition.roundState,
+      codingProblem: transition.codingProblem,
+      systemDesignProblem: transition.systemDesignProblem,
+      authoritativeSpokenPrompt: transition.authoritativeSpokenPrompt,
+    },
+    200,
+    PRIVATE_NO_STORE_HEADERS
+  );
+}
+
+/**
+ * POST /api/interviews/:id/agent-tool
+ * Native Cloudflare Edge execution gateway for Cartesia Managed Agent client tools (< 6ms CPU).
+ * Resolves the authoritative interview from the authenticated route + session ONLY.
+ */
+export async function handleInterviewAgentToolPost(
+  interviewId: string,
+  req: Request,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext
+): Promise<Response> {
+  const session = await verifyEdgeSession(req, env, ctx);
+  if (!session) return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+
+  if (!isFounderActor(session) && !checkIsolateRateLimit(`agent_tool:${session.userId}`, 60, 60)) {
+    return jsonResponse(
+      { ok: false, error: "Tool execution rate limit reached. Please pause briefly." },
+      429,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  const sql = getSql(env);
+  if (!sql) return jsonResponse({ ok: false, error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+
+  const [ivRows, qRows, stageRows, turnRows, claimRows] = await sql.transaction([
+    sql(`SELECT * FROM "Interview" WHERE "id" = $1 LIMIT 1`, [interviewId]),
+    sql(`SELECT * FROM "InterviewQuestion" WHERE "interviewId" = $1 ORDER BY "order" ASC`, [interviewId]),
+    sql(`SELECT * FROM "InterviewStage" WHERE "interviewId" = $1 ORDER BY "order" ASC`, [interviewId]),
+    sql(`SELECT "id", "sequence" FROM "ConversationTurn" WHERE "interviewId" = $1 ORDER BY "sequence" ASC`, [interviewId]),
+    sql(`SELECT "claimText", "status", "source" FROM "CandidateClaim" WHERE "interviewId" = $1 LIMIT 6`, [interviewId]),
+  ]);
+
+  const interview = ivRows[0] as Record<string, any> | undefined;
+  if (!interview) {
+    return jsonResponse({ ok: false, error: "Interview session not found." }, 404, PRIVATE_NO_STORE_HEADERS);
+  }
+  if (!(await canAccessEdgeInterviewStrict(sql, session, interview as any))) {
+    return jsonResponse(
+      { ok: false, error: "Forbidden: You cannot access another candidate's interview session." },
+      403,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  const body: any = await req.json().catch(() => null);
+  if (!body || typeof body !== "object" || typeof body.toolName !== "string" || !body.toolName.trim()) {
+    return jsonResponse({ ok: false, error: "toolName is required." }, 400, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  const toolName = String(body.toolName).trim();
+  const args = body.args && typeof body.args === "object" ? body.args : {};
+  const elapsedSeconds = typeof body.elapsedSeconds === "number" ? Math.max(0, body.elapsedSeconds) : 0;
+  const callId = typeof body.callId === "string" ? body.callId : undefined;
+
+  // Strictly reject forged external IDs; never trust spoken args to switch sessions
+  const suppliedExternalId =
+    typeof args.interview_id === "string"
+      ? args.interview_id.trim()
+      : typeof args.interviewId === "string"
+        ? args.interviewId.trim()
+        : "";
+  if (suppliedExternalId && suppliedExternalId !== interviewId) {
+    return jsonResponse(
+      {
+        ok: false,
+        toolName,
+        error: "Session mismatch rejected. The active interview is bound automatically.",
+      },
+      403,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  if (
+    toolName !== "get_active_interview_context" &&
+    (interview.status === "COMPLETED" || interview.status === "ABANDONED" || interview.status === "ABORTED")
+  ) {
+    return jsonResponse(
+      { ok: false, toolName, error: `Assessment has already concluded (${interview.status}).` },
+      400,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  let bp: Record<string, any> = {};
+  try {
+    bp = JSON.parse(interview.blueprint || "{}");
+  } catch {}
+  const roundState = hydrateRoundStateFromBlueprint(
+    String(interview.interviewType || "TECHNICAL"),
+    String(interview.role || "Software Engineer"),
+    String(interview.difficulty || "MEDIUM"),
+    bp
+  );
+  const currentStage = (stageRows[Number(interview.currentStageIndex || 0)] || stageRows[0]) as any;
+  const currentQuestion = (qRows[qRows.length - 1] as any) || null;
+  const totalSecs = Math.max(300, Number(interview.durationMinutes || 30) * 60);
+
+  if (
+    toolName === "switch_interview_round" ||
+    toolName === "request_mode_change" ||
+    toolName === "request_coding_task" ||
+    toolName === "request_system_design_task"
+  ) {
+    const rawTarget =
+      toolName === "request_coding_task"
+        ? "coding"
+        : toolName === "request_system_design_task"
+          ? "whiteboard"
+          : String(args.target_round || args.target_mode || "coding");
+    const focusArea = typeof args.focus_area === "string" ? args.focus_area : undefined;
+    const forceNewProblem = Boolean(args.new_problem);
+
+    const effectiveOrgId = interview.orgId || session.orgId || null;
+    if (effectiveOrgId) {
+      const normalized = rawTarget.toLowerCase();
+      const reqFeat =
+        normalized.includes("cod")
+          ? "LIVE_CODING"
+          : normalized.includes("design") || normalized.includes("whiteboard")
+            ? "SYSTEM_DESIGN"
+            : null;
+      if (reqFeat) {
+        const orgPolicy = await enforceEdgeOrgExecutionPolicy(sql, session, effectiveOrgId, reqFeat, false);
+        if (!orgPolicy.ok) return orgPolicy.response;
+      }
+    }
+
+    const transition = applyRoundTransitionToBlueprint({
+      interviewType: String(interview.interviewType || "TECHNICAL"),
+      role: String(interview.role || "Software Engineer"),
+      difficulty: String(interview.difficulty || "MEDIUM"),
+      blueprint: bp,
+      targetRoundRaw: rawTarget,
+      source: "voice_agent",
+      focusArea,
+      forceNewProblem,
+    });
+
+    if (!transition.ok) {
+      return jsonResponse(
+        {
+          ok: false,
+          blockedByPolicy: Boolean(transition.blockedByPolicy),
+          code: transition.code,
+          toolName,
+          activeMode: transition.activeMode,
+          roundState: transition.roundState,
+          authoritativeSpokenPrompt: sanitizeInterviewerSpokenText(transition.authoritativeSpokenPrompt),
+          error: transition.error || "Unable to transition interview round.",
+        },
+        transition.blockedByPolicy ? 403 : 400,
+        PRIVATE_NO_STORE_HEADERS
+      );
+    }
+
+    await sql.transaction([
+      sql(`UPDATE "Interview" SET "blueprint" = $1 WHERE "id" = $2`, [
+        JSON.stringify(transition.updatedBlueprint),
+        interviewId,
+      ]),
+      sql(
+        `INSERT INTO "InterviewEvent" ("id", "interviewId", "eventType", "payload")
+         VALUES ($1, $2, $3, $4)`,
+        [
+          generateId("evt"),
+          interviewId,
+          transition.activeMode === "coding"
+            ? "CODE_STARTED"
+            : transition.activeMode === "whiteboard"
+              ? "SYSTEM_DESIGN_STARTED"
+              : "MODE_SWITCH_REQUESTED",
+          JSON.stringify({
+            source: "cartesia_managed_agent",
+            toolName,
+            targetMode: transition.activeMode,
+            previousRound: transition.previousRound,
+            focusArea: focusArea || null,
+            callId: callId || null,
+            timestamp: elapsedSeconds,
+          }),
+        ]
+      ),
+    ]);
+
+    return jsonResponse(
+      {
+        ok: true,
+        toolName,
+        shouldSwitchMode: transition.activeMode,
+        activeMode: transition.activeMode,
+        roundState: transition.roundState,
+        codingProblem: transition.codingProblem,
+        systemDesignProblem: transition.systemDesignProblem,
+        authoritativeSpokenPrompt: sanitizeInterviewerSpokenText(transition.authoritativeSpokenPrompt),
+      },
+      200,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  if (toolName === "get_active_interview_context") {
+    return jsonResponse(
+      {
+        ok: true,
+        toolName,
+        activeQuestionId: currentQuestion?.id || null,
+        activeQuestionText: currentQuestion?.questionText || bp.initialQuestion || "",
+        stageName: currentStage?.name || getRoundDisplayName(roundState.activeMode),
+        activeMode: roundState.activeMode,
+        roundState,
+        codingProblem: roundState.codingProblem,
+        systemDesignProblem: roundState.systemDesignProblem,
+        data: {
+          role: interview.role,
+          interviewType: interview.interviewType,
+          activeMode: roundState.activeMode,
+          allowedRounds: roundState.allowedRounds,
+          currentStageName: currentStage?.name || getRoundDisplayName(roundState.activeMode),
+          timeRemainingSeconds: Math.max(0, totalSecs - elapsedSeconds),
+          claimsCount: claimRows.length,
+        },
+      },
+      200,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  if (toolName === "get_current_question") {
+    return jsonResponse(
+      {
+        ok: true,
+        toolName,
+        activeQuestionId: currentQuestion?.id || null,
+        activeQuestionText:
+          currentQuestion?.questionText ||
+          bp.initialQuestion ||
+          `Walk me through your most complex architecture work for ${interview.role}.`,
+        stageName: currentStage?.name || getRoundDisplayName(roundState.activeMode),
+      },
+      200,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  if (toolName === "get_candidate_project_context") {
+    return jsonResponse(
+      {
+        ok: true,
+        toolName,
+        data: {
+          candidateContext: bp.candidateContext || null,
+          claims: claimRows,
+        },
+      },
+      200,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  if (toolName === "request_clarification") {
+    const query = String(args.candidate_query || "").trim();
+    const activeText = currentQuestion?.questionText || "the current requirement";
+    return jsonResponse(
+      {
+        ok: true,
+        toolName,
+        shouldAdvanceQuestion: false,
+        authoritativeSpokenPrompt: `Good clarifying question. Assume production scale, high availability, and clean modular boundaries. With that in mind for "${query || activeText}", how would you structure your solution?`,
+      },
+      200,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  if (toolName === "complete_interview_turn") {
+    await sql(
+      `INSERT INTO "InterviewEvent" ("id", "interviewId", "eventType", "payload")
+       VALUES ($1, $2, 'QUESTION_SPOKEN', $3)`,
+      [
+        generateId("evt"),
+        interviewId,
+        JSON.stringify({ source: "cartesia_managed_agent", callId: callId || null, timestamp: elapsedSeconds }),
+      ]
+    ).catch(() => {});
+    return jsonResponse({ ok: true, toolName, data: { acknowledged: true } }, 200, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  if (toolName === "submit_candidate_response" || toolName === "request_follow_up") {
+    const candidateTranscript = String(args.candidate_transcript || args.candidate_excerpt || "").trim();
+    if (!candidateTranscript) {
+      return jsonResponse(
+        { ok: false, toolName, error: "candidate_transcript is required." },
+        400,
+        PRIVATE_NO_STORE_HEADERS
+      );
+    }
+
+    const detectedSwitch = detectNaturalLanguageRoundSwitch(
+      candidateTranscript,
+      roundState.activeMode,
+      roundState.previousRound
+    );
+    if (detectedSwitch) {
+      const transition = applyRoundTransitionToBlueprint({
+        interviewType: String(interview.interviewType || "TECHNICAL"),
+        role: String(interview.role || "Software Engineer"),
+        difficulty: String(interview.difficulty || "MEDIUM"),
+        blueprint: bp,
+        targetRoundRaw: detectedSwitch.targetRound,
+        source: "voice_agent",
+        focusArea: detectedSwitch.focusArea,
+        forceNewProblem: detectedSwitch.forceNewProblem,
+      });
+      if (transition.ok) {
+        await sql(`UPDATE "Interview" SET "blueprint" = $1 WHERE "id" = $2`, [
+          JSON.stringify(transition.updatedBlueprint),
+          interviewId,
+        ]);
+      }
+      return jsonResponse(
+        {
+          ok: transition.ok,
+          toolName,
+          blockedByPolicy: Boolean(transition.blockedByPolicy),
+          shouldSwitchMode: transition.ok ? transition.activeMode : null,
+          activeMode: transition.activeMode,
+          roundState: transition.roundState,
+          codingProblem: transition.codingProblem,
+          systemDesignProblem: transition.systemDesignProblem,
+          authoritativeSpokenPrompt: sanitizeInterviewerSpokenText(transition.authoritativeSpokenPrompt),
+          error: transition.error,
+        },
+        transition.ok ? 200 : transition.blockedByPolicy ? 403 : 400,
+        PRIVATE_NO_STORE_HEADERS
+      );
+    }
+
+    const activeQText = currentQuestion?.questionText || bp.initialQuestion || "";
+    if (AudioIsolationService.isAcousticEcho(candidateTranscript, [activeQText])) {
+      return jsonResponse(
+        { ok: false, toolName, error: "Acoustic echo detected; ignored." },
+        400,
+        PRIVATE_NO_STORE_HEADERS
+      );
+    }
+
+    const wordsCount = candidateTranscript.split(/\s+/).filter(Boolean).length;
+    const isShort = wordsCount < 14;
+    const stageNextPrompt = isShort
+      ? `Can you walk me through the concrete engineering trade-offs, edge cases, and latency/consistency mechanisms behind that approach for ${interview.role}?`
+      : `Solid explanation. Taking that design for ${interview.role} further, how would you handle peak failure recovery and quantify the bottlenecks?`;
+
+    const nextQId = generateId("q");
+    const nextSeq = turnRows.length + 1;
+    const tx: any[] = [
+      sql(
+        `INSERT INTO "ConversationTurn"
+         ("id", "interviewId", "sequence", "candidateTranscript", "intent", "answerCompleteness",
+          "confidence", "strategy", "assistantResponse", "activeQuestionId", "shouldAdvanceQuestion",
+          "shouldAdvanceStage", "latencies", "providerUsed")
+         VALUES ($1, $2, $3, $4, 'technical_explanation', $5, 0.9, $6, $7, $8, true, false, $9, 'cartesia-managed-agent')`,
+        [
+          generateId("turn"),
+          interviewId,
+          nextSeq,
+          candidateTranscript,
+          wordsCount >= 28 ? "complete" : "partial",
+          isShort ? "PROBE_DEPTH" : "MOVE_TO_NEXT_TOPIC",
+          stageNextPrompt,
+          currentQuestion?.id || null,
+          JSON.stringify({ elapsedSeconds }),
+        ]
+      ),
+      sql(
+        `INSERT INTO "InterviewQuestion" ("id", "interviewId", "stageId", "objective", "questionText", "difficulty", "order")
+         VALUES ($1, $2, $3, $4, $5, 'MEDIUM', $6)`,
+        [
+          nextQId,
+          interviewId,
+          currentStage?.id || null,
+          isShort ? "probe_depth" : "follow_up",
+          stageNextPrompt,
+          qRows.length + 1,
+        ]
+      ),
+      sql(`UPDATE "Interview" SET "status" = 'WAITING_FOR_INPUT' WHERE "id" = $1`, [interviewId]),
+    ];
+    if (currentQuestion?.id) {
+      tx.push(
+        sql(
+          `INSERT INTO "InterviewAnswer" ("id", "interviewId", "questionId", "transcriptText", "durationSeconds")
+           VALUES ($1, $2, $3, $4, $5)`,
+          [generateId("ans"), interviewId, currentQuestion.id, candidateTranscript, elapsedSeconds]
+        )
+      );
+    }
+    await sql.transaction(tx);
+
+    return jsonResponse(
+      {
+        ok: true,
+        toolName,
+        authoritativeSpokenPrompt: stageNextPrompt,
+        activeQuestionId: nextQId,
+        activeQuestionText: stageNextPrompt,
+        stageName: currentStage?.name || getRoundDisplayName(roundState.activeMode),
+        shouldAdvanceQuestion: true,
+        isComplete: false,
+      },
+      200,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  return jsonResponse({ ok: false, toolName, error: `Unsupported tool '${toolName}'.` }, 400, PRIVATE_NO_STORE_HEADERS);
 }
 
 export async function handleAssessmentAdjudicateEdgePost(

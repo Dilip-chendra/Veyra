@@ -13,6 +13,11 @@ import {
   jsonResponse,
   generateId,
 } from "./edgeShared.ts";
+import {
+  INTERVIEW_BRAIN_CLIENT_TOOLS,
+  buildManagedAgentEdgeInstructions,
+} from "../lib/ai/managedAgentToolSpecs.ts";
+import { hydrateRoundStateFromBlueprint } from "../lib/services/interviewRoundService.ts";
 import { CodeExecutionService } from "../lib/services/codeExecutionService.ts";
 import {
   CARTESIA_API_VERSION as POLICY_CARTESIA_API_VERSION,
@@ -30,6 +35,101 @@ const CARTESIA_STT_MODEL = "ink-2";
 
 const DEFAULT_MARCUS_VOICE_ID = "c0f43c66-9f21-4034-b485-8f1d3340d759";
 const DEFAULT_ELENA_VOICE_ID = "0ee8beaa-db49-4024-940d-c7ea09b590b3";
+
+const syncedEdgeAgentTools = new Set<string>();
+
+async function ensureEdgeManagedAgentToolsAttached(
+  apiKey: string,
+  agentId: string,
+  selectedModelId: string,
+  voiceId: string
+): Promise<void> {
+  if (!apiKey || !agentId || syncedEdgeAgentTools.has(agentId)) return;
+  try {
+    const headers = {
+      Authorization: `Bearer ${apiKey}`,
+      "Cartesia-Version": CARTESIA_API_VERSION,
+      "Content-Type": "application/json",
+    };
+    const agentCheckRes = await fetch(`${CARTESIA_BASE_URL}/v1/agents/${encodeURIComponent(agentId)}`, {
+      headers,
+      signal: AbortSignal.timeout(3500),
+    }).catch(() => null);
+    if (agentCheckRes?.ok) {
+      const aJson: any = await agentCheckRes.json().catch(() => null);
+      const attachedTools = Array.isArray(aJson?.config?.tools) ? aJson.config.tools : [];
+      if (attachedTools.length >= INTERVIEW_BRAIN_CLIENT_TOOLS.length) {
+        syncedEdgeAgentTools.add(agentId);
+        return;
+      }
+    }
+    const listRes = await fetch(`${CARTESIA_BASE_URL}/v1/agents/tools`, {
+      headers,
+      signal: AbortSignal.timeout(4500),
+    });
+    const byName = new Map<string, { id: string; parameters?: any }>();
+    if (listRes.ok) {
+      const lj: any = await listRes.json().catch(() => ({}));
+      const items = Array.isArray(lj) ? lj : lj?.data || [];
+      for (const item of items) {
+        if (item?.name && item?.id) {
+          byName.set(String(item.name), { id: String(item.id), parameters: item.parameters });
+        }
+      }
+    }
+
+    const toolIds: string[] = [];
+    for (const spec of INTERVIEW_BRAIN_CLIENT_TOOLS) {
+      const existing = byName.get(spec.name);
+      if (existing) {
+        // Ensure legacy get_active_interview_context with interview_id parameter is updated cleanly
+        if (
+          spec.name === "get_active_interview_context" &&
+          existing.parameters?.properties?.interview_id
+        ) {
+          await fetch(`${CARTESIA_BASE_URL}/v1/agents/tools/${encodeURIComponent(existing.id)}`, {
+            method: "PATCH",
+            headers,
+            body: JSON.stringify(spec),
+            signal: AbortSignal.timeout(3500),
+          }).catch(() => {});
+        }
+        toolIds.push(existing.id);
+        continue;
+      }
+      const createRes = await fetch(`${CARTESIA_BASE_URL}/v1/agents/tools`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(spec),
+        signal: AbortSignal.timeout(4500),
+      }).catch(() => null);
+      if (createRes?.ok) {
+        const cr: any = await createRes.json().catch(() => null);
+        if (cr?.id) toolIds.push(String(cr.id));
+      }
+    }
+
+    if (toolIds.length > 0) {
+      const patchRes = await fetch(`${CARTESIA_BASE_URL}/v1/agents/${encodeURIComponent(agentId)}`, {
+        method: "PATCH",
+        headers,
+        body: JSON.stringify({
+          config: {
+            model: { id: selectedModelId },
+            audio: { output: { voice_id: voiceId, speed: 1.0 } },
+            tools: toolIds.map((id) => ({ id })),
+          },
+        }),
+        signal: AbortSignal.timeout(4500),
+      }).catch(() => null);
+      if (patchRes?.ok) {
+        syncedEdgeAgentTools.add(agentId);
+      }
+    }
+  } catch {
+    // Non-fatal: session provisioning still succeeds cleanly
+  }
+}
 
 const voiceRateBuckets = new Map<string, { count: number; resetAt: number }>();
 
@@ -580,12 +680,28 @@ export async function handleCartesiaAgentSessionPost(
     );
   }
 
+  await ensureEdgeManagedAgentToolsAttached(apiKey, agentId, selectedModelId, voiceId);
+
+  const hydratedRoundState = hydrateRoundStateFromBlueprint(
+    interview.interviewType,
+    interview.role,
+    String(bp.difficulty || "MEDIUM"),
+    bp
+  );
+
   const openingQuestion =
     (qRows[0] as any)?.questionText ||
     bp.initialQuestion ||
     `Welcome. Let's discuss your architecture and technical experience for the ${interview.role} position.`;
 
-  const instructionsOverride = `You are ${interviewerName}, Senior Technical Interviewer at Veyrai conducting a ${interview.interviewType} interview for ${interview.role}. Keep responses concise (2-4 spoken sentences), natural, and free of markdown or raw JSON. Call evaluate_turn on Veyrai tools to log answers and advance topics when appropriate.`;
+  const instructionsOverride = buildManagedAgentEdgeInstructions({
+    interviewerName,
+    role: interview.role,
+    interviewType: interview.interviewType,
+    candidateName: session.name || "Candidate",
+    openingQuestion,
+    roundState: hydratedRoundState,
+  });
 
   const sessionCreatePayload = {
     type: "session_create",
@@ -923,6 +1039,32 @@ export async function handleCartesiaCallRedactPost(
   }
 
   try {
+    if (body.interviewId && sql) {
+      // The candidate must own both the interview and the provider call. Only
+      // server-generated provisioning events and authenticated webhook events
+      // can establish an existing call binding.
+      const recordedCalls = await sql(
+        `SELECT 1 FROM "InterviewEvent"
+         WHERE "interviewId" = $1
+           AND "eventType" IN ('CARTESIA_AGENT_SESSION_PROVISIONED', 'CARTESIA_CALL_STARTED', 'CARTESIA_CALL_COMPLETED')
+           AND "payload"::jsonb->>'callId' = $2
+         LIMIT 1`,
+        [body.interviewId, callId]
+      );
+      if (!recordedCalls.length) {
+        const callResponse = await fetch(`${CARTESIA_BASE_URL}/agents/calls/${encodeURIComponent(callId)}`, {
+          headers: { Authorization: `Bearer ${apiKey}`, "Cartesia-Version": CARTESIA_API_VERSION },
+          signal: AbortSignal.timeout(4000),
+        });
+        const call = callResponse.ok ? await callResponse.json() as {
+          dynamic_variables?: { veyrai_interview_id?: string };
+        } : null;
+        if (call?.dynamic_variables?.veyrai_interview_id !== body.interviewId) {
+          return jsonResponse({ error: "Call is not associated with this interview." }, 403, PRIVATE_NO_STORE_HEADERS);
+        }
+      }
+    }
+
     const res = await fetch(`${CARTESIA_BASE_URL}/agents/calls/${encodeURIComponent(callId)}`, {
       method: "DELETE",
       headers: { Authorization: `Bearer ${apiKey}`, "Cartesia-Version": CARTESIA_API_VERSION },

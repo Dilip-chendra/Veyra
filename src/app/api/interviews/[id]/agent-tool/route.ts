@@ -80,7 +80,9 @@ export async function POST(
       callId: typeof body.callId === "string" ? body.callId : undefined,
     });
 
-    return NextResponse.json(result, { status: result.ok ? 200 : 400 });
+    return NextResponse.json(result, {
+      status: result.ok ? 200 : result.blockedByPolicy ? 403 : 400,
+    });
   } catch (err: unknown) {
     console.error("[AgentTool] Tool execution failed:", err instanceof Error ? err.message : String(err));
     return NextResponse.json(

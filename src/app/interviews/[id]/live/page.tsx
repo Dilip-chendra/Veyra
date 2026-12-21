@@ -5,6 +5,7 @@ import { getSession } from "@/lib/auth";
 import { LiveRoom } from "@/components/interview/LiveRoom";
 import type { TranscriptItem } from "@/components/interview/LiveTranscript";
 import { AssessmentPolicyService } from "@/lib/services/assessmentPolicyService";
+import { hydrateRoundStateFromBlueprint } from "@/lib/services/interviewRoundService";
 
 export default async function LiveInterviewPage({
   params,
@@ -137,6 +138,13 @@ export default async function LiveInterviewPage({
       }
     : null;
 
+  const initialRoundState = hydrateRoundStateFromBlueprint(
+    interview.interviewType,
+    interview.role,
+    interview.difficulty,
+    bp
+  );
+
   return (
     <LiveRoom
       interviewId={interview.id}
@@ -154,6 +162,8 @@ export default async function LiveInterviewPage({
       candidateName={session.name || "Candidate"}
       candidateEmail={session.email || undefined}
       policyTier={effectivePolicy.tier}
+      interviewType={interview.interviewType}
+      initialRoundState={initialRoundState}
       orgBrand={orgBrand}
     />
   );

@@ -72,6 +72,16 @@ import { AudioIsolationService } from "@/lib/services/audioIsolationService";
 import { AssessmentPolicyService } from "@/lib/services/assessmentPolicyService";
 import { DynamicAssessmentWatermark } from "@/components/watermark/DynamicAssessmentWatermark";
 import { DeveloperDiagnosticsDrawer } from "./DeveloperDiagnosticsDrawer";
+import {
+  sanitizeInterviewerSpokenText,
+  getRoundDisplayName,
+  type CodingProblemSpec,
+  type InterviewRoundMode,
+  type InterviewRoundState,
+  type SavedCodeDraft,
+  type SwitchableRoundMode,
+  type SystemDesignProblemSpec,
+} from "@/lib/services/interviewRoundService";
 import { AIInfrastructureBadge } from "@/components/ai/AIInfrastructureBadge";
 import {
   AuthoritativeInterviewState,
@@ -103,6 +113,8 @@ interface LiveRoomProps {
   candidateName?: string;
   candidateEmail?: string;
   policyTier?: AssessmentPolicyTier;
+  interviewType?: string;
+  initialRoundState?: InterviewRoundState | null;
   orgBrand?: {
     displayName: string;
     slug: string;
@@ -128,6 +140,8 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   candidateName,
   candidateEmail,
   policyTier = "PROCTORED",
+  interviewType = "TECHNICAL",
+  initialRoundState = null,
   isSessionStarted = false,
   orgBrand = null,
 }) => {
@@ -189,8 +203,162 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   }, [assessmentState]);
 
   // Mode: "avatar" | "coding" | "whiteboard" | "screen"
-  const [activeMode, setActiveMode] = useState<"avatar" | "coding" | "whiteboard" | "screen">("avatar");
+  const [activeMode, setActiveMode] = useState<InterviewRoundMode>(
+    () => initialRoundState?.activeMode || "avatar"
+  );
+  const [roundState, setRoundState] = useState<InterviewRoundState | null>(initialRoundState);
+  const [codingProblem, setCodingProblem] = useState<CodingProblemSpec | null>(
+    () => initialRoundState?.codingProblem || null
+  );
+  const [systemDesignProblem, setSystemDesignProblem] = useState<SystemDesignProblemSpec | null>(
+    () => initialRoundState?.systemDesignProblem || null
+  );
+  const [savedCodeByProblem, setSavedCodeByProblem] = useState<Record<string, SavedCodeDraft>>(
+    () => initialRoundState?.savedCodeByProblem || {}
+  );
+  const [whiteboardGraph, setWhiteboardGraph] = useState<WhiteboardGraph | null>(() =>
+    initialRoundState?.whiteboardState?.nodes
+      ? {
+          nodes: initialRoundState.whiteboardState.nodes || [],
+          edges: initialRoundState.whiteboardState.edges || [],
+        }
+      : null
+  );
+  const [isSwitchingRound, setIsSwitchingRound] = useState<boolean>(false);
+  const [roundNotice, setRoundNotice] = useState<{ kind: "info" | "error"; text: string } | null>(null);
+  const roundSwitchLockRef = useRef<boolean>(false);
+  const latestCodeDraftRef = useRef<{ problemId?: string; language: string; code: string } | null>(null);
+  const latestWhiteboardRef = useRef<WhiteboardGraph | null>(whiteboardGraph);
+  const draftSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [voiceTransportMode, setVoiceTransportMode] = useState<"probing" | "managed_agent" | "standalone">("probing");
+
+  const applyAuthoritativeRoundPayload = useCallback((payload: Record<string, any>) => {
+    const nextRs = (payload.roundState || null) as InterviewRoundState | null;
+    if (nextRs) {
+      setRoundState(nextRs);
+      if (nextRs.savedCodeByProblem) {
+        setSavedCodeByProblem((prev) => ({ ...prev, ...nextRs.savedCodeByProblem }));
+      }
+      if (nextRs.whiteboardState?.nodes) {
+        const g: WhiteboardGraph = {
+          nodes: nextRs.whiteboardState.nodes || [],
+          edges: nextRs.whiteboardState.edges || [],
+        };
+        setWhiteboardGraph(g);
+        latestWhiteboardRef.current = g;
+      }
+    }
+    if (payload.codingProblem) {
+      setCodingProblem(payload.codingProblem as CodingProblemSpec);
+    } else if (nextRs?.codingProblem) {
+      setCodingProblem(nextRs.codingProblem);
+    }
+    if (payload.systemDesignProblem) {
+      setSystemDesignProblem(payload.systemDesignProblem as SystemDesignProblemSpec);
+    } else if (nextRs?.systemDesignProblem) {
+      setSystemDesignProblem(nextRs.systemDesignProblem);
+    }
+    const targetMode = (payload.shouldSwitchMode || payload.activeMode || nextRs?.activeMode) as
+      | InterviewRoundMode
+      | undefined;
+    if (targetMode && (targetMode === "avatar" || targetMode === "coding" || targetMode === "whiteboard" || targetMode === "screen")) {
+      setActiveMode(targetMode);
+      if (targetMode === "coding" || targetMode === "whiteboard") {
+        setMobileWorkspaceTab("workspace");
+      }
+    }
+  }, []);
+
+  const scheduleDraftPersist = useCallback(
+    (codeDraft?: { problemId?: string; language: string; code: string } | null, wbDraft?: WhiteboardGraph | null) => {
+      if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
+      draftSaveTimerRef.current = setTimeout(() => {
+        fetch(`/api/interviews/${encodeURIComponent(interviewId)}/round`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "save_draft",
+            currentCodeState: codeDraft || latestCodeDraftRef.current || undefined,
+            currentWhiteboardState: wbDraft || latestWhiteboardRef.current || undefined,
+          }),
+        }).catch(() => {});
+      }, 900);
+    },
+    [interviewId]
+  );
+
+  const handleRoundTransition = useCallback(
+    async (
+      targetRound: SwitchableRoundMode | "previous",
+      opts?: { forceNewProblem?: boolean; focusArea?: string }
+    ) => {
+      if (roundSwitchLockRef.current || isSessionTerminatedRef.current) return;
+      roundSwitchLockRef.current = true;
+      setIsSwitchingRound(true);
+      setRoundNotice(null);
+
+      try {
+        const transitionId = `rt_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        const res = await fetch(`/api/interviews/${encodeURIComponent(interviewId)}/round`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            targetRound,
+            source: "manual_ui",
+            forceNewProblem: Boolean(opts?.forceNewProblem),
+            focusArea: opts?.focusArea,
+            transitionId,
+            currentCodeState: latestCodeDraftRef.current || undefined,
+            currentWhiteboardState: latestWhiteboardRef.current || undefined,
+          }),
+        });
+        const data = (await res.json().catch(() => ({}))) as Record<string, any>;
+        if (!res.ok || data.ok === false) {
+          setRoundNotice({
+            kind: "error",
+            text: String(data.error || "This round transition is restricted by assessment policy."),
+          });
+          return;
+        }
+        applyAuthoritativeRoundPayload(data);
+        setRoundNotice({
+          kind: "info",
+          text: `Active Round: ${getRoundDisplayName((data.activeMode || "avatar") as InterviewRoundMode)}`,
+        });
+        setTimeout(() => {
+          setRoundNotice((cur) => (cur?.kind === "info" ? null : cur));
+        }, 2800);
+      } catch {
+        setRoundNotice({
+          kind: "error",
+          text: "Couldn't synchronize round change right now. Please retry.",
+        });
+      } finally {
+        roundSwitchLockRef.current = false;
+        setIsSwitchingRound(false);
+      }
+    },
+    [interviewId, applyAuthoritativeRoundPayload]
+  );
+
+  // Sync round metadata cleanly if LiveRoom starts in coding/whiteboard via initialType without problem loaded
+  useEffect(() => {
+    if (
+      (activeMode === "coding" && !codingProblem) ||
+      (activeMode === "whiteboard" && !systemDesignProblem)
+    ) {
+      fetch(`/api/interviews/${encodeURIComponent(interviewId)}/round`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ targetRound: activeMode, source: "manual_ui" }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d: any) => {
+          if (d?.ok) applyAuthoritativeRoundPayload(d);
+        })
+        .catch(() => {});
+    }
+  }, [activeMode, codingProblem, systemDesignProblem, interviewId, applyAuthoritativeRoundPayload]);
 
   // Interviewer Persona selection (strictly honor interviewerGender if provided)
   const [gender, setGender] = useState<"female" | "male">(
@@ -1063,8 +1231,16 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
           body: JSON.stringify({
             candidateAnswer: trimmed,
             elapsedSeconds: realElapsedSeconds,
-            codeState: extraContext?.codeState,
-            whiteboardState: extraContext?.whiteboardState,
+            codeState:
+              extraContext?.codeState ||
+              (latestCodeDraftRef.current
+                ? {
+                    problemId: latestCodeDraftRef.current.problemId,
+                    language: latestCodeDraftRef.current.language,
+                    code: latestCodeDraftRef.current.code,
+                  }
+                : undefined),
+            whiteboardState: extraContext?.whiteboardState || latestWhiteboardRef.current || undefined,
             interviewerGender: gender,
             interviewerName: currentInterviewerName,
             pasteIntegrity: currentPasteWarning,
@@ -1083,13 +1259,18 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
           throw new Error("Failed to evaluate turn");
         }
 
-        const data: InterviewTurnResponse = await res.json();
+        const data: InterviewTurnResponse & Record<string, any> = await res.json();
 
         // Check again after JSON parsing
         if (activeTurnIdRef.current !== turnId) return;
 
-        // Anti-JSON Guard for Spoken Question: Guarantee clean natural speech
-        let cleanSpokenText = data.question;
+        // Apply any backend-initiated round switch from voice or chat command
+        if (data.roundState || data.shouldSwitchMode || data.codingProblem || data.systemDesignProblem) {
+          applyAuthoritativeRoundPayload(data);
+        }
+
+        // Anti-JSON & Anti-ID Guard for Spoken Question
+        let cleanSpokenText = sanitizeInterviewerSpokenText(data.question);
         if (cleanSpokenText.startsWith("{") || cleanSpokenText.includes('"intent":')) {
           console.warn("[LiveRoom] Intercepted raw JSON in turn response, extracting text:", cleanSpokenText);
           try {
@@ -1497,35 +1678,67 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
         {/* Dedicated Non-Overlapping Interview Status & Audio Telemetry Bar (Tier 2: Mode Tabs + Proctoring + Audio Status) */}
         <div className="bg-slate-950/75 border-t border-slate-800/70 px-2.5 sm:px-5 py-1.5">
           <div className="flex flex-wrap items-center justify-between gap-2 max-w-[1600px] mx-auto w-full">
-            {/* Dedicated Mode Navigation Tabs */}
-            <nav
-              aria-label="Interview workspace modes"
-              className="flex items-center gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800 shrink-0"
-            >
-              {[
-                { id: "avatar", label: "Face-to-Face", shortLabel: "Face", icon: User },
-                { id: "coding", label: "Live Coding", shortLabel: "Code", icon: Code },
-                { id: "whiteboard", label: "System Design", shortLabel: "Design", icon: Layers },
-              ].map((tab) => {
-                const Icon = tab.icon;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setActiveMode(tab.id as any)}
-                    className={`flex items-center gap-1.5 min-h-[36px] sm:min-h-[30px] px-2.5 sm:px-3 py-1 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                      activeMode === tab.id
-                        ? "bg-indigo-600 text-white shadow-sm shadow-indigo-600/30"
-                        : "text-slate-400 hover:text-slate-200"
-                    }`}
-                  >
-                    <Icon className="w-3.5 h-3.5 shrink-0" />
-                    <span className="hidden sm:inline">{tab.label}</span>
-                    <span className="sm:hidden">{tab.shortLabel}</span>
-                  </button>
-                );
-              })}
-            </nav>
+            {/* Dedicated Round & Workspace Mode Navigation Controls */}
+            <div className="flex items-center gap-2 flex-wrap">
+              <nav
+                aria-label="Interview workspace rounds"
+                className="flex items-center gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800 shrink-0"
+              >
+                {(
+                  [
+                    { id: "avatar", label: "Technical Interview", shortLabel: "Technical", icon: User },
+                    { id: "coding", label: "Coding Round", shortLabel: "Coding", icon: Code },
+                    { id: "whiteboard", label: "System Design", shortLabel: "Design", icon: Layers },
+                  ] as const
+                ).map((tab) => {
+                  const Icon = tab.icon;
+                  const allowedList = roundState?.allowedRounds;
+                  const isRestricted = Array.isArray(allowedList) && !allowedList.includes(tab.id);
+                  const isActive = activeMode === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      disabled={isSwitchingRound || isRestricted}
+                      onClick={() => handleRoundTransition(tab.id)}
+                      title={
+                        isRestricted
+                          ? `${tab.label} is restricted by employer assessment policy`
+                          : `Switch to ${tab.label}`
+                      }
+                      className={`flex items-center gap-1.5 min-h-[36px] sm:min-h-[30px] px-2.5 sm:px-3 py-1 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap ${
+                        isActive
+                          ? "bg-indigo-600 text-white shadow-sm shadow-indigo-600/30 cursor-pointer"
+                          : isRestricted
+                            ? "text-slate-600 opacity-60 cursor-not-allowed"
+                            : "text-slate-400 hover:text-slate-200 cursor-pointer"
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5 shrink-0" />
+                      <span className="hidden sm:inline">{tab.label}</span>
+                      <span className="sm:hidden">{tab.shortLabel}</span>
+                    </button>
+                  );
+                })}
+              </nav>
+
+              <span className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-950/60 border border-indigo-500/30 text-[11px] font-semibold text-indigo-200">
+                <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-pulse" />
+                Active: {getRoundDisplayName(activeMode)}
+              </span>
+
+              {roundNotice && (
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-medium ${
+                    roundNotice.kind === "error"
+                      ? "bg-rose-950/80 border-rose-500/50 text-rose-200"
+                      : "bg-emerald-950/70 border-emerald-500/40 text-emerald-200"
+                  }`}
+                >
+                  {roundNotice.text}
+                </span>
+              )}
+            </div>
 
             {/* Mobile Quick Utility Buttons + Single Non-Overlapping Proctoring & Mic Telemetry */}
             <div className="flex items-center gap-1.5 sm:gap-2.5 ml-auto flex-wrap justify-end">
@@ -1924,6 +2137,30 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                     pastePolicy={policyRules.pastePolicy}
                     assessmentId={interviewId}
                     candidateId={candidateEmail || candidateName}
+                    problem={codingProblem}
+                    savedDraft={
+                      codingProblem?.id
+                        ? savedCodeByProblem[codingProblem.id] || null
+                        : null
+                    }
+                    onRequestNewProblem={() =>
+                      handleRoundTransition("coding", { forceNewProblem: true })
+                    }
+                    onDraftChange={(nextCode, nextLang, pid) => {
+                      const resolvedPid = pid || codingProblem?.id || "default_coding_problem";
+                      const draft: SavedCodeDraft = {
+                        code: nextCode,
+                        language: nextLang,
+                        updatedAt: new Date().toISOString(),
+                      };
+                      latestCodeDraftRef.current = {
+                        problemId: resolvedPid,
+                        language: nextLang,
+                        code: nextCode,
+                      };
+                      setSavedCodeByProblem((prev) => ({ ...prev, [resolvedPid]: draft }));
+                      scheduleDraftPersist(latestCodeDraftRef.current, undefined);
+                    }}
                     onIntegrityEvent={(evt) => {
                       logIntegrityEvent(
                         evt.eventType || "CODE_INTEGRITY_EVENT",
@@ -1933,10 +2170,27 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                         evt.details
                       );
                     }}
-                    onCodeExecuted={(_code: string, _lang: string, res: CodeRunResult) => {
+                    onCodeExecuted={(_code: string, _lang: string, res: CodeRunResult, pid?: string) => {
                       if (res.exitCode === 0) {
                         trackAnalyticsEvent("coding_assessment_completed", { language: _lang }, `code_${_lang}`);
                       }
+                      const resolvedPid = pid || codingProblem?.id || "default_coding_problem";
+                      const runSummary = String(res.stdout || res.stderr || "").slice(0, 300);
+                      latestCodeDraftRef.current = {
+                        problemId: resolvedPid,
+                        language: _lang,
+                        code: _code,
+                      };
+                      setSavedCodeByProblem((prev) => ({
+                        ...prev,
+                        [resolvedPid]: {
+                          code: _code,
+                          language: _lang,
+                          updatedAt: new Date().toISOString(),
+                          lastRunSummary: runSummary,
+                        },
+                      }));
+                      scheduleDraftPersist(latestCodeDraftRef.current, undefined);
                       handleCandidateAnswer(`I executed my code. Output: ${res.stdout || res.stderr}`, {
                         codeState: {
                           code: _code,
@@ -2026,7 +2280,18 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                   } lg:flex lg:col-span-8 h-full min-h-0 rounded-2xl overflow-hidden border border-slate-800 bg-slate-900 shadow-2xl flex-col`}
                 >
                   <SystemDesignCanvas
+                    problem={systemDesignProblem}
+                    initialGraph={whiteboardGraph}
+                    storageScopeId={interviewId}
+                    onGraphChange={(nextGraph: WhiteboardGraph) => {
+                      latestWhiteboardRef.current = nextGraph;
+                      setWhiteboardGraph(nextGraph);
+                      scheduleDraftPersist(undefined, nextGraph);
+                    }}
                     onArchitectureSubmitted={(_graph: WhiteboardGraph) => {
+                      latestWhiteboardRef.current = _graph;
+                      setWhiteboardGraph(_graph);
+                      scheduleDraftPersist(undefined, _graph);
                       handleCandidateAnswer("I have updated and submitted my system architecture diagram.", {
                         whiteboardState: _graph,
                       });
@@ -2482,6 +2747,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
               ]);
             }}
             onManagedAgentResponse={(interviewerText) => {
+              const safeText = sanitizeInterviewerSpokenText(interviewerText);
               const sec = Math.max(0, Math.floor((Date.now() - sessionStartTimeRef.current) / 1000));
               setTranscript((prev) => [
                 ...prev,
@@ -2489,13 +2755,17 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                   id: `ma_ai_${Date.now()}`,
                   role: "interviewer",
                   speaker: currentInterviewerName,
-                  text: interviewerText,
+                  text: safeText,
                   timestampSeconds: sec,
                 },
               ]);
             }}
-            onManagedAgentModeSwitch={(mode) => {
-              setActiveMode(mode);
+            onManagedAgentModeSwitch={(mode, payload) => {
+              if (payload) {
+                applyAuthoritativeRoundPayload(payload);
+              } else {
+                setActiveMode(mode);
+              }
             }}
             onTransportModeChange={setVoiceTransportMode}
           />

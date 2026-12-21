@@ -109,6 +109,8 @@ import {
   handleInterviewCreatePost,
   handleInterviewStartPost,
   handleInterviewTurnPost,
+  handleInterviewRoundPost,
+  handleInterviewAgentToolPost,
   handleInterviewCompletePost,
   handleInterviewEvaluatePost,
   handleInterviewIntegrityEventPost,
@@ -1131,6 +1133,12 @@ async function handleEdgeApiInner(
 
     const ivTurnMatch = pathname.match(/^\/api\/interviews\/([^/]+)\/turn$/);
     if (ivTurnMatch) return handleInterviewTurnPost(decodeURIComponent(ivTurnMatch[1]), request, env, ctx);
+
+    const ivRoundMatch = pathname.match(/^\/api\/interviews\/([^/]+)\/round$/);
+    if (ivRoundMatch) return handleInterviewRoundPost(decodeURIComponent(ivRoundMatch[1]), request, env, ctx);
+
+    const ivAgentToolMatch = pathname.match(/^\/api\/interviews\/([^/]+)\/agent-tool$/);
+    if (ivAgentToolMatch) return handleInterviewAgentToolPost(decodeURIComponent(ivAgentToolMatch[1]), request, env, ctx);
 
     const ivCompleteMatch = pathname.match(/^\/api\/interviews\/([^/]+)\/complete$/);
     if (ivCompleteMatch) return handleInterviewCompletePost(decodeURIComponent(ivCompleteMatch[1]), request, env, ctx);

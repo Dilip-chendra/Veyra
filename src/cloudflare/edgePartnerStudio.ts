@@ -2346,6 +2346,7 @@ export async function handlePublicPortalLaunch(
         orgSlug: org.slug,
         questions: parseJsonSafe(tplRow?.questionsJson, []),
         codingChallenges: parseJsonSafe(tplRow?.codingChallengesJson, []),
+        systemDesignPrompt: parseJsonSafe(tplRow?.systemDesignPromptJson, {}),
         rubric: parseJsonSafe(tplRow?.rubricJson, {}),
       }),
     ]

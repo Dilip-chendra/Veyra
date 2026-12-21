@@ -32,7 +32,10 @@ export interface UseCartesiaManagedAgentOptions {
   onAgentTurnComplete?: (spokenText: string, toolOutcome?: Record<string, unknown>) => void;
   onAgentSpeechStart?: () => void;
   onAgentSpeechEnd?: () => void;
-  onModeSwitchRequested?: (mode: "avatar" | "coding" | "whiteboard" | "screen") => void;
+  onModeSwitchRequested?: (
+    mode: "avatar" | "coding" | "whiteboard" | "screen",
+    payload?: Record<string, unknown>
+  ) => void;
   onRecordingStateChange?: (state: MicrophoneRecordingState) => void;
   onAudioEnergyChange?: (energy: number) => void;
   onFallbackRequired?: (reason: string) => void;
@@ -79,7 +82,7 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
  * 4. Dispatches `client_tool_call` invocations to /api/interviews/[id]/agent-tool so Veyrai InterviewBrain
  *    remains authoritative for turns, questions, and scoring, returning `client_tool_result`.
  * 5. Handles `audio_output`, instant `audio_output_clear` barge-in, `turn_started`, `turn_output_text_delta`,
- *    `turn_ended`, and 60s ping keepalive.
+ *    `turn_ended`.
  */
 export function useCartesiaManagedAgent(
   options: UseCartesiaManagedAgentOptions
@@ -100,7 +103,6 @@ export function useCartesiaManagedAgent(
   const playbackContextRef = useRef<AudioContext | null>(null);
   const activeSourcesRef = useRef<AudioBufferSourceNode[]>([]);
   const nextPlayTimeRef = useRef<number>(0);
-  const pingIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const agentTurnBufferRef = useRef<string>("");
   const lastToolOutcomeRef = useRef<Record<string, unknown> | undefined>(undefined);
   const isManualDisconnectRef = useRef<boolean>(false);
@@ -183,10 +185,6 @@ export function useCartesiaManagedAgent(
     wsGenerationRef.current++;
     sessionReadyRef.current = false;
 
-    if (pingIntervalRef.current) {
-      clearInterval(pingIntervalRef.current);
-      pingIntervalRef.current = null;
-    }
 
     if (processorRef.current) {
       try {
@@ -290,51 +288,87 @@ export function useCartesiaManagedAgent(
   }, []);
 
   const handleClientToolCall = useCallback(
-    async (msg: { tool_call_id?: string; name?: string; arguments?: Record<string, unknown> }) => {
-      const interviewId = optionsRef.current.interviewId;
-      const toolName = msg.name || "";
+    async (msg: {
+      tool_call_id?: string;
+      tool_name?: string;
+      parameters?: Record<string, unknown>;
+      expects_response?: boolean;
+      name?: string;
+      arguments?: Record<string, unknown>;
+    }) => {
+      const pathInterviewId =
+        typeof window !== "undefined"
+          ? window.location.pathname.match(/^\/interviews\/([^/]+)\/live/)?.[1] || ""
+          : "";
+      const interviewId = optionsRef.current.interviewId || pathInterviewId;
+      const rawToolName = msg.tool_name || msg.name || (msg as any)?.function?.name || (msg as any)?.tool?.name || "";
+      const toolName = String(rawToolName).trim();
       const toolCallId = msg.tool_call_id;
 
-      let resultPayload: Record<string, unknown> = { ok: false, error: "Missing interviewId" };
+      let resultPayload: Record<string, unknown> = {
+        ok: false,
+        error: "Unable to dispatch workspace action right now. Please try clicking the round button or asking again.",
+      };
 
       if (interviewId && toolName) {
-        try {
-          const elapsedSeconds = optionsRef.current.elapsedSecondsProvider
-            ? optionsRef.current.elapsedSecondsProvider()
-            : 0;
+        const elapsedSeconds = optionsRef.current.elapsedSecondsProvider
+          ? optionsRef.current.elapsedSecondsProvider()
+          : 0;
+        const rawArgs = (msg.parameters || msg.arguments || {}) as Record<string, unknown>;
+        // Security: never forward an external interview_id supplied by conversation/tool params
+        const sanitizedArgs: Record<string, unknown> = { ...rawArgs };
+        delete sanitizedArgs.interview_id;
+        delete sanitizedArgs.interviewId;
 
-          const res = await fetch(`/api/interviews/${encodeURIComponent(interviewId)}/agent-tool`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              toolName,
-              args: msg.arguments || {},
-              elapsedSeconds,
-              callId: callIdRef.current,
-            }),
-          });
-          resultPayload = await res.json();
-          lastToolOutcomeRef.current = resultPayload;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            const res = await fetch(`/api/interviews/${encodeURIComponent(interviewId)}/agent-tool`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                toolName,
+                args: sanitizedArgs,
+                elapsedSeconds,
+                callId: callIdRef.current,
+                attempt,
+              }),
+            });
+            const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+            if (res.status >= 500 && attempt === 0) {
+              continue;
+            }
+            resultPayload =
+              json && typeof json === "object"
+                ? { ok: Boolean(json.ok), ...json }
+                : { ok: false, error: "Temporary communication issue with the interview workspace." };
+            lastToolOutcomeRef.current = resultPayload;
 
-          if (resultPayload.shouldSwitchMode && typeof resultPayload.shouldSwitchMode === "string") {
-            optionsRef.current.onModeSwitchRequested?.(
-              resultPayload.shouldSwitchMode as "avatar" | "coding" | "whiteboard" | "screen"
-            );
+            if (resultPayload.ok && resultPayload.shouldSwitchMode && typeof resultPayload.shouldSwitchMode === "string") {
+              optionsRef.current.onModeSwitchRequested?.(
+                resultPayload.shouldSwitchMode as "avatar" | "coding" | "whiteboard" | "screen",
+                resultPayload
+              );
+            }
+            break;
+          } catch (err: unknown) {
+            if (attempt === 0) continue;
+            resultPayload = {
+              ok: false,
+              error: err instanceof Error ? err.message : "Tool execution request failed",
+            };
           }
-        } catch (err: unknown) {
-          resultPayload = {
-            ok: false,
-            error: err instanceof Error ? err.message : "Tool execution request failed",
-          };
         }
+      } else if (!toolName) {
+        resultPayload = { ok: false, error: "Unsupported tool request." };
       }
 
-      if (toolCallId && wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      if (toolCallId && msg.expects_response !== false && wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
         wsRef.current.send(
           JSON.stringify({
             type: "client_tool_result",
             tool_call_id: toolCallId,
             result: JSON.stringify(resultPayload),
+            is_error: resultPayload.ok !== true,
           })
         );
       }
@@ -407,12 +441,6 @@ export function useCartesiaManagedAgent(
               }
             )
           );
-
-          pingIntervalRef.current = setInterval(() => {
-            if (wsGenerationRef.current === myGen && ws.readyState === WebSocket.OPEN) {
-              ws.send(JSON.stringify({ type: "ping" }));
-            }
-          }, 60_000);
         };
 
         ws.onmessage = async (evt) => {

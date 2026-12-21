@@ -257,7 +257,7 @@ test("PART 4, 5 & 7: Reusable Agent Lifecycle, Voice Parity Lock & InterviewBrai
     assert.equal(first.agentId, "agent_elena_reusable_01");
     assert.equal(first.reused, false);
     assert.equal(first.voiceName, "Morgan");
-    assert.equal(first.toolCount, 9);
+    assert.equal(first.toolCount, INTERVIEW_BRAIN_CLIENT_TOOLS.length);
 
     // Second call reuses agent WITHOUT creating a new Managed Agent
     const second = await CartesiaManagedAgentProvider.getOrProvisionReusableAgent({
@@ -508,4 +508,33 @@ test("PART 9, 10, 13 & 15: Audio Pipeline Mutual Exclusion, Privacy Disclosures 
 
   // 4. AIProviderRouter still enforces free-only guard for non-agent tasks
   assert.equal(AIProviderRouter.isFreeOnly(), true);
+});
+
+
+test("Managed Agent client tools use Cartesia 2026-08-14 event fields and response expectation", () => {
+  const hook = fs.readFileSync(path.join(ROOT, "src/hooks/useCartesiaManagedAgent.ts"), "utf8");
+  assert.match(hook, /msg\.tool_name \|\| msg\.name/);
+  assert.match(hook, /msg\.parameters \|\| msg\.arguments/);
+  assert.match(hook, /msg\.expects_response !== false/);
+  assert.match(hook, /is_error: resultPayload\.ok !== true/);
+});
+
+
+test("Recording redaction requires a trusted call-to-interview binding", () => {
+  const src = fs.readFileSync(path.join(ROOT, "src/cloudflare/edgeVoice.ts"), "utf8");
+  const handler = src.slice(src.indexOf("export async function handleCartesiaCallRedactPost"));
+  assert.match(handler, /"payload"::jsonb->>'callId' = \$2/);
+  assert.match(handler, /call\?\.dynamic_variables\?\.veyrai_interview_id !== body\.interviewId/);
+  assert.ok(handler.indexOf("Call is not associated with this interview.") < handler.indexOf('method: "DELETE"'));
+});
+
+
+test("Resume Advisor completion verifies the advisor session and provider call before reading or deleting recordings", () => {
+  const src = fs.readFileSync(path.join(ROOT, "src/cloudflare/edgeResumeIntelligence.ts"), "utf8");
+  assert.match(src, /veyrai_resume_advisor_session_id: advisorSessionId/);
+  const patch = src.slice(src.indexOf("export async function handleResumeAdvisorPatch"));
+  assert.match(patch, /WHERE "id" = \$1 AND "documentId" = \$2 AND "userId" = \$3/);
+  assert.match(patch, /variables\.veyrai_resume_advisor_session_id === body\.sessionId/);
+  assert.match(patch, /variables\.veyrai_resume_doc_id === docId/);
+  assert.match(patch, /requestedCallId && verifiedCall && apiKey && shouldRedact/);
 });
