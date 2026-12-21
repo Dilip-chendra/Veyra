@@ -861,6 +861,23 @@ function validateAndShapeCodingCandidate(raw: Record<string, any>): {
     inputArgsPython: normalizePyArg(c.inputArgsPython),
   }));
 
+  for (const c of allCases) {
+    try {
+      JSON.parse(c.expectedJson);
+    } catch {
+      return {
+        ok: false,
+        reason: `Test case "${c.name}" has invalid JSON in expectedJson: ${c.expectedJson.slice(0, 60)}. Expected literal JSON only.`,
+      };
+    }
+    if (/\b(range|eval|exec|__import__|open)\s*\(/.test(c.inputArgsPython)) {
+      return {
+        ok: false,
+        reason: `Test case "${c.name}" inputArgsPython must use literal data (no range() or function calls).`,
+      };
+    }
+  }
+
   const publicTestSpecs: CodingTestCaseSpec[] = allCases
     .filter((c) => !c.isHidden)
     .map((c) => ({
@@ -948,8 +965,9 @@ QUALITY & ORIGINALITY RULES:
 1. Generate a completely original coding challenge tailored specifically to the candidate's target role, experience level, requested topic, and interview difficulty. NEVER reuse stock textbook phrasing like "Two Sum", "Reverse Linked List", or "Sliding Window API Rate Limiter".
 2. Define a single pure standalone Python 3 function entry point \`entryFunctionName\` (snake_case, no classes needed) so starter code and test cases execute deterministically.
 3. Provide complete, runnable \`referenceSolutionPython\` using ONLY Python standard library modules (e.g. collections, heapq, math, bisect, itertools) that passes 100% of your \`publicTestCases\` and \`hiddenTestCases\`. Mental-trace EVERY single test case line by line against \`referenceSolutionPython\` before outputting \`expectedJson\`.
-4. Ensure every \`inputArgsPython\` is valid Python argument syntax (e.g. \`[1, 2, 3], 5\`), and every \`expectedJson\` is valid JSON (e.g. \`[0, 2]\`, \`true\`, \`42\`, \`"ok"\`). Avoid floating-point rounding ambiguities by returning exact integers, booleans, arrays, or strings.
+4. Ensure every \`inputArgsPython\` uses ONLY compact Python literals (lists/dicts/ints/strings with <= 25 items; NEVER use \`range(...)\` or \`[0]*1000\` expressions), and every \`expectedJson\` MUST be strict literal JSON (e.g. \`[0, 2]\`, \`true\`, \`42\`, \`"ok"\` — NEVER Python expressions like \`list(range(...))\`).
 5. Include meaningful \`starterCode\` across python, javascript, typescript, and go with sample test prints.
+6. Every \`statement\` and \`examples[].explanation\` must be crisp, finalized, candidate-facing text — never include scratchpad/self-correction phrasing ("Wait, let me...") in JSON values.
 
 Return STRICT JSON ONLY matching this exact schema:
 {
