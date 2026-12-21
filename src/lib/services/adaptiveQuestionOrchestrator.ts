@@ -297,23 +297,27 @@ async function defaultLlmJsonTransport(params: {
 
     for (const model of groqModels) {
       try {
+        const payload: Record<string, unknown> = {
+          model,
+          messages: [
+            { role: "system", content: params.systemPrompt },
+            { role: "user", content: params.userPrompt },
+          ],
+          temperature: params.temperature,
+          max_tokens: params.maxTokens,
+          response_format: { type: "json_object" },
+        };
+        if (model.startsWith("openai/gpt-oss")) {
+          payload.reasoning_effort = "low";
+        }
         const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
             Authorization: `Bearer ${groqKey}`,
           },
-          body: JSON.stringify({
-            model,
-            messages: [
-              { role: "system", content: params.systemPrompt },
-              { role: "user", content: params.userPrompt },
-            ],
-            temperature: params.temperature,
-            max_tokens: params.maxTokens,
-            response_format: { type: "json_object" },
-          }),
-          signal: AbortSignal.timeout(7500),
+          body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(9500),
         });
         if (res.ok) {
           const data: any = await res.json();
@@ -825,8 +829,22 @@ function validateAndShapeCodingCandidate(raw: Record<string, any>): {
           .filter((tc) => tc.inputArgsPython.length > 0 && tc.expectedJson.length > 0)
       : [];
 
-  const pubCases = mapCases(raw.publicTestCases || raw.testCases, false);
-  const hidCases = mapCases(raw.hiddenTestCases, true);
+  const rawPub = Array.isArray(raw.publicTestCases)
+    ? raw.publicTestCases
+    : Array.isArray(raw.public_test_cases)
+      ? raw.public_test_cases
+      : Array.isArray(raw.testCases)
+        ? raw.testCases.filter((t: any) => !t?.isHidden)
+        : [];
+  const rawHid = Array.isArray(raw.hiddenTestCases)
+    ? raw.hiddenTestCases
+    : Array.isArray(raw.hidden_test_cases)
+      ? raw.hidden_test_cases
+      : Array.isArray(raw.testCases)
+        ? raw.testCases.filter((t: any) => Boolean(t?.isHidden))
+        : [];
+  const pubCases = mapCases(rawPub, false);
+  const hidCases = mapCases(rawHid, true);
   if (pubCases.length < 2 || hidCases.length < 2) {
     return { ok: false, reason: "Must provide at least 2 publicTestCases and 2 hiddenTestCases." };
   }
@@ -974,7 +992,7 @@ Generate a genuinely novel, self-contained coding challenge tailored to this con
       systemPrompt,
       userPrompt,
       temperature: attempt === 1 ? 0.5 : 0.15,
-      maxTokens: 2600,
+      maxTokens: 4500,
       context: { interviewId: ctx.interviewId, userId: ctx.userId, orgId: ctx.orgId },
       deps,
     });
@@ -1154,7 +1172,7 @@ Generate a genuinely original, deeply technical system design challenge for this
       systemPrompt,
       userPrompt,
       temperature: attempt === 1 ? 0.65 : 0.3,
-      maxTokens: 1900,
+      maxTokens: 2600,
       context: { interviewId: ctx.interviewId, userId: ctx.userId, orgId: ctx.orgId },
       deps,
     });
