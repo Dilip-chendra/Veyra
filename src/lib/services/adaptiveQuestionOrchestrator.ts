@@ -324,9 +324,10 @@ async function defaultLlmJsonTransport(params: {
         if (res.ok) {
           const data: any = await res.json();
           const content = data?.choices?.[0]?.message?.content;
-          if (typeof content === "string" && content.trim()) {
+          if (typeof content === "string" && content.trim() && extractJsonObject(content)) {
             return { ok: true, content, provider: "Groq", model };
           }
+          errors.push(`Groq/${model}: invalid or truncated JSON`);
         } else {
           errors.push(`Groq/${model}: HTTP ${res.status}`);
         }
@@ -340,12 +341,17 @@ async function defaultLlmJsonTransport(params: {
   const tryGemini = async () => {
     const geminiKey = readEnv(params.env, "GEMINI_API_KEY");
     if (!geminiKey || !providerAllowed("gemini")) return null;
-    const geminiModels =
-      attemptNo >= 2
-        ? ["gemini-3-flash-preview", "gemini-flash-lite-latest"]
-        : ["gemini-flash-lite-latest", "gemini-3-flash-preview"];
+    const geminiModels = ["gemini-flash-lite-latest", "gemini-3-flash-preview"];
     for (const model of geminiModels) {
       try {
+        const genConfig: Record<string, unknown> = {
+          temperature: params.temperature,
+          maxOutputTokens: params.maxTokens,
+          responseMimeType: "application/json",
+        };
+        if (model.startsWith("gemini-3")) {
+          genConfig.thinkingConfig = { thinkingBudget: 512 };
+        }
         const res = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiKey)}`,
           {
@@ -354,11 +360,7 @@ async function defaultLlmJsonTransport(params: {
             body: JSON.stringify({
               systemInstruction: { parts: [{ text: params.systemPrompt }] },
               contents: [{ role: "user", parts: [{ text: params.userPrompt }] }],
-              generationConfig: {
-                temperature: params.temperature,
-                maxOutputTokens: params.maxTokens,
-                responseMimeType: "application/json",
-              },
+              generationConfig: genConfig,
             }),
             signal: AbortSignal.timeout(10000),
           }
@@ -366,9 +368,10 @@ async function defaultLlmJsonTransport(params: {
         if (res.ok) {
           const data: any = await res.json();
           const content = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-          if (typeof content === "string" && content.trim()) {
+          if (typeof content === "string" && content.trim() && extractJsonObject(content)) {
             return { ok: true, content, provider: "Google Gemini", model };
           }
+          errors.push(`Gemini/${model}: truncated or invalid JSON (${data?.candidates?.[0]?.finishReason || "unknown"})`);
         } else {
           errors.push(`Gemini/${model}: HTTP ${res.status}`);
         }
@@ -877,19 +880,29 @@ function validateAndShapeCodingCandidate(raw: Record<string, any>): {
   const mapCases = (list: any, isHidden: boolean) =>
     Array.isArray(list)
       ? list
-          .map((t: any, idx: number) => ({
-            name: String(t?.name || `${isHidden ? "Hidden" : "Public"} Case ${idx + 1}`).trim(),
-            inputArgsPython: String(t?.inputArgsPython || t?.input || "").trim(),
-            expectedJson:
-              typeof t?.expectedJson === "string"
-                ? t.expectedJson.trim()
-                : typeof t?.expected !== "undefined"
-                  ? typeof t.expected === "string"
-                    ? t.expected.trim()
-                    : JSON.stringify(t.expected)
-                  : "",
-            isHidden,
-          }))
+          .map((t: any, idx: number) => {
+            const rawInput = t?.inputArgsPython ?? t?.input ?? t?.args ?? "";
+            const rawExp =
+              t?.expectedJson !== undefined
+                ? t.expectedJson
+                : t?.expected !== undefined
+                  ? t.expected
+                  : t?.output !== undefined
+                    ? t.output
+                    : t?.expectedOutput;
+            const expectedJson =
+              typeof rawExp === "string"
+                ? rawExp.trim()
+                : typeof rawExp !== "undefined"
+                  ? JSON.stringify(rawExp)
+                  : "";
+            return {
+              name: String(t?.name || `${isHidden ? "Hidden" : "Public"} Case ${idx + 1}`).trim(),
+              inputArgsPython: String(rawInput).trim(),
+              expectedJson,
+              isHidden,
+            };
+          })
           .filter((tc) => tc.inputArgsPython.length > 0 && tc.expectedJson.length > 0)
       : [];
 
