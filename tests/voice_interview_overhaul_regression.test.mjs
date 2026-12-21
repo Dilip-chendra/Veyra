@@ -56,10 +56,10 @@ test("BUG 3: AI Provider Router Prioritizes Ultra-Low Latency and Eliminates 503
   // Route must be high-speed provider (Cloudflare or Gemini)
   assert.ok(["cloudflare", "gemini"].includes(routerDecision.provider));
   assert.notEqual(routerDecision.model, "gemini-3.8-flash"); // Outdated model eliminated
-  assert.ok(routerDecision.model.includes("llama") || routerDecision.model === "gemini-3.5-flash");
+  assert.ok(routerDecision.model.includes("llama") || routerDecision.model === "gemini-flash-lite-latest");
 
-  // Gemini active model is verified 3.5-flash
-  assert.equal(GeminiProvider.getActiveModel(), "gemini-3.5-flash");
+  // Gemini active model is verified live Gemini Flash model
+  assert.equal(GeminiProvider.getActiveModel(), "gemini-flash-lite-latest");
 });
 
 test("BUG 3: Circuit Breaker Fast-Opens on 401, 403, 429, 503 to Prevent Latency Cascades", () => {
