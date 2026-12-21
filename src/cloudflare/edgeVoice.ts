@@ -553,6 +553,7 @@ export async function handleCartesiaAgentSessionPost(
   const isMale =
     body.gender === "male" ||
     bp.interviewerGender === "male" ||
+    String(bp.interviewerName || "").toLowerCase().includes("marcus") ||
     String(interview.title || "").toLowerCase().includes("marcus");
   const gender: "female" | "male" = isMale ? "male" : "female";
   const interviewerName = isMale ? "Marcus Vance" : "Elena Rostova";
@@ -560,8 +561,8 @@ export async function handleCartesiaAgentSessionPost(
   const voiceName = isMale ? "Clarkson" : "Morgan";
 
   let agentId = isMale
-    ? getEnvVar(env, "CARTESIA_MARCUS_AGENT_ID") || getEnvVar(env, "CARTESIA_AGENT_ID") || ""
-    : getEnvVar(env, "CARTESIA_ELENA_AGENT_ID") || getEnvVar(env, "CARTESIA_AGENT_ID") || "";
+    ? getEnvVar(env, "CARTESIA_MARCUS_AGENT_ID") || ""
+    : getEnvVar(env, "CARTESIA_ELENA_AGENT_ID") || "";
 
   if (!agentId) {
     for (const row of providerRows as any[]) {
@@ -666,6 +667,10 @@ export async function handleCartesiaAgentSessionPost(
         if (ctx?.waitUntil) ctx.waitUntil(persistPromise);
       }
     } catch {}
+  }
+
+  if (!agentId && !isMale) {
+    agentId = getEnvVar(env, "CARTESIA_AGENT_ID") || "";
   }
 
   if (!agentId) {

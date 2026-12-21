@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { BehaviorState, Emotion, GazeTarget, GestureType } from "@/types";
-import { ShieldCheck, Volume2, Activity, RefreshCw, Eye, EyeOff, ChevronDown, ChevronUp, Mic, X } from "lucide-react";
+import { ShieldCheck, Volume2, Activity, Eye, EyeOff, ChevronDown, ChevronUp, Mic, X } from "lucide-react";
 
 export interface ProfessionalHumanInterviewerProps {
   gender?: "female" | "male";
@@ -119,7 +119,7 @@ export const ProfessionalHumanInterviewer: React.FC<ProfessionalHumanInterviewer
             type="button"
             onClick={() => setIsPersonaExpanded(!isPersonaExpanded)}
             className="group relative flex items-center gap-2 sm:px-2.5 sm:py-1.5 sm:rounded-full sm:bg-slate-950/85 sm:backdrop-blur-md sm:border sm:border-slate-800/90 hover:border-indigo-500/60 transition-all active:scale-95 cursor-pointer focus:outline-none"
-            title={`Interviewer: ${displayName} (${displayTitle}) — Click to view details or switch persona`}
+            title={`Interviewer: ${displayName} (${displayTitle})`}
           >
             <div className="relative shrink-0">
               <div className="w-9 h-9 sm:w-8 sm:h-8 rounded-full overflow-hidden border-2 border-slate-700/80 group-hover:border-indigo-500 bg-slate-950 shadow-xl transition-colors">
@@ -180,35 +180,6 @@ export const ProfessionalHumanInterviewer: React.FC<ProfessionalHumanInterviewer
                   <X className="w-3.5 h-3.5" />
                 </button>
               </div>
-
-              {/* Persona Switcher Action for both Elena and Marcus */}
-              {onPersonaToggle && (
-                <div className="pt-2 border-t border-slate-800/80">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onPersonaToggle();
-                      setIsPersonaExpanded(false);
-                    }}
-                    className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-900 hover:bg-indigo-950/60 border border-slate-800 hover:border-indigo-600/50 text-slate-200 hover:text-white text-xs font-semibold transition-all cursor-pointer group/btn"
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <div className="w-6 h-6 rounded-full overflow-hidden border border-slate-700 bg-slate-950 shrink-0">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={isMale ? "/avatars/interviewer_female.jpg" : "/avatars/interviewer_male.jpg"}
-                          alt=""
-                          className="w-full h-full object-cover object-top"
-                        />
-                      </div>
-                      <span className="truncate">
-                        Switch to {isMale ? "Elena Rostova" : "Marcus Vance"}
-                      </span>
-                    </div>
-                    <RefreshCw className="w-3 h-3 text-indigo-400 group-hover/btn:rotate-180 transition-transform duration-300 shrink-0" />
-                  </button>
-                </div>
-              )}
             </div>
           )}
         </div>

@@ -36,58 +36,13 @@ export async function POST(
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    if (interview.status === "COMPLETED") {
-      return NextResponse.json({ error: "Cannot switch interviewer on completed interview" }, { status: 400 });
-    }
-
-    const body = await req.json();
-    const targetPersonaId = body.targetPersona || (body.gender === "male" ? "marcus" : "elena");
-    const newPersona = InterviewerPersonaRegistry.getPersona(targetPersonaId);
-
-    // Update Blueprint
-    let blueprint: any = {};
-    try {
-      blueprint = JSON.parse(interview.blueprint || "{}");
-    } catch {}
-
-    const previousInterviewer = blueprint.interviewerName || "Elena Rostova";
-    blueprint.interviewerGender = newPersona.gender;
-    blueprint.interviewerName = newPersona.displayName;
-    blueprint.interviewerTitle = newPersona.professionalTitle;
-    blueprint.interviewerId = newPersona.interviewerId;
-
-    await db.interview.update({
-      where: { id: interviewId },
-      data: {
-        blueprint: JSON.stringify(blueprint),
+    return NextResponse.json(
+      {
+        error: "Switching interviewer persona during an active interview is disabled.",
+        code: "INTERVIEWER_SWITCH_DISABLED",
       },
-    });
-
-    // Record interview event
-    await db.interviewEvent.create({
-      data: {
-        interviewId,
-        eventType: "INTERVIEWER_SWITCHED",
-        payload: JSON.stringify({
-          fromInterviewer: previousInterviewer,
-          toInterviewer: newPersona.displayName,
-          gender: newPersona.gender,
-          personaId: newPersona.interviewerId,
-          timestamp: new Date().toISOString(),
-        }),
-      },
-    });
-
-    return NextResponse.json({
-      success: true,
-      persona: {
-        interviewerId: newPersona.interviewerId,
-        gender: newPersona.gender,
-        displayName: newPersona.displayName,
-        professionalTitle: newPersona.professionalTitle,
-      },
-      message: `Switched interviewer to ${newPersona.displayName}`,
-    });
+      { status: 403 }
+    );
   } catch (err: any) {
     console.error("[Switch Interviewer] Error:", err);
     return NextResponse.json(

@@ -585,7 +585,11 @@ export async function handleInterviewCreatePost(
   const effectiveDifficulty = difficulty || profile.defaultDifficulty || "ADAPTIVE";
 
   const resolvedGender: "female" | "male" =
-    genderInput === "male" || interviewerNameInput.toLowerCase().includes("marcus") ? "male" : "female";
+    genderInput === "male" ||
+    interviewerNameInput.toLowerCase().includes("marcus") ||
+    String(body.interviewerPersona || "").toLowerCase().includes("marcus")
+      ? "male"
+      : "female";
   const resolvedName = resolvedGender === "male" ? "Marcus Vance" : "Elena Rostova";
   const resolvedTitle =
     resolvedGender === "male"
@@ -1163,7 +1167,7 @@ export async function handleInterviewSwitchInterviewerPost(
   if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
 
   const ivRows = await sql(
-    `SELECT "id", "userId", "orgId", "status", "blueprint" FROM "Interview" WHERE "id" = $1 LIMIT 1`,
+    `SELECT "id", "userId", "orgId" FROM "Interview" WHERE "id" = $1 LIMIT 1`,
     [interviewId]
   );
   const interview = ivRows[0] as Record<string, any> | undefined;
@@ -1171,62 +1175,13 @@ export async function handleInterviewSwitchInterviewerPost(
   if (!(await canAccessEdgeInterviewStrict(sql, session, interview as any))) {
     return jsonResponse({ error: "Forbidden" }, 403, PRIVATE_NO_STORE_HEADERS);
   }
-  if (interview.status === "COMPLETED") {
-    return jsonResponse({ error: "Cannot switch interviewer on completed interview" }, 400, PRIVATE_NO_STORE_HEADERS);
-  }
-
-  const body: any = await req.json().catch(() => ({}));
-  const isMale = body.targetPersona === "marcus" || body.gender === "male";
-  const persona = isMale
-    ? {
-        interviewerId: "marcus",
-        gender: "male",
-        displayName: "Marcus Vance",
-        professionalTitle: "Senior Engineering Director",
-      }
-    : {
-        interviewerId: "elena",
-        gender: "female",
-        displayName: "Elena Rostova",
-        professionalTitle: "VP of Engineering & Principal Technical Architect",
-      };
-
-  let bp: Record<string, any> = {};
-  try {
-    bp = JSON.parse(interview.blueprint || "{}");
-  } catch {}
-  const previousInterviewer = bp.interviewerName || "Elena Rostova";
-  bp.interviewerGender = persona.gender;
-  bp.interviewerName = persona.displayName;
-  bp.interviewerTitle = persona.professionalTitle;
-  bp.interviewerId = persona.interviewerId;
-
-  await sql.transaction([
-    sql(`UPDATE "Interview" SET "blueprint" = $1 WHERE "id" = $2`, [JSON.stringify(bp), interviewId]),
-    sql(
-      `INSERT INTO "InterviewEvent" ("id", "interviewId", "eventType", "payload")
-       VALUES ($1, $2, 'INTERVIEWER_SWITCHED', $3)`,
-      [
-        generateId("evt"),
-        interviewId,
-        JSON.stringify({
-          fromInterviewer: previousInterviewer,
-          toInterviewer: persona.displayName,
-          gender: persona.gender,
-          personaId: persona.interviewerId,
-          timestamp: new Date().toISOString(),
-        }),
-      ]
-    ),
-  ]);
 
   return jsonResponse(
     {
-      success: true,
-      persona,
-      message: `Switched interviewer to ${persona.displayName}`,
+      error: "Switching interviewer persona during an active interview is disabled.",
+      code: "INTERVIEWER_SWITCH_DISABLED",
     },
-    200,
+    403,
     PRIVATE_NO_STORE_HEADERS
   );
 }

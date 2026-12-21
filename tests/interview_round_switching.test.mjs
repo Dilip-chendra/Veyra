@@ -224,3 +224,19 @@ test("Native Edge API Router mounts /agent-tool and /round without falling back 
   const normalized = normalizeRoundTarget("previous", "whiteboard", "coding");
   assert.equal(normalized, "coding");
 });
+
+test("Mid-interview interviewer switching is removed and Marcus voice lookup cannot be hijacked by default agent ID", () => {
+  const liveRoomSrc = fs.readFileSync(path.join(ROOT, "src/components/interview/LiveRoom.tsx"), "utf8");
+  assert.doesNotMatch(liveRoomSrc, /handlePersonaToggle/);
+  assert.doesNotMatch(liveRoomSrc, /Interviewer Persona & Specialization/);
+  assert.doesNotMatch(liveRoomSrc, /onPersonaToggle/);
+
+  const avatarSrc = fs.readFileSync(path.join(ROOT, "src/components/avatar/ProfessionalHumanInterviewer.tsx"), "utf8");
+  assert.doesNotMatch(avatarSrc, /Switch to /);
+
+  const edgeVoiceSrc = fs.readFileSync(path.join(ROOT, "src/cloudflare/edgeVoice.ts"), "utf8");
+  assert.match(edgeVoiceSrc, /if \(!agentId && !isMale\)/);
+
+  const edgeIvSrc = fs.readFileSync(path.join(ROOT, "src/cloudflare/edgeInterviews.ts"), "utf8");
+  assert.match(edgeIvSrc, /INTERVIEWER_SWITCH_DISABLED/);
+});

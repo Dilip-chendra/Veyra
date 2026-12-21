@@ -360,30 +360,11 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
     }
   }, [activeMode, codingProblem, systemDesignProblem, interviewId, applyAuthoritativeRoundPayload]);
 
-  // Interviewer Persona selection (strictly honor interviewerGender if provided)
-  const [gender, setGender] = useState<"female" | "male">(
-    interviewerGender || (interviewerName?.toLowerCase().includes("marcus") ? "male" : "female")
-  );
+  // Interviewer Persona is fixed at session setup (no mid-interview role/persona switching)
+  const gender: "female" | "male" =
+    interviewerGender || (interviewerName?.toLowerCase().includes("marcus") ? "male" : "female");
   const currentInterviewerName = gender === "male" ? "Marcus Vance" : "Elena Rostova";
   const currentInterviewerTitle = gender === "male" ? "Senior Engineering Director" : "VP of Engineering & Principal Technical Architect";
-
-  const handlePersonaToggle = async () => {
-    const nextGender = gender === "female" ? "male" : "female";
-    setGender(nextGender);
-
-    try {
-      await fetch(`/api/interviews/${interviewId}/switch-interviewer`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          gender: nextGender,
-          targetPersona: nextGender === "male" ? "marcus" : "elena",
-        }),
-      });
-    } catch (e) {
-      console.warn("[LiveRoom] Persona switch persistence warning:", e);
-    }
-  };
 
   // Session Connection & Audio Unlocking
   const [isSessionTerminated, setIsSessionTerminated] = useState<boolean>(false);
@@ -1630,7 +1611,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
               type="button"
               onClick={() => setIsSettingsOpen(true)}
               className="p-2 rounded-xl border bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white transition-colors cursor-pointer"
-              title="Interview Settings & Persona"
+              title="Interview Controls & Settings"
               aria-label="Interview Settings"
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -1906,7 +1887,6 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                       currentQuestionText={subtitleText}
                       subtitleRole={subtitleRole}
                       hideOverlaySubtitle={true}
-                      onPersonaToggle={handlePersonaToggle}
                       onReplayAudio={() => triggerReplayRef.current?.()}
                       className="w-full h-full"
                     />
@@ -2102,7 +2082,6 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                       audioAnalyser={audioAnalyser}
                       isAiSpeaking={isAiSpeaking}
                       hideOverlaySubtitle={true}
-                      onPersonaToggle={handlePersonaToggle}
                       onReplayAudio={() => triggerReplayRef.current?.()}
                       className="w-full h-full"
                     />
@@ -2248,7 +2227,6 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                       audioAnalyser={audioAnalyser}
                       isAiSpeaking={isAiSpeaking}
                       hideOverlaySubtitle={true}
-                      onPersonaToggle={handlePersonaToggle}
                       onReplayAudio={() => triggerReplayRef.current?.()}
                       className="w-full h-full"
                     />
@@ -2791,79 +2769,8 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
               </button>
             </div>
 
-            {/* Section 1: Interviewer Persona Selection */}
-            <div className="space-y-2.5">
-              <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-                <User className="w-3.5 h-3.5 text-indigo-400" />
-                <span>Interviewer Persona & Specialization</span>
-              </label>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {/* Elena Rostova */}
-                <div
-                  onClick={() => {
-                    if (gender !== "female") handlePersonaToggle();
-                  }}
-                  className={`p-3 rounded-2xl border transition-all cursor-pointer ${
-                    gender === "female"
-                      ? "bg-indigo-950/60 border-indigo-500 shadow-md shadow-indigo-600/20"
-                      : "bg-slate-950 border-slate-800 hover:border-slate-700 opacity-75 hover:opacity-100"
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 mb-1.5">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src="/avatars/interviewer_female.jpg"
-                      alt="Elena Rostova"
-                      className="w-8 h-8 rounded-full object-cover object-top border border-slate-700"
-                    />
-                    <div>
-                      <div className="text-xs font-bold text-white flex items-center gap-1">
-                        <span>Elena Rostova</span>
-                        {gender === "female" && <Check className="w-3.5 h-3.5 text-emerald-400" />}
-                      </div>
-                      <p className="text-[10px] text-indigo-300 font-medium">Female Executive Voice</p>
-                    </div>
-                  </div>
-                  <p className="text-[10px] text-slate-400 leading-relaxed">
-                    VP of Engineering & Principal Architect. Deep focus on distributed systems, data models, fault tolerance & design boundaries.
-                  </p>
-                </div>
-
-                {/* Marcus Vance */}
-                <div
-                  onClick={() => {
-                    if (gender !== "male") handlePersonaToggle();
-                  }}
-                  className={`p-3 rounded-2xl border transition-all cursor-pointer ${
-                    gender === "male"
-                      ? "bg-indigo-950/60 border-indigo-500 shadow-md shadow-indigo-600/20"
-                      : "bg-slate-950 border-slate-800 hover:border-slate-700 opacity-75 hover:opacity-100"
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 mb-1.5">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src="/avatars/interviewer_male.jpg"
-                      alt="Marcus Vance"
-                      className="w-8 h-8 rounded-full object-cover object-top border border-slate-700"
-                    />
-                    <div>
-                      <div className="text-xs font-bold text-white flex items-center gap-1">
-                        <span>Marcus Vance</span>
-                        {gender === "male" && <Check className="w-3.5 h-3.5 text-emerald-400" />}
-                      </div>
-                      <p className="text-[10px] text-indigo-300 font-medium">Male Executive Voice</p>
-                    </div>
-                  </div>
-                  <p className="text-[10px] text-slate-400 leading-relaxed">
-                    Senior Engineering Director. Emphasizes operational execution, concurrency, scalability, team leadership & technical tradeoffs.
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {/* Section 2: Answer Delivery Mode */}
-            <div className="space-y-2 pt-2 border-t border-slate-800">
+            {/* Section 1: Answer Delivery Mode */}
+            <div className="space-y-2">
               <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
                 <Mic className="w-3.5 h-3.5 text-indigo-400" />
                 <span>Response Delivery Mode</span>
@@ -2915,8 +2822,14 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
               </div>
             </div>
 
-            {/* Section 3: Telemetry & Pipeline Diagnostics */}
+            {/* Section 2: Telemetry & Pipeline Diagnostics */}
             <div className="pt-2 border-t border-slate-800 space-y-2 text-[11px] text-slate-400">
+              <div className="flex justify-between items-center py-1">
+                <span>Assigned Interviewer:</span>
+                <span className="font-semibold text-slate-200">
+                  {currentInterviewerName} ({gender === "male" ? "Male" : "Female"} Voice)
+                </span>
+              </div>
               <div className="flex justify-between items-center py-1">
                 <span>Microphone Status:</span>
                 <span className={`font-mono font-semibold ${isMicActive ? "text-emerald-400" : "text-rose-400"}`}>
