@@ -1076,7 +1076,7 @@ Return STRICT JSON ONLY matching this exact schema:
   let lastError = "Failed to generate coding problem.";
   let lastCode = "CODING_GENERATION_FAILED";
 
-  for (let attempt = 1; attempt <= 3; attempt++) {
+  for (let attempt = 1; attempt <= 4; attempt++) {
     const userPrompt = `${buildInterviewContextBlock(ctx)}
 ${retryFeedback ? `\nIMPORTANT FIX REQUIRED FROM PREVIOUS ATTEMPT:\n${retryFeedback}` : ""}
 Generate a genuinely novel, self-contained coding challenge tailored to this context now.`;
@@ -1086,7 +1086,7 @@ Generate a genuinely novel, self-contained coding challenge tailored to this con
       workflow: "ADAPTIVE_CODING_PROBLEM",
       systemPrompt,
       userPrompt,
-      temperature: attempt === 1 ? 0.5 : 0.15,
+      temperature: attempt === 1 ? 0.5 : 0.1,
       maxTokens: 4500,
       attempt,
       context: { interviewId: ctx.interviewId, userId: ctx.userId, orgId: ctx.orgId },
@@ -1139,7 +1139,25 @@ Generate a genuinely novel, self-contained coding challenge tailored to this con
       const tailErr = rawErr.length > 420 ? rawErr.slice(-420) : rawErr;
       lastError = `Reference solution verification failed: ${tailErr}`;
       lastCode = "CODING_REFERENCE_VALIDATION_FAILED";
-      retryFeedback = `Previous reference solution failed sandbox verification:\n${tailErr}\nFix your \`referenceSolutionPython\` bug OR fix your mismatched \`expectedJson\` values (or simplify test cases) so EVERY public and hidden test passes 100%.`;
+      const prevCasesSnapshot = JSON.stringify(
+        shaped.allTestItems.map((tc) => ({
+          name: tc.name,
+          isHidden: tc.isHidden,
+          inputArgsPython: tc.inputArgsPython,
+          expectedJson: tc.expectedJson,
+        }))
+      );
+      retryFeedback = `TARGETED REPAIR REQUIRED ON YOUR PREVIOUS PROBLEM "${shaped.spec.title}":
+Previous reference solution failed sandbox verification with:
+${tailErr}
+
+Previous referenceSolutionPython:
+${shaped.refPython}
+
+Previous test cases:
+${prevCasesSnapshot}
+
+REPAIR THIS EXACT PROBLEM (keep it novel and keep all required fields) by checking why actual vs expected differed: either fix the logic bug in \`referenceSolutionPython\` OR correct the faulty \`expectedJson\`/examples so every single public and hidden test passes 100%.`;
       continue;
     }
 
