@@ -982,6 +982,8 @@ export async function handleInterviewCreatePost(
         difficulty: effectiveDifficulty,
         interviewerStyle: effectiveStyle,
         initialQuestion: initialQuestionText,
+        initialQuestionSource: blueprint.initialQuestionSource,
+        initialQuestionMeta: blueprint.initialQuestionMeta,
       },
     },
     200,
