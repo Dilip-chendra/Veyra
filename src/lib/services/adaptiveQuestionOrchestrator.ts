@@ -606,12 +606,48 @@ export async function executeAdaptiveLlmJson<T = Record<string, any>>(params: {
 }
 
 /**
- * Runs Python reference solution + generated test assertions inside isolated Wandbox sandbox.
+ * Runs Python reference solution + generated test assertions inside isolated remote sandboxes
+ * with multi-provider failover (Codapi -> Wandbox) to avoid per-IP rate limits on shared Workers.
  */
 async function defaultPythonSandboxExecutor(params: {
   language: "python";
   code: string;
 }): Promise<{ ok: boolean; stdout: string; stderr: string; exitCode: number }> {
+  const errors: string[] = [];
+
+  // Tier 1: Codapi isolated Python sandbox
+  try {
+    const res = await fetch("https://api.codapi.org/v1/exec", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sandbox: "python",
+        command: "run",
+        files: { "": params.code },
+      }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (res.ok) {
+      const data: any = await res.json();
+      if (typeof data?.ok === "boolean") {
+        const stdout = String(data.stdout || "");
+        const stderr = String(data.stderr || "");
+        return {
+          ok: data.ok,
+          stdout,
+          stderr,
+          exitCode: data.ok ? 0 : 1,
+        };
+      }
+      errors.push("Codapi malformed response");
+    } else {
+      errors.push(`Codapi HTTP ${res.status}`);
+    }
+  } catch (err: any) {
+    errors.push(`Codapi: ${err?.message || "timeout"}`);
+  }
+
+  // Tier 2: Wandbox isolated CPython sandbox
   const compilers = ["cpython-3.12.16", "cpython-3.10.15", "cpython-head"];
   for (let i = 0; i < compilers.length; i++) {
     try {
@@ -623,12 +659,13 @@ async function defaultPythonSandboxExecutor(params: {
           code: params.code,
           stdin: "",
         }),
-        signal: AbortSignal.timeout(12000),
+        signal: AbortSignal.timeout(11000),
       });
       if (!res.ok) {
         const txt = await res.text().catch(() => "");
         if (res.status === 400 && /unknown compiler/i.test(txt)) continue;
-        return { ok: false, stdout: "", stderr: `Sandbox HTTP ${res.status}`, exitCode: 1 };
+        errors.push(`Wandbox HTTP ${res.status}`);
+        break;
       }
       const data: any = await res.json();
       const stdout = String(data?.program_output || "");
@@ -641,12 +678,17 @@ async function defaultPythonSandboxExecutor(params: {
         exitCode: Number.isNaN(exitCode) ? 1 : exitCode,
       };
     } catch (err: any) {
-      if (i === compilers.length - 1) {
-        return { ok: false, stdout: "", stderr: err?.message || "Sandbox timeout", exitCode: 1 };
-      }
+      errors.push(`Wandbox: ${err?.message || "timeout"}`);
+      break;
     }
   }
-  return { ok: false, stdout: "", stderr: "Sandbox execution failed", exitCode: 1 };
+
+  return {
+    ok: false,
+    stdout: "",
+    stderr: errors.length > 0 ? errors.join(" | ") : "Sandbox execution failed",
+    exitCode: 1,
+  };
 }
 
 function buildInterviewContextBlock(ctx: AdaptiveInterviewContext): string {

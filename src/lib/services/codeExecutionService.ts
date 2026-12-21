@@ -158,7 +158,16 @@ export class CodeExecutionService {
       console.warn("[CodeExecutionService] Judge0 sandbox error, failing over to Wandbox:", err.message);
     }
 
-    // Tier 3: Isolated remote Wandbox Sandbox (dynamic compiler resolution on stale compiler versions)
+    // Tier 3: Isolated remote Codapi Sandbox (when no stdin needed) & Wandbox failover
+    if (!stdin) {
+      try {
+        return await this.executeWithCodapi(langKey, codeToExecute, testCases, startTime);
+      } catch (err: any) {
+        console.warn("[CodeExecutionService] Codapi sandbox error, failing over to Wandbox:", err.message);
+      }
+    }
+
+    // Tier 4: Isolated remote Wandbox Sandbox (dynamic compiler resolution on stale compiler versions)
     try {
       return await this.executeWithWandbox(langKey, codeToExecute, stdin, testCases, startTime);
     } catch (err: any) {
@@ -337,6 +346,44 @@ export class CodeExecutionService {
     } finally {
       clearTimeout(timeoutId);
     }
+  }
+
+  private static async executeWithCodapi(
+    langKey: string,
+    code: string,
+    testCases: TestCase[] | undefined,
+    startTime: number
+  ): Promise<CodeRunResult> {
+    const codapiMap: Record<string, string> = {
+      python: "python",
+      javascript: "javascript",
+      typescript: "typescript",
+      go: "go",
+      rust: "rust",
+      java: "java",
+      cpp: "gcc",
+      c: "gcc",
+      sql: "sqlite",
+    };
+    const sandbox = codapiMap[langKey];
+    if (!sandbox) throw new Error(`No Codapi sandbox mapped for ${langKey}`);
+    const response = await fetch("https://api.codapi.org/v1/exec", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sandbox, command: "run", files: { "": code } }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!response.ok) {
+      throw new Error(`Codapi HTTP ${response.status}`);
+    }
+    const data: any = await response.json();
+    if (typeof data?.ok !== "boolean") {
+      throw new Error("Malformed Codapi response");
+    }
+    const rawStdout = String(data.stdout || "");
+    const stderr = String(data.stderr || "");
+    const exitCode = data.ok ? 0 : 1;
+    return this.buildExecutionResult(rawStdout, stderr, exitCode, testCases, startTime);
   }
 
   private static async resolveWandboxCompiler(langKey: string, forceRefresh = false): Promise<string> {
