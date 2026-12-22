@@ -23,7 +23,16 @@ if (isCloudflareWorkersRuntime()) {
 }
 
 function getDatabaseUrl(): string | undefined {
-  const original = process.env.DATABASE_URL;
+  const isStaging =
+    process.env.VEYRAI_ENV === "staging" ||
+    (process.env.APP_URL || "").toLowerCase().includes("veyra-staging");
+  const secondaryPromoted =
+    !isStaging &&
+    (process.env.ACTIVE_CORE_DOMAIN === "core_secondary" || process.env.CORE_PRIMARY_FENCED === "true") &&
+    Boolean(process.env.CORE_SECONDARY_DATABASE_URL);
+  const original = secondaryPromoted
+    ? process.env.CORE_SECONDARY_DATABASE_URL
+    : process.env.DATABASE_URL;
   if (!original) return undefined;
   let resolved = original;
   if (

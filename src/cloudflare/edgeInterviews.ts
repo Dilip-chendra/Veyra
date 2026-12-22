@@ -1772,6 +1772,22 @@ export async function handleInterviewCompletePost(
   const body: any = await req.json().catch(() => ({}));
   const clientTranscript = Array.isArray(body.clientTranscript) ? body.clientTranscript : [];
   const whiteboardState = body.whiteboardState || null;
+  const idempotencyKey = String(req.headers.get("x-idempotency-key") || body.idempotencyKey || "").trim().slice(0, 120);
+
+  if (interview.status === "COMPLETED" && idempotencyKey) {
+    return jsonResponse(
+      {
+        success: true,
+        interviewId,
+        status: "COMPLETED",
+        idempotentReplay: true,
+        savedDurably: true,
+        reportReady: reportRows.length > 0,
+      },
+      200,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
 
   let bp: Record<string, any> = {};
   try {
@@ -1869,10 +1885,25 @@ export async function handleInterviewCompletePost(
     )
   );
 
-  await sql.transaction(tx);
+  try {
+    await sql.transaction(tx);
+  } catch (persistErr: any) {
+    console.error("[InterviewComplete] Durable save failed:", persistErr?.message || persistErr);
+    return jsonResponse(
+      {
+        error: "Unable to confirm durable save right now. Keep this tab open and retry submission.",
+        code: "ASSESSMENT_SAVE_UNCONFIRMED",
+        savedDurably: false,
+        retryable: true,
+      },
+      503,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
   if (interview.status !== "COMPLETED") {
     if (!String(session.email || "").toLowerCase().endsWith("@example.test")) {
-      await recordEdgeServerMilestone(sql, "interview_completed", ctx);
+      await recordEdgeServerMilestone(sql, "interview_completed", ctx, env);
       await emitEdgeAnalyticsEvents(
         sql,
         [
@@ -1880,7 +1911,8 @@ export async function handleInterviewCompletePost(
           { eventType: "FIRST_QUALIFYING_INTERVIEW", entityId: session.userId, userId: session.userId },
           { eventType: "USER_ACTIVITY", entityId: session.userId, userId: session.userId },
         ],
-        ctx
+        ctx,
+        env
       );
     }
   }

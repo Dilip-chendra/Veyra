@@ -69,6 +69,10 @@ export default function LoginPage() {
           setOauthNotice("OAuth client secret is not configured in server environment.");
         } else if (errParam === "invalid_oauth_state") {
           setError("OAuth state verification failed. Please try again.");
+        } else if (errParam === "oauth_service_degraded") {
+          setError(
+            "Authentication database recovery is in progress. Please retry in a few seconds or sign in using Email OTP."
+          );
         } else if (errParam) {
           setError(`Authentication error: ${errParam.replace(/_/g, " ")}`);
         }
