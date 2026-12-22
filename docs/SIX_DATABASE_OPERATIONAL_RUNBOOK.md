@@ -62,8 +62,7 @@ flowchart LR
 
 ## 4. Mandatory Pre-Production Activation Checklist (Currently NO-GO for Prod)
 
-Production activation of live MongoDB writes remains **NO-GO** until the Founder completes all four gates:
-1. **Password Rotation**: Rotate the Atlas database user password used during initial configuration and store ONLY via encrypted Cloudflare secret (`npx wrangler secret put MONGODB_URI`).
-2. **Least-Privilege DB User**: Replace `atlasAdmin` role with a dedicated role scoped strictly to `readWrite` on database `veyrai_operational` only.
-3. **Network Security**: Establish an allowlisted egress relay / Atlas VPC peering / static egress strategy instead of `0.0.0.0/0`.
-4. **Founder Approval**: Explicitly toggle desired `MONGODB_ENABLED` / `MONGODB_TELEMETRY_ENABLED` flags in Cloudflare after staging burn-in.
+Production activation of live MongoDB writes remains **NO-GO** until the Founder completes all three remaining gates:
+1. **Encrypted Runtime Secret**: Inject the existing Atlas `MONGODB_URI` only via encrypted Cloudflare secret (`npx wrangler secret put MONGODB_URI`), never plaintext in Git or `wrangler.jsonc`.
+2. **Network Security**: Establish an allowlisted egress relay / Atlas VPC peering / static egress strategy instead of `0.0.0.0/0` (Atlas Network Access currently permits the Founder workstation IP).
+3. **Founder Approval**: Explicitly toggle desired `MONGODB_ENABLED` / `MONGODB_TELEMETRY_ENABLED` flags in Cloudflare after staging burn-in.

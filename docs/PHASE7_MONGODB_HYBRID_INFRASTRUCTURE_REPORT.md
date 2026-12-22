@@ -12,7 +12,7 @@
 - **MongoDB Integration Status**: Completed safely on `feat/phase7-mongodb-hybrid-infrastructure` and deployed **only to isolated staging (`veyra-staging`)** with all 6 feature flags (`MONGODB_*`) set to `"false"`.
 - **Bundle & Runtime Architecture Discovery**: Empirical `esbuild` verification proved `mongodb@8.0.0` imports Node builtins (`net`, `tls`, `dns`, `child_process`) unsupported by Cloudflare's lightweight browser-targeted `.open-next/edge-api.mjs` bundle (`44` unresolved errors if imported directly). Accordingly, `edge-api.mjs` size stayed at **`1070.21 KiB`** (zero driver bloat) using a pure SQL durable outbox (`"MongoOutboxEvent"`) in PostgreSQL plus Node-runtime driver execution in `/api/admin/infrastructure/mongo-probe`.
 - **Production Readiness Decision for Enabling Live Atlas Writes**: **NO-GO for enabling live MongoDB writes in production yet** until:
-  1. The Founder rotates the Atlas database password and replaces `atlasAdmin` with a least-privilege `veyrai_operational` `readWrite` user.
+  1. The existing `MONGODB_URI` is injected as an encrypted Cloudflare Worker secret (`wrangler secret put MONGODB_URI`, never in Git or plaintext `vars`).
   2. Production Cloudflare egress networking is solved without `0.0.0.0/0` (e.g., allowlisted egress proxy or static gateway — Atlas Network Access currently permits only the Founder workstation IP).
   3. Explicit Founder approval is given before merging into `main` or setting `MONGODB_ENABLED="true"`.
 
