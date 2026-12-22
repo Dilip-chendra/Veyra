@@ -32,6 +32,12 @@
   "vars": {
     "ENABLE_ANALYTICS_PROJECTION": "true",
     "ENABLE_ASSESSMENT_PROJECTION": "true",
+    "ACTIVE_CORE_DOMAIN": "core_secondary",
+    "ALLOW_CORE_SECONDARY_PROMOTION": "true",
+    "CORE_PRIMARY_FENCED": "true",
+    "ACTIVE_PROMOTION_EPOCH": "2",
+    "AUTO_FAILOVER_ENABLED": "true",
+    "ALLOW_DEGRADED_JWT_FALLBACK": "true",
     "DR_BACKUP_AT": "2026-12-20T13:48:01.988Z",
     "DR_VERIFIED_AT": "2026-12-20T13:50:00Z",
     "APP_URL": "https://veyrai.world",

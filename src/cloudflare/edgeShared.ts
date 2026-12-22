@@ -3,6 +3,12 @@ import {
   recordLiveAnalyticsEventSql,
   type LiveAnalyticsEventInput,
 } from "../lib/analytics/liveAnalyticsLedger.ts";
+import {
+  getDomainMetricsSnapshot,
+  getFailoverCoreSql,
+  getIsolatedAnalyticsSql,
+  resolveDomainConnectionUrl,
+} from "./edgeDbRouter.ts";
 
 export interface AssetsFetcher {
   fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
@@ -23,6 +29,11 @@ export interface EdgeEnv {
   ANALYTICS_PROJECTION_DATABASE_URL?: string;
   ENABLE_DATABASE_DOMAIN_SPLIT?: string;
   ALLOW_CORE_SECONDARY_PROMOTION?: string;
+  ACTIVE_CORE_DOMAIN?: string;
+  CORE_PRIMARY_FENCED?: string;
+  ACTIVE_PROMOTION_EPOCH?: string;
+  AUTO_FAILOVER_ENABLED?: string;
+  ALLOW_DEGRADED_JWT_FALLBACK?: string;
   ENABLE_ANALYTICS_PROJECTION?: string;
   ENABLE_ASSESSMENT_PROJECTION?: string;
   VEYRAI_ENV?: string;
@@ -118,6 +129,8 @@ export function getSql(env: EdgeEnv) {
     }
     return neon(env.DATABASE_URL);
   }
+  const failoverSql = getFailoverCoreSql(env);
+  if (failoverSql) return failoverSql;
   const url =
     env.DATABASE_URL ||
     (typeof process !== "undefined" ? process.env.DATABASE_URL : undefined);
@@ -256,12 +269,18 @@ export function generateId(prefix = "edge"): string {
 export async function recordEdgeServerMilestone(
   sql: NonNullable<ReturnType<typeof getSql>>,
   eventName: string,
-  ctx?: EdgeExecutionContext
+  ctx?: EdgeExecutionContext,
+  env?: EdgeEnv
 ): Promise<void> {
   const clean = String(eventName || "").trim().toLowerCase();
   if (!clean) return;
+  if (env) {
+    const snap = getDomainMetricsSnapshot(env, "core_primary");
+    if (snap.quotaThreshold >= 90) return;
+  }
+  const targetSql = (env ? getIsolatedAnalyticsSql(env) : null) || sql;
   const dateKey = new Date().toISOString().slice(0, 10);
-  const work = sql(
+  const work = (targetSql as any)(
     `INSERT INTO "SiteAnalyticsDaily" ("id", "dateKey", "metricType", "dimensionKey", "count", "updatedAt")
      VALUES ($1, $2, 'EVENT', $3, 1, NOW())
      ON CONFLICT ("dateKey", "metricType", "dimensionKey")
@@ -278,11 +297,17 @@ export async function recordEdgeServerMilestone(
 export async function emitEdgeAnalyticsEvents(
   sql: NonNullable<ReturnType<typeof getSql>>,
   events: LiveAnalyticsEventInput[],
-  ctx?: EdgeExecutionContext
+  ctx?: EdgeExecutionContext,
+  env?: EdgeEnv
 ): Promise<void> {
+  if (env) {
+    const snap = getDomainMetricsSnapshot(env, "core_primary");
+    if (snap.quotaThreshold >= 90) return;
+  }
+  const targetSql = (env ? getIsolatedAnalyticsSql(env) : null) || sql;
   const work = (async () => {
     for (const evt of events) {
-      await recordLiveAnalyticsEventSql((q, p) => (sql as any)(q, p), evt).catch(() => null);
+      await recordLiveAnalyticsEventSql((q, p) => (targetSql as any)(q, p), evt).catch(() => null);
     }
   })();
   if (ctx?.waitUntil) {

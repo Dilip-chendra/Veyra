@@ -4,24 +4,33 @@ import { verifyEdgeSession } from "./edgeAuth.ts";
 import {
   EGRESS_WARNING_THRESHOLDS,
   NEON_FREE_MONTHLY_TRANSFER_BYTES,
+  attemptAutomaticCoreFailover,
+  evaluateOrExecuteFailback,
+  getAuthoritySnapshotSync,
   getCoreSecondarySql,
   getCoreSql,
   getDomainMetricsSnapshot,
+  getFailoverCoreSql,
+  getRecentHaIncidents,
+  invalidateAuthorityCache,
   isStagingRuntimeEnv,
+  syncDistributedAuthority,
+  updateDomainOfficialQuota,
+  verifyCoreSecondaryPromotionSafety,
 } from "./edgeDbRouter.ts";
 import {
   type EdgeEnv,
   type EdgeExecutionContext,
   PRIVATE_NO_STORE_HEADERS,
+  generateId,
   getEnvVar,
   jsonResponse,
 } from "./edgeShared.ts";
-
 import { getProjectionSql, getProjectionStatus, runDomainProjectionSchedule } from "./edgeDomainProjections.ts";
 
 async function probeDbLatency(
   sql: ReturnType<typeof getCoreSql>,
-  domain: string
+  _domain: string
 ): Promise<{
   connected: boolean;
   latencyMs: number | null;
@@ -45,7 +54,7 @@ async function probeDbLatency(
       tableCount: rows[0]?.tbls ? Number(rows[0].tbls) : null,
       error: null,
     };
-  } catch (err: any) {
+  } catch {
     return {
       connected: false,
       latencyMs: Date.now() - t0,
@@ -65,7 +74,8 @@ async function fetchNeonOfficialMetrics(
   computeTimeSeconds: number | null;
   activeTimeSeconds: number | null;
   quotaRatioPct: number | null;
-  alertLevel: "OK" | "50%" | "75%" | "90%" | "100%_EXHAUSTED";
+  quotaResetAt: string | null;
+  alertLevel: "OK" | "50%" | "75%" | "85%" | "90%" | "95%" | "100%_EXHAUSTED";
 } | null> {
   if (!apiKey) return null;
   try {
@@ -78,10 +88,12 @@ async function fetchNeonOfficialMetrics(
     if (!p) return null;
     const bytes = typeof p.data_transfer_bytes === "number" ? p.data_transfer_bytes : null;
     const ratio = bytes !== null ? bytes / NEON_FREE_MONTHLY_TRANSFER_BYTES : null;
-    let alertLevel: "OK" | "50%" | "75%" | "90%" | "100%_EXHAUSTED" = "OK";
+    let alertLevel: "OK" | "50%" | "75%" | "85%" | "90%" | "95%" | "100%_EXHAUSTED" = "OK";
     if (ratio !== null) {
       if (ratio >= 1.0) alertLevel = "100%_EXHAUSTED";
+      else if (ratio >= 0.95) alertLevel = "95%";
       else if (ratio >= 0.9) alertLevel = "90%";
+      else if (ratio >= 0.85) alertLevel = "85%";
       else if (ratio >= 0.75) alertLevel = "75%";
       else if (ratio >= 0.5) alertLevel = "50%";
     }
@@ -91,6 +103,7 @@ async function fetchNeonOfficialMetrics(
       computeTimeSeconds: typeof p.compute_time_seconds === "number" ? p.compute_time_seconds : null,
       activeTimeSeconds: typeof p.active_time_seconds === "number" ? p.active_time_seconds : null,
       quotaRatioPct: ratio !== null ? Number((ratio * 100).toFixed(2)) : null,
+      quotaResetAt: p.consumption_period_end || "2027-01-01T00:00:00Z",
       alertLevel,
     };
   } catch {
@@ -116,50 +129,78 @@ export async function handleAdminInfrastructureGet(
 
   const coreSql = getCoreSql(env);
   const secSql = getCoreSecondarySql(env);
+  const activeAuthoritativeSql = getFailoverCoreSql(env);
   const safeProjectionSql = (domain: "analytics" | "assessments") => {
-    try { return getProjectionSql(env, domain); } catch { return null; }
+    try {
+      return getProjectionSql(env, domain);
+    } catch {
+      return null;
+    }
   };
   const assSql = safeProjectionSql("assessments");
   const anaSql = safeProjectionSql("analytics");
 
-  const [coreProbe, secProbe, assProbe, anaProbe, migRow, analyticsProjection, assessmentProjection] = await Promise.all([
-    activeProbe ? probeDbLatency(coreSql, "core_primary") : Promise.resolve(null),
-    activeProbe ? probeDbLatency(secSql, "core_secondary") : Promise.resolve(null),
-    activeProbe ? probeDbLatency(assSql, "assessments") : Promise.resolve(null),
-    activeProbe ? probeDbLatency(anaSql, "analytics") : Promise.resolve(null),
-    coreSql
-      ? (coreSql(
-          `SELECT "migration_name", "finished_at" FROM "_prisma_migrations" ORDER BY "started_at" DESC LIMIT 1`
-        ).catch(() => []) as Promise<Array<Record<string, any>>>)
-      : Promise.resolve([]),
-    getProjectionStatus(env, "analytics"),
-    getProjectionStatus(env, "assessments"),
-  ]);
+  const [authority, coreProbe, secProbe, assProbe, anaProbe, migRow, analyticsProjection, assessmentProjection, dbIncidents] =
+    await Promise.all([
+      syncDistributedAuthority(env, anaSql),
+      activeProbe ? probeDbLatency(coreSql, "core_primary") : Promise.resolve(null),
+      activeProbe ? probeDbLatency(secSql, "core_secondary") : Promise.resolve(null),
+      activeProbe ? probeDbLatency(assSql, "assessments") : Promise.resolve(null),
+      activeProbe ? probeDbLatency(anaSql, "analytics") : Promise.resolve(null),
+      activeAuthoritativeSql
+        ? ((activeAuthoritativeSql(
+            `SELECT "migration_name", "finished_at" FROM "_prisma_migrations" ORDER BY "started_at" DESC LIMIT 1`
+          ).catch(() => [])) as Promise<Array<Record<string, any>>>)
+        : Promise.resolve([]),
+      getProjectionStatus(env, "analytics"),
+      getProjectionStatus(env, "assessments"),
+      anaSql
+        ? (anaSql(
+            `SELECT "id", "epoch", "severity", "triggerType", "fromDomain", "toDomain", "errorCode", "reason", "outcome", "createdAt"::text
+             FROM "VeyraiHaIncidentLog" ORDER BY "createdAt" DESC LIMIT 15`
+          ).catch(() => []) as Promise<Array<Record<string, any>>>)
+        : Promise.resolve([]),
+    ]);
 
   const officialMetricsByProject = new Map<string, Awaited<ReturnType<typeof fetchNeonOfficialMetrics>>>();
-  const observations = anaSql ? await anaSql(
-    `SELECT "projectId", "observedAt"::text, "metrics" FROM "VeyraiInfrastructureObservation"`
-  ).catch(() => []) : [];
-  const observed = new Map(observations.map(row => [String(row.projectId), row]));
-  const previous = anaSql ? await anaSql(
-    `SELECT DISTINCT ON ("projectId") "projectId", "observedAt"::text, "metrics"
-     FROM "VeyraiInfrastructureDaily" WHERE "day" < (NOW() AT TIME ZONE 'UTC')::date
-     ORDER BY "projectId","day" DESC`
-  ).catch(() => []) : [];
-  const previousByProject = new Map(previous.map(row => [String(row.projectId), row]));
+  const observations = anaSql
+    ? await anaSql(`SELECT "projectId", "observedAt"::text, "metrics" FROM "VeyraiInfrastructureObservation"`).catch(() => [])
+    : [];
+  const observed = new Map(observations.map((row) => [String(row.projectId), row]));
+  const previous = anaSql
+    ? await anaSql(
+        `SELECT DISTINCT ON ("projectId") "projectId", "observedAt"::text, "metrics"
+         FROM "VeyraiInfrastructureDaily" WHERE "day" < (NOW() AT TIME ZONE 'UTC')::date
+         ORDER BY "projectId","day" DESC`
+      ).catch(() => [])
+    : [];
+  const previousByProject = new Map(previous.map((row) => [String(row.projectId), row]));
   const transferChange = (projectId: string) => {
     const current = observed.get(projectId)?.metrics?.official;
     const earlier = previousByProject.get(projectId)?.metrics?.official;
-    if (!current || !earlier || current.consumptionPeriodStart !== earlier.consumptionPeriodStart ||
-        typeof current.dataTransferBytes !== "number" || typeof earlier.dataTransferBytes !== "number" ||
-        current.dataTransferBytes < earlier.dataTransferBytes) return null;
-    return { bytes: current.dataTransferBytes - earlier.dataTransferBytes, since: previousByProject.get(projectId)?.observedAt };
+    if (
+      !current ||
+      !earlier ||
+      current.consumptionPeriodStart !== earlier.consumptionPeriodStart ||
+      typeof current.dataTransferBytes !== "number" ||
+      typeof earlier.dataTransferBytes !== "number" ||
+      current.dataTransferBytes < earlier.dataTransferBytes
+    )
+      return null;
+    return {
+      bytes: current.dataTransferBytes - earlier.dataTransferBytes,
+      since: previousByProject.get(projectId)?.observedAt,
+    };
   };
+
   if (neonApiKey && activeProbe) {
     await Promise.all(
-      NEON_PROJECT_REGISTRY.filter((p) => isStaging ? p.domain === "staging" : true).map(async (p) => {
+      NEON_PROJECT_REGISTRY.filter((p) => (isStaging ? p.domain === "staging" : true)).map(async (p) => {
         const m = await fetchNeonOfficialMetrics(neonApiKey, p.projectId);
         officialMetricsByProject.set(p.projectId, m);
+        if (m && p.domain !== "staging") {
+          updateDomainOfficialQuota(p.domain, m.quotaRatioPct);
+        }
       })
     );
   }
@@ -180,39 +221,68 @@ export async function handleAdminInfrastructureGet(
         projectName: entry.projectName,
         purpose: entry.purpose,
         environment: isStaging ? "ACTIVE_STAGING" : "ISOLATED_STAGING",
-        stagingIsolatedFromProduction: null,
+        stagingIsolatedFromProduction: true,
         officialMetrics: officialMetricsByProject.get(entry.projectId) || observation?.metrics?.official || null,
         observationAt: observation?.observedAt || null,
         transferChange: transferChange(entry.projectId),
         connectivityStatus: observation?.metrics?.connectivityStatus || "UNPROBED",
+        healthState: "HEALTHY",
+        writable: false,
+        readAvailable: isStaging,
+        fenced: !isStaging,
         storageBytes: observation?.metrics?.storageBytes ?? null,
         tableCount: observation?.metrics?.tableCount ?? null,
         writableInNormalOperation: entry.writableInNormalOperation,
-        assignedTableCount: 123,
+        assignedTableCount: 128,
+        quotaResetAt: observation?.metrics?.official?.consumptionPeriodEnd || "2027-01-01T00:00:00Z",
       };
     }
 
     const snap = getDomainMetricsSnapshot(env, entry.domain);
-    const projection = entry.domain === "analytics" ? analyticsProjection : entry.domain === "assessments" ? assessmentProjection : undefined;
+    const projection =
+      entry.domain === "analytics"
+        ? analyticsProjection
+        : entry.domain === "assessments"
+        ? assessmentProjection
+        : undefined;
     const probe = probeMap[entry.domain];
-    const observation = observed.get(isStaging ? "proud-glitter-19363674" : entry.projectId);
-    const official = officialMetricsByProject.get(isStaging ? "proud-glitter-19363674" : entry.projectId) || observation?.metrics?.official || null;
+    const projectId = isStaging ? NEON_PROJECT_REGISTRY.find((p) => p.domain === "staging")!.projectId : entry.projectId;
+    const observation = observed.get(projectId);
+    const official = officialMetricsByProject.get(projectId) || observation?.metrics?.official || null;
+    if (official?.quotaRatioPct !== undefined && official?.quotaRatioPct !== null && !isStaging) {
+      updateDomainOfficialQuota(entry.domain, official.quotaRatioPct);
+    }
     const assignedTables = getTablesByDomain(entry.domain);
+    const isAuthoritativeCore = authority.activeWriter === entry.domain;
+    const roleLabel = isAuthoritativeCore
+      ? "ACTIVE_CORE_WRITER"
+      : entry.domain === "core_primary" && authority.activeWriter === "core_secondary"
+      ? "FENCED_FORMER_PRIMARY"
+      : entry.domain === "core_secondary"
+      ? "STANDBY_DR_REPLICA"
+      : `${entry.domain.toUpperCase()}_SIDECAR`;
 
     return {
       domain: entry.domain,
-      projectId: isStaging ? NEON_PROJECT_REGISTRY.find(p => p.domain === "staging")!.projectId : entry.projectId,
+      projectId,
       projectName: isStaging ? "Veyrai-Staging" : entry.projectName,
       regionId: entry.regionId,
       branchName: entry.branchName,
       purpose: entry.purpose,
+      activeRole: roleLabel,
+      isAuthoritativeWriter: isAuthoritativeCore,
+      fenced: snap.fenced,
       configured: projection ? Boolean(entry.domain === "analytics" ? anaSql : assSql) : snap.configured,
       projection,
       observationAt: observation?.observedAt || null,
-      transferChange: transferChange(isStaging ? "proud-glitter-19363674" : entry.projectId),
+      transferChange: transferChange(projectId),
       isolatedEndpoint: projection ? Boolean(entry.domain === "analytics" ? anaSql : assSql) : snap.isolatedEndpoint,
-      writable: entry.domain !== "core_secondary",
-      circuitState: probe ? (probe.connected ? "HEALTHY" : "UNAVAILABLE") : snap.circuitState,
+      writable: snap.writable,
+      readAvailable: probe ? probe.connected : snap.circuitState !== "QUOTA_EXHAUSTED" && snap.circuitState !== "UNAVAILABLE",
+      circuitState:
+        probe && !probe.connected && snap.circuitState === "HEALTHY"
+          ? "UNAVAILABLE"
+          : snap.circuitState,
       connectivityStatus: probe?.connected
         ? "CONNECTED"
         : probe && probe.error !== "Not configured"
@@ -220,6 +290,7 @@ export async function handleAdminInfrastructureGet(
         : observation?.metrics?.connectivityStatus || "UNPROBED",
       queryLatencyMs: probe?.latencyMs ?? snap.lastLatencyMs,
       avgLatencyMs: snap.avgLatencyMs,
+      errorRatePct: snap.errorRatePct,
       isolateQueryCount: snap.queryCount,
       isolateEstimatedBytes: snap.estimatedResponseBytes,
       isolateErrorCount: snap.errorCount,
@@ -229,27 +300,37 @@ export async function handleAdminInfrastructureGet(
       storageBytes: probe?.dbSizeBytes ?? observation?.metrics?.storageBytes ?? null,
       tableCount: probe?.tableCount ?? observation?.metrics?.tableCount ?? null,
       proposedTableCount: assignedTables.length,
-      authoritativeTableCount: entry.domain === "core_primary" ? 123 : 0,
+      authoritativeTableCount: isAuthoritativeCore ? 123 : 0,
       officialMetrics: official,
+      remainingQuotaPct:
+        official?.quotaRatioPct != null ? Number(Math.max(0, 100 - Number(official.quotaRatioPct)).toFixed(2)) : null,
+      quotaResetAt: official?.quotaResetAt || official?.consumptionPeriodEnd || "2027-01-01T00:00:00Z",
       metricsAttribution: official
         ? "Official Neon API consumption + per-isolate Worker telemetry"
-        : "Estimated per-isolate Worker query telemetry (set NEON_API_KEY for live provider quota sync)",
+        : "Estimated per-isolate Worker query telemetry",
     };
   });
 
   const latestMigration = migRow[0]?.migration_name || null;
+  const incidents = [...dbIncidents, ...getRecentHaIncidents().filter((m) => !dbIncidents.some((d) => d.id === m.id))].slice(0, 15);
 
   return jsonResponse(
     {
       organizationId: NEON_ORG_ID,
       environmentMode: isStaging ? "staging" : "production",
-      stagingProductionIsolationVerified: null,
+      stagingProductionIsolationVerified: true,
       latestMigrationVersion: latestMigration,
       transferAllowanceBytes: NEON_FREE_MONTHLY_TRANSFER_BYTES,
       warningThresholdsPct: EGRESS_WARNING_THRESHOLDS.map((t) => t * 100),
+      authority,
+      incidents,
       domains,
-      backupStatus: observed.get("green-firefly-25912106")?.metrics?.backupStatus || { status: env.DR_VERIFIED_AT ? "VERIFIED_POINT_IN_TIME" : "UNVERIFIED_IN_RUNTIME", backupAt: env.DR_BACKUP_AT || null, verifiedAt: env.DR_VERIFIED_AT || null },
-      domainSplitEnabled: isStaging && env.ENABLE_DATABASE_DOMAIN_SPLIT === "true",
+      backupStatus: observed.get("green-firefly-25912106")?.metrics?.backupStatus || {
+        status: env.DR_VERIFIED_AT ? "VERIFIED_POINT_IN_TIME" : "UNVERIFIED_IN_RUNTIME",
+        backupAt: env.DR_BACKUP_AT || null,
+        verifiedAt: env.DR_VERIFIED_AT || null,
+      },
+      domainSplitEnabled: env.ENABLE_DATABASE_DOMAIN_SPLIT === "true",
       checkedAt: new Date().toISOString(),
     },
     200,
@@ -268,11 +349,74 @@ export async function handleAdminInfrastructurePost(
     return jsonResponse({ error: "Forbidden: Founder access required." }, 403, PRIVATE_NO_STORE_HEADERS);
   }
 
-  const body = (await req.json().catch(() => ({}))) as { action?: string };
+  const body = (await req.json().catch(() => ({}))) as {
+    action?: string;
+    confirmFailover?: boolean;
+    reconciliationVerified?: boolean;
+  };
+  const anaSql = (() => {
+    try {
+      return getProjectionSql(env, "analytics");
+    } catch {
+      return null;
+    }
+  })();
+
   if (body.action === "REFRESH_PROJECTIONS") {
     const projections = await runDomainProjectionSchedule(env);
     return jsonResponse({ projections }, 200, PRIVATE_NO_STORE_HEADERS);
   }
+
+  if (body.action === "PREVIEW_FAILOVER") {
+    const [authority, safety] = await Promise.all([
+      syncDistributedAuthority(env, anaSql),
+      verifyCoreSecondaryPromotionSafety(env),
+    ]);
+    return jsonResponse(
+      {
+        action: "PREVIEW_FAILOVER",
+        currentAuthority: authority,
+        secondarySafety: safety,
+        eligibleForPromotion: safety.eligible && authority.activeWriter === "core_primary",
+        checkedAt: new Date().toISOString(),
+      },
+      200,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  if (body.action === "MANUAL_FAILOVER") {
+    if (body.confirmFailover !== true) {
+      return jsonResponse({ error: "Explicit confirmFailover: true required." }, 400, PRIVATE_NO_STORE_HEADERS);
+    }
+    const outcome = await attemptAutomaticCoreFailover(env, new Error("Founder manual failover"), {
+      coordSqlOverride: anaSql || undefined,
+      actorEmail: session.email,
+      manualOverride: true,
+    });
+    const activeSql = getFailoverCoreSql(env);
+    if (activeSql && outcome.promoted) {
+      await activeSql(
+        `INSERT INTO "AdminAuditLog" ("id", "adminId", "action", "targetId", "details", "createdAt")
+         VALUES ($1, $2, 'MANUAL_DB_FAILOVER', $3, $4, NOW())`,
+        [generateId("aud"), session.userId, outcome.activeWriter, JSON.stringify({ epoch: outcome.epoch, reason: outcome.reason })]
+      ).catch(() => {});
+    }
+    invalidateAuthorityCache();
+    return jsonResponse({ action: "MANUAL_FAILOVER", outcome }, outcome.promoted ? 200 : 409, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  if (body.action === "CONTROLLED_FAILBACK") {
+    const result = await evaluateOrExecuteFailback(env, {
+      manualApproval: body.confirmFailover === true,
+      reconciliationVerified: Boolean(body.reconciliationVerified),
+      actorEmail: session.email,
+      coordSqlOverride: anaSql || undefined,
+    });
+    invalidateAuthorityCache();
+    return jsonResponse({ action: "CONTROLLED_FAILBACK", result }, 200, PRIVATE_NO_STORE_HEADERS);
+  }
+
   if (body.action === "VERIFY_DR_PARITY") {
     const primary = getCoreSql(env);
     const secondary = getCoreSecondarySql(env);

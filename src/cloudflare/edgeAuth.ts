@@ -20,6 +20,7 @@ import {
   recordEdgeServerMilestone,
   emitEdgeAnalyticsEvents,
 } from "./edgeShared.ts";
+import { classifyDatabaseError } from "./edgeDbRouter.ts";
 
 export interface VerifiedEdgeSession {
   userId: string;
@@ -29,7 +30,11 @@ export interface VerifiedEdgeSession {
   orgId: string | null;
   emailVerified: unknown;
   trustState: string;
+  degraded?: boolean;
 }
+
+const sessionActivityCooldown = new Map<string, number>();
+const SESSION_ACTIVITY_THROTTLE_MS = 15 * 60_000;
 
 // Audited short-lived isolate cache (15s): reduces cross-PoP staleness window 3x vs 45s
 // and is immediately invalidated on logout, session revocation, deletion, or admin mutation.
@@ -150,8 +155,6 @@ export async function verifyEdgeSession(
   if (!userIdFromJwt) return null;
 
   const sql = sqlOverride || getSql(env);
-  if (!sql) return null;
-
   const tokenHash = await sha256Hex(token);
   const nowMs = Date.now();
   const cached = sessionCache.get(tokenHash);
@@ -162,23 +165,64 @@ export async function verifyEdgeSession(
     return cached.session;
   }
 
-  // Query live SessionRecord + live User role & trustState in 1 DB round-trip
-  const [sessRows, userRows] = await sql.transaction([
-    sql(
-      `SELECT "id", "userId", "isRevoked", "expiresAt", "lastActiveAt"
-       FROM "SessionRecord"
-       WHERE "sessionTokenHash" = $1
-       LIMIT 1`,
-      [tokenHash]
-    ),
-    sql(
-      `SELECT "id", "email", "name", "role", "orgId", "emailVerified", "trustState"
-       FROM "User"
-       WHERE "id" = $1
-       LIMIT 1`,
-      [userIdFromJwt]
-    ),
-  ]);
+  if (!sql) {
+    if (getEnvVar(env, "ALLOW_DEGRADED_JWT_FALLBACK") !== "false" && payload.email) {
+      const normalized = normalizeUserRole(String(payload.email), String(payload.role || "CANDIDATE"), true);
+      return {
+        userId: userIdFromJwt,
+        email: String(payload.email),
+        name: String(payload.name || ""),
+        role: normalized.role,
+        orgId: (payload.orgId as string) || null,
+        emailVerified: true,
+        trustState: "DEGRADED_JWT_VERIFIED",
+        degraded: true,
+      };
+    }
+    return null;
+  }
+
+  let sessRows: any[] = [];
+  let userRows: any[] = [];
+  try {
+    // Query live SessionRecord + live User role & trustState in 1 DB round-trip
+    [sessRows, userRows] = await sql.transaction([
+      sql(
+        `SELECT "id", "userId", "isRevoked", "expiresAt", "lastActiveAt"
+         FROM "SessionRecord"
+         WHERE "sessionTokenHash" = $1
+         LIMIT 1`,
+        [tokenHash]
+      ),
+      sql(
+        `SELECT "id", "email", "name", "role", "orgId", "emailVerified", "trustState"
+         FROM "User"
+         WHERE "id" = $1
+         LIMIT 1`,
+        [userIdFromJwt]
+      ),
+    ]);
+  } catch (err: any) {
+    const classified = classifyDatabaseError(err);
+    if (
+      classified.retryableOnFailover &&
+      getEnvVar(env, "ALLOW_DEGRADED_JWT_FALLBACK") !== "false" &&
+      payload.email
+    ) {
+      const normalized = normalizeUserRole(String(payload.email), String(payload.role || "CANDIDATE"), true);
+      return {
+        userId: userIdFromJwt,
+        email: String(payload.email),
+        name: String(payload.name || ""),
+        role: normalized.role,
+        orgId: (payload.orgId as string) || null,
+        emailVerified: true,
+        trustState: "DEGRADED_JWT_VERIFIED",
+        degraded: true,
+      };
+    }
+    throw err;
+  }
 
   const sessRec = sessRows[0] as Record<string, any> | undefined;
   const userRec = userRows[0] as Record<string, any> | undefined;
@@ -271,12 +315,18 @@ export async function handleSessionGet(
       ).catch(() => [])) as Array<{ orgRole: string }>;
       orgRole = mRows[0]?.orgRole || null;
     }
-    if (!verified.email.toLowerCase().endsWith("@example.test")) {
-      await emitEdgeAnalyticsEvents(
-        sql,
-        [{ eventType: "USER_ACTIVITY", entityId: verified.userId, userId: verified.userId }],
-        ctx
-      );
+    if (!verified.email.toLowerCase().endsWith("@example.test") && !verified.degraded) {
+      const lastPing = sessionActivityCooldown.get(verified.userId) || 0;
+      if (Date.now() - lastPing >= SESSION_ACTIVITY_THROTTLE_MS) {
+        if (sessionActivityCooldown.size >= 1000) sessionActivityCooldown.clear();
+        sessionActivityCooldown.set(verified.userId, Date.now());
+        await emitEdgeAnalyticsEvents(
+          sql,
+          [{ eventType: "USER_ACTIVITY", entityId: verified.userId, userId: verified.userId }],
+          ctx,
+          env
+        );
+      }
     }
   }
 
@@ -664,7 +714,7 @@ export async function handleOAuthCallback(
          WHERE NOT EXISTS (SELECT 1 FROM "InterviewEntitlement" WHERE "userId" = $2)`,
         [generateId("ent"), user.id]
       ).catch(() => {});
-      await recordEdgeServerMilestone(sql, "sign_up", _ctx);
+      await recordEdgeServerMilestone(sql, "sign_up", _ctx, env).catch(() => {});
     }
 
     if (user && !cleanEmail.endsWith("@example.test")) {
@@ -675,7 +725,7 @@ export async function handleOAuthCallback(
       if (isNewUser) {
         oauthEvents.unshift({ eventType: "NEW_REGISTRATION", entityId: String(user.id), userId: String(user.id) });
       }
-      await emitEdgeAnalyticsEvents(sql, oauthEvents, _ctx);
+      await emitEdgeAnalyticsEvents(sql, oauthEvents, _ctx, env).catch(() => {});
     }
 
     const normalized = normalizeUserRole(String(user.email), String(user.role), user.emailVerified);
@@ -717,8 +767,16 @@ export async function handleOAuthCallback(
     headers.append("Set-Cookie", formatCookie(`veyra_oauth_${provider}_origin`, "", { maxAge: 0, secure: secureCookie }));
     return new Response(null, { status: 302, headers });
   } catch (err: any) {
-    console.error(`[Edge OAuth Callback ${provider}]:`, err?.message || err);
-    return Response.redirect(`${origin}/login?error=oauth_internal_error`, 302);
+    const cid = generateId("oauth");
+    const classified = classifyDatabaseError(err);
+    console.error(`[Edge OAuth Callback ${provider}] cid=${cid} code=${classified.code}:`, err?.message || err);
+    if (classified.retryableOnFailover) {
+      return Response.redirect(
+        `${origin}/login?error=oauth_service_degraded&reason=${encodeURIComponent(classified.code)}&cid=${encodeURIComponent(cid)}`,
+        302
+      );
+    }
+    return Response.redirect(`${origin}/login?error=oauth_internal_error&cid=${encodeURIComponent(cid)}`, 302);
   }
 }
 

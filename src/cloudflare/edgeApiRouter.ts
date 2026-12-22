@@ -17,6 +17,11 @@ import {
   type SitemapEntry,
 } from "../lib/seo/sitemapCore.ts";
 import {
+  getAuthoritySnapshotSync,
+  getDomainMetricsSnapshot,
+  getIsolatedAnalyticsSql,
+} from "./edgeDbRouter.ts";
+import {
   type EdgeEnv,
   type EdgeExecutionContext,
   SESSION_COOKIE,
@@ -313,11 +318,20 @@ async function handleHealth(env: EdgeEnv): Promise<Response> {
   const strictFree = env.STRICT_FREE_MODE === "true" || env.STRICT_FREE_MODE === undefined;
   const isHealthy = dbStatus === "connected" && (groqConfigured || openrouterConfigured || geminiConfigured);
 
+  const authority = getAuthoritySnapshotSync(env);
+  const coreSnap = getDomainMetricsSnapshot(env, authority.activeWriter);
+
   return jsonResponse(
     {
       status: isHealthy ? "healthy" : "degraded",
       environment: env.NODE_ENV || "production",
       strictFreeMode: strictFree,
+      ha: {
+        activeCoreDomain: authority.activeWriter,
+        promotionEpoch: authority.epoch,
+        fencedDomains: authority.fencedDomains,
+        circuitState: coreSnap.circuitState,
+      },
       services: {
         database: dbStatus,
         cartesiaVoice: cartesiaConfigured ? "configured" : "unconfigured",
@@ -1417,7 +1431,11 @@ async function handleEdgeAnalyticsCollectPost(request: Request, env: EdgeEnv): P
   if (EDGE_BOT_RE.test(ua)) {
     return jsonResponse({ ok: true, filteredBot: true }, 202, PRIVATE_NO_STORE_HEADERS);
   }
-  const sql = getSql(env);
+  const coreSnap = getDomainMetricsSnapshot(env, "core_primary");
+  if (coreSnap.quotaThreshold >= 90) {
+    return jsonResponse({ ok: true, recorded: 0, shedUnderQuota: true }, 202, PRIVATE_NO_STORE_HEADERS);
+  }
+  const sql = getIsolatedAnalyticsSql(env) || getSql(env);
   if (!sql) return jsonResponse({ ok: true, recorded: 0 }, 200, PRIVATE_NO_STORE_HEADERS);
 
   try {
