@@ -1,5 +1,6 @@
 import { handleAdminInfrastructureGet, handleAdminInfrastructurePost } from "./edgeDbInfrastructure.ts";
 export { runDomainProjectionSchedule } from "./edgeDomainProjections.ts";
+import { getEdgeMongoStatusSummary } from "./edgeMongoOutbox.ts";
 import { AIProviderRegistry } from "../lib/ai/providerRegistry.ts";
 import {
   sanitizeClientBeaconDimension,
@@ -217,11 +218,17 @@ import {
 
 export type { EdgeEnv, EdgeExecutionContext };
 
+const HEALTH_CACHE_TTL_MS = 5_000;
+let cachedHealthState: { expiresAt: number; payload: any; isHealthy: boolean } | null = null;
+let healthInflight: Promise<{ payload: any; isHealthy: boolean }> | null = null;
+
 const PUBLIC_METRICS_TTL_MS = 60_000;
 let cachedPublicMetrics: { expiresAt: number; payload: any } | null = null;
+let publicMetricsInflight: Promise<any> | null = null;
 
 const FOUNDING_OFFER_TTL_MS = 60_000;
 let cachedFoundingOffer: { expiresAt: number; payload: any; anonJson: string } | null = null;
+let foundingOfferInflight: Promise<{ expiresAt: number; payload: any; anonJson: string }> | null = null;
 const userFoundingStatusCache = new Map<string, { expiresAt: number; payloadJson: string }>();
 
 const SITEMAP_CACHE_TTL_MS = 300_000;
@@ -288,60 +295,83 @@ function handleProviders(): Response {
 }
 
 async function handleHealth(env: EdgeEnv): Promise<Response> {
-  const sql = getSql(env);
-  let dbStatus = sql ? "disconnected" : "unconfigured";
-  if (sql) {
-    try {
-      await sql("SELECT 1");
-      dbStatus = "connected";
-    } catch {
-      dbStatus = "disconnected";
-    }
+  const nowMs = Date.now();
+  if (cachedHealthState && cachedHealthState.expiresAt > nowMs) {
+    return jsonResponse(
+      { ...cachedHealthState.payload, cached: true },
+      cachedHealthState.isHealthy ? 200 : 503,
+      { "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0" }
+    );
   }
 
-  const cartesiaConfigured = Boolean(env.CARTESIA_API_KEY);
-  const groqConfigured = Boolean(env.GROQ_API_KEY);
-  const openrouterConfigured = Boolean(env.OPENROUTER_API_KEY);
-  const geminiConfigured = Boolean(env.GEMINI_API_KEY);
-  const strictFree = env.STRICT_FREE_MODE === "true" || env.STRICT_FREE_MODE === undefined;
-  const isHealthy = dbStatus === "connected" && (groqConfigured || openrouterConfigured || geminiConfigured);
+  if (!healthInflight) {
+    healthInflight = (async () => {
+      const sql = getSql(env);
+      let dbStatus = sql ? "disconnected" : "unconfigured";
+      if (sql) {
+        try {
+          await sql("SELECT 1");
+          dbStatus = "connected";
+        } catch {
+          dbStatus = "disconnected";
+        }
+      }
 
-  const authority = getAuthoritySnapshotSync(env);
-  const coreSnap = getDomainMetricsSnapshot(env, authority.activeWriter);
+      const cartesiaConfigured = Boolean(env.CARTESIA_API_KEY);
+      const groqConfigured = Boolean(env.GROQ_API_KEY);
+      const openrouterConfigured = Boolean(env.OPENROUTER_API_KEY);
+      const geminiConfigured = Boolean(env.GEMINI_API_KEY);
+      const strictFree = env.STRICT_FREE_MODE === "true" || env.STRICT_FREE_MODE === undefined;
+      const isHealthy = dbStatus === "connected" && (groqConfigured || openrouterConfigured || geminiConfigured);
 
-  return jsonResponse(
-    {
-      status: isHealthy ? "healthy" : "degraded",
-      environment: env.NODE_ENV || "production",
-      strictFreeMode: strictFree,
-      ha: {
-        activeCoreDomain: authority.activeWriter,
-        promotionEpoch: authority.epoch,
-        fencedDomains: authority.fencedDomains,
-        circuitState: coreSnap.circuitState,
-      },
-      services: {
-        database: dbStatus,
-        cartesiaVoice: cartesiaConfigured ? "configured" : "unconfigured",
-        aiProviders: {
-          groq: groqConfigured ? "ready" : "unconfigured",
-          openrouter: openrouterConfigured ? "ready" : "unconfigured",
-          gemini: geminiConfigured ? "ready" : "unconfigured",
+      const authority = getAuthoritySnapshotSync(env);
+      const coreSnap = getDomainMetricsSnapshot(env, authority.activeWriter);
+      const mongoSummary = getEdgeMongoStatusSummary(env);
+
+      const payload = {
+        status: isHealthy ? "healthy" : "degraded",
+        environment: env.NODE_ENV || "production",
+        strictFreeMode: strictFree,
+        ha: {
+          activeCoreDomain: authority.activeWriter,
+          promotionEpoch: authority.epoch,
+          fencedDomains: authority.fencedDomains,
+          circuitState: coreSnap.circuitState,
         },
-        storage: env.R2_ACCOUNT_ID ? "Cloudflare_R2" : "database_fallback",
-        realtimeTransport: env.NEXT_PUBLIC_CLOUDFLARE_WS_URL
-          ? "CloudflareDurableObjectTransport"
-          : "CartesiaDirectTokenWebSocket",
-      },
-      architecture: {
-        framework: "Next.js 15 App Router",
-        platform: "Cloudflare Workers (Edge Fast-Path)",
-        databaseTarget: "PostgreSQL (Neon Free)",
-        paymentRequired: false,
-      },
-      timestamp: new Date().toISOString(),
-    },
-    isHealthy ? 200 : 503,
+        services: {
+          database: dbStatus,
+          mongodbOperational: mongoSummary.state,
+          mongodbEnabled: mongoSummary.flags.enabled,
+          cartesiaVoice: cartesiaConfigured ? "configured" : "unconfigured",
+          aiProviders: {
+            groq: groqConfigured ? "ready" : "unconfigured",
+            openrouter: openrouterConfigured ? "ready" : "unconfigured",
+            gemini: geminiConfigured ? "ready" : "unconfigured",
+          },
+          storage: env.R2_ACCOUNT_ID ? "Cloudflare_R2" : "database_fallback",
+          realtimeTransport: env.NEXT_PUBLIC_CLOUDFLARE_WS_URL
+            ? "CloudflareDurableObjectTransport"
+            : "CartesiaDirectTokenWebSocket",
+        },
+        architecture: {
+          framework: "Next.js 15 App Router",
+          platform: "Cloudflare Workers (Edge Fast-Path)",
+          databaseTarget: "PostgreSQL (Neon Free) + MongoDB Atlas (Feature-Flagged)",
+          paymentRequired: false,
+        },
+        timestamp: new Date().toISOString(),
+      };
+      cachedHealthState = { expiresAt: Date.now() + HEALTH_CACHE_TTL_MS, payload, isHealthy };
+      return { payload, isHealthy };
+    })().finally(() => {
+      healthInflight = null;
+    });
+  }
+
+  const resolved = await healthInflight;
+  return jsonResponse(
+    resolved.payload,
+    resolved.isHealthy ? 200 : 503,
     { "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0" }
   );
 }
@@ -354,31 +384,40 @@ async function handlePublicMetrics(env: EdgeEnv): Promise<Response> {
     });
   }
 
-  const sql = getSql(env);
-  if (!sql) {
-    return jsonResponse({ success: false, users: null, interviewsTotal: null, interviewsCompleted: null, publishedJobs: 0 }, 500);
+  if (!publicMetricsInflight) {
+    publicMetricsInflight = (async () => {
+      const sql = getSql(env);
+      if (!sql) return null;
+      const rows = await sql(
+        `SELECT
+          (SELECT COUNT(*)::int FROM "User") AS "userCount",
+          (SELECT COUNT(*)::int FROM "Interview") AS "interviewTotalCount",
+          (SELECT COUNT(*)::int FROM "Interview" WHERE "status" = 'COMPLETED') AS "interviewCount",
+          (SELECT COUNT(*)::int FROM "Job" WHERE "status" = 'PUBLISHED') AS "jobCount"`
+      );
+      const row = rows[0] as Record<string, any>;
+      const payload = {
+        success: true,
+        users: Number(row?.userCount || 0),
+        interviewsTotal: Number(row?.interviewTotalCount || 0),
+        interviewsCompleted: Number(row?.interviewCount || 0),
+        publishedJobs: Number(row?.jobCount || 0),
+        measurementDefinition: "Direct verified database row counts (unpadded)",
+        period: "all_time",
+        timestamp: new Date().toISOString(),
+      };
+      cachedPublicMetrics = { expiresAt: Date.now() + PUBLIC_METRICS_TTL_MS, payload };
+      return payload;
+    })().finally(() => {
+      publicMetricsInflight = null;
+    });
   }
 
   try {
-    const rows = await sql(
-      `SELECT
-        (SELECT COUNT(*)::int FROM "User") AS "userCount",
-        (SELECT COUNT(*)::int FROM "Interview") AS "interviewTotalCount",
-        (SELECT COUNT(*)::int FROM "Interview" WHERE "status" = 'COMPLETED') AS "interviewCount",
-        (SELECT COUNT(*)::int FROM "Job" WHERE "status" = 'PUBLISHED') AS "jobCount"`
-    );
-    const row = rows[0] as Record<string, any>;
-    const payload = {
-      success: true,
-      users: Number(row?.userCount || 0),
-      interviewsTotal: Number(row?.interviewTotalCount || 0),
-      interviewsCompleted: Number(row?.interviewCount || 0),
-      publishedJobs: Number(row?.jobCount || 0),
-      measurementDefinition: "Direct verified database row counts (unpadded)",
-      period: "all_time",
-      timestamp: new Date().toISOString(),
-    };
-    cachedPublicMetrics = { expiresAt: nowMs + PUBLIC_METRICS_TTL_MS, payload };
+    const payload = await publicMetricsInflight;
+    if (!payload) {
+      return jsonResponse({ success: false, users: null, interviewsTotal: null, interviewsCompleted: null, publishedJobs: 0 }, 500);
+    }
     return jsonResponse(payload, 200, {
       "Cache-Control": "public, s-maxage=60, stale-while-revalidate=120",
     });
@@ -400,51 +439,59 @@ async function handleFoundingAccessGet(
   const sql = !offerEntry || hasCookie ? getSql(env) : null;
 
   if (!offerEntry) {
-    let cfg: Record<string, any> = {};
-    let activatedGenuineAccounts = 0;
+    if (!foundingOfferInflight) {
+      foundingOfferInflight = (async () => {
+        let cfg: Record<string, any> = {};
+        let activatedGenuineAccounts = 0;
 
-    if (sql) {
-      try {
-        const [cfgRows, countRows] = await sql.transaction([
-          sql(
-            `SELECT "offerName", "status", "freeMonthsDuration", "maxFoundingAccounts",
-                    "candidateFairUseMonthlyCap", "employerPilotCap", "offerStartsAt", "offerClosesAt"
-             FROM "FoundingAccessConfig" WHERE "id" = 'FOUNDING_ACCESS_8M' LIMIT 1`,
-            []
-          ),
-          sql(`SELECT COUNT(*)::int AS cnt FROM "FoundingAccessGrant"`, []),
-        ]);
-        if (cfgRows[0]) cfg = cfgRows[0] as Record<string, any>;
-        activatedGenuineAccounts = Number((countRows[0] as any)?.cnt || 0);
-      } catch {}
+        if (sql) {
+          try {
+            const [cfgRows, countRows] = await sql.transaction([
+              sql(
+                `SELECT "offerName", "status", "freeMonthsDuration", "maxFoundingAccounts",
+                        "candidateFairUseMonthlyCap", "employerPilotCap", "offerStartsAt", "offerClosesAt"
+                 FROM "FoundingAccessConfig" WHERE "id" = 'FOUNDING_ACCESS_8M' LIMIT 1`,
+                []
+              ),
+              sql(`SELECT COUNT(*)::int AS cnt FROM "FoundingAccessGrant"`, []),
+            ]);
+            if (cfgRows[0]) cfg = cfgRows[0] as Record<string, any>;
+            activatedGenuineAccounts = Number((countRows[0] as any)?.cnt || 0);
+          } catch {}
+        }
+
+        const status = String(cfg.status || "ACTIVE");
+        const maxFoundingAccounts = Number(cfg.maxFoundingAccounts) || 500;
+        const remainingCapacity = Math.max(0, maxFoundingAccounts - activatedGenuineAccounts);
+        const now = new Date();
+        const startsOk = !cfg.offerStartsAt || now >= new Date(cfg.offerStartsAt);
+        const closesOk = !cfg.offerClosesAt || now <= new Date(cfg.offerClosesAt);
+
+        const payload = {
+          offerName: cfg.offerName || "VEYRAI FOUNDING ACCESS — 8 MONTHS FREE",
+          status,
+          freeMonthsDuration: Number(cfg.freeMonthsDuration) || 8,
+          candidateFairUseMonthlyCap: Number(cfg.candidateFairUseMonthlyCap) || 12,
+          employerPilotCap: Number(cfg.employerPilotCap) || 25,
+          maxFoundingAccounts,
+          activatedGenuineAccounts,
+          remainingCapacity,
+          offerCurrentlyOpen: status === "ACTIVE" && startsOk && closesOk && remainingCapacity > 0,
+          paymentCardRequired: false,
+          autoRenew: false,
+        };
+        const entry = {
+          expiresAt: Date.now() + FOUNDING_OFFER_TTL_MS,
+          payload,
+          anonJson: JSON.stringify({ success: true, authenticated: false, offer: payload }),
+        };
+        cachedFoundingOffer = entry;
+        return entry;
+      })().finally(() => {
+        foundingOfferInflight = null;
+      });
     }
-
-    const status = String(cfg.status || "ACTIVE");
-    const maxFoundingAccounts = Number(cfg.maxFoundingAccounts) || 500;
-    const remainingCapacity = Math.max(0, maxFoundingAccounts - activatedGenuineAccounts);
-    const now = new Date();
-    const startsOk = !cfg.offerStartsAt || now >= new Date(cfg.offerStartsAt);
-    const closesOk = !cfg.offerClosesAt || now <= new Date(cfg.offerClosesAt);
-
-    const payload = {
-      offerName: cfg.offerName || "VEYRAI FOUNDING ACCESS — 8 MONTHS FREE",
-      status,
-      freeMonthsDuration: Number(cfg.freeMonthsDuration) || 8,
-      candidateFairUseMonthlyCap: Number(cfg.candidateFairUseMonthlyCap) || 12,
-      employerPilotCap: Number(cfg.employerPilotCap) || 25,
-      maxFoundingAccounts,
-      activatedGenuineAccounts,
-      remainingCapacity,
-      offerCurrentlyOpen: status === "ACTIVE" && startsOk && closesOk && remainingCapacity > 0,
-      paymentCardRequired: false,
-      autoRenew: false,
-    };
-    offerEntry = {
-      expiresAt: nowMs + FOUNDING_OFFER_TTL_MS,
-      payload,
-      anonJson: JSON.stringify({ success: true, authenticated: false, offer: payload }),
-    };
-    cachedFoundingOffer = offerEntry;
+    offerEntry = await foundingOfferInflight;
   }
 
   if (!hasCookie) {

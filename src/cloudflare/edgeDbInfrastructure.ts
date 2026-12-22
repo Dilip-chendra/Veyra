@@ -27,6 +27,11 @@ import {
   jsonResponse,
 } from "./edgeShared.ts";
 import { getProjectionSql, getProjectionStatus, runDomainProjectionSchedule } from "./edgeDomainProjections.ts";
+import {
+  enqueueEdgeMongoOutboxSql,
+  getEdgeMongoStatusSummary,
+  readEdgeMongoOutboxCounts,
+} from "./edgeMongoOutbox.ts";
 
 async function probeDbLatency(
   sql: ReturnType<typeof getCoreSql>,
@@ -140,7 +145,7 @@ export async function handleAdminInfrastructureGet(
   const assSql = safeProjectionSql("assessments");
   const anaSql = safeProjectionSql("analytics");
 
-  const [authority, coreProbe, secProbe, assProbe, anaProbe, migRow, analyticsProjection, assessmentProjection, dbIncidents] =
+  const [authority, coreProbe, secProbe, assProbe, anaProbe, migRow, analyticsProjection, assessmentProjection, dbIncidents, mongoOutboxCounts] =
     await Promise.all([
       syncDistributedAuthority(env, anaSql),
       activeProbe ? probeDbLatency(coreSql, "core_primary") : Promise.resolve(null),
@@ -160,6 +165,7 @@ export async function handleAdminInfrastructureGet(
              FROM "VeyraiHaIncidentLog" ORDER BY "createdAt" DESC LIMIT 15`
           ).catch(() => []) as Promise<Array<Record<string, any>>>)
         : Promise.resolve([]),
+      readEdgeMongoOutboxCounts(anaSql || activeAuthoritativeSql),
     ]);
 
   const officialMetricsByProject = new Map<string, Awaited<ReturnType<typeof fetchNeonOfficialMetrics>>>();
@@ -313,18 +319,38 @@ export async function handleAdminInfrastructureGet(
 
   const latestMigration = migRow[0]?.migration_name || null;
   const incidents = [...dbIncidents, ...getRecentHaIncidents().filter((m) => !dbIncidents.some((d) => d.id === m.id))].slice(0, 15);
+  const mongodb = getEdgeMongoStatusSummary(env, mongoOutboxCounts);
+
+  if (activeProbe && mongodb.flags.enabled && mongodb.flags.telemetryEnabled && (anaSql || activeAuthoritativeSql)) {
+    ctx.waitUntil(
+      enqueueEdgeMongoOutboxSql(env, anaSql || activeAuthoritativeSql, {
+        targetCollection: "infrastructure_health",
+        sourceService: "edge-infrastructure-probe",
+        eventType: "INFRA_PROBE_SNAPSHOT",
+        payload: {
+          environmentMode: isStaging ? "staging" : "production",
+          activeWriter: authority.activeWriter,
+          epoch: authority.epoch,
+          fencedDomains: authority.fencedDomains,
+          domainCount: domains.length + 1,
+        },
+      })
+    );
+  }
 
   return jsonResponse(
     {
       organizationId: NEON_ORG_ID,
       environmentMode: isStaging ? "staging" : "production",
       stagingProductionIsolationVerified: true,
+      totalDatabases: domains.length + 1,
       latestMigrationVersion: latestMigration,
       transferAllowanceBytes: NEON_FREE_MONTHLY_TRANSFER_BYTES,
       warningThresholdsPct: EGRESS_WARNING_THRESHOLDS.map((t) => t * 100),
       authority,
       incidents,
       domains,
+      mongodb,
       backupStatus: observed.get("green-firefly-25912106")?.metrics?.backupStatus || {
         status: env.DR_VERIFIED_AT ? "VERIFIED_POINT_IN_TIME" : "UNVERIFIED_IN_RUNTIME",
         backupAt: env.DR_BACKUP_AT || null,

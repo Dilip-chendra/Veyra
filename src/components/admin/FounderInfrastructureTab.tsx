@@ -38,9 +38,55 @@ interface InfrastructureDomain {
   } | null;
 }
 
+interface MongoOperationalSummary {
+  resourceId: "mongodb_atlas";
+  provider: string;
+  clusterName: string;
+  databaseName: string;
+  configured: boolean;
+  state: string;
+  flags: {
+    enabled: boolean;
+    telemetryEnabled: boolean;
+    proctoringEnabled: boolean;
+    reportProjectionsEnabled: boolean;
+    transcriptsEnabled: boolean;
+    simulationEnabled: boolean;
+  };
+  queueStats: {
+    pendingCount: number;
+    failedRetryCount: number;
+    deliveredCount: number;
+    deadLetterCount: number;
+  };
+  storageBytesUsed?: number | null;
+  storageLimitBytes?: number;
+  storageRatioPct?: number | null;
+  totalDocuments?: number | null;
+  activeCollections?: number | null;
+  lastLatencyMs?: number | null;
+  credits: {
+    clusterTier: string;
+    cloudProvider: string;
+    mongoVersion: string;
+    promotionalCreditsTotalUsd: number;
+    creditsConsumedUsd: number;
+    creditsRemainingUsd: number;
+    monthlyPlanningBudgetUsd: number;
+    creditsActivatedAt: string;
+    creditsExpireAt: string;
+    paymentMethodAttached: boolean;
+    backupsEnabled: boolean;
+    autoScalingEnabled: boolean;
+    sourceAttribution: string;
+  };
+  connectivityNote?: string;
+}
+
 interface InfrastructureSnapshot {
   environmentMode: string;
   checkedAt: string;
+  totalDatabases?: number;
   domainSplitEnabled: boolean;
   latestMigrationVersion: string | null;
   authority?: {
@@ -73,13 +119,37 @@ interface InfrastructureSnapshot {
     backupResult?: string;
   };
   domains: InfrastructureDomain[];
+  mongodb?: MongoOperationalSummary;
 }
 
 export function FounderInfrastructureTab() {
   const [snapshot, setSnapshot] = useState<InfrastructureSnapshot | null>(null);
+  const [mongoLive, setMongoLive] = useState<any>(null);
   const [actionMsg, setActionMsg] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+
+  async function probeMongoRuntime(action?: "ENSURE_SCHEMA" | "DRAIN_OUTBOX") {
+    setBusy(true);
+    setError("");
+    setActionMsg("");
+    try {
+      const response = await fetch("/api/admin/infrastructure/mongo-probe", {
+        method: action ? "POST" : "GET",
+        headers: action ? { "Content-Type": "application/json" } : undefined,
+        body: action ? JSON.stringify({ action }) : undefined,
+        cache: "no-store",
+      });
+      const json = await response.json();
+      if (!response.ok) throw new Error(json?.error || "MongoDB probe unavailable.");
+      setMongoLive(json);
+      setActionMsg(action ? `MongoDB ${action} completed cleanly.` : "MongoDB live probe refreshed.");
+    } catch (e: any) {
+      setError(e?.message || "MongoDB probe failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function checkInfrastructure() {
     setBusy(true);
@@ -133,7 +203,15 @@ export function FounderInfrastructureTab() {
             onClick={checkInfrastructure}
             className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50"
           >
-            {busy ? "Checking…" : "Probe All 5 Databases"}
+            {busy ? "Checking…" : "Probe All 6 Databases"}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => probeMongoRuntime()}
+            className="rounded-xl border border-emerald-500/40 bg-emerald-950/30 px-3 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-900/40 disabled:opacity-50"
+          >
+            Probe MongoDB Runtime
           </button>
           <button
             type="button"
@@ -228,6 +306,54 @@ export function FounderInfrastructureTab() {
                 )}
               </article>
             ))}
+
+            {snapshot.mongodb && (
+              <article className="rounded-xl border border-emerald-500/30 bg-slate-900/70 p-4 space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="font-bold text-white">
+                      {snapshot.mongodb.clusterName} ({snapshot.mongodb.databaseName}) · mongodb atlas (#6)
+                    </h3>
+                    <p className="text-[11px] font-mono text-emerald-300">
+                      NON-AUTHORITATIVE OPERATIONAL TIER · INDEPENDENT OF SQL HA EPOCH
+                    </p>
+                  </div>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                      (mongoLive?.snapshot?.state ?? snapshot.mongodb.state) === "HEALTHY"
+                        ? "bg-emerald-500/15 text-emerald-300"
+                        : (mongoLive?.snapshot?.state ?? snapshot.mongodb.state) === "DISABLED"
+                        ? "bg-slate-700/60 text-slate-300"
+                        : "bg-amber-500/15 text-amber-300"
+                    }`}
+                  >
+                    {mongoLive?.snapshot?.state ?? snapshot.mongodb.state}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-400">
+                  {snapshot.mongodb.credits.clusterTier} · {snapshot.mongodb.credits.cloudProvider} · MongoDB v{snapshot.mongodb.credits.mongoVersion}
+                </p>
+                <p className="text-sm text-slate-200">
+                  Configured: {snapshot.mongodb.configured ? "Yes" : "No"} · Enabled:{" "}
+                  {snapshot.mongodb.flags.enabled ? "ON" : "OFF (Safe Default)"} · Telemetry:{" "}
+                  {snapshot.mongodb.flags.telemetryEnabled ? "ON" : "OFF"} · Latency:{" "}
+                  {mongoLive?.snapshot?.lastLatencyMs ?? snapshot.mongodb.lastLatencyMs ?? "—"} ms
+                </p>
+                <p className="text-xs text-slate-400">
+                  Storage: {mongoLive?.snapshot?.storageBytesUsed ?? "—"} B / 512 MiB ({mongoLive?.snapshot?.storageRatioPct ?? "—"}%) · Outbox Backlog:{" "}
+                  {mongoLive?.queueStats?.pendingCount ?? snapshot.mongodb.queueStats.pendingCount} pending ·{" "}
+                  {mongoLive?.queueStats?.deadLetterCount ?? snapshot.mongodb.queueStats.deadLetterCount} DLQ
+                </p>
+                <p className="text-xs text-emerald-200/90">
+                  Credits ({snapshot.mongodb.credits.sourceAttribution}): ${snapshot.mongodb.credits.creditsRemainingUsd} remaining / ${snapshot.mongodb.credits.promotionalCreditsTotalUsd} total (exp. {snapshot.mongodb.credits.creditsExpireAt}) · Card: {snapshot.mongodb.credits.paymentMethodAttached ? "Yes" : "Not attached"}
+                </p>
+                {snapshot.mongodb.connectivityNote && (
+                  <p className="text-[11px] text-slate-400 border-t border-slate-800 pt-1.5">
+                    {snapshot.mongodb.connectivityNote}
+                  </p>
+                )}
+              </article>
+            )}
           </div>
 
           {Array.isArray(snapshot.incidents) && snapshot.incidents.length > 0 && (
