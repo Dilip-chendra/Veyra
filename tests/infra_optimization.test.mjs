@@ -1,4 +1,45 @@
-import "dotenv/config";
+import dotenv from "dotenv";
+import dns from "node:dns";
+import net from "node:net";
+dotenv.config({ path: ".env" });
+dotenv.config({ path: ".env.local", override: true });
+dns.setServers(["8.8.8.8", "1.1.1.1"]);
+
+async function pickReachableNeonIp(hostname) {
+  const ips = await dns.promises.resolve4(hostname).catch(() => []);
+  for (const ip of ips) {
+    const ok = await new Promise((resolve) => {
+      const sock = net.createConnection({ host: ip, port: 5432, timeout: 1500 });
+      sock.once("connect", () => { sock.destroy(); resolve(true); });
+      sock.once("error", () => { sock.destroy(); resolve(false); });
+      sock.once("timeout", () => { sock.destroy(); resolve(false); });
+    });
+    if (ok) return ip;
+  }
+  return ips[0] || null;
+}
+
+if (process.env.STAGING_CORE_DATABASE_URL) {
+  process.env.VEYRAI_ENV = "staging";
+  let stagedUrl = process.env.STAGING_CORE_DATABASE_URL;
+  try {
+    const u = new URL(stagedUrl);
+    if (u.hostname.endsWith(".neon.tech")) {
+      const endpoint = u.hostname.split(".")[0];
+      const reachableIp = await pickReachableNeonIp(u.hostname);
+      if (reachableIp) {
+        stagedUrl = stagedUrl.replace(u.hostname, reachableIp);
+        if (!stagedUrl.includes("options=")) {
+          stagedUrl += (stagedUrl.includes("?") ? "&" : "?") + `options=endpoint%3D${encodeURIComponent(endpoint)}`;
+        }
+      }
+    }
+  } catch {}
+  process.env.DATABASE_URL = stagedUrl;
+  process.env.DIRECT_URL = stagedUrl;
+} else if (process.env.ACTIVE_CORE_DOMAIN === "core_secondary" && process.env.CORE_SECONDARY_DATABASE_URL) {
+  process.env.DATABASE_URL = process.env.CORE_SECONDARY_DATABASE_URL;
+}
 import test from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
