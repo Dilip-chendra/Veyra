@@ -38,12 +38,14 @@ let cachedJobsFacets: {
   totalCompanies: number;
   activeCompanies: Array<{ id: string; name: string; slug: string; jobCount: number }>;
 } | null = null;
+const defaultJobsListCache = new Map<string, { expiresAt: number; json: string }>();
 
 const shellHtmlCache = new Map<string, string>();
 
 export function clearJobsEdgeCaches(): void {
   cachedJobsFacets = null;
   logoCache.clear();
+  defaultJobsListCache.clear();
 }
 
 export async function handleCompanyLogoGet(identifier: string, env: EdgeEnv, version: string | null): Promise<Response> {
@@ -566,20 +568,58 @@ async function queryJobsAndFacets(
 
 export async function handleJobsListApiGet(url: URL, env: EdgeEnv): Promise<Response | null> {
   const p = url.searchParams;
+  const search = (p.get("search") || p.get("q") || "").trim() || undefined;
+  const category = (p.get("category") || "").trim() || undefined;
+  const workMode = (p.get("workMode") || "ALL").trim().toUpperCase();
+  const employmentType = (p.get("employmentType") || p.get("type") || "ALL").trim().toUpperCase();
+  const experienceLevel = (p.get("experienceLevel") || p.get("experience") || p.get("exp") || "ALL").trim().toUpperCase();
+  const location = (p.get("location") || p.get("loc") || "").trim() || undefined;
+  const companySlug = (p.get("companySlug") || p.get("company") || "").trim() || undefined;
+  const hasReferral = p.get("hasReferral") === "true" || p.get("referral") === "true";
+  const sortBy = (p.get("sortBy") || p.get("sort") || "newest").trim().toLowerCase();
+  const page = Math.max(1, parseInt(p.get("page") || "1", 10) || 1);
+  const limit = Math.min(50, Math.max(1, parseInt(p.get("limit") || "12", 10) || 12));
+
+  const isDefaultUnfiltered =
+    !search && !category && !location && !companySlug && !hasReferral &&
+    workMode === "ALL" && employmentType === "ALL" && experienceLevel === "ALL" &&
+    sortBy === "newest" && page === 1 && limit <= 20;
+  const cacheKey = isDefaultUnfiltered ? `p1:${limit}` : null;
+  if (cacheKey) {
+    const cached = defaultJobsListCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return new Response(cached.json, {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "public, s-maxage=30, stale-while-revalidate=60",
+          "X-Veyra-Edge": "1",
+        },
+      });
+    }
+  }
+
   const result = await queryJobsAndFacets(env, {
-    search: (p.get("search") || p.get("q") || "").trim() || undefined,
-    category: (p.get("category") || "").trim() || undefined,
-    workMode: (p.get("workMode") || "ALL").trim().toUpperCase(),
-    employmentType: (p.get("employmentType") || p.get("type") || "ALL").trim().toUpperCase(),
-    experienceLevel: (p.get("experienceLevel") || p.get("experience") || p.get("exp") || "ALL").trim().toUpperCase(),
-    location: (p.get("location") || p.get("loc") || "").trim() || undefined,
-    companySlug: (p.get("companySlug") || p.get("company") || "").trim() || undefined,
-    hasReferral: p.get("hasReferral") === "true" || p.get("referral") === "true",
-    sortBy: (p.get("sortBy") || p.get("sort") || "newest").trim().toLowerCase(),
-    page: Math.max(1, parseInt(p.get("page") || "1", 10) || 1),
-    limit: Math.min(50, Math.max(1, parseInt(p.get("limit") || "12", 10) || 12)),
+    search,
+    category,
+    workMode,
+    employmentType,
+    experienceLevel,
+    location,
+    companySlug,
+    hasReferral,
+    sortBy,
+    page,
+    limit,
   });
   if (!result) return null;
+  if (cacheKey) {
+    if (defaultJobsListCache.size >= 8) defaultJobsListCache.clear();
+    defaultJobsListCache.set(cacheKey, { expiresAt: Date.now() + 30_000, json: JSON.stringify(result) });
+    return jsonResponse(result, 200, {
+      "Cache-Control": "public, s-maxage=30, stale-while-revalidate=60",
+    });
+  }
   return jsonResponse(result, 200, NO_STORE_CACHE_HEADERS);
 }
 

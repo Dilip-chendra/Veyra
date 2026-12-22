@@ -6,8 +6,15 @@ interface InfrastructureDomain {
   domain: string;
   projectName: string;
   purpose: string;
+  activeRole?: string;
+  isAuthoritativeWriter?: boolean;
+  fenced?: boolean;
+  writable?: boolean;
+  readAvailable?: boolean;
+  circuitState?: string;
   connectivityStatus?: string;
   queryLatencyMs?: number | null;
+  errorRatePct?: number;
   tableCount?: number | null;
   isolateEstimatedBytes?: number;
   isolateQueryCount?: number;
@@ -15,17 +22,13 @@ interface InfrastructureDomain {
   lastSuccessAt?: string | null;
   storageBytes?: number | null;
   observationAt?: string | null;
+  remainingQuotaPct?: number | null;
+  quotaResetAt?: string | null;
   transferChange?: { bytes: number; since: string } | null;
   projection?: {
     status: string;
     sourceAt?: string;
-    summary?: {
-      registered?: number;
-      interviews?: number;
-      completed?: number;
-      scorecards?: number;
-      tenantCount?: number;
-    };
+    summary?: Record<string, number>;
   };
   officialMetrics?: {
     dataTransferBytes: number | null;
@@ -40,18 +43,48 @@ interface InfrastructureSnapshot {
   checkedAt: string;
   domainSplitEnabled: boolean;
   latestMigrationVersion: string | null;
-  backupStatus?: { status: string; backupAt?: string; verifiedAt?: string; verifiedRows?: number; latestArchiveAt?: string; archiveFreshness?: string; backupResult?: string };
+  authority?: {
+    activeWriter: string;
+    epoch: number;
+    fencedDomains: string[];
+    failoverReason?: string | null;
+    failbackStableChecks?: number;
+    reconciliationVerified?: boolean;
+  };
+  incidents?: Array<{
+    id: string;
+    epoch: number;
+    severity: string;
+    triggerType: string;
+    fromDomain?: string | null;
+    toDomain?: string | null;
+    errorCode?: string;
+    reason: string;
+    outcome: string;
+    createdAt: string;
+  }>;
+  backupStatus?: {
+    status: string;
+    backupAt?: string;
+    verifiedAt?: string;
+    verifiedRows?: number;
+    latestArchiveAt?: string;
+    archiveFreshness?: string;
+    backupResult?: string;
+  };
   domains: InfrastructureDomain[];
 }
 
 export function FounderInfrastructureTab() {
   const [snapshot, setSnapshot] = useState<InfrastructureSnapshot | null>(null);
+  const [actionMsg, setActionMsg] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   async function checkInfrastructure() {
     setBusy(true);
     setError("");
+    setActionMsg("");
     try {
       const response = await fetch("/api/admin/infrastructure?probe=1", { cache: "no-store" });
       if (!response.ok) throw new Error("Infrastructure status unavailable.");
@@ -63,53 +96,153 @@ export function FounderInfrastructureTab() {
     }
   }
 
+  async function runAction(action: string, extra?: Record<string, unknown>) {
+    setBusy(true);
+    setError("");
+    setActionMsg("");
+    try {
+      const res = await fetch("/api/admin/infrastructure", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, ...(extra || {}) }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json?.error || "Action failed");
+      setActionMsg(`${action}: ${JSON.stringify(json.outcome || json.result || json.secondarySafety || json.projections || "OK")}`);
+      await checkInfrastructure();
+    } catch (e: any) {
+      setError(e?.message || "Infrastructure operation failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
-    <section className="space-y-4">
+    <section className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold text-white">Database Infrastructure</h2>
-          <p className="text-sm text-slate-400">Run an on-demand connectivity and usage check.</p>
+          <h2 className="text-xl font-bold text-white">High-Availability Database Control Center</h2>
+          <p className="text-sm text-slate-400">
+            Live multi-database routing, promotion epochs, quota guard thresholds, and controlled failover controls.
+          </p>
         </div>
-        <button type="button" disabled={busy} onClick={checkInfrastructure}
-          className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">
-          {busy ? "Checking…" : "Check infrastructure"}
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={checkInfrastructure}
+            className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50"
+          >
+            {busy ? "Checking…" : "Probe All 5 Databases"}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => runAction("PREVIEW_FAILOVER")}
+            className="rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+          >
+            Preview Failover Safety
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => runAction("CONTROLLED_FAILBACK", { confirmFailover: false })}
+            className="rounded-xl border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-900/40 disabled:opacity-50"
+          >
+            Check Failback Readiness
+          </button>
+        </div>
       </div>
-      {error && <p role="alert" className="text-sm text-amber-300">{error}</p>}
+
+      {error && <p role="alert" className="rounded-lg border border-rose-500/30 bg-rose-950/30 p-3 text-sm text-rose-300">{error}</p>}
+      {actionMsg && <p className="rounded-lg border border-emerald-500/30 bg-emerald-950/30 p-3 text-xs text-emerald-200 break-all">{actionMsg}</p>}
+
       {snapshot && (
         <>
-          <p className="text-xs text-slate-400">
-            {snapshot.environmentMode} · {snapshot.domainSplitEnabled ? "Domain split enabled" : "Core compatibility mode"} · Checked {new Date(snapshot.checkedAt).toLocaleString()}
-          </p>
-          <p className="text-xs text-slate-400">Migration: {snapshot.latestMigrationVersion ?? "Unverified"}</p>
-          <p className="text-sm text-slate-200">Recovery: {snapshot.backupStatus?.status ?? "Unverified"} · Restored snapshot {snapshot.backupStatus?.backupAt ?? "Unknown"} · Verified {snapshot.backupStatus?.verifiedAt ?? "Unknown"}</p>
-          <p className="text-xs text-slate-400">Latest encrypted archive: {snapshot.backupStatus?.latestArchiveAt ?? "Unknown"} · Core Secondary is a point-in-time recovery database.</p>
-          <p className="text-xs text-slate-400">Archive freshness: {snapshot.backupStatus?.archiveFreshness ?? "Unknown"} · Backup maintenance: {snapshot.backupStatus?.backupResult ?? "Unknown"}</p>
+          <div className="grid gap-3 rounded-xl border border-slate-800 bg-slate-900/80 p-4 text-xs text-slate-300 md:grid-cols-3">
+            <div>
+              <span className="text-slate-400">Authoritative Writer:</span>{" "}
+              <strong className="text-emerald-300">{snapshot.authority?.activeWriter ?? "core_primary"}</strong>{" "}
+              (Epoch #{snapshot.authority?.epoch ?? 1})
+            </div>
+            <div>
+              <span className="text-slate-400">Fenced Domains:</span>{" "}
+              <strong className="text-amber-300">{snapshot.authority?.fencedDomains?.join(", ") || "None"}</strong>
+            </div>
+            <div>
+              <span className="text-slate-400">Environment / Checked:</span> {snapshot.environmentMode} ·{" "}
+              {new Date(snapshot.checkedAt).toLocaleString()}
+            </div>
+            <div className="md:col-span-3 text-slate-400">
+              Recovery baseline: {snapshot.backupStatus?.status ?? "Unverified"} · Verified{" "}
+              {snapshot.backupStatus?.verifiedAt ?? "Unknown"} · Migration {snapshot.latestMigrationVersion ?? "Latest"}
+            </div>
+          </div>
+
           <div className="grid gap-4 md:grid-cols-2">
-            {snapshot.domains.map(domain => (
+            {snapshot.domains.map((domain) => (
               <article key={domain.domain} className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-2">
-                <h3 className="font-bold text-white">{domain.projectName} · {domain.domain.replaceAll("_", " ")}</h3>
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="font-bold text-white">
+                      {domain.projectName} · {domain.domain.replaceAll("_", " ")}
+                    </h3>
+                    <p className="text-[11px] font-mono text-indigo-300">
+                      {domain.activeRole ?? domain.domain.toUpperCase()} {domain.fenced ? "· FENCED" : ""}
+                    </p>
+                  </div>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                      domain.circuitState === "HEALTHY"
+                        ? "bg-emerald-500/15 text-emerald-300"
+                        : domain.circuitState === "READ_ONLY"
+                        ? "bg-sky-500/15 text-sky-300"
+                        : "bg-rose-500/15 text-rose-300"
+                    }`}
+                  >
+                    {domain.circuitState ?? domain.connectivityStatus ?? "UNPROBED"}
+                  </span>
+                </div>
                 <p className="text-xs text-slate-400">{domain.purpose}</p>
-                <p className="text-sm text-slate-200">{domain.connectivityStatus ?? "Unprobed"} · {domain.queryLatencyMs ?? "—"} ms · {domain.tableCount ?? "—"} tables</p>
-                <p className="text-xs text-slate-400">Storage: {domain.storageBytes?.toLocaleString() ?? "Unavailable"} bytes · Observation: {domain.observationAt ? new Date(domain.observationAt).toLocaleString() : "Unavailable"}</p>
-                <p className="text-xs text-slate-400">Worker isolate: {domain.isolateQueryCount ?? 0} queries · {domain.isolateEstimatedBytes ?? 0} estimated response bytes · {domain.isolateErrorCount ?? 0} errors</p>
-                <p className="text-xs text-slate-400">Last successful query: {domain.lastSuccessAt ? new Date(domain.lastSuccessAt).toLocaleString() : "Unrecorded"}</p>
+                <p className="text-sm text-slate-200">
+                  {domain.connectivityStatus ?? "Unprobed"} · Read: {domain.readAvailable ? "Yes" : "No"} · Write:{" "}
+                  {domain.writable ? "Yes" : "Blocked"} · {domain.queryLatencyMs ?? "—"} ms · {domain.tableCount ?? "—"} tables
+                </p>
+                <p className="text-xs text-slate-400">
+                  Storage: {domain.storageBytes?.toLocaleString() ?? "—"} B · Error rate: {domain.errorRatePct ?? 0}% · Isolate:{" "}
+                  {domain.isolateQueryCount ?? 0} q / {domain.isolateErrorCount ?? 0} err
+                </p>
                 {domain.officialMetrics ? (
-                  <p className="text-sm text-slate-200">Neon reported transfer: {domain.officialMetrics.dataTransferBytes?.toLocaleString() ?? "Unavailable"} bytes · {domain.officialMetrics.quotaRatioPct ?? "—"}% · {domain.officialMetrics.alertLevel}</p>
-                ) : <p className="text-xs text-slate-400">Official provider usage unavailable.</p>}
-                {domain.officialMetrics?.computeTimeSeconds != null && <p className="text-xs text-slate-400">Reported compute: {(domain.officialMetrics.computeTimeSeconds / 3600).toFixed(2)} hours</p>}
-                {domain.transferChange && <p className="text-xs text-slate-300">Additional transfer since {new Date(domain.transferChange.since).toLocaleString()}: {domain.transferChange.bytes.toLocaleString()} bytes</p>}
+                  <p className="text-xs text-slate-200">
+                    Transfer: {domain.officialMetrics.dataTransferBytes?.toLocaleString() ?? "—"} B ({domain.officialMetrics.quotaRatioPct ?? "—"}% used ·{" "}
+                    {domain.remainingQuotaPct ?? "—"}% free · {domain.officialMetrics.alertLevel}) · Reset:{" "}
+                    {domain.quotaResetAt ? new Date(domain.quotaResetAt).toLocaleDateString() : "2027-01-01"}
+                  </p>
+                ) : (
+                  <p className="text-xs text-slate-400">Remaining quota synced when NEON_API_KEY is attached.</p>
+                )}
                 {domain.projection && (
-                  <div className="border-t border-slate-700 pt-2 text-xs text-slate-300 space-y-1">
-                    <p>Aggregate projection: {domain.projection.status} · As of {domain.projection.sourceAt ?? "Unavailable"}</p>
-                    {domain.projection.summary && (
-                      <p>{Object.entries(domain.projection.summary).filter(([, value]) => typeof value === "number").map(([label, value]) => `${label}: ${value.toLocaleString()}`).join(" · ")}</p>
-                    )}
+                  <div className="border-t border-slate-700 pt-2 text-xs text-slate-300">
+                    Projection: {domain.projection.status} · {domain.projection.sourceAt ?? "—"}
                   </div>
                 )}
               </article>
             ))}
           </div>
+
+          {Array.isArray(snapshot.incidents) && snapshot.incidents.length > 0 && (
+            <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-2">
+              <h3 className="text-sm font-bold text-white">Recent HA Incidents & Failover History</h3>
+              <ul className="space-y-1 text-xs text-slate-300">
+                {snapshot.incidents.map((inc) => (
+                  <li key={inc.id} className="border-b border-slate-800/80 pb-1">
+                    <span className="font-mono text-amber-300">[{inc.severity}]</span> {inc.triggerType} ({inc.fromDomain || "—"} →{" "}
+                    {inc.toDomain || "—"}, Epoch #{inc.epoch}) — {inc.reason} [{inc.outcome}]
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </>
       )}
     </section>

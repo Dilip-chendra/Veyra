@@ -1,5 +1,10 @@
 import { neon } from "@neondatabase/serverless";
-import { assertSafeEnvironmentUrl, isStagingRuntimeEnv } from "./edgeDbRouter.ts";
+import {
+  assertSafeEnvironmentUrl,
+  getDomainMetricsSnapshot,
+  getFailoverCoreSql,
+  isStagingRuntimeEnv,
+} from "./edgeDbRouter.ts";
 import type { EdgeEnv } from "./edgeShared.ts";
 
 export type ProjectionDomain = "analytics" | "assessments";
@@ -91,12 +96,16 @@ export async function writeProjection(target: ProjectionSql, snapshot: { sourceA
 
 export async function refreshDomainProjection(env: EdgeEnv, domain: ProjectionDomain) {
   if (!projectionEnabled(env, domain)) return { domain, status: "disabled" as const };
+  const coreSnap = getDomainMetricsSnapshot(env, "core_primary");
+  if (coreSnap.quotaThreshold >= 85 && coreSnap.circuitState === "QUOTA_EXHAUSTED") {
+    return { domain, status: "shed-under-quota" as const };
+  }
   try {
-    if (!env.DATABASE_URL) throw new Error("Core unavailable");
-    assertSafeEnvironmentUrl(env, env.DATABASE_URL, "core_primary");
+    const coreSql = getFailoverCoreSql(env);
+    if (!coreSql) throw new Error("Core unavailable");
     const target = getProjectionSql(env, domain);
     if (!target) throw new Error("Projection unavailable");
-    const snapshot = await readProjectionSource(neon(env.DATABASE_URL), domain, isStagingRuntimeEnv(env));
+    const snapshot = await readProjectionSource(coreSql as unknown as ProjectionSql, domain, isStagingRuntimeEnv(env));
     // Bounded retry with the same captured snapshot; the next scheduled execution reconciles any failure.
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
