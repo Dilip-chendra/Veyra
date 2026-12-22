@@ -151,10 +151,22 @@ export async function handleInterviewReportDataGet(
        LIMIT 1`,
       [interviewId]
     ),
-    sql(`SELECT * FROM "InterviewReport" WHERE "interviewId" = $1 LIMIT 1`, [interviewId]),
-    sql(`SELECT * FROM "TrainingPlan" WHERE "interviewId" = $1 ORDER BY "createdAt" ASC LIMIT 1`, [interviewId]),
     sql(
-      `SELECT e.* FROM "TrainingExercise" e
+      `SELECT "id", "interviewId", "overallSummary", "technicalEvidence", "gaps",
+              "communicationObservations", "problemSolvingObservations",
+              "projectDepthObservations", "behavioralObservations",
+              "questionBreakdown", "recommendations", "methodology", "limitations", "createdAt"
+       FROM "InterviewReport" WHERE "interviewId" = $1 LIMIT 1`,
+      [interviewId]
+    ),
+    sql(
+      `SELECT "id", "userId", "interviewId", "title", "summary", "targetGaps", "status", "createdAt"
+       FROM "TrainingPlan" WHERE "interviewId" = $1 ORDER BY "createdAt" ASC LIMIT 1`,
+      [interviewId]
+    ),
+    sql(
+      `SELECT e."id", e."trainingPlanId", e."title", e."exerciseType", e."content", e."completed", e."completedAt"
+       FROM "TrainingExercise" e
        INNER JOIN "TrainingPlan" tp ON tp."id" = e."trainingPlanId"
        WHERE tp."interviewId" = $1
        ORDER BY e."id" ASC`,

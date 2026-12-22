@@ -39,6 +39,7 @@ let cachedJobsFacets: {
   activeCompanies: Array<{ id: string; name: string; slug: string; jobCount: number }>;
 } | null = null;
 const defaultJobsListCache = new Map<string, { expiresAt: number; json: string }>();
+const defaultJobsListInflight = new Map<string, Promise<any>>();
 
 const shellHtmlCache = new Map<string, string>();
 
@@ -599,25 +600,46 @@ export async function handleJobsListApiGet(url: URL, env: EdgeEnv): Promise<Resp
     }
   }
 
-  const result = await queryJobsAndFacets(env, {
-    search,
-    category,
-    workMode,
-    employmentType,
-    experienceLevel,
-    location,
-    companySlug,
-    hasReferral,
-    sortBy,
-    page,
-    limit,
-  });
+  const buildQueryPayload = () =>
+    queryJobsAndFacets(env, {
+      search,
+      category,
+      workMode,
+      employmentType,
+      experienceLevel,
+      location,
+      companySlug,
+      hasReferral,
+      sortBy,
+      page,
+      limit,
+    });
+
+  let result: any;
+  if (cacheKey) {
+    let inflight = defaultJobsListInflight.get(cacheKey);
+    if (!inflight) {
+      inflight = buildQueryPayload().finally(() => {
+        defaultJobsListInflight.delete(cacheKey);
+      });
+      defaultJobsListInflight.set(cacheKey, inflight);
+    }
+    result = await inflight;
+  } else {
+    result = await buildQueryPayload();
+  }
   if (!result) return null;
   if (cacheKey) {
     if (defaultJobsListCache.size >= 8) defaultJobsListCache.clear();
-    defaultJobsListCache.set(cacheKey, { expiresAt: Date.now() + 30_000, json: JSON.stringify(result) });
-    return jsonResponse(result, 200, {
-      "Cache-Control": "public, s-maxage=30, stale-while-revalidate=60",
+    const jsonStr = JSON.stringify(result);
+    defaultJobsListCache.set(cacheKey, { expiresAt: Date.now() + 60_000, json: jsonStr });
+    return new Response(jsonStr, {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "public, s-maxage=60, stale-while-revalidate=120",
+        "X-Veyra-Edge": "1",
+      },
     });
   }
   return jsonResponse(result, 200, NO_STORE_CACHE_HEADERS);

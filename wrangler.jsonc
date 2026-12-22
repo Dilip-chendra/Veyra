@@ -130,7 +130,14 @@
         "DODO_PAYMENTS_TEST_MODE": "true",
         "ALLOW_LIVE_DODO_PAYMENTS": "false",
         "ENABLE_DODO_SANDBOX_PREVIEW": "true",
-        "NEXT_PUBLIC_ENABLE_DODO_SANDBOX_PREVIEW": "true"
+        "NEXT_PUBLIC_ENABLE_DODO_SANDBOX_PREVIEW": "true",
+        "MONGODB_DATABASE": "veyrai_operational",
+        "MONGODB_ENABLED": "false",
+        "MONGODB_TELEMETRY_ENABLED": "false",
+        "MONGODB_PROCTORING_ENABLED": "false",
+        "MONGODB_REPORT_PROJECTIONS_ENABLED": "false",
+        "MONGODB_TRANSCRIPTS_ENABLED": "false",
+        "MONGODB_SIMULATION_ENABLED": "false"
       }
     }
   }
