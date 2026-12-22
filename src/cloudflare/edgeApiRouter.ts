@@ -185,6 +185,18 @@ import {
   handlePublicPortalLaunch,
 } from "./edgePartnerStudio.ts";
 import {
+  handleTenantHostRouting,
+  handleOrgDomainsEdge,
+  handleOrgWhiteLabelEdge,
+  handleOrgAnalyticsEdgeGet,
+  handleOrgProctoringReviewsEdge,
+  handleOrgMembersDirectoryPatch,
+  handleOrgByokEdge,
+  handleOrgAuditLogsEdgeGet,
+  handleCrossDomainAuthHandoff,
+  handleAdminSeedSyntheticDemosPost,
+} from "./edgeEnterpriseSaas.ts";
+import {
   handleAdminDeltaAnalyticsGet,
   handleAdminDeltaAnalyticsPost,
   handleDeltaCredentialCreatePost,
@@ -819,6 +831,11 @@ async function handleEdgeApiInner(
     return Response.redirect(`https://veyrai.world${url.pathname}${url.search}`, 308);
   }
 
+  const tenantHostRes = await handleTenantHostRouting(request, url, env, ctx);
+  if (tenantHostRes) {
+    return tenantHostRes;
+  }
+
   const method = request.method.toUpperCase();
 
   // Block external access to internal static shell templates unconditionally
@@ -1068,6 +1085,13 @@ async function handleEdgeApiInner(
     if (pathname === "/api/admin/partner-studio/free-plan") {
       return handleAdminPartnerStudioFreePlanGetOrPatch(request, env, ctx);
     }
+    if (pathname === "/api/org/domains") return handleOrgDomainsEdge(request, env, ctx);
+    if (pathname === "/api/org/white-label") return handleOrgWhiteLabelEdge(request, env, ctx);
+    if (pathname === "/api/org/analytics") return handleOrgAnalyticsEdgeGet(request, env, ctx);
+    if (pathname === "/api/org/proctoring-reviews") return handleOrgProctoringReviewsEdge(request, env, ctx);
+    if (pathname === "/api/org/byok") return handleOrgByokEdge(request, env, ctx);
+    if (pathname === "/api/org/audit-logs") return handleOrgAuditLogsEdgeGet(request, env, ctx);
+    if (pathname === "/api/auth/handoff/redeem") return handleCrossDomainAuthHandoff(request, env, ctx, "redeem");
     const pubLaunchGetMatch = pathname.match(/^\/api\/org\/public\/([^/]+)\/launch$/);
     if (pubLaunchGetMatch) {
       return handlePublicPortalLaunch(decodeURIComponent(pubLaunchGetMatch[1]), request, env, ctx);
@@ -1319,6 +1343,15 @@ async function handleEdgeApiInner(
     if (pathname === "/api/admin/delta-analytics") {
       return handleAdminDeltaAnalyticsPost(request, env, ctx);
     }
+    if (pathname === "/api/org/domains" || pathname === "/api/org/domains/verify") {
+      return handleOrgDomainsEdge(request, env, ctx);
+    }
+    if (pathname === "/api/org/proctoring-reviews") return handleOrgProctoringReviewsEdge(request, env, ctx);
+    if (pathname === "/api/org/byok") return handleOrgByokEdge(request, env, ctx);
+    if (pathname === "/api/auth/handoff/start") return handleCrossDomainAuthHandoff(request, env, ctx, "start");
+    if (pathname === "/api/admin/partner-studio/seed-demos") {
+      return handleAdminSeedSyntheticDemosPost(request, env, ctx);
+    }
 
     if (
       (pathname === "/api/payments/create-order" ||
@@ -1336,8 +1369,11 @@ async function handleEdgeApiInner(
     if (pathname === "/api/admin/partner-studio/lifecycle") return handleAdminPartnerStudioLifecyclePatch(request, env, ctx);
     if (pathname === "/api/admin/partner-studio/free-plan") return handleAdminPartnerStudioFreePlanGetOrPatch(request, env, ctx);
     if (pathname === "/api/org/branding") return handleOrgBrandingPatch(request, env, ctx);
+    if (pathname === "/api/org/white-label") return handleOrgWhiteLabelEdge(request, env, ctx);
+    if (pathname === "/api/org/domains") return handleOrgDomainsEdge(request, env, ctx);
     if (pathname === "/api/org/features") return handleOrgFeaturesPatch(request, env, ctx);
     if (pathname === "/api/org/members") return handleOrgMembersEdgePatch(request, env, ctx);
+    if (pathname === "/api/org/members/directory") return handleOrgMembersDirectoryPatch(request, env, ctx);
     if (pathname === "/api/org/onboarding") return handleOrgOnboardingPatch(request, env, ctx);
     if (pathname === "/api/org/invitations") return handleOrgInvitationsPatch(request, env, ctx);
     if (pathname === "/api/admin/organisations") return handleAdminOrganisationPatch(request, env, ctx);
@@ -1351,6 +1387,8 @@ async function handleEdgeApiInner(
     if (pathname === "/api/auth/sessions") return handleSessionsDelete(request, env, ctx);
     if (pathname === "/api/org/invitations") return handleOrgInvitationsDelete(request, env, ctx);
     const deltaShareDelMatch = pathname.match(/^\/api\/delta\/passport\/share\/([^/]+)$/);
+    if (pathname === "/api/org/domains") return handleOrgDomainsEdge(request, env, ctx);
+    if (pathname === "/api/org/byok") return handleOrgByokEdge(request, env, ctx);
     if (deltaShareDelMatch) {
       return handleDeltaShareRevokeDelete(decodeURIComponent(deltaShareDelMatch[1]), request, env, ctx);
     }

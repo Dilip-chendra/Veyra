@@ -121,8 +121,12 @@ export const BrandedPortalEntryClient: React.FC<Props> = ({ organization }) => {
   const [authError, setAuthError] = useState<string | null>(null);
 
   const isSuspended = organization.status === "SUSPENDED";
+  const orgAny = organization as Record<string, any>;
   const copy = AUDIENCE_COPY[organization.organizationType] || AUDIENCE_COPY.BUSINESS_COMPANY;
   const visibleFeatures = organization.enabledFeatures.filter((f) => f in FEATURE_DISPLAY);
+  const removePoweredBy = Boolean(orgAny.removePoweredBy && orgAny.whiteLabelContractEnabled);
+  const displayHeadline = orgAny.heroHeadline || `Welcome to ${organization.displayName}`;
+  const displaySubtitle = orgAny.heroSubheadline || organization.welcomeMessage || copy.subtitle;
 
   const loadAuthAndMembership = async () => {
     setCheckingSession(true);
@@ -368,14 +372,20 @@ export const BrandedPortalEntryClient: React.FC<Props> = ({ organization }) => {
                 </div>
 
                 <h1 className="text-3xl sm:text-5xl font-black uppercase tracking-tight leading-[1.0] text-white">
-                  Welcome to{" "}
-                  <span style={{ color: organization.secondaryColor }}>
-                    {organization.displayName}
-                  </span>
+                  {orgAny.heroHeadline ? (
+                    displayHeadline
+                  ) : (
+                    <>
+                      Welcome to{" "}
+                      <span style={{ color: organization.secondaryColor }}>
+                        {organization.displayName}
+                      </span>
+                    </>
+                  )}
                 </h1>
 
                 <p className="text-base sm:text-lg text-slate-200 leading-relaxed max-w-2xl font-light">
-                  {organization.welcomeMessage || copy.subtitle}
+                  {displaySubtitle}
                 </p>
 
                 <div className="flex flex-wrap items-center gap-4 text-xs font-mono text-slate-400">
@@ -625,7 +635,11 @@ export const BrandedPortalEntryClient: React.FC<Props> = ({ organization }) => {
                     </Link>
                     <div className="flex items-center justify-center gap-1.5 text-[11px] font-mono text-slate-500">
                       <ShieldCheck className="w-3.5 h-3.5 text-[#FFE57F]" />
-                      <span>Strict Tenant Isolation · Powered by Veyrai</span>
+                      <span>
+                        {removePoweredBy
+                          ? `${organization.displayName} Isolated Workspace`
+                          : "Strict Tenant Isolation · Powered by Veyrai"}
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -635,16 +649,35 @@ export const BrandedPortalEntryClient: React.FC<Props> = ({ organization }) => {
         )}
       </main>
 
-      {/* Honest Platform Attribution Footer */}
+      {/* Honest Platform Attribution & Legal Footer */}
       <footer className="relative z-10 border-t border-white/10 bg-[#06070d]/90">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400">
-          <span>{organization.displayName}</span>
-          <span className="font-mono text-[11px] text-slate-500">
-            Powered by{" "}
-            <Link href="/white-label" className="text-slate-300 hover:text-[#FFE57F] underline underline-offset-4">
-              Veyrai AI Technology Platform
-            </Link>
-          </span>
+          <div className="flex flex-wrap items-center gap-3">
+            <span>{orgAny.footerText || organization.displayName}</span>
+            {orgAny.supportEmail && (
+              <a href={`mailto:${orgAny.supportEmail}`} className="text-slate-400 hover:text-white underline underline-offset-4">
+                {orgAny.supportEmail}
+              </a>
+            )}
+            {orgAny.privacyUrl && (
+              <a href={orgAny.privacyUrl} target="_blank" rel="noopener noreferrer" className="text-slate-400 hover:text-white underline underline-offset-4">
+                Privacy
+              </a>
+            )}
+            {orgAny.termsUrl && (
+              <a href={orgAny.termsUrl} target="_blank" rel="noopener noreferrer" className="text-slate-400 hover:text-white underline underline-offset-4">
+                Terms
+              </a>
+            )}
+          </div>
+          {!removePoweredBy && (
+            <span className="font-mono text-[11px] text-slate-500">
+              Powered by{" "}
+              <Link href="/white-label" className="text-slate-300 hover:text-[#FFE57F] underline underline-offset-4">
+                Veyrai AI Technology Platform
+              </Link>
+            </span>
+          )}
         </div>
       </footer>
     </div>

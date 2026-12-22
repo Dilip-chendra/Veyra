@@ -329,7 +329,7 @@ export function CreateOrganizationClient() {
               Create Your Organization Workspace
             </h1>
             <p className="text-sm sm:text-base text-slate-300 font-light">
-              Verify your email and immediately provision an isolated organization workspace, branded learner portal, default assessment template, cohort, and scoped Sandbox API key (`vyk_test_`). No manual approval wait required.
+              Verify your email and immediately provision an isolated organization workspace, branded learner portal, default assessment template, cohort, and scoped Sandbox API key (vyk_test_). No manual approval wait required.
             </p>
           </div>
           <div className="flex flex-wrap gap-2.5 shrink-0">
@@ -433,7 +433,7 @@ export function CreateOrganizationClient() {
                   <p className="text-xs text-slate-400">Create keys anytime inside Organization → Developers &amp; API.</p>
                 )}
                 <p className="text-[11px] text-slate-400">
-                  Veyrai stores only the SHA-256 digest of this key. Use it for `Authorization: Bearer vyk_test_...` calls against `/api/partner/v1/*`.
+                  Veyrai stores only the SHA-256 digest of this key. Use it for Authorization Bearer calls against /api/partner/v1/* endpoints.
                 </p>
               </div>
 
@@ -619,7 +619,7 @@ export function CreateOrganizationClient() {
                   </div>
                   <div>
                     <label htmlFor="self-org-slug" className="block text-xs text-slate-300 mb-1">
-                      Workspace Path (`/p/{requestedSlug || "your-org"}`)
+                      Workspace Path (/p/{requestedSlug || "your-org"})
                     </label>
                     <input
                       id="self-org-slug"
@@ -791,7 +791,7 @@ export function CreateOrganizationClient() {
                   </div>
                 </dl>
                 <div className="pt-2 border-t border-white/10 text-[11px] text-slate-400">
-                  Live production API keys (`vyk_live_`), custom domains, and high-volume seats unlock cleanly via upgrade or consultation.
+                  Live production API keys (vyk_live_), custom domains, and high-volume seats unlock cleanly via upgrade or consultation.
                 </div>
               </div>
             </aside>

@@ -29,6 +29,11 @@ export interface EdgeEnv {
   NEON_API_KEY?: string;
   DR_BACKUP_AT?: string;
   DR_VERIFIED_AT?: string;
+  BYOK_MASTER_KEY?: string;
+  VEYRAI_SAAS_CNAME_TARGET?: string;
+  CLOUDFLARE_SAAS_ZONE_ID?: string;
+  CLOUDFLARE_SAAS_API_TOKEN?: string;
+  SYNTHETIC_TEST_SKIP_EMAIL?: string;
   AUTH_SECRET?: string;
   JWT_SECRET?: string;
   FOUNDER_ADMIN_EMAIL?: string;

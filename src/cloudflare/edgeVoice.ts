@@ -22,6 +22,7 @@ import {
   sanitizeRoundStateForClient,
 } from "../lib/services/interviewRoundService.ts";
 import { CodeExecutionService } from "../lib/services/codeExecutionService.ts";
+import { incrementOrganizationMetering } from "../lib/enterprise/usageMetering.ts";
 import {
   CARTESIA_API_VERSION as POLICY_CARTESIA_API_VERSION,
   createTraceId,
@@ -1214,6 +1215,28 @@ export async function handleCodeExecutePost(
           false
         );
         if (!orgPolicy.ok) return orgPolicy.response;
+        if (!isFounderActor(session)) {
+          const monthKey = new Date().toISOString().slice(0, 7);
+          const usageCheck = (await sql(
+            `SELECT o."monthlyInterviewLimit", COALESCE(u."codingExecutionsCount", 0) AS "codingExecutionsCount"
+             FROM "Organization" o
+             LEFT JOIN "OrganizationUsageMonthly" u ON u."orgId" = o."id" AND u."monthKey" = $2
+             WHERE o."id" = $1 LIMIT 1`,
+            [session.orgId, monthKey]
+          ).catch(() => [])) as Array<Record<string, any>>;
+          const row = usageCheck[0];
+          const maxRuns = Math.max(100, Number(row?.monthlyInterviewLimit || 50) * 40);
+          if (row && Number(row.codingExecutionsCount || 0) >= maxRuns) {
+            return jsonResponse(
+              {
+                error: `Monthly organization coding sandbox execution allowance (${maxRuns}) reached.`,
+                code: "ORG_CODING_QUOTA_EXCEEDED",
+              },
+              403,
+              PRIVATE_NO_STORE_HEADERS
+            );
+          }
+        }
       }
     }
   } else {
@@ -1336,6 +1359,19 @@ export async function handleCodeExecutePost(
                 session.orgId || null,
               ]
             )
+          );
+        }
+        if (session.orgId) {
+          const monthKey = new Date().toISOString().slice(0, 7);
+          const execSec = Math.max(1, Math.ceil(Number(executionResult.executionTimeMs || 1000) / 1000));
+          ctx.waitUntil(
+            incrementOrganizationMetering(sql, {
+              id: generateId("usg"),
+              orgId: session.orgId,
+              monthKey,
+              codingRunsDelta: 1,
+              codingSecondsDelta: execSec,
+            }).catch(() => {})
           );
         }
         ctx.waitUntil(sql.transaction(queries).catch(() => {}));

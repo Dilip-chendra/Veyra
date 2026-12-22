@@ -846,8 +846,12 @@ export async function handleEmailOtpRequest(
       );
     }
 
+    const skipSyntheticEmail =
+      cleanEmail.endsWith("@example.test") &&
+      (getEnvVar(env, "SYNTHETIC_TEST_SKIP_EMAIL") === "true" ||
+        getEnvVar(env, "VEYRAI_ENV") === "staging");
     const resendKey = (getEnvVar(env, "RESEND_API_KEY") || "").trim().replace(/^["']|["']$/g, "");
-    if (!resendKey) {
+    if (!resendKey && !skipSyntheticEmail) {
       return jsonResponse(
         { error: "Email delivery service is not configured yet. Please use Google, Microsoft, or Password login." },
         503,
@@ -906,6 +910,10 @@ export async function handleEmailOtpRequest(
         [attemptId, user?.id || null, cleanEmail, attemptType, codeHash, expiresAt, clientIp, storedContext]
       ),
     ]);
+
+    if (skipSyntheticEmail) {
+      return jsonResponse(genericOk, 200, PRIVATE_NO_STORE_HEADERS);
+    }
 
     const fromAddress =
       (getEnvVar(env, "EMAIL_FROM") || "Veyrai Security <security@veyrai.world>")
@@ -1237,7 +1245,11 @@ export async function handleEdgeForgotPasswordPost(
     );
 
     const resendKey = (getEnvVar(env, "RESEND_API_KEY") || "").trim().replace(/^["']|["']$/g, "");
-    if (resendKey) {
+    const skipRecoveryEmail =
+      rawEmail.endsWith("@example.test") &&
+      (getEnvVar(env, "SYNTHETIC_TEST_SKIP_EMAIL") === "true" ||
+        getEnvVar(env, "VEYRAI_ENV") === "staging");
+    if (resendKey && !skipRecoveryEmail) {
       const fromAddress =
         (getEnvVar(env, "EMAIL_FROM") || "Veyrai Security <security@veyrai.world>")
           .trim()

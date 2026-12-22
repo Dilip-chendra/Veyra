@@ -25,6 +25,7 @@ import { OrgActivationWizardAndSuccess } from "./OrgActivationWizardAndSuccess";
 import { BulkInviteCsvPanel } from "./BulkInviteCsvPanel";
 import { OrgPartnerStudioTabs } from "./OrgPartnerStudioTabs";
 import { OrgDeltaWorkspaceTab } from "./OrgDeltaWorkspaceTab";
+import { OrgEnterpriseGovernanceTab } from "./OrgEnterpriseGovernanceTab";
 import { PaymentMethodsVisibilitySection } from "../checkout/PaymentMethodsVisibilitySection";
 import { GlobalMonetisationPreviewSection } from "../checkout/GlobalMonetisationPreviewSection";
 import { resolveFeatureControls } from "@/lib/config/featureControls";
@@ -32,6 +33,7 @@ import { resolveFeatureControls } from "@/lib/config/featureControls";
 type WorkspaceTab =
   | "overview"
   | "delta"
+  | "enterprise"
   | "members"
   | "cohorts"
   | "assessments"
@@ -196,6 +198,7 @@ export function OrganisationWorkspaceClient() {
   const validTabs: WorkspaceTab[] = [
     "overview",
     "delta",
+    "enterprise",
     "members",
     "cohorts",
     "assessments",
@@ -711,6 +714,7 @@ export function OrganisationWorkspaceClient() {
                 [
                   { id: "overview", label: "Overview", icon: Building2, visible: true },
                   { id: "delta", label: "DELTA Assessments", icon: Sparkles, visible: canViewFeatures },
+                  { id: "enterprise", label: "White-Label, Domains & Governance", icon: Building2, visible: !isCandidateOnly },
                   { id: "assessments", label: "Assessment Studio", icon: Layers, visible: canViewFeatures },
                   { id: "cohorts", label: "Cohorts & CSV", icon: Users, visible: canViewMembers },
                   { id: "members", label: "Team & Invites", icon: Users, visible: canViewMembers },
@@ -1226,6 +1230,30 @@ export function OrganisationWorkspaceClient() {
                   </div>
                 )}
               </div>
+            )}
+
+            {/* ENTERPRISE WHITE-LABEL, DOMAINS, ANALYTICS & PROCTORING TAB */}
+            {tab === "enterprise" && !isCandidateOnly && (
+              <OrgEnterpriseGovernanceTab
+                orgId={org.id}
+                orgSlug={org.slug}
+                orgName={org.displayName}
+                canManageBranding={canManageBranding}
+                canManageDomains={canManageBranding}
+                canManageByok={canManageBranding}
+                canReviewProctoring={
+                  workspace.orgRole === "ORG_OWNER" ||
+                  workspace.orgRole === "ORG_ADMIN" ||
+                  workspace.orgRole === "PLACEMENT_OFFICER" ||
+                  workspace.orgRole === "TRAINER_RECRUITER"
+                }
+                canViewAnalytics={!isCandidateOnly}
+                canExportReports={
+                  workspace.orgRole === "ORG_OWNER" ||
+                  workspace.orgRole === "ORG_ADMIN" ||
+                  workspace.orgRole === "PLACEMENT_OFFICER"
+                }
+              />
             )}
 
             {/* BILLING TAB */}

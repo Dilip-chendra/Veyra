@@ -2227,11 +2227,77 @@ export async function handlePublicPortalLaunch(
     return jsonResponse({ valid: true, organization: org, session: ps }, 200, PRIVATE_NO_STORE_HEADERS);
   }
 
-  // POST = Atomic Single-Use Token Redemption
+  // POST = Verify eligibility & auth BEFORE atomic single-use token redemption
   const body = (await req.json().catch(() => ({}))) as { token?: string };
   const rawToken = String(body.token || "").trim();
   if (!rawToken) return jsonResponse({ error: "token is required" }, 400, PRIVATE_NO_STORE_HEADERS);
   const tokHash = await sha256Hex(rawToken);
+
+  const lookupRows = (await sql(
+    `SELECT * FROM "PartnerAssessmentSession" WHERE "launchTokenHash" = $1 AND "orgId" = $2 LIMIT 1`,
+    [tokHash, org.id]
+  )) as Array<Record<string, any>>;
+  const previewSess = lookupRows[0];
+  if (!previewSess) return jsonResponse({ error: "Invalid launch link.", code: "INVALID_LAUNCH_TOKEN" }, 404, PRIVATE_NO_STORE_HEADERS);
+  if (previewSess.launchConsumedAt) return jsonResponse({ error: "This single-use launch link has already been used.", code: "LAUNCH_TOKEN_ALREADY_USED" }, 410, PRIVATE_NO_STORE_HEADERS);
+  if (previewSess.launchExpiresAt && new Date(previewSess.launchExpiresAt).getTime() <= Date.now()) {
+    return jsonResponse({ error: "This launch link has expired.", code: "LAUNCH_TOKEN_EXPIRED" }, 410, PRIVATE_NO_STORE_HEADERS);
+  }
+
+  const existingSession = await verifyEdgeSession(req, env, ctx);
+  const existingUserRows = (await sql(
+    `SELECT "id", "email", "name", "role", "passwordHash" FROM "User" WHERE LOWER("email") = $1 LIMIT 1`,
+    [String(previewSess.learnerEmail).toLowerCase()]
+  )) as Array<{ id: string; email: string; name: string | null; role: string; passwordHash: string }>;
+
+  if (!existingSession && existingUserRows[0]) {
+    // Return sign-in requirement BEFORE burning single-use token
+    return jsonResponse(
+      {
+        requiresSignIn: true,
+        signInUrl: `/login?email=${encodeURIComponent(existingUserRows[0].email)}&returnUrl=${encodeURIComponent(`/p/${slug}/launch?token=${rawToken}`)}`,
+        sessionId: previewSess.id,
+      },
+      200,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  if (
+    existingSession &&
+    !isFounderActor(existingSession) &&
+    existingSession.email.toLowerCase() !== String(previewSess.learnerEmail).toLowerCase()
+  ) {
+    return jsonResponse(
+      { error: "This launch link was issued to a different email address.", code: "LAUNCH_EMAIL_MISMATCH" },
+      403,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  // Enforce monthly organization interview quota BEFORE burning token / provisioning Interview
+  const monthKey = new Date().toISOString().slice(0, 7);
+  const monthlyLimit = Number(org.monthlyInterviewLimit || 50);
+  await sql(
+    `INSERT INTO "OrganizationUsageMonthly" ("id", "orgId", "monthKey", "interviewsCreated", "interviewsCompleted", "voiceSeconds")
+     VALUES ($1, $2, $3, 0, 0, 0)
+     ON CONFLICT ("orgId", "monthKey") DO NOTHING`,
+    [generateId("usg"), org.id, monthKey]
+  );
+  const quotaBump = (await sql(
+    `UPDATE "OrganizationUsageMonthly"
+     SET "interviewsCreated" = "interviewsCreated" + 1, "updatedAt" = NOW()
+     WHERE "orgId" = $1 AND "monthKey" = $2 AND "interviewsCreated" < $3
+     RETURNING "interviewsCreated"`,
+    [org.id, monthKey, monthlyLimit]
+  )) as Array<Record<string, any>>;
+  if (!quotaBump[0]) {
+    return jsonResponse(
+      { error: `Monthly organization assessment quota (${monthlyLimit}) reached.`, code: "ORG_QUOTA_EXCEEDED" },
+      403,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
 
   const consumedRows = (await sql(
     `UPDATE "PartnerAssessmentSession"
@@ -2242,38 +2308,15 @@ export async function handlePublicPortalLaunch(
   )) as Array<Record<string, any>>;
 
   if (!consumedRows[0]) {
-    const check = (await sql(
-      `SELECT "launchConsumedAt", "launchExpiresAt" FROM "PartnerAssessmentSession" WHERE "launchTokenHash" = $1 AND "orgId" = $2 LIMIT 1`,
-      [tokHash, org.id]
-    )) as Array<{ launchConsumedAt: string | null; launchExpiresAt: string | null }>;
-    if (!check[0]) return jsonResponse({ error: "Invalid launch link.", code: "INVALID_LAUNCH_TOKEN" }, 404, PRIVATE_NO_STORE_HEADERS);
-    if (check[0].launchConsumedAt) return jsonResponse({ error: "This single-use launch link has already been used.", code: "LAUNCH_TOKEN_ALREADY_USED" }, 410, PRIVATE_NO_STORE_HEADERS);
-    return jsonResponse({ error: "This launch link has expired.", code: "LAUNCH_TOKEN_EXPIRED" }, 410, PRIVATE_NO_STORE_HEADERS);
+    return jsonResponse({ error: "This single-use launch link has already been used.", code: "LAUNCH_TOKEN_ALREADY_USED" }, 410, PRIVATE_NO_STORE_HEADERS);
   }
 
   const launchSess = consumedRows[0];
-  const existingSession = await verifyEdgeSession(req, env, ctx);
-  const existingUserRows = (await sql(
-    `SELECT "id", "email", "name", "role", "passwordHash" FROM "User" WHERE LOWER("email") = $1 LIMIT 1`,
-    [String(launchSess.learnerEmail).toLowerCase()]
-  )) as Array<{ id: string; email: string; name: string | null; role: string; passwordHash: string }>;
 
   let targetUserId: string;
   let issuedCookie: string | null = null;
   if (existingSession) {
     targetUserId = existingSession.userId;
-  } else if (existingUserRows[0]) {
-    const u = existingUserRows[0];
-    // Existing account owners must authenticate via Email OTP or OAuth to prevent link-forwarding session takeover
-    return jsonResponse(
-      {
-        requiresSignIn: true,
-        signInUrl: `/login?email=${encodeURIComponent(u.email)}&callbackUrl=${encodeURIComponent(`/p/${slug}`)}`,
-        sessionId: launchSess.id,
-      },
-      200,
-      PRIVATE_NO_STORE_HEADERS
-    );
   } else {
     // Provision brand-new hosted learner account + scoped session token seamlessly
     targetUserId = generateId("usr");

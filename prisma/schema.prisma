@@ -115,9 +115,21 @@ model Organization {
   auditEvents       AuditEvent[]
   members           OrganizationMember[]
   invitations       OrganizationInvitation[]
-  monthlyUsage      OrganizationUsageMonthly[]
-  billingAgreements BillingAgreement[]
-  sourceRequest     OrganizationRequest?
+  monthlyUsage       OrganizationUsageMonthly[]
+  billingAgreements  BillingAgreement[]
+  sourceRequest      OrganizationRequest?
+  domains            OrganizationDomain[]
+  auditLogs          OrganizationAuditLog[]
+  byokCredentials    OrganizationByokCredential[]
+
+  whiteLabelConfigJson String  @default("{}")
+  hostingMode          String  @default("SUBPATH") // SUBPATH, SUBDOMAIN, CUSTOM_DOMAIN
+  enterprisePlanName   String?
+  aiConfigJson         String  @default("{}")
+  proctoringPolicyJson String  @default("{}")
+  concurrencyLimit     Int     @default(25)
+  storageLimitMb       Int     @default(512)
+  lastQuotaAlertPct    Int     @default(0)
 }
 
 model CandidateProfile {
@@ -1493,10 +1505,15 @@ model OrganizationMember {
   id              String   @id @default(cuid())
   orgId           String
   userId          String
-  orgRole         String   @default("STUDENT_CANDIDATE") // ORG_OWNER, ORG_ADMIN, TRAINER_RECRUITER, STUDENT_CANDIDATE
-  status          String   @default("ACTIVE") // ACTIVE, SUSPENDED
-  invitedByUserId String?
-  joinedAt        DateTime @default(now())
+  orgRole            String   @default("STUDENT_CANDIDATE") // ORG_OWNER, ORG_ADMIN, PLACEMENT_OFFICER, TRAINER_RECRUITER, READ_ONLY_REVIEWER, STUDENT_CANDIDATE
+  status             String   @default("ACTIVE") // ACTIVE, SUSPENDED
+  invitedByUserId    String?
+  department         String?
+  academicYear       String?
+  cohortLabel        String?
+  rollNumber         String?
+  accommodationsJson String   @default("{}")
+  joinedAt           DateTime @default(now())
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
@@ -1565,9 +1582,17 @@ model OrganizationUsageMonthly {
   monthKey            String // YYYY-MM
   interviewsCreated   Int      @default(0)
   interviewsCompleted Int      @default(0)
-  activeMembersCount  Int      @default(0)
-  voiceSeconds        Int      @default(0)
-  createdAt           DateTime @default(now())
+  activeMembersCount     Int      @default(0)
+  voiceSeconds           Int      @default(0)
+  aiRequestsCount        Int      @default(0)
+  aiTokensTotal          Int      @default(0)
+  sttSeconds             Int      @default(0)
+  ttsSeconds             Int      @default(0)
+  codingExecutionsCount  Int      @default(0)
+  codingExecutionSeconds Int      @default(0)
+  storageBytesUsed       BigInt   @default(0)
+  lastAlertLevel         String   @default("OK")
+  createdAt              DateTime @default(now())
   updatedAt           DateTime @updatedAt
 
   organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
@@ -2337,6 +2362,107 @@ model EvidenceSharingGrant {
 
   @@index([candidateUserId, consentStatus])
   @@index([orgId, consentStatus])
+}
+
+// ============================================================
+// ENTERPRISE MULTI-TENANT WHITE-LABEL SAAS INFRASTRUCTURE
+// ============================================================
+
+model OrganizationDomain {
+  id                   String    @id @default(cuid())
+  orgId                String
+  hostname             String    @unique
+  domainType           String    @default("CUSTOM_DOMAIN") // SUBDOMAIN, CUSTOM_DOMAIN
+  status               String    @default("DRAFT") // DRAFT, PENDING_OWNERSHIP_VERIFICATION, PENDING_DNS, PENDING_SSL, VALIDATING, ACTIVE, FAILED, SUSPENDED, REMOVED
+  verificationMethod   String    @default("DNS_TXT_CNAME")
+  txtRecordName        String
+  txtRecordValue       String
+  cnameTarget          String    @default("customers.veyrai.world")
+  isPrimary            Boolean   @default(false)
+  sslStatus            String    @default("PENDING") // PENDING, ISSUING, ACTIVE, FAILED
+  cloudflareHostnameId String?
+  lastCheckedAt        DateTime?
+  verifiedAt           DateTime?
+  failureReason        String?
+  metadataJson         String    @default("{}")
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @default(now()) @updatedAt
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, status])
+  @@index([hostname, status])
+}
+
+model OrganizationAuditLog {
+  id          String   @id @default(cuid())
+  orgId       String
+  actorUserId String?
+  actorEmail  String?
+  action      String
+  targetType  String   @default("ORGANIZATION")
+  targetId    String?
+  summary     String   @default("")
+  detailsJson String   @default("{}")
+  ipAddress   String?
+  createdAt   DateTime @default(now())
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, createdAt])
+  @@index([action])
+}
+
+model OrganizationAuthHandoff {
+  id           String    @id @default(cuid())
+  codeHash     String    @unique
+  userId       String
+  orgId        String?
+  targetOrigin String
+  returnPath   String    @default("/dashboard")
+  expiresAt    DateTime
+  consumedAt   DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([userId, createdAt])
+  @@index([expiresAt])
+}
+
+model OrganizationByokCredential {
+  id              String   @id @default(cuid())
+  orgId           String
+  provider        String   // CARTESIA, OPENAI, ANTHROPIC, GOOGLE
+  encryptedKey    String
+  keyFingerprint  String
+  status          String   @default("ACTIVE") // ACTIVE, DISABLED, REVOKED
+  updatedByUserId String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @default(now()) @updatedAt
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, provider])
+  @@index([orgId, status])
+}
+
+model InterviewReviewDecision {
+  id                   String    @id @default(cuid())
+  orgId                String?
+  interviewId          String    @unique
+  candidateUserId      String
+  status               String    @default("PENDING_REVIEW") // PENDING_REVIEW, CLEARED, FLAGGED_CONFIRMED, INVALIDATED, ACCOMMODATED
+  reviewerUserId       String?
+  reviewerEmail        String?
+  notes                String    @default("")
+  consentRecordedAt    DateTime?
+  retentionExpiresAt   DateTime?
+  accommodationApplied String?
+  reviewedAt           DateTime?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @default(now()) @updatedAt
+
+  @@index([orgId, status])
+  @@index([candidateUserId])
 }
 
 

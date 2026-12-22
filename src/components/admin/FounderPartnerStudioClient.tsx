@@ -26,6 +26,7 @@ import {
   computeIllustrativePartnerEconomics,
   type CommercialModelCode,
 } from "@/lib/partner/partnerBlueprints";
+import { FounderEnterpriseControlSection } from "./FounderEnterpriseControlSection";
 
 export function FounderPartnerStudioClient() {
   const [section, setSection] = useState<"portfolio" | "wizard" | "templates" | "calculator" | "emails" | "free_plan">("portfolio");
@@ -452,22 +453,26 @@ export function FounderPartnerStudioClient() {
                                 Convert Paid
                               </button>
                             )}
-                            <Link
-                              href={`/p/${org.slug}`}
-                              className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-slate-200"
-                            >
-                              View Portal
-                            </Link>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                              <Link
+                                href={`/p/${org.slug}`}
+                                className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-slate-200"
+                              >
+                                View Portal
+                              </Link>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
+              <FounderEnterpriseControlSection
+                organizations={data?.organizations || []}
+                onRefresh={loadStudio}
+              />
             </div>
-          </div>
-        )}
+          )}
 
         {/* FREE PLAN LIMITS & SECURITY EVENTS */}
         {section === "free_plan" && freePlanEdit && (

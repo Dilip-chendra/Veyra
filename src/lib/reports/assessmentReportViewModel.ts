@@ -211,6 +211,7 @@ export function buildAssessmentReportBranding(orgBrand?: {
   enabledFeaturesJson?: string | null;
   partnerTier?: string | null;
   commercialModel?: string | null;
+  whiteLabelConfigJson?: string | null;
 } | null): ReportBrandingInfo {
   if (!orgBrand || !orgBrand.displayName) {
     return {
@@ -222,6 +223,22 @@ export function buildAssessmentReportBranding(orgBrand?: {
       poweredByText: null,
       website: "veyrai.world",
     };
+  }
+
+  let wlRemovePoweredBy = false;
+  let wlContractEnabled = false;
+  let wlWebsite: string | null = null;
+  if (orgBrand.whiteLabelConfigJson) {
+    try {
+      const parsed = JSON.parse(orgBrand.whiteLabelConfigJson);
+      wlContractEnabled = Boolean(parsed?.whiteLabelContractEnabled);
+      wlRemovePoweredBy = Boolean(parsed?.publishedSnapshot?.removePoweredBy);
+      if (parsed?.publishedSnapshot?.termsUrl) {
+        wlWebsite = String(parsed.publishedSnapshot.termsUrl);
+      }
+    } catch {
+      // ignore malformed json
+    }
   }
 
   const features = orgBrand.enabledFeaturesJson
@@ -241,9 +258,12 @@ export function buildAssessmentReportBranding(orgBrand?: {
   }
 
   const isWhiteLabelTier =
+    wlContractEnabled ||
     orgBrand.commercialModel === "MODEL_E_DEDICATED_WHITE_LABEL" ||
     orgBrand.partnerTier === "RESELLER_OEM" ||
     orgBrand.partnerTier === "CUSTOM_ENTERPRISE";
+
+  const hidePoweredBy = isWhiteLabelTier && wlRemovePoweredBy;
 
   return {
     mode: isWhiteLabelTier ? "WHITE_LABEL" : "INSTITUTION_POWERED_BY_VEYRAI",
@@ -251,8 +271,8 @@ export function buildAssessmentReportBranding(orgBrand?: {
     logoUrl: orgBrand.logoUrl || null,
     primaryColor: orgBrand.primaryColor || "#635BEE",
     secondaryColor: orgBrand.secondaryColor || "#B4A8FF",
-    poweredByText: "Powered by Veyrai",
-    website: "veyrai.world",
+    poweredByText: hidePoweredBy ? null : "Powered by Veyrai",
+    website: wlWebsite || "veyrai.world",
   };
 }
 

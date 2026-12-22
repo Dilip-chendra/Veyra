@@ -1259,6 +1259,51 @@ export async function canAccessEdgeInterviewStrict(
   }
 }
 
+function mapPublicPortalPayload(org: Record<string, any>) {
+  let wl: Record<string, any> = {};
+  try {
+    if (org.whiteLabelConfigJson) wl = JSON.parse(org.whiteLabelConfigJson);
+  } catch {
+    wl = {};
+  }
+  const pub = wl?.publishedSnapshot && typeof wl.publishedSnapshot === "object" ? wl.publishedSnapshot : {};
+  const contractEnabled =
+    Boolean(wl?.whiteLabelContractEnabled) ||
+    org.commercialModel === "MODEL_E_DEDICATED_WHITE_LABEL" ||
+    org.partnerTier === "RESELLER_OEM";
+
+  return {
+    id: org.id,
+    slug: org.slug,
+    displayName: pub.displayName || org.displayName || org.name,
+    logoUrl: pub.logoDarkUrl || pub.logoLightUrl || org.logoUrl || null,
+    logoLightUrl: pub.logoLightUrl ?? null,
+    logoDarkUrl: pub.logoDarkUrl ?? null,
+    faviconUrl: pub.faviconUrl ?? null,
+    primaryColor: pub.primaryColor || org.primaryColor || "#D4AF37",
+    secondaryColor: pub.secondaryColor || org.secondaryColor || "#4F46E5",
+    accentColor: pub.accentColor || "#FFE57F",
+    fontPreset: pub.fontPreset || "INTER",
+    aiInterviewerName: pub.aiInterviewerName || org.aiInterviewerName || "Elena Rostova",
+    welcomeMessage: pub.welcomeMessage ?? org.welcomeMessage ?? null,
+    heroHeadline: pub.heroHeadline ?? null,
+    heroSubheadline: pub.heroSubheadline ?? null,
+    loginTitle: pub.loginTitle ?? null,
+    loginSubtitle: pub.loginSubtitle ?? null,
+    footerText: pub.footerText ?? null,
+    supportEmail: pub.supportEmail ?? null,
+    privacyUrl: pub.privacyUrl ?? null,
+    termsUrl: pub.termsUrl ?? null,
+    removePoweredBy: contractEnabled && Boolean(pub.removePoweredBy),
+    whiteLabelContractEnabled: contractEnabled,
+    hostingMode: org.hostingMode || "SUBPATH",
+    customDomain: org.customDomain ?? null,
+    organizationType: normalizeOrganizationType(org.organizationType),
+    status: org.status || "ACTIVE",
+    enabledFeatures: parseEnabledFeatures(org.enabledFeaturesJson),
+  };
+}
+
 export async function handlePublicOrgPortalGet(
   rawSlug: string,
   env: EdgeEnv
@@ -1277,7 +1322,8 @@ export async function handlePublicOrgPortalGet(
     const rows = (await sql(
       `SELECT "id", "name", "slug", "organizationType", "status", "displayName",
               "logoUrl", "primaryColor", "secondaryColor", "aiInterviewerName",
-              "welcomeMessage", "customDomain", "enabledFeaturesJson"
+              "welcomeMessage", "customDomain", "enabledFeaturesJson",
+              "whiteLabelConfigJson", "hostingMode", "commercialModel", "partnerTier"
        FROM "Organization"
        WHERE "slug" = $1
        LIMIT 1`,
@@ -1290,22 +1336,7 @@ export async function handlePublicOrgPortalGet(
     }
 
     return jsonResponse(
-      {
-        organization: {
-          id: org.id,
-          slug: org.slug,
-          displayName: org.displayName || org.name,
-          logoUrl: org.logoUrl ?? null,
-          primaryColor: org.primaryColor || "#D4AF37",
-          secondaryColor: org.secondaryColor || "#4F46E5",
-          aiInterviewerName: org.aiInterviewerName || "Elena Rostova",
-          welcomeMessage: org.welcomeMessage ?? null,
-          customDomain: org.customDomain ?? null,
-          organizationType: normalizeOrganizationType(org.organizationType),
-          status: org.status || "ACTIVE",
-          enabledFeatures: parseEnabledFeatures(org.enabledFeaturesJson),
-        },
-      },
+      { organization: mapPublicPortalPayload(org) },
       200,
       {
         ...PRIVATE_NO_STORE_HEADERS,
@@ -2225,7 +2256,8 @@ export async function handlePublicOrgPortalHtmlGet(
     const rows = (await sql(
       `SELECT "id", "name", "slug", "organizationType", "status", "displayName",
               "logoUrl", "primaryColor", "secondaryColor", "aiInterviewerName",
-              "welcomeMessage", "customDomain", "enabledFeaturesJson"
+              "welcomeMessage", "customDomain", "enabledFeaturesJson",
+              "whiteLabelConfigJson", "hostingMode", "commercialModel", "partnerTier"
        FROM "Organization" WHERE "slug" = $1 LIMIT 1`,
       [cleanSlug]
     )) as Array<Record<string, any>>;
@@ -2237,25 +2269,17 @@ export async function handlePublicOrgPortalHtmlGet(
       });
     }
 
-    const payload = {
-      id: org.id,
-      slug: org.slug,
-      displayName: org.displayName || org.name,
-      logoUrl: org.logoUrl ?? null,
-      primaryColor: org.primaryColor || "#D4AF37",
-      secondaryColor: org.secondaryColor || "#4F46E5",
-      aiInterviewerName: org.aiInterviewerName || "Elena Rostova",
-      welcomeMessage: org.welcomeMessage ?? null,
-      customDomain: org.customDomain ?? null,
-      organizationType: normalizeOrganizationType(org.organizationType),
-      status: org.status || "ACTIVE",
-      enabledFeatures: parseEnabledFeatures(org.enabledFeaturesJson),
-    };
+    const payload = mapPublicPortalPayload(org);
+    const hidePoweredBy = Boolean(payload.removePoweredBy && payload.whiteLabelContractEnabled);
     const rendered = injectShellDocument(shellHtml, {
-      title: `${payload.displayName} — AI Interview & Assessment Platform | Powered by Veyrai`,
+      title: hidePoweredBy
+        ? `${payload.displayName} — AI Interview & Assessment Platform`
+        : `${payload.displayName} — AI Interview & Assessment Platform | Powered by Veyrai`,
       description:
         payload.welcomeMessage ||
-        `${payload.displayName} interview, coding evaluation, and career development portal powered by Veyrai.`,
+        (hidePoweredBy
+          ? `${payload.displayName} interview, coding evaluation, and career development portal.`
+          : `${payload.displayName} interview, coding evaluation, and career development portal powered by Veyrai.`),
       initVarName: "__VEYRAI_INITIAL_PORTAL__",
       initPayload: payload,
     });

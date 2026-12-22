@@ -224,7 +224,9 @@ export async function generateVeyraiAssessmentPdfDocument(
   doc.setFontSize(8.5);
   doc.setTextColor(180, 168, 255);
   const subTitle =
-    viewModel.branding.mode !== "VEYRAI"
+    viewModel.branding.mode === "WHITE_LABEL" && !viewModel.branding.poweredByText
+      ? `${viewModel.branding.issuerName} Evidence-Based Skill Verification Dossier`
+      : viewModel.branding.mode !== "VEYRAI"
       ? "Powered by Veyrai Evidence-Grounded Evaluation Engine · veyrai.world"
       : "Evidence-Based Skill Verification & Competency Dossier · veyrai.world";
   doc.text(toWinAnsiSafe(subTitle), brandX, 20.5);
