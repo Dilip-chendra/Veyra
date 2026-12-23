@@ -382,7 +382,7 @@ export function useCartesiaManagedAgent(
           isAiSpeaking: isPlaybackActive,
           lastAiSpeechEndMs: lastAgentAudioEndMsRef.current,
           nowMs,
-          cooldownMs: 1400,
+          cooldownMs: hasHardwareAecRef.current ? 450 : 1100,
           hasHardwareEchoCancellation: hasHardwareAecRef.current,
           isWelcomePlaying: isWelcomePlayingRef.current,
           consecutiveNearEndMs: consecutiveNearEndMsRef.current,

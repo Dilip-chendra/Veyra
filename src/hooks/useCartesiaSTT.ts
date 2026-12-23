@@ -485,8 +485,8 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
           return;
         }
 
-        // Strict audio isolation: drop capture frames while AI interviewer is speaking or during acoustic decay cooldown (now - lastAiSpeechEndTimeRef.current < 1500)
-        if (AudioIsolationService.shouldSuppressCapture(isAiSpeakingRef.current, lastAiSpeechEndTimeRef.current, 1500)) {
+        // Strict audio isolation: drop capture frames while AI interviewer is speaking or during brief AEC tail cooldown
+        if (AudioIsolationService.shouldSuppressCapture(isAiSpeakingRef.current, lastAiSpeechEndTimeRef.current, 600)) {
           return; // Completely drop microphone frame
         }
 

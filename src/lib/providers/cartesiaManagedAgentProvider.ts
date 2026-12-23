@@ -587,9 +587,12 @@ export class CartesiaManagedAgentProvider {
         };
         const token = data.token || data.access_token;
         if (token) {
-          const wsUrl =
-            data.url ||
-            `${CARTESIA_WS_BASE_URL}/v1/agents/websocket/${encodeURIComponent(agent.agentId)}?access_token=${encodeURIComponent(token)}&cartesia_version=${encodeURIComponent(cfg.apiVersion)}`;
+          const baseUrl = data.url
+            ? data.url
+            : `${CARTESIA_WS_BASE_URL}/v1/agents/websocket/${encodeURIComponent(agent.agentId)}`;
+          const wsUrl = baseUrl.includes("access_token=")
+            ? baseUrl
+            : `${baseUrl}${baseUrl.includes("?") ? "&" : "?"}access_token=${encodeURIComponent(token)}&cartesia_version=${encodeURIComponent(cfg.apiVersion)}`;
           return {
             agentId: agent.agentId,
             wsUrl,
