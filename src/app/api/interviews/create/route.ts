@@ -257,7 +257,8 @@ export async function POST(req: NextRequest) {
       if (resumeDoc?.rawText) resumeRawText = String(resumeDoc.rawText).slice(0, 700);
       if (resumeDoc?.parsedData) {
         try {
-          const parsed = JSON.parse(resumeDoc.parsedData);
+          const { sanitizeResumeParsedDataForVersion } = await import("@/lib/services/resumeProjectCleanupService");
+          const { parsed } = sanitizeResumeParsedDataForVersion(resumeDoc.parsedData);
           if (Array.isArray(parsed.technologies)) topTechs = parsed.technologies.slice(0, 4);
           if (Array.isArray(parsed.projects) && parsed.projects[0]?.name) {
             topProjectName = parsed.projects[0].name;
@@ -630,7 +631,19 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    // Store personalized initial question and candidate context in blueprint for LiveRoom
+    // Store personalized initial question and preloaded Knowledge Bank candidates in blueprint for sub-10ms switching
+    const { preloadCandidateIdsForRole } = await import("@/lib/knowledge-bank");
+    const { hydrateRoundStateFromBlueprint } = await import("@/lib/services/interviewRoundService");
+    const preloadedCandidates = preloadCandidateIdsForRole(effectiveRole);
+    const initialRoundHydrated = hydrateRoundStateFromBlueprint(
+      interviewType,
+      effectiveRole,
+      effectiveDifficulty,
+      blueprint as Record<string, any>
+    );
+    initialRoundHydrated.preloadedCodingIds = preloadedCandidates.codingIds;
+    initialRoundHydrated.preloadedDesignIds = preloadedCandidates.systemDesignIds;
+    (blueprint as any).roundState = initialRoundHydrated;
     (blueprint as any).initialQuestion = initialQuestionText;
     (blueprint as any).candidateContext = {
       targetRole: effectiveRole,

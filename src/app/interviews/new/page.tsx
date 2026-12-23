@@ -140,9 +140,28 @@ export default function NewInterviewPage() {
 
   // Load Saved Profile Data & Entitlements
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const cleanFlagKey = "veyrai_project_extraction_clean_v2";
+        if (!window.localStorage.getItem(cleanFlagKey)) {
+          for (const k of Object.keys(window.localStorage)) {
+            if (/project|resume_parsed|extracted_projects/i.test(k)) {
+              window.localStorage.removeItem(k);
+            }
+          }
+          for (const k of Object.keys(window.sessionStorage)) {
+            if (/project|resume_parsed|extracted_projects/i.test(k)) {
+              window.sessionStorage.removeItem(k);
+            }
+          }
+          window.localStorage.setItem(cleanFlagKey, new Date().toISOString());
+        }
+      } catch {}
+    }
+
     fetchEntitlements();
 
-    fetch("/api/profile")
+    fetch("/api/profile", { cache: "no-store" })
       .then(r => r.ok ? r.json() : null)
       .then(data => {
         if (data) {
@@ -210,6 +229,12 @@ export default function NewInterviewPage() {
             setProjectMode("extracted");
             if (data.projects[0].repoUrl) {
               setGithubRepoUrl(data.projects[0].repoUrl);
+            }
+          } else {
+            setExtractedProjects([]);
+            setSelectedProjectId(null);
+            if (data.resumes && data.resumes.length > 0) {
+              setHasParsedResume(true);
             }
           }
         }
@@ -1121,11 +1146,11 @@ export default function NewInterviewPage() {
             </label>
             {extractedProjects.length > 0 ? (
               <span className="text-[11px] text-indigo-300 bg-indigo-950/70 border border-indigo-800/80 px-2.5 py-0.5 rounded-full font-mono">
-                {extractedProjects.length} verified project(s) parsed
+                {extractedProjects.length} project(s) available
               </span>
             ) : hasParsedResume ? (
               <span className="text-[11px] text-slate-400 bg-slate-900 border border-slate-800 px-2.5 py-0.5 rounded-full">
-                No projects detected
+                No projects extracted
               </span>
             ) : null}
           </div>
@@ -1133,7 +1158,7 @@ export default function NewInterviewPage() {
           {hasParsedResume && extractedProjects.length === 0 && projectMode !== "extracted" && (
             <div className="p-3.5 rounded-2xl bg-slate-950/80 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="text-xs text-slate-300">
-                No projects detected. You can add projects manually, link a GitHub repository, or describe your architecture below.
+                No projects extracted. Upload or reprocess your résumé to extract your projects.
               </div>
               <button
                 type="button"
@@ -1194,10 +1219,10 @@ export default function NewInterviewPage() {
           {projectMode === "extracted" && extractedProjects.length === 0 && (
             <div className="p-6 rounded-2xl bg-slate-950/80 border border-slate-800 text-center space-y-3">
               <p className="text-sm font-semibold text-slate-200">
-                No projects detected. You can add projects manually.
+                No projects extracted. Upload or reprocess your résumé to extract your projects.
               </p>
               <p className="text-xs text-slate-400 max-w-lg mx-auto">
-                Veyrai only extracts verified projects with contextual evidence so sentence fragments or unrelated document prose never appear as fake projects.
+                Veyrai only includes evidence-supported projects so isolated words or broken document fragments never appear as fake projects.
               </p>
               <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                 <button
@@ -1250,17 +1275,15 @@ export default function NewInterviewPage() {
                             <span>{p.name}</span>
                           </h4>
                           <div className="flex items-center gap-1.5 shrink-0">
-                            {p.confidence && (
-                              <span
-                                className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
-                                  p.confidence === "high"
-                                    ? "bg-emerald-950/60 border-emerald-700/70 text-emerald-300"
-                                    : "bg-slate-900 border-slate-700 text-slate-300"
-                                }`}
-                              >
-                                {p.confidence === "high" ? "Verified" : "Match"}
+                            {p.githubUrl ? (
+                              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full border bg-indigo-950/60 border-indigo-700/70 text-indigo-300">
+                                Repository
                               </span>
-                            )}
+                            ) : p.confidence ? (
+                              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full border bg-slate-900 border-slate-700 text-slate-300">
+                                {p.confidence === "high" ? "From Résumé" : "Extracted"}
+                              </span>
+                            ) : null}
                             {isSelected && (
                               <span className="flex items-center gap-1 text-[10px] font-bold text-indigo-300 bg-indigo-900/60 px-2 py-0.5 rounded-full border border-indigo-700">
                                 <Check className="w-3 h-3 text-indigo-400" />

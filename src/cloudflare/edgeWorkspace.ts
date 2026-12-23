@@ -1,4 +1,5 @@
 import { isFounderEmail } from "../lib/auth/rbac.ts";
+import { filterOutLegacyAutoExtractedProjects } from "../lib/services/resumeProjectCleanupService.ts";
 import { resolveOAuthOrigin } from "../lib/config/origin.ts";
 import { verifyEdgeSession } from "./edgeAuth.ts";
 import { canAccessEdgeInterviewStrict } from "./edgeTenant.ts";
@@ -426,6 +427,10 @@ export async function handleProfileGet(
     sql(`SELECT * FROM "Project" WHERE "userId" = $1 ORDER BY "createdAt" DESC LIMIT 50`, [session.userId]),
   ]);
 
+  const { projects: safeProjects } = filterOutLegacyAutoExtractedProjects(
+    (projects as any[]) || []
+  );
+
   return jsonResponse(
     {
       profile: profileRows[0] || {
@@ -441,7 +446,7 @@ export async function handleProfileGet(
       claims,
       skillAssessments,
       resumes,
-      projects,
+      projects: safeProjects,
     },
     200,
     PRIVATE_NO_STORE_HEADERS

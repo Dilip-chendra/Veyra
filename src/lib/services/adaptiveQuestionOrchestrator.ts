@@ -25,9 +25,11 @@ import {
 } from "../ai/cartesiaAIGateway.ts";
 import { executeMultiModelIntelligence } from "../ai/multiModelOrchestrator.ts";
 import {
+  getCodingProblemById,
   getFallbackCodingProblem,
   getFallbackSystemDesignProblem,
   getFallbackTechnicalQuestion,
+  getSystemDesignProblemById,
   selectGroundingTopics,
 } from "../knowledge-bank/index.ts";
 import {
@@ -1525,7 +1527,35 @@ export async function orchestrateRoundTransitionWithAI(
           excludeIds
         );
 
-        if (!employerTemplate) {
+        const canUseInstantPreload =
+          !employerTemplate &&
+          !input.forceNewProblem &&
+          !input.focusArea &&
+          !input.deps?.llmTransport;
+
+        if (canUseInstantPreload) {
+          const usedIds = new Set((preState.questionHistory || []).map((q) => q.id));
+          const preloadedQueue = Array.isArray(preState.preloadedCodingIds)
+            ? preState.preloadedCodingIds
+            : [];
+          const nextPreloadedId = preloadedQueue.find((id) => !usedIds.has(id));
+          const pickedCoding =
+            (nextPreloadedId ? getCodingProblemById(nextPreloadedId) : null) ||
+            getFallbackCodingProblem({
+              role: input.role,
+              focusArea: input.focusArea,
+              difficulty: effectiveDifficulty,
+              excludeIds: Array.from(usedIds),
+              excludeFingerprints: (preState.questionHistory || []).map((q) => q.fingerprint),
+              excludeTitles: (preState.questionHistory || []).map((q) => q.title),
+            });
+          generatedCodingProblem = pickedCoding;
+          generationMeta = {
+            provider: "knowledge_bank_preloaded",
+            model: `preloaded-v1:${pickedCoding.id}`,
+            problemId: pickedCoding.id,
+          };
+        } else if (!employerTemplate) {
           const genCoding = await generateAdaptiveCodingProblem(
             {
               ...input.context,
@@ -1595,7 +1625,35 @@ export async function orchestrateRoundTransitionWithAI(
           : null;
 
         // Honor employer pre-configured prompt only on initial entry unless explicit override requested
-        if (!employerPrompt || input.forceNewProblem) {
+        const canUseInstantSdPreload =
+          !employerPrompt &&
+          !input.forceNewProblem &&
+          !input.focusArea &&
+          !input.deps?.llmTransport;
+
+        if (canUseInstantSdPreload) {
+          const usedIds = new Set((preState.questionHistory || []).map((q) => q.id));
+          const preloadedSdQueue = Array.isArray(preState.preloadedDesignIds)
+            ? preState.preloadedDesignIds
+            : [];
+          const nextPreloadedSdId = preloadedSdQueue.find((id) => !usedIds.has(id));
+          const pickedSd =
+            (nextPreloadedSdId ? getSystemDesignProblemById(nextPreloadedSdId) : null) ||
+            getFallbackSystemDesignProblem({
+              role: input.role,
+              focusArea: input.focusArea,
+              difficulty: effectiveDifficulty,
+              excludeIds: Array.from(usedIds),
+              excludeFingerprints: (preState.questionHistory || []).map((q) => q.fingerprint),
+              excludeTitles: (preState.questionHistory || []).map((q) => q.title),
+            });
+          generatedSystemDesignProblem = pickedSd;
+          generationMeta = {
+            provider: "knowledge_bank_preloaded",
+            model: `preloaded-v1:${pickedSd.id}`,
+            problemId: pickedSd.id,
+          };
+        } else if (!employerPrompt || input.forceNewProblem) {
           const genDesign = await generateAdaptiveSystemDesignProblem(
             {
               ...input.context,

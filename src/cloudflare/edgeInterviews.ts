@@ -28,6 +28,7 @@ import {
   sanitizeInterviewerSpokenText,
   sanitizeRoundStateForClient,
 } from "../lib/services/interviewRoundService.ts";
+import { preloadCandidateIdsForRole } from "../lib/knowledge-bank/index.ts";
 import {
   generateAdaptiveFollowUpTurn,
   generateAdaptiveOpeningQuestion,
@@ -44,6 +45,10 @@ import {
   type EdgeParameterizedSql,
 } from "../lib/ai/cartesiaAIGateway.ts";
 import { executeMultiModelIntelligence } from "../lib/ai/multiModelOrchestrator.ts";
+import {
+  filterOutLegacyAutoExtractedProjects,
+  sanitizeResumeParsedDataForVersion,
+} from "../lib/services/resumeProjectCleanupService.ts";
 import type { InterviewReportData, RubricDimensionResult, RubricScoresV2 } from "../types/index.ts";
 
 const EVALUATION_VERSION = "v4.0-ai-evidence-grounded";
@@ -533,9 +538,12 @@ export async function handleInterviewCreatePost(
     );
   }
 
+  const { projects: safeAvailProjects } = filterOutLegacyAutoExtractedProjects(
+    (availProjects as Array<Record<string, any>>) || []
+  );
   let resolvedResumeId: string | null = body.resumeId || (availResumes[0] as any)?.id || null;
   let resolvedProjectId: string | null =
-    body.selectedProjectId || body.projectId || (availProjects[0] as any)?.id || null;
+    body.selectedProjectId || body.projectId || (safeAvailProjects[0] as any)?.id || null;
   const resolvedJobDescriptionId: string | null = body.jobDescriptionId || (availJds[0] as any)?.id || null;
 
   // Verify explicit ID ownership if caller provided specific IDs
@@ -546,7 +554,7 @@ export async function handleInterviewCreatePost(
     ]);
     if (owned.length === 0) resolvedResumeId = null;
   }
-  if ((body.selectedProjectId || body.projectId) && resolvedProjectId !== (availProjects[0] as any)?.id) {
+  if ((body.selectedProjectId || body.projectId) && resolvedProjectId !== (safeAvailProjects[0] as any)?.id) {
     const owned = await sql(`SELECT "id" FROM "Project" WHERE "id" = $1 AND "userId" = $2 LIMIT 1`, [
       resolvedProjectId,
       session.userId,
@@ -584,10 +592,10 @@ export async function handleInterviewCreatePost(
   ) as any;
 
   let topTechs: string[] = [];
-  let topProjectName = (availProjects[0] as any)?.name || "";
+  let topProjectName = (safeAvailProjects[0] as any)?.name || "";
   if ((availResumes[0] as any)?.parsedData) {
     try {
-      const parsed = JSON.parse((availResumes[0] as any).parsedData);
+      const { parsed } = sanitizeResumeParsedDataForVersion((availResumes[0] as any).parsedData);
       if (Array.isArray(parsed.technologies)) topTechs = parsed.technologies.slice(0, 4);
       if (!topProjectName && Array.isArray(parsed.projects) && parsed.projects[0]?.name) {
         topProjectName = parsed.projects[0].name;
@@ -654,6 +662,16 @@ export async function handleInterviewCreatePost(
     blueprint.initialQuestionError = openingAiRes.error || "AI opening generation unavailable";
   }
   blueprint.initialQuestion = initialQuestionText;
+  const preloadedCandidates = preloadCandidateIdsForRole(effectiveRole);
+  const initialRoundHydrated = hydrateRoundStateFromBlueprint(
+    interviewType,
+    effectiveRole,
+    effectiveDifficulty,
+    blueprint
+  );
+  initialRoundHydrated.preloadedCodingIds = preloadedCandidates.codingIds;
+  initialRoundHydrated.preloadedDesignIds = preloadedCandidates.systemDesignIds;
+  blueprint.roundState = initialRoundHydrated;
 
   // Reuse recent unstarted scheduled session (< 24h)
   const existingScheduledId = (existingSchedRows[0] as any)?.id as string | undefined;
