@@ -206,16 +206,87 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
   const isMicActiveRef = useRef(isMicActive);
   useEffect(() => { isMicActiveRef.current = isMicActive; }, [isMicActive]);
 
+  // Helper to record and deduplicate interviewer utterances for speaker isolation
+  const recentInterviewerTextsRef = useRef<string[]>([]);
+  const lastCandidateAcceptedRef = useRef<{ norm: string; ts: number } | null>(null);
+
+  const pushInterviewerText = useCallback((txt: string | null | undefined) => {
+    const clean = (txt || "").trim();
+    if (!clean) return;
+    lastSpokenTextRef.current = clean;
+    const prev = recentInterviewerTextsRef.current;
+    if (prev[prev.length - 1] !== clean) {
+      recentInterviewerTextsRef.current = [...prev.slice(-9), clean];
+    }
+  }, []);
+
+  useEffect(() => {
+    if (speechEvent?.text) pushInterviewerText(speechEvent.text);
+  }, [speechEvent?.text, pushInterviewerText]);
+
+  useEffect(() => {
+    if (speechTextToPlay) pushInterviewerText(speechTextToPlay);
+  }, [speechTextToPlay, pushInterviewerText]);
+
   // Helper to detect if transcribed speech is just audio bleed of interviewer's voice
   const isInterviewerAcousticBleed = (candidateText: string): boolean => {
-    const wasAiSpeakingRecently = isAiSpeakingRef.current || (Date.now() - lastAiSpeechEndTimeRef.current < 2500);
-    if (!wasAiSpeakingRecently) return false;
-    return AudioIsolationService.isAcousticEcho(candidateText, [
-      lastSpokenTextRef.current,
-      speechTextToPlay,
-      speechEvent?.text,
-    ]);
+    const wasAiSpeakingRecently = isAiSpeakingRef.current || (Date.now() - lastAiSpeechEndTimeRef.current < 2200);
+    return AudioIsolationService.isAcousticEcho(
+      candidateText,
+      [
+        ...recentInterviewerTextsRef.current,
+        lastSpokenTextRef.current,
+        speechTextToPlay,
+        speechEvent?.text,
+      ],
+      { isAiSpeakingOrCooldown: wasAiSpeakingRecently }
+    );
   };
+
+  // Unified verified-candidate gate shared across Managed Agent & standalone Ink-2 STT
+  const acceptCandidateUtterance = useCallback(
+    (rawText: string, source: "managed_agent" | "standalone_stt"): string | null => {
+      if (!isMicActiveRef.current) {
+        console.log(`[VoiceController] Ignored ${source} turn because mic is muted`);
+        return null;
+      }
+      const trimmed = (rawText || "").trim();
+      if (!trimmed || AudioIsolationService.isIsolatedHesitation(trimmed)) {
+        return null;
+      }
+
+      const wasAiSpeakingRecently =
+        isAiSpeakingRef.current || Date.now() - lastAiSpeechEndTimeRef.current < 2200;
+
+      if (
+        source === "standalone_stt" &&
+        wasAiSpeakingRecently &&
+        AudioIsolationService.shouldSuppressCapture(isAiSpeakingRef.current, lastAiSpeechEndTimeRef.current, 1500)
+      ) {
+        console.log("[VoiceController] Discarded STT turn during AI speech/cooldown:", trimmed);
+        return null;
+      }
+
+      if (isInterviewerAcousticBleed(trimmed)) {
+        console.log(`[VoiceController] Discarded confirmed interviewer echo (${source}):`, trimmed);
+        return null;
+      }
+
+      const norm = AudioIsolationService.normalizeUtterance(trimmed);
+      const now = Date.now();
+      if (
+        lastCandidateAcceptedRef.current &&
+        lastCandidateAcceptedRef.current.norm === norm &&
+        now - lastCandidateAcceptedRef.current.ts < 4000
+      ) {
+        console.log(`[VoiceController] Deduplicated repeated candidate utterance (${source}):`, trimmed);
+        return null;
+      }
+      lastCandidateAcceptedRef.current = { norm, ts: now };
+      return trimmed;
+    },
+    []
+  );
 
   // ── Cartesia STT ──────────────────────────────────────────────────────
   const {
@@ -233,6 +304,7 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
     isAiSpeaking,
     isMicActive,
     interviewerSpokenText: speechEvent?.text || speechTextToPlay || lastSpokenTextRef.current,
+    recentQuestions: recentInterviewerTextsRef.current,
     onTurnStart: useCallback(() => {
       if (!isMicActiveRef.current) return;
       onCandidateSpeechStartRef.current?.();
@@ -247,27 +319,13 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
       onAudioEnergyChangeRef.current?.(energy);
     }, []),
     onTurnEnd: useCallback((finalTranscript: string) => {
-      if (!isMicActiveRef.current) {
-        console.log("[VoiceController] Ignored turn because mic is muted");
-        onCandidateSpeechResetRef.current?.();
-        return;
-      }
-      const trimmed = finalTranscript.trim();
-      if (!trimmed) {
-        console.log("[VoiceController] Ignored empty final transcript");
+      const verified = acceptCandidateUtterance(finalTranscript, "standalone_stt");
+      if (!verified) {
         onCandidateSpeechResetRef.current?.();
         return;
       }
 
-      console.log(`[VoiceController] Candidate turn finalized: "${trimmed}" (isAiSpeaking: ${isAiSpeakingRef.current})`);
-
-      // 1. Check for genuine acoustic echo bleed from laptop speakers ONLY if AI was speaking or in decay window
-      const wasAiSpeakingRecently = isAiSpeakingRef.current || (Date.now() - lastAiSpeechEndTimeRef.current < 2500);
-      if (wasAiSpeakingRecently && (AudioIsolationService.shouldSuppressCapture(isAiSpeakingRef.current, lastAiSpeechEndTimeRef.current, 1500) || isInterviewerAcousticBleed(trimmed))) {
-        console.log("[VoiceController] Discarded confirmed speaker audio bleed during/immediately after AI speech:", trimmed);
-        onCandidateSpeechResetRef.current?.();
-        return;
-      }
+      console.log(`[VoiceController] Candidate turn finalized: "${verified}" (isAiSpeaking: ${isAiSpeakingRef.current})`);
 
       // 2. Candidate spoke while AI was speaking (Barge-in / Interruption)
       if (isAiSpeakingRef.current) {
@@ -277,24 +335,10 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
         onInterruptionDetectedRef.current?.();
       }
 
-      // 3. Only discard isolated standalone vocal hesitation sounds (e.g. candidate saying "uh" while thinking)
-      // Never discard genuine answers like "yes", "no", "kafka", "redis", or questions
-      const cleanCand = trimmed.toLowerCase().replace(/[^a-z0-9\s]/g, "").trim();
-      const words = cleanCand.split(/\s+/).filter(Boolean);
-      const FILLER_PHRASES = new Set([
-        "uh", "um", "ah", "er", "hmm", "mm", "mmm",
-      ]);
-
-      if (words.length === 1 && FILLER_PHRASES.has(cleanCand)) {
-        console.log("[VoiceController] Discarded standalone vocal hesitation:", trimmed);
-        onCandidateSpeechResetRef.current?.();
-        return;
-      }
-
       // 4. Process genuine candidate turn
       wasInterruptedRef.current = false;
-      onCandidateSpeechEndRef.current?.(trimmed);
-    }, [stopTTS]),
+      onCandidateSpeechEndRef.current?.(verified);
+    }, [acceptCandidateUtterance, stopTTS]),
     onInterruption: useCallback(() => {
       // Protect the opening welcome greeting from accidental acoustic echo
       if (isWelcomePlayingRef.current) return;
@@ -341,16 +385,29 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
     interviewId,
     gender: interviewerGender,
     isMicActive,
+    isExternalPlaybackActive: isTtsPlaying,
+    isWelcomePlaying,
+    interviewerReferenceTexts: recentInterviewerTextsRef.current,
     elapsedSecondsProvider,
     onCandidateSpeechStart: () => {
       if (!isMicActiveRef.current) return;
       onCandidateSpeechStartRef.current?.();
     },
     onCandidateTranscript: (text) => {
-      onManagedAgentTranscriptRef.current?.(text);
+      const verified = acceptCandidateUtterance(text, "managed_agent");
+      if (!verified) {
+        onCandidateSpeechResetRef.current?.();
+        return;
+      }
+      onManagedAgentTranscriptRef.current?.(verified);
+    },
+    onBargeInDetected: () => {
+      stopTTS();
+      isAiSpeakingRef.current = false;
+      onInterruptionDetectedRef.current?.();
     },
     onAgentTurnComplete: (spokenText) => {
-      lastSpokenTextRef.current = spokenText;
+      pushInterviewerText(spokenText);
       onManagedAgentResponseRef.current?.(spokenText);
     },
     onAgentSpeechStart: () => {

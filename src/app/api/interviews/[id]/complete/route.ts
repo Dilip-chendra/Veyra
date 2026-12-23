@@ -6,6 +6,7 @@ import { EvaluationService } from "@/lib/services/evaluationService";
 import { TrainingEngine } from "@/lib/services/trainingEngine";
 import { AIProviderRouter } from "@/lib/services/aiProviderRouter";
 import { CandidateIntelligenceService } from "@/lib/services/candidateIntelligenceService";
+import { AudioIsolationService } from "@/lib/services/audioIsolationService";
 import { InterviewStateMachine } from "@/lib/services/interviewStateMachine";
 import { recordLiveAnalyticsEventPrisma } from "@/lib/analytics/liveAnalyticsLedger";
 import {
@@ -53,6 +54,7 @@ export async function POST(
       timestampSeconds: number;
     }[] = [];
 
+    const allQuestionTexts = interview.questions.map((q) => q.questionText);
     for (const q of interview.questions) {
       history.push({
         questionId: q.id,
@@ -61,7 +63,11 @@ export async function POST(
         text: q.questionText,
         timestampSeconds: 0,
       });
-      for (const a of q.answers) {
+      const filteredAnswers = AudioIsolationService.auditAnswersForSelfEcho(
+        allQuestionTexts,
+        q.answers
+      ).cleanItems;
+      for (const a of filteredAnswers) {
         history.push({
           responseId: a.id,
           role: "candidate",

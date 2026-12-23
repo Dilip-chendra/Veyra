@@ -149,7 +149,12 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
       interviewerSpokenTextRef.current,
       ...(recentQuestionsRef.current || []),
     ];
-    return AudioIsolationService.isAcousticEcho(text, sources);
+    const inCooldown =
+      isAiSpeakingRef.current ||
+      Date.now() - lastAiSpeechEndTimeRef.current < 2200;
+    return AudioIsolationService.isAcousticEcho(text, sources, {
+      isAiSpeakingOrCooldown: inCooldown,
+    });
   };
 
   // Keep callback refs fresh without causing reconnects
@@ -480,8 +485,8 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
           return;
         }
 
-        // Strict audio isolation: drop capture frames while AI interviewer is speaking or during acoustic decay cooldown (now - lastAiSpeechEndTimeRef.current < 1500)
-        if (AudioIsolationService.shouldSuppressCapture(isAiSpeakingRef.current, lastAiSpeechEndTimeRef.current, 1500)) {
+        // Strict audio isolation: drop capture frames while AI interviewer is speaking or during brief AEC tail cooldown
+        if (AudioIsolationService.shouldSuppressCapture(isAiSpeakingRef.current, lastAiSpeechEndTimeRef.current, 600)) {
           return; // Completely drop microphone frame
         }
 
@@ -606,6 +611,20 @@ export function useCartesiaSTT(options: UseCartesiaSTTOptions = {}): UseCartesia
         setStatus("error");
         updateRecordingState("ERROR");
         return;
+      }
+    }
+
+    const activeTrack = stream.getAudioTracks()[0];
+    if (activeTrack) {
+      const s = activeTrack.getSettings?.() || {};
+      if (s.echoCancellation === false || s.noiseSuppression === false) {
+        await activeTrack
+          .applyConstraints({
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          })
+          .catch(() => {});
       }
     }
 

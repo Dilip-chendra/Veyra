@@ -335,8 +335,16 @@ export class InterviewBrainAgentBridge {
           (parsedBp.initialQuestion as string) ||
           `Walk me through your most complex project for ${interview.role}.`;
 
-        // Acoustic Echo Isolation Check: Reject if candidate transcript matches interviewer question
-        if (AudioIsolationService.isAcousticEcho(candidateTranscript, [activeQuestionText])) {
+        // Acoustic Echo Isolation Check: Reject if candidate transcript matches recent interviewer questions
+        const echoRefs = [
+          activeQuestionText,
+          ...interview.questions.map((q) => q.questionText),
+        ].filter(Boolean);
+        if (
+          AudioIsolationService.isAcousticEcho(candidateTranscript, echoRefs, {
+            isAiSpeakingOrCooldown: true,
+          })
+        ) {
           return {
             ok: false,
             toolName: input.toolName,

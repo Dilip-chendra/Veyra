@@ -556,7 +556,13 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   const requestMicPermission = async () => {
     setMicChecking(true);
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
       stream.getTracks().forEach((t) => t.stop());
       setMicPermissionState("GRANTED");
       setIsMicActive(true);
@@ -1019,11 +1025,19 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
     };
   }, []);
 
-  // 2. Screen Sharing
+  // 2. Screen Sharing (strictly video-only: never capture system/tab playback audio into assessment)
   const toggleScreenShare = async () => {
     if (!isScreenSharing) {
       try {
-        const stream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+        const stream = await navigator.mediaDevices.getDisplayMedia({
+          video: true,
+          audio: false,
+        });
+        // Defense-in-depth: strip any system audio tracks if a browser grants audio anyway
+        for (const audioTrack of stream.getAudioTracks()) {
+          try { audioTrack.stop(); } catch {}
+          try { stream.removeTrack(audioTrack); } catch {}
+        }
         if (screenVideoRef.current) {
           screenVideoRef.current.srcObject = stream;
         }
@@ -1141,6 +1155,69 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
     isAiSpeaking,
     isWelcomePlaying,
     recordingState,
+  ]);
+
+  // Silence Inactivity Nudge (never fabricates candidate responses or advances question count)
+  const silencePromptSentForTurnRef = useRef<string | null>(null);
+  useEffect(() => {
+    const isWaitingCalmly =
+      hasStartedSession &&
+      !isSessionTerminated &&
+      !isEnding &&
+      !isInterviewPaused &&
+      !isProcessingTurn &&
+      !isAiSpeaking &&
+      !isWelcomePlaying &&
+      authoritativeState === "WAITING_FOR_CANDIDATE" &&
+      recordingState !== "RECORDING" &&
+      recordingState !== "TRANSCRIBING";
+
+    if (!isWaitingCalmly) return;
+
+    const currentTurnAnchor = `${activeQuestionIdRef.current}:${transcript.length}`;
+    if (silencePromptSentForTurnRef.current === currentTurnAnchor) return;
+
+    const timer = setTimeout(() => {
+      silencePromptSentForTurnRef.current = currentTurnAnchor;
+      const gentleNudge = "Take your time. Let me know when you're ready.";
+      setTranscript((prev) => {
+        const last = prev[prev.length - 1];
+        if (last?.role === "interviewer" && last.text === gentleNudge) return prev;
+        return [
+          ...prev,
+          {
+            id: `silence_nudge_${Date.now()}`,
+            role: "interviewer",
+            speaker: currentInterviewerName,
+            text: gentleNudge,
+            timestampSeconds: Math.max(0, Math.floor((Date.now() - sessionStartTimeRef.current) / 1000)),
+          },
+        ];
+      });
+      if (voiceTransportMode !== "managed_agent") {
+        setSpeechEvent({
+          turnId: `nudge_${Date.now()}`,
+          text: gentleNudge,
+          timestamp: Date.now(),
+        });
+        setSpeechTextToPlay(gentleNudge);
+      }
+    }, 25000);
+
+    return () => clearTimeout(timer);
+  }, [
+    hasStartedSession,
+    isSessionTerminated,
+    isEnding,
+    isInterviewPaused,
+    isProcessingTurn,
+    isAiSpeaking,
+    isWelcomePlaying,
+    authoritativeState,
+    recordingState,
+    transcript.length,
+    currentInterviewerName,
+    voiceTransportMode,
   ]);
 
   const handleCandidateSpeechReset = useCallback(() => {
@@ -2858,18 +2935,24 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
             onManagedAgentTranscript={(candidateText) => {
               const sec = Math.max(0, Math.floor((Date.now() - sessionStartTimeRef.current) / 1000));
               setLivePartialTranscript("");
-              setTranscript((prev) => [
-                ...prev,
-                {
-                  id: `ma_cand_${Date.now()}`,
-                  role: "candidate",
-                  speaker: "Candidate",
-                  text: candidateText,
-                  timestampSeconds: sec,
-                },
-              ]);
+              const cleanCand = (candidateText || "").trim();
+              if (!cleanCand) return;
+              setTranscript((prev) => {
+                const lastCand = [...prev].reverse().find((t) => t.role === "candidate");
+                if (lastCand && lastCand.text.trim() === cleanCand) return prev;
+                return [
+                  ...prev,
+                  {
+                    id: `ma_cand_${Date.now()}`,
+                    role: "candidate",
+                    speaker: "Candidate",
+                    text: cleanCand,
+                    timestampSeconds: sec,
+                  },
+                ];
+              });
               const instantSwitch = detectNaturalLanguageRoundSwitch(
-                candidateText,
+                cleanCand,
                 activeModeRef.current,
                 roundStateRef.current?.previousRound || null
               );
@@ -2885,17 +2968,22 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
             }}
             onManagedAgentResponse={(interviewerText) => {
               const safeText = sanitizeInterviewerSpokenText(interviewerText);
+              if (!safeText.trim()) return;
               const sec = Math.max(0, Math.floor((Date.now() - sessionStartTimeRef.current) / 1000));
-              setTranscript((prev) => [
-                ...prev,
-                {
-                  id: `ma_ai_${Date.now()}`,
-                  role: "interviewer",
-                  speaker: currentInterviewerName,
-                  text: safeText,
-                  timestampSeconds: sec,
-                },
-              ]);
+              setTranscript((prev) => {
+                const lastAi = [...prev].reverse().find((t) => t.role === "interviewer");
+                if (lastAi && lastAi.text.trim() === safeText.trim()) return prev;
+                return [
+                  ...prev,
+                  {
+                    id: `ma_ai_${Date.now()}`,
+                    role: "interviewer",
+                    speaker: currentInterviewerName,
+                    text: safeText,
+                    timestampSeconds: sec,
+                  },
+                ];
+              });
             }}
             onManagedAgentModeSwitch={(mode, payload) => {
               if (payload) {
