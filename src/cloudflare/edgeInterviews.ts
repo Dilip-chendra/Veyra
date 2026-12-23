@@ -1741,11 +1741,26 @@ export async function handleInterviewCompletePost(
   // Fallback transcript persistence if DB has 0 turns and client passed unsynced entries
   const dbTurnCount = Number((turnCountRows[0] as any)?.cnt || 0);
   const firstQuestionId = (qRows[0] as any)?.id as string | undefined;
+  const interviewerRefsForCompletion: string[] = [
+    ...(qRows as any[]).map((q) => String(q.questionText || "")),
+    ...(typeof bp.initialQuestion === "string" ? [bp.initialQuestion] : []),
+    ...clientTranscript
+      .filter((item: any) => item?.role === "interviewer" && typeof item?.text === "string")
+      .map((item: any) => String(item.text)),
+  ].filter(Boolean);
+
   if (dbTurnCount === 0 && clientTranscript.length > 0) {
     let seq = 1;
     for (const item of clientTranscript.slice(0, 30)) {
       if (item?.role === "candidate" && typeof item.text === "string" && item.text.trim()) {
         const cleanText = sanitizeInput(item.text, 4000);
+        if (
+          AudioIsolationService.isAcousticEcho(cleanText, interviewerRefsForCompletion, {
+            isAiSpeakingOrCooldown: true,
+          })
+        ) {
+          continue;
+        }
         tx.push(
           sql(
             `INSERT INTO "ConversationTurn"
@@ -2463,9 +2478,20 @@ async function executeEdgeEvaluationJob(
     };
   }
 
-  // Reconstruct formatted questions + answers + conversation turn fallback
+  // Reconstruct formatted questions + answers while excluding self-echoed interviewer transcripts from scoring
+  const evalInterviewerRefs = [
+    ...(qRows as any[]).map((q) => String(q.questionText || "")),
+    ...(turnRows as any[]).map((t) => String(t.assistantResponse || "")),
+  ].filter(Boolean);
+
+  const ansEchoAudit = AudioIsolationService.auditAnswersForSelfEcho(
+    evalInterviewerRefs,
+    ansRows as any[]
+  );
+  const filteredAnsRows = ansEchoAudit.cleanItems;
+
   const answersByQ = new Map<string, Array<{ responseId: string; transcriptText: string; durationSeconds: number }>>();
-  for (const a of ansRows as any[]) {
+  for (const a of filteredAnsRows as any[]) {
     const list = answersByQ.get(a.questionId) || [];
     list.push({
       responseId: a.id,
@@ -2516,20 +2542,26 @@ async function executeEdgeEvaluationJob(
   }
 
   // If InterviewAnswer rows are empty, pull directly from ConversationTurn so answers are never ignored
-  if (ansRows.length === 0 && turnRows.length > 0) {
+  if (filteredAnsRows.length === 0 && turnRows.length > 0) {
     const fallbackAnswers: Array<{ responseId: string; transcriptText: string; durationSeconds: number }> = [];
     for (const t of turnRows as any[]) {
-      if (t.candidateTranscript) {
+      const candTxt = String(t.candidateTranscript || "").trim();
+      if (
+        candTxt &&
+        !AudioIsolationService.isAcousticEcho(candTxt, evalInterviewerRefs, {
+          isAiSpeakingOrCooldown: true,
+        })
+      ) {
         fallbackAnswers.push({
           responseId: t.id,
-          transcriptText: t.candidateTranscript,
+          transcriptText: candTxt,
           durationSeconds: Number(t.sequence || 1) * 30,
         });
         history.push({
           responseId: t.id,
           role: "candidate",
           speaker: "Candidate",
-          text: t.candidateTranscript,
+          text: candTxt,
           timestampSeconds: Number(t.sequence || 1) * 30,
         });
       }
@@ -3537,7 +3569,16 @@ export async function handleInterviewAgentToolPost(
     }
 
     const activeQText = currentQuestion?.questionText || bp.initialQuestion || "";
-    if (AudioIsolationService.isAcousticEcho(candidateTranscript, [activeQText])) {
+    const echoReferencePool = [
+      activeQText,
+      ...previousQuestions,
+      ...recentDialogue.filter((d) => d.role === "interviewer").map((d) => d.text),
+    ].filter(Boolean);
+    if (
+      AudioIsolationService.isAcousticEcho(candidateTranscript, echoReferencePool, {
+        isAiSpeakingOrCooldown: true,
+      })
+    ) {
       return jsonResponse(
         { ok: false, toolName, error: "Acoustic echo detected; ignored." },
         400,

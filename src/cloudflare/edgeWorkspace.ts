@@ -1,5 +1,6 @@
 import { isFounderEmail } from "../lib/auth/rbac.ts";
 import { filterOutLegacyAutoExtractedProjects } from "../lib/services/resumeProjectCleanupService.ts";
+import { AudioIsolationService } from "../lib/services/audioIsolationService.ts";
 import { resolveOAuthOrigin } from "../lib/config/origin.ts";
 import { verifyEdgeSession } from "./edgeAuth.ts";
 import { canAccessEdgeInterviewStrict } from "./edgeTenant.ts";
@@ -142,7 +143,7 @@ export async function handleInterviewReportDataGet(
   const sql = getSql(env);
   if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
 
-  const [ivRows, reportRows, planRows, exRows] = await sql.transaction([
+  const [ivRows, reportRows, planRows, exRows, auditQRows, auditAnsRows] = await sql.transaction([
     sql(
       `SELECT i.*, row_to_json(p.*) AS "project", u."name" AS "candidateName", u."email" AS "candidateEmail"
        FROM "Interview" i
@@ -171,6 +172,14 @@ export async function handleInterviewReportDataGet(
        INNER JOIN "TrainingPlan" tp ON tp."id" = e."trainingPlanId"
        WHERE tp."interviewId" = $1
        ORDER BY e."id" ASC`,
+      [interviewId]
+    ),
+    sql(
+      `SELECT "questionText" FROM "InterviewQuestion" WHERE "interviewId" = $1`,
+      [interviewId]
+    ),
+    sql(
+      `SELECT "id", "transcriptText" FROM "InterviewAnswer" WHERE "interviewId" = $1`,
       [interviewId]
     ),
   ]);
@@ -369,6 +378,11 @@ export async function handleInterviewReportDataGet(
       ? `${emailParts[0].charAt(0)}••••@${emailParts[1]}`
       : null;
 
+  const selfEchoAudit = AudioIsolationService.auditAnswersForSelfEcho(
+    (auditQRows as any[]).map((q) => String(q.questionText || "")),
+    auditAnsRows as any[]
+  );
+
   return jsonResponse(
     {
       interview: enrichedInterview,
@@ -385,6 +399,15 @@ export async function handleInterviewReportDataGet(
             rubricScores,
             evidenceSufficiency,
             assessmentStatus,
+            dataIntegrityWarning: selfEchoAudit.flagged
+              ? "Potential interviewer self-transcription detected in historical responses; flagged for manual review."
+              : null,
+            selfEchoAudit: {
+              flagged: selfEchoAudit.flagged,
+              contaminatedCount: selfEchoAudit.contaminatedCount,
+              reason: selfEchoAudit.reason,
+              recommendedAction: selfEchoAudit.flagged ? "MANUAL_REVIEW_REQUIRED" : "VERIFIED",
+            },
           }
         : null,
       trainingPlan,

@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, useCallback, useEffect } from "react";
+import { AudioIsolationService } from "@/lib/services/audioIsolationService";
 import type { MicrophoneRecordingState } from "@/types";
 
 export interface ManagedAgentSessionInfo {
@@ -24,10 +25,14 @@ export interface UseCartesiaManagedAgentOptions {
   interviewId?: string;
   gender?: "female" | "male";
   isMicActive?: boolean;
+  isExternalPlaybackActive?: boolean;
+  isWelcomePlaying?: boolean;
+  interviewerReferenceTexts?: string[];
   elapsedSecondsProvider?: () => number;
   onSessionReady?: (meta: { callId: string; modelId?: string; voiceId?: string }) => void;
   onCandidateSpeechStart?: () => void;
   onCandidateTranscript?: (text: string, isFinal: boolean) => void;
+  onBargeInDetected?: () => void;
   onAgentTextDelta?: (delta: string) => void;
   onAgentTurnComplete?: (spokenText: string, toolOutcome?: Record<string, unknown>) => void;
   onAgentSpeechStart?: () => void;
@@ -110,15 +115,51 @@ export function useCartesiaManagedAgent(
   const isManualDisconnectRef = useRef<boolean>(false);
   const wsGenerationRef = useRef<number>(0);
   const isMicActiveRef = useRef<boolean>(options.isMicActive ?? true);
+  const externalPlaybackRef = useRef<boolean>(Boolean(options.isExternalPlaybackActive));
+  const isWelcomePlayingRef = useRef<boolean>(Boolean(options.isWelcomePlaying));
+  const isAgentAudioPlayingRef = useRef<boolean>(false);
+  const isAgentTurnActiveRef = useRef<boolean>(false);
+  const lastAgentAudioEndMsRef = useRef<number>(0);
+  const playbackHoldTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const hasHardwareAecRef = useRef<boolean>(true);
+  const noiseFloorRef = useRef<number>(0.005);
+  const consecutiveNearEndMsRef = useRef<number>(0);
+  const lastFrameTimeMsRef = useRef<number>(0);
+  const recentInterviewerTextsRef = useRef<string[]>([]);
+
+  const recordInterviewerUtterance = useCallback((txt: string | null | undefined) => {
+    const clean = (txt || "").trim();
+    if (!clean) return;
+    const prev = recentInterviewerTextsRef.current;
+    if (prev[prev.length - 1] !== clean) {
+      recentInterviewerTextsRef.current = [...prev.slice(-11), clean];
+    }
+  }, []);
 
   useEffect(() => {
     isMicActiveRef.current = options.isMicActive ?? true;
   }, [options.isMicActive]);
 
+  useEffect(() => {
+    const active = Boolean(options.isExternalPlaybackActive);
+    if (externalPlaybackRef.current && !active) {
+      lastAgentAudioEndMsRef.current = Date.now();
+    }
+    externalPlaybackRef.current = active;
+  }, [options.isExternalPlaybackActive]);
+
+  useEffect(() => {
+    isWelcomePlayingRef.current = Boolean(options.isWelcomePlaying);
+  }, [options.isWelcomePlaying]);
+
   const optionsRef = useRef(options);
   optionsRef.current = options;
 
   const stopPlayback = useCallback(() => {
+    if (playbackHoldTimerRef.current) {
+      clearTimeout(playbackHoldTimerRef.current);
+      playbackHoldTimerRef.current = null;
+    }
     for (const src of activeSourcesRef.current) {
       try {
         src.stop();
@@ -129,6 +170,11 @@ export function useCartesiaManagedAgent(
     if (playbackContextRef.current) {
       nextPlayTimeRef.current = playbackContextRef.current.currentTime;
     }
+    if (isAgentAudioPlayingRef.current || isAgentTurnActiveRef.current) {
+      lastAgentAudioEndMsRef.current = Date.now();
+    }
+    isAgentAudioPlayingRef.current = false;
+    isAgentTurnActiveRef.current = false;
     optionsRef.current.onAgentSpeechEnd?.();
   }, []);
 
@@ -161,16 +207,31 @@ export function useCartesiaManagedAgent(
       source.buffer = audioBuffer;
       source.connect(ctx.destination);
 
+      if (playbackHoldTimerRef.current) {
+        clearTimeout(playbackHoldTimerRef.current);
+        playbackHoldTimerRef.current = null;
+      }
+
       const now = ctx.currentTime;
       const startAt = Math.max(now, nextPlayTimeRef.current);
-      if (activeSourcesRef.current.length === 0) {
+      if (!isAgentAudioPlayingRef.current) {
+        isAgentAudioPlayingRef.current = true;
         optionsRef.current.onAgentSpeechStart?.();
       }
 
       source.onended = () => {
         activeSourcesRef.current = activeSourcesRef.current.filter((s) => s !== source);
         if (activeSourcesRef.current.length === 0) {
-          optionsRef.current.onAgentSpeechEnd?.();
+          // Debounce tail completion so brief inter-chunk gaps do not drop acoustic echo gating
+          const holdMs = isAgentTurnActiveRef.current ? 320 : 160;
+          if (playbackHoldTimerRef.current) clearTimeout(playbackHoldTimerRef.current);
+          playbackHoldTimerRef.current = setTimeout(() => {
+            if (activeSourcesRef.current.length === 0) {
+              isAgentAudioPlayingRef.current = false;
+              lastAgentAudioEndMsRef.current = Date.now();
+              optionsRef.current.onAgentSpeechEnd?.();
+            }
+          }, holdMs);
         }
       };
 
@@ -239,6 +300,25 @@ export function useCartesiaManagedAgent(
 
       micStreamRef.current = stream;
 
+      // Verify and enforce browser acoustic echo cancellation & noise suppression on active track
+      const audioTrack = stream.getAudioTracks()[0];
+      if (audioTrack) {
+        try {
+          const settings = audioTrack.getSettings?.() || {};
+          if (settings.echoCancellation === false || settings.noiseSuppression === false) {
+            await audioTrack.applyConstraints({
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+            }).catch(() => {});
+          }
+          const updated = audioTrack.getSettings?.() || {};
+          hasHardwareAecRef.current = updated.echoCancellation !== false;
+        } catch {
+          hasHardwareAecRef.current = true;
+        }
+      }
+
       const AudioCtx =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -257,6 +337,7 @@ export function useCartesiaManagedAgent(
           return;
         }
         if (!isMicActiveRef.current) {
+          consecutiveNearEndMsRef.current = 0;
           optionsRef.current.onAudioEnergyChange?.(0);
           return;
         }
@@ -270,6 +351,58 @@ export function useCartesiaManagedAgent(
           pcm16[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
         }
         const rms = Math.sqrt(sumSq / input.length);
+        const nowMs = Date.now();
+        const frameDeltaMs = lastFrameTimeMsRef.current > 0
+          ? Math.min(120, Math.max(16, nowMs - lastFrameTimeMsRef.current))
+          : 64;
+        lastFrameTimeMsRef.current = nowMs;
+
+        const isPlaybackActive =
+          isAgentAudioPlayingRef.current ||
+          isAgentTurnActiveRef.current ||
+          externalPlaybackRef.current;
+
+        // Track near-end sustained energy vs ambient floor
+        const candidateFloorGate = Math.max(0.04, noiseFloorRef.current * 3.8);
+        if (!isPlaybackActive && rms < candidateFloorGate) {
+          noiseFloorRef.current = noiseFloorRef.current * 0.94 + rms * 0.06;
+        }
+
+        if (isPlaybackActive && rms >= candidateFloorGate) {
+          consecutiveNearEndMsRef.current += frameDeltaMs;
+        } else if (isPlaybackActive) {
+          consecutiveNearEndMsRef.current = Math.max(0, consecutiveNearEndMsRef.current - frameDeltaMs);
+        } else {
+          consecutiveNearEndMsRef.current = 0;
+        }
+
+        const gate = AudioIsolationService.shouldSuppressPlaybackBleed({
+          frameRms: rms,
+          noiseFloor: noiseFloorRef.current,
+          isAiSpeaking: isPlaybackActive,
+          lastAiSpeechEndMs: lastAgentAudioEndMsRef.current,
+          nowMs,
+          cooldownMs: 1400,
+          hasHardwareEchoCancellation: hasHardwareAecRef.current,
+          isWelcomePlaying: isWelcomePlayingRef.current,
+          consecutiveNearEndMs: consecutiveNearEndMsRef.current,
+        });
+
+        if (gate.triggerBargeIn) {
+          consecutiveNearEndMsRef.current = 0;
+          stopPlayback();
+          try {
+            wsRef.current.send(JSON.stringify({ type: "audio_output_clear" }));
+          } catch {}
+          optionsRef.current.onBargeInDetected?.();
+        }
+
+        if (gate.suppress) {
+          // Strict audio isolation: do NOT forward speaker/playback bleed into Cartesia audio_input
+          optionsRef.current.onAudioEnergyChange?.(0);
+          return;
+        }
+
         optionsRef.current.onAudioEnergyChange?.(Math.min(1, rms * 6));
 
         wsRef.current.send(
@@ -280,8 +413,13 @@ export function useCartesiaManagedAgent(
         );
       };
 
+      // CRITICAL AUDIO ISOLATION FIX: Never route mic source directly to audible ctx.destination
+      // (zero-gain sink keeps ScriptProcessor alive without creating speaker sidetone/loopback!)
+      const muteNode = ctx.createGain();
+      muteNode.gain.setValueAtTime(0, ctx.currentTime);
       source.connect(processor);
-      processor.connect(ctx.destination);
+      processor.connect(muteNode);
+      muteNode.connect(ctx.destination);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       setError(`Microphone access error: ${msg}`);
@@ -521,9 +659,17 @@ export function useCartesiaManagedAgent(
 
               case "turn_started": {
                 if (msg.role === "user") {
+                  if (
+                    !isMicActiveRef.current ||
+                    isWelcomePlayingRef.current ||
+                    externalPlaybackRef.current
+                  ) {
+                    break;
+                  }
                   optionsRef.current.onRecordingStateChange?.("RECORDING");
                   optionsRef.current.onCandidateSpeechStart?.();
                 } else {
+                  isAgentTurnActiveRef.current = true;
                   agentTurnBufferRef.current = "";
                   optionsRef.current.onRecordingStateChange?.("AI_RESPONDING");
                 }
@@ -540,13 +686,40 @@ export function useCartesiaManagedAgent(
               case "turn_ended": {
                 if (msg.role === "user") {
                   const candidateText = String(msg.text || "").trim();
-                  if (candidateText) {
-                    optionsRef.current.onCandidateTranscript?.(candidateText, true);
+                  if (!candidateText || !isMicActiveRef.current) {
+                    optionsRef.current.onRecordingStateChange?.("LISTENING");
+                    break;
                   }
+                  if (AudioIsolationService.isIsolatedHesitation(candidateText)) {
+                    optionsRef.current.onRecordingStateChange?.("LISTENING");
+                    break;
+                  }
+                  const inCooldown =
+                    isAgentAudioPlayingRef.current ||
+                    isAgentTurnActiveRef.current ||
+                    externalPlaybackRef.current ||
+                    Date.now() - lastAgentAudioEndMsRef.current < 2200;
+                  const refSources = [
+                    agentTurnBufferRef.current,
+                    ...recentInterviewerTextsRef.current,
+                    ...(optionsRef.current.interviewerReferenceTexts || []),
+                  ];
+                  if (
+                    AudioIsolationService.isAcousticEcho(candidateText, refSources, {
+                      isAiSpeakingOrCooldown: inCooldown,
+                    })
+                  ) {
+                    console.log("[ManagedAgent] Suppressed echoed interviewer speech:", candidateText);
+                    optionsRef.current.onRecordingStateChange?.("LISTENING");
+                    break;
+                  }
+                  optionsRef.current.onCandidateTranscript?.(candidateText, true);
                   optionsRef.current.onRecordingStateChange?.("PROCESSING_RESPONSE");
                 } else {
+                  isAgentTurnActiveRef.current = false;
                   const fullAgentText = String(msg.text || agentTurnBufferRef.current || "").trim();
                   if (fullAgentText) {
+                    recordInterviewerUtterance(fullAgentText);
                     optionsRef.current.onAgentTurnComplete?.(
                       fullAgentText,
                       lastToolOutcomeRef.current

@@ -8,6 +8,7 @@ import { ConversationUnderstandingService } from "../src/lib/services/conversati
 import { InterviewStrategyEngine } from "../src/lib/services/interviewStrategyEngine.ts";
 import { ConversationalResponseGenerator } from "../src/lib/services/conversationalResponseGenerator.ts";
 import { CARTESIA_VOICE_IDS, CARTESIA_TTS_MODEL } from "../src/lib/providers/cartesiaTTSProvider.ts";
+import { AudioIsolationService } from "../src/lib/services/audioIsolationService.ts";
 
 test("BUG 1 & 2: Candidate Single-Word Technical Answers Are Never Dropped in LiveRoom or VoiceController", () => {
   const liveRoomContent = fs.readFileSync(
@@ -26,12 +27,11 @@ test("BUG 1 & 2: Candidate Single-Word Technical Answers Are Never Dropped in Li
   // LiveRoom allows submission even if isAiSpeaking is true (barge-in)
   assert.match(liveRoomContent, /if\s*\(isAiSpeaking\)\s*\{\s*if\s*\(typeof window/);
 
-  // VoiceController must only filter isolated vocal hesitations, NOT words.length < 2 or length < 6
+  // VoiceController delegates isolated hesitation checks to AudioIsolationService (only isolated vocal hesitations)
   assert.doesNotMatch(voiceControllerContent, /words\.length\s*<\s*2\s*\|\|\s*trimmed\.length\s*<\s*6/);
-  assert.match(voiceControllerContent, /words\.length === 1 && FILLER_PHRASES\.has\(cleanCand\)/);
-
-  // FILLER_PHRASES only contains isolated vocal hesitations
-  assert.match(voiceControllerContent, /const FILLER_PHRASES = new Set\(\[\s*"uh",\s*"um",\s*"ah",\s*"er",\s*"hmm",\s*"mm",\s*"mmm",?\s*\]\)/);
+  assert.match(voiceControllerContent, /AudioIsolationService\.isIsolatedHesitation/);
+  assert.equal(AudioIsolationService.isIsolatedHesitation("um"), true);
+  assert.equal(AudioIsolationService.isIsolatedHesitation("kafka"), false);
 });
 
 test("BUG 2: Text Composer Form Supports Enter Submit, Loading State and Input Recovery", () => {
