@@ -1,17 +1,15 @@
 /**
- * Centralized Cartesia-First AI Policy Gateway & Verified Model Router
+ * Veyrai Phase 8 — Centralized Capability-Based AI Policy Gateway & Verified Model Router
  *
- * Enforces Veyrai's architectural AI policy across both Node.js runtime services
- * and Cloudflare Workers native Edge handlers:
- * 1. Real-time voice & conversational workflows run ONLY through Cartesia Ink-2 (STT),
- *    Cartesia Managed Agents (14 verified OpenAI/Anthropic/Google models), and
- *    Cartesia Sonic-3.6 (TTS).
- * 2. Silent external LLM fallbacks (Groq, direct Gemini, OpenRouter, Mistral,
- *    Cloudflare Workers AI, direct OpenAI/Anthropic, Sarvam, Qwen) are BLOCKED by
- *    default (`allowExternalInference = false`) and audited into `AIExecutionTrace`.
- * 3. Text-only analytics (ATS Resume Scoring, deterministic transcript evaluation,
- *    Skill/Gap rubrics) operate cleanly as transparently labeled deterministic engines
- *    (`DETERMINISTIC_RUBRIC`), never impersonating live LLM evaluations.
+ * Coordinated routing across Node.js runtime services and Cloudflare Workers Edge handlers:
+ * 1. Real-time voice synthesis, Ink-2 STT, and Managed Voice Agents run through Cartesia
+ *    (Sonic-3.6 TTS, Ink-2 STT, and verified agent models) alongside LiveKit when configured.
+ * 2. Configured, authorized external intelligence providers (Groq, Google Gemini, Mistral AI,
+ *    OpenRouter Free, Cloudflare Workers AI, Cartesia) are enabled by default for reasoning,
+ *    coding generation, system design, document intelligence, and scorecard evaluation, unless
+ *    explicitly restricted by `CARTESIA_POLICY_STRICT_ONLY="true"`, DB policy override, or
+ *    Founder Emergency Kill Switch.
+ * 3. Deterministic rubrics remain transparent backups when providers fail or are throttled.
  */
 
 export const CARTESIA_API_VERSION = "2026-08-14";
@@ -276,8 +274,17 @@ export interface AIPolicyRuntime {
   approvedExternalProviders: string[];
   dailySoftBudgetUsd: number;
   monthlyHardCapUsd: number;
-  source: "DEFAULT_STRICT" | "ENV_OVERRIDE" | "DB_POLICY";
+  source: "DEFAULT_AUTHORIZED_MULTI_MODEL" | "DEFAULT_STRICT" | "ENV_OVERRIDE" | "DB_POLICY";
 }
+
+export const DEFAULT_APPROVED_INTELLIGENCE_PROVIDERS: readonly string[] = [
+  "groq",
+  "gemini",
+  "mistral",
+  "openrouter",
+  "cloudflare",
+  "cartesia",
+];
 
 export class CartesiaPolicyBlockedError extends Error {
   public readonly code:
@@ -335,12 +342,15 @@ export function resolveAIPolicyRuntime(overrides?: {
       ? (process.env as Record<string, string | undefined>)
       : {});
 
-  const envAllowExternal = env.CARTESIA_POLICY_ALLOW_EXTERNAL === "true";
+  const strictOnlyEnv = env.CARTESIA_POLICY_STRICT_ONLY === "true";
+  const envAllowExternal =
+    env.CARTESIA_POLICY_ALLOW_EXTERNAL === "true" ||
+    (!strictOnlyEnv && env.CARTESIA_POLICY_ALLOW_EXTERNAL !== "false");
   const envKillSwitch = env.CARTESIA_EMERGENCY_KILL_SWITCH === "true";
   const envDefaultModel = (env.CARTESIA_AGENT_MODEL_ID || env.CARTESIA_DEFAULT_VOICE_MODEL || "").trim();
 
   let taskRouting: Record<string, string> = { ...DEFAULT_TASK_ROUTING };
-  let approvedExternalProviders: string[] = [];
+  let approvedExternalProviders: string[] = [...DEFAULT_APPROVED_INTELLIGENCE_PROVIDERS];
 
   if (overrides?.dbPolicy) {
     try {
@@ -351,7 +361,7 @@ export function resolveAIPolicyRuntime(overrides?: {
     } catch {}
     try {
       const parsedProviders = JSON.parse(overrides.dbPolicy.approvedExternalProvidersJson || "[]");
-      if (Array.isArray(parsedProviders)) {
+      if (Array.isArray(parsedProviders) && parsedProviders.length > 0) {
         approvedExternalProviders = parsedProviders.map((p) => String(p).toLowerCase().trim()).filter(Boolean);
       }
     } catch {}
@@ -359,9 +369,24 @@ export function resolveAIPolicyRuntime(overrides?: {
     const dbDefault = (overrides.dbPolicy.defaultVoiceModel || envDefaultModel || "gpt-5.4-mini").trim();
     const safeDefaultModel = CARTESIA_VERIFIED_MODEL_MAP.has(dbDefault) ? dbDefault : "gpt-5.4-mini";
 
+    // Explicit kill switch always wins. Unless Founder explicitly locked strict-only mode (`CARTESIA_POLICY_STRICT_ONLY=true`),
+    // ensure approved intelligence routing stays operational for multi-model platform features.
+    const resolvedAllowExternal =
+      strictOnlyEnv
+        ? false
+        : typeof overrides.dbPolicy.allowExternalInference === "boolean"
+          ? overrides.dbPolicy.allowExternalInference
+          : envAllowExternal;
+    const resolvedCartesiaOnly =
+      strictOnlyEnv
+        ? true
+        : typeof overrides.dbPolicy.cartesiaOnlyMode === "boolean"
+          ? overrides.dbPolicy.cartesiaOnlyMode
+          : !resolvedAllowExternal;
+
     return {
-      cartesiaOnlyMode: overrides.dbPolicy.cartesiaOnlyMode ?? true,
-      allowExternalInference: overrides.dbPolicy.allowExternalInference ?? envAllowExternal,
+      cartesiaOnlyMode: resolvedCartesiaOnly,
+      allowExternalInference: resolvedAllowExternal,
       emergencyKillSwitch: (overrides.dbPolicy.emergencyKillSwitch ?? false) || envKillSwitch,
       defaultVoiceModel: safeDefaultModel,
       taskRouting,
@@ -380,10 +405,14 @@ export function resolveAIPolicyRuntime(overrides?: {
     emergencyKillSwitch: envKillSwitch,
     defaultVoiceModel: safeEnvModel,
     taskRouting,
-    approvedExternalProviders: [],
+    approvedExternalProviders: envAllowExternal ? [...DEFAULT_APPROVED_INTELLIGENCE_PROVIDERS] : [],
     dailySoftBudgetUsd: 10,
     monthlyHardCapUsd: 100,
-    source: envAllowExternal || envKillSwitch || envDefaultModel ? "ENV_OVERRIDE" : "DEFAULT_STRICT",
+    source: strictOnlyEnv
+      ? "DEFAULT_STRICT"
+      : env.CARTESIA_POLICY_ALLOW_EXTERNAL || envKillSwitch || envDefaultModel
+        ? "ENV_OVERRIDE"
+        : "DEFAULT_AUTHORIZED_MULTI_MODEL",
   };
 }
 

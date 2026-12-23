@@ -53,7 +53,7 @@ export interface CodingProblemSpec {
   expectedSpaceComplexity?: string;
   evaluationCriteria?: string[];
   entryFunctionName?: string;
-  source?: "ai_generated" | "employer_template";
+  source?: "ai_generated" | "employer_template" | "knowledge_bank";
   generatedByProvider?: string;
   generatedByModel?: string;
   generationTraceId?: string;
@@ -78,7 +78,7 @@ export interface SystemDesignProblemSpec {
   constraints?: string[];
   evaluationFocus: string[];
   potentialFollowUps?: string[];
-  source?: "ai_generated" | "employer_template";
+  source?: "ai_generated" | "employer_template" | "knowledge_bank";
   generatedByProvider?: string;
   generatedByModel?: string;
   generationTraceId?: string;
@@ -220,7 +220,10 @@ export function normalizeRoundTarget(
     .trim()
     .toLowerCase()
     .replace(/[-_]+/g, " ")
-    .replace(/\s+/g, " ");
+    .replace(/^(?:please\s+)?(?:switch to|move to|go to|open|start)\s+(?:the\s+)?/i, "")
+    .replace(/[.!?]+$/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
 
   if (!clean) return null;
 
@@ -242,6 +245,9 @@ export function normalizeRoundTarget(
     clean === "live coding" ||
     clean === "code" ||
     clean === "coding round" ||
+    clean === "coding ground" ||
+    clean === "code ground" ||
+    clean === "coding around" ||
     clean === "programming" ||
     clean === "dsa" ||
     clean === "algorithm" ||
@@ -252,7 +258,9 @@ export function normalizeRoundTarget(
 
   if (
     clean === "whiteboard" ||
+    clean === "white board" ||
     clean === "system design" ||
+    clean === "system designed" ||
     clean === "system design round" ||
     clean === "design" ||
     clean === "architecture" ||
@@ -351,10 +359,10 @@ export function detectNaturalLanguageRoundSwitch(
     /\b(?:switch|move|go|transition|proceed|jump|head|start|open|begin|enter|change|return|take me|bring up|launch|let's do|lets do|can we do|can we switch|could we switch|want to|would like to|ready for|give me|generate|swap)\b/;
 
   const codingTarget =
-    /\b(?:coding\s*(?:round|problem|question|task|challenge|test|mode|editor|workspace|interview)|live\s*coding|code\s*editor|write\s*(?:some\s*)?code|programming\s*(?:round|problem|task)|algorithmic\s*(?:challenge|problem)|to\s*coding)\b/;
+    /\b(?:coding\s*(?:round|ground|around|problem|question|task|challenge|test|mode|editor|workspace|interview)|code\s*ground|live\s*coding|code\s*editor|write\s*(?:some\s*)?code|programming\s*(?:round|problem|task)|algorithmic\s*(?:challenge|problem)|to\s*coding)\b/;
 
   const designTarget =
-    /\b(?:system\s*design\s*(?:round|problem|question|task|mode|workspace|interview|challenge)?|whiteboard|architecture\s*(?:round|diagram|board|canvas|challenge|problem|question)|design\s*(?:round|problem|workspace|challenge)|distributed\s*systems\s*(?:challenge|problem)|ai\s*infrastructure\s*(?:problem|challenge))\b/;
+    /\b(?:system\s*design(?:ed)?\s*(?:round|problem|question|task|mode|workspace|interview|challenge)?|white\s*board|architecture\s*(?:round|diagram|board|canvas|challenge|problem|question)|design\s*(?:round|problem|workspace|challenge)|distributed\s*systems\s*(?:challenge|problem)|ai\s*infrastructure\s*(?:problem|challenge))\b/;
 
   const technicalTarget =
     /\b(?:technical\s*(?:questions?|round|discussion|interview|mode)|face\s*to\s*face|conversational?\s*(?:round|interview|questions?)|q\s*&\s*a|verbal\s*(?:round|interview))\b/;
@@ -373,7 +381,7 @@ export function detectNaturalLanguageRoundSwitch(
 
   // Explicit system design target (including "change the system design problem", "give me another architecture challenge")
   if (
-    /^(?:please\s+)?(?:the\s+)?(?:system\s+design|whiteboard)(?:\s+round|\s+mode|\s+problem)?(?:\s+please)?[.!?]?$/.test(
+    /^(?:please\s+)?(?:the\s+)?(?:system\s+design(?:ed)?|white\s*board)(?:\s+round|\s+mode|\s+problem)?(?:\s+please)?[.!?]?$/.test(
       lower
     ) ||
     (designTarget.test(lower) && (transitionCue.test(lower) || problemChangeCue))
@@ -390,7 +398,7 @@ export function detectNaturalLanguageRoundSwitch(
 
   // Explicit coding target
   if (
-    /^(?:please\s+)?(?:the\s+)?(?:live\s+)?coding(?:\s+round|\s+mode|\s+problem)?(?:\s+please)?[.!?]?$/.test(
+    /^(?:please\s+)?(?:the\s+)?(?:live\s+)?coding(?:\s+(?:round|ground|around|mode|problem))?(?:\s+please)?[.!?]?$/.test(
       lower
     ) ||
     (codingTarget.test(lower) && (transitionCue.test(lower) || problemChangeCue))

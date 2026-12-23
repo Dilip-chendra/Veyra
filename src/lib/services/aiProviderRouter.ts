@@ -34,6 +34,7 @@ import {
 import {
   authorizeExternalLlmExecution,
   CartesiaPolicyBlockedError,
+  resolveAIPolicyRuntime,
 } from "../ai/cartesiaAIGateway.ts";
 
 export class AIProviderRouter {
@@ -154,7 +155,23 @@ export class AIProviderRouter {
         break;
 
       case "FAST_INTERVIEW_TURN":
-        // Prioritize ultra-low latency (<600ms) for spoken candidate turns
+        // Prioritize ultra-low latency (<600ms) for spoken candidate turns across free providers
+        if (hasGroq) {
+          return {
+            provider: "groq",
+            model: "openai/gpt-oss-20b",
+            isFree: true,
+            reason: "Groq LPU ultra-fast free tier for live interview turns",
+          };
+        }
+        if (hasGemini) {
+          return {
+            provider: "gemini",
+            model: "gemini-flash-lite-latest",
+            isFree: true,
+            reason: "Fast multimodal intelligence via Google Gemini Flash Lite",
+          };
+        }
         if (hasCloudflare) {
           return {
             provider: "cloudflare",
@@ -163,20 +180,12 @@ export class AIProviderRouter {
             reason: "Ultra-low latency inference (<600ms) on Cloudflare Workers AI edge",
           };
         }
-        if (hasGemini) {
+        if (hasMistral) {
           return {
-            provider: "gemini",
-            model: "gemini-flash-lite-latest",
+            provider: "mistral",
+            model: "ministral-8b-latest",
             isFree: true,
-            reason: "Fast multimodal intelligence via Google Gemini 3.5 Flash",
-          };
-        }
-        if (hasGroq) {
-          return {
-            provider: "groq",
-            model: "qwen/qwen3.8-27b",
-            isFree: true,
-            reason: "Groq LPU free developer tier fallback",
+            reason: "Fast conversational fallback on Mistral",
           };
         }
         if (hasOpenRouter) {
@@ -185,14 +194,6 @@ export class AIProviderRouter {
             model: "openrouter/free",
             isFree: true,
             reason: "Zero-cost conversational reasoning via OpenRouter Free Tier",
-          };
-        }
-        if (hasMistral) {
-          return {
-            provider: "mistral",
-            model: "ministral-8b-latest",
-            isFree: true,
-            reason: "Fast conversational fallback on Mistral",
           };
         }
         break;
@@ -305,17 +306,56 @@ export class AIProviderRouter {
     temperature?: number;
     maxTokens?: number;
     jsonMode?: boolean;
+    env?: Record<string, string | undefined>;
   }): Promise<{ content: string; provider: string; model: string; latencyMs: number }> {
     const route = this.selectRoute(params.task);
     const workflow = params.workflow || params.task || "AI_PROVIDER_ROUTER";
+    const resolvedPolicy = params.env
+      ? resolveAIPolicyRuntime({ env: params.env })
+      : undefined;
 
-    // Strict Cartesia-First Policy Gate:
-    // Blocks unauthorized external inference (Groq, direct Gemini, OpenRouter, Cloudflare AI, Mistral)
-    // unless explicitly unlocked via AIPolicyConfig / CARTESIA_POLICY_ALLOW_EXTERNAL="true".
+    // Policy Gate: enforces kill switch, approved provider allowlist, and strict Cartesia mode when active
     const policyDecision = authorizeExternalLlmExecution({
       workflow,
       requestedProvider: route.provider,
+      policy: resolvedPolicy,
     });
+    if (policyDecision.allowed && params.task !== "CARTESIA_MANAGED_AGENT_VOICE") {
+      try {
+        const { executeMultiModelIntelligence } = await import("../ai/multiModelOrchestrator.ts");
+        const taskKey = String(params.task);
+        const mmTask =
+          taskKey === "DEEP_EVALUATION"
+            ? "SCORECARD_EVALUATION"
+            : taskKey === "STRUCTURED_CODE_ANALYSIS"
+            ? "CODING_GENERATION"
+            : taskKey === "FAST_INTERVIEW_TURN"
+            ? "OPENING_QUESTION"
+            : taskKey === "FALLBACK_INFERENCE" || taskKey === "REALTIME_SUMMARIZATION"
+            ? "SCORECARD_SECOND_PASS"
+            : "ADAPTIVE_FOLLOWUP";
+        const mmRes = await executeMultiModelIntelligence({
+          taskType: mmTask,
+          systemPrompt: params.systemPrompt,
+          userPrompt: params.userPrompt,
+          temperature: params.temperature,
+          maxTokens: params.maxTokens,
+          requireJson: params.jsonMode ?? false,
+          policy: resolvedPolicy,
+          env: params.env,
+        });
+        if (mmRes.ok && mmRes.content) {
+          return {
+            content: mmRes.content,
+            provider: mmRes.provider,
+            model: mmRes.model,
+            latencyMs: mmRes.latencyMs,
+          };
+        }
+      } catch {
+        // Fall through to legacy single-provider chain
+      }
+    }
     if (!policyDecision.allowed) {
       throw new CartesiaPolicyBlockedError({
         code: policyDecision.code || "EXTERNAL_AI_BLOCKED_BY_CARTESIA_POLICY",
@@ -722,7 +762,7 @@ export class AIProviderRouter {
       const start = Date.now();
       try {
         const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${process.env.GEMINI_API_KEY}`,
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${process.env.GEMINI_API_KEY}`,
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -737,7 +777,7 @@ export class AIProviderRouter {
           configured: true,
           status: res.ok ? "HEALTHY" : "DEGRADED",
           latencyMs: Date.now() - start,
-          activeModel: "gemini-3.8-flash",
+          activeModel: "gemini-2.5-flash",
           lastChecked: new Date().toISOString(),
         };
       } catch (e: any) {

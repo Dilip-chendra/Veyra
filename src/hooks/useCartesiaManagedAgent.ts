@@ -95,6 +95,8 @@ export function useCartesiaManagedAgent(
   const [error, setError] = useState<string | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
+  const recentToolCallsRef = useRef<Map<string, number>>(new Map());
+  const processedToolCallIdsRef = useRef<Set<string>>(new Set());
   const sessionReadyRef = useRef<boolean>(false);
   const callIdRef = useRef<string | null>(null);
   const micStreamRef = useRef<MediaStream | null>(null);
@@ -304,6 +306,42 @@ export function useCartesiaManagedAgent(
       const rawToolName = msg.tool_name || msg.name || (msg as any)?.function?.name || (msg as any)?.tool?.name || "";
       const toolName = String(rawToolName).trim();
       const toolCallId = msg.tool_call_id;
+      const dedupKey = `${toolName}:${JSON.stringify(msg.arguments || {})}`;
+      const nowMs = Date.now();
+      const recentCalls = recentToolCallsRef.current;
+      if (toolCallId && processedToolCallIdsRef.current.has(toolCallId)) {
+        return;
+      }
+      if (toolCallId) {
+        processedToolCallIdsRef.current.add(toolCallId);
+      }
+      const isRoundTool =
+        toolName === "switch_interview_round" ||
+        toolName === "request_coding_task" ||
+        toolName === "request_system_design_task" ||
+        toolName === "request_mode_change";
+      if (isRoundTool) {
+        const lastSame = recentCalls.get(dedupKey);
+        if (lastSame && nowMs - lastSame < 5000) {
+          // Return cached confirmation silently without re-firing round generation or duplicate speech
+          const ws = wsRef.current;
+          if (ws && ws.readyState === WebSocket.OPEN && toolCallId) {
+            ws.send(
+              JSON.stringify({
+                event: "client_tool_response",
+                tool_call_id: toolCallId,
+                response: JSON.stringify({
+                  ok: true,
+                  deduplicated: true,
+                  message: "Round transition already in progress or completed. Do not repeat the switch announcement.",
+                }),
+              })
+            );
+          }
+          return;
+        }
+        recentCalls.set(dedupKey, nowMs);
+      }
 
       let resultPayload: Record<string, unknown> = {
         ok: false,

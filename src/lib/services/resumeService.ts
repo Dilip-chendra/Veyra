@@ -1,6 +1,10 @@
 import type { ParsedResume, ExtractedProject } from "../../types/index.ts";
 import zlib from "node:zlib";
-import { reconstructExtractedText } from "../resume/textReconstructor.ts";
+import {
+  reconstructExtractedText,
+  repairSplitSubwordTokens,
+} from "../resume/textReconstructor.ts";
+import { executeMultiModelIntelligence } from "../ai/multiModelOrchestrator.ts";
 
 export class ResumeService {
   /**
@@ -621,12 +625,18 @@ export class ResumeService {
             }
           }
           const avgChunkLen = strCount > 0 ? strCharTotal / strCount : 4;
-          // Tracked single-glyph TJ runs (e.g. Canva / Figma headers) use negative kerning up to ~ -280
-          // between adjacent glyphs, while word spaces exceed -340.
-          const tjSpaceThreshold = avgChunkLen <= 1.5 && strCount >= 4 ? -320 : -210;
+          // Tracked single/short-glyph TJ runs (e.g. "m em bers", Canva/Figma headers) use
+          // negative kerning up to ~ -300 between glyphs, while whole-word TJ separators use -210..-600.
+          const tjSpaceThreshold = avgChunkLen <= 2.5 ? -325 : -205;
           for (const c of decodedChunks) {
             if (c.isNum) {
-              if ((c.num ?? 0) <= tjSpaceThreshold) {
+              const offset = c.num ?? 0;
+              if (offset <= -1500) {
+                if (!/\s{2}$/.test(currentLine)) {
+                  currentLine = currentLine.replace(/ +$/, "") + "  ";
+                  lastDrawnChars = 0;
+                }
+              } else if (offset <= tjSpaceThreshold) {
                 appendSpaceIfNeeded();
               }
             } else if (c.text) {
@@ -639,17 +649,17 @@ export class ResumeService {
         const ty = operandStack[operandStack.length - 1];
         const tx = operandStack[operandStack.length - 2];
         const fsSize = effectiveFontSize();
-        if (ty?.kind === "num" && Math.abs(ty.value) > Math.max(2, fsSize * 0.25)) {
+        if (ty?.kind === "num" && Math.abs(ty.value) > Math.max(2, fsSize * 0.28)) {
           flushLine();
         } else if (tx?.kind === "num" && currentLine.length > 0) {
-          const expectedWidth = lastDrawnChars * fsSize * 0.56;
+          const expectedWidth = lastDrawnChars * fsSize * 0.48;
           const visualGap = tx.value - expectedWidth;
-          if (visualGap > fsSize * 0.75) {
+          if (visualGap > fsSize * 0.85) {
             if (!/\s{2}$/.test(currentLine)) {
               currentLine = currentLine.replace(/ +$/, "") + "  ";
               lastDrawnChars = 0;
             }
-          } else if (visualGap > fsSize * 0.24) {
+          } else if (visualGap > fsSize * 0.30) {
             appendSpaceIfNeeded();
           }
           lastDrawnChars = 0;
@@ -669,18 +679,18 @@ export class ResumeService {
         }
         const fsSize = effectiveFontSize();
         if (y?.kind === "num" && x?.kind === "num") {
-          if (lastTmY !== null && Math.abs(y.value - lastTmY) > Math.max(2, fsSize * 0.25)) {
+          if (lastTmY !== null && Math.abs(y.value - lastTmY) > Math.max(2, fsSize * 0.28)) {
             flushLine();
           } else if (lastTmX !== null && currentLine.length > 0) {
             const dx = x.value - lastTmX;
-            const expectedWidth = lastDrawnChars * fsSize * 0.56;
+            const expectedWidth = lastDrawnChars * fsSize * 0.48;
             const visualGap = dx - expectedWidth;
-            if (visualGap > fsSize * 0.75) {
+            if (visualGap > fsSize * 0.85) {
               if (!/\s{2}$/.test(currentLine)) {
                 currentLine = currentLine.replace(/ +$/, "") + "  ";
                 lastDrawnChars = 0;
               }
-            } else if (visualGap > fsSize * 0.24) {
+            } else if (visualGap > fsSize * 0.30) {
               appendSpaceIfNeeded();
             }
           }
@@ -1096,13 +1106,152 @@ export class ResumeService {
     return ResumeService.sanitizeResumeText(text);
   }
 
+  private static readonly PROJECT_STOPWORDS = new Set([
+    "a", "an", "and", "or", "the", "of", "in", "on", "at", "by", "to", "for", "with", "from",
+    "into", "onto", "upon", "about", "across", "after", "before", "between", "during", "through",
+    "under", "over", "above", "below", "near", "without", "within", "via", "per", "as", "is",
+    "are", "was", "were", "be", "been", "being", "have", "has", "had", "do", "does", "did",
+    "can", "could", "should", "would", "will", "shall", "may", "might", "must", "that", "this",
+    "these", "those", "it", "its", "they", "them", "their", "we", "our", "you", "your", "i",
+    "other", "others", "team", "teams", "member", "members", "freelancer", "freelancers",
+    "deliverable", "deliverables", "submitted", "submit", "code", "pass", "passes", "test",
+    "testing", "tests", "running", "run", "review", "reviewing", "qa", "track", "tracking",
+    "work", "works", "working", "role", "roles", "task", "tasks", "summary", "profile",
+    "experience", "education", "skills", "certifications", "projects", "project", "vision",
+    "company", "pvt", "ltd", "inc", "llc", "overview", "introduction", "conclusion",
+    "responsibilities", "achievements", "details", "description", "notes", "more", "etc",
+  ]);
+
+  private static normalizeProjectTitleCandidate(rawTitle: string): string {
+    return rawTitle
+      .replace(/^[•\-\*–—\d+.)\]]+\s*/, "")
+      .replace(/^project\s*:\s*/i, "")
+      .replace(/[,:;]+$/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  private static isValidProjectCandidateTitle(
+    rawTitle: string,
+    evidenceText: string
+  ): boolean {
+    const clean = ResumeService.normalizeProjectTitleCandidate(rawTitle);
+    if (!clean || clean.length < 2 || clean.length > 88) return false;
+    // Reject pure symbols, bullets, lone letters, numeric/date tokens
+    if (!/[A-Za-z]{2,}/.test(clean)) return false;
+    if (/^[0-9\s\-–/|&+.,:;]+$/.test(clean)) return false;
+
+    // Reject trailing fragment prepositions / dangling punctuation in original rawTitle
+    if (/^(?:or|and|by|on|in|to|of|for|with|from|the|other|team|members?)\b/i.test(clean) && clean.split(/\s+/).length <= 3) {
+      return false;
+    }
+    if (/,\s*$/.test(rawTitle.trim()) && clean.split(/\s+/).length <= 2) {
+      return false;
+    }
+
+    const words = clean.split(/\s+/).filter(Boolean);
+    if (words.length > 10) return false;
+
+    const lowerClean = clean.toLowerCase();
+    if (ResumeService.PROJECT_STOPWORDS.has(lowerClean)) return false;
+
+    // Strip punctuation inside word checks
+    const normWords = words
+      .map((w) => w.toLowerCase().replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, ""))
+      .filter(Boolean);
+    if (normWords.length === 0) return false;
+    if (normWords.every((w) => ResumeService.PROJECT_STOPWORDS.has(w) || w.length <= 1)) {
+      return false;
+    }
+
+    const stopCount = normWords.filter((w) => ResumeService.PROJECT_STOPWORDS.has(w)).length;
+    if (stopCount / normWords.length > 0.55) return false;
+
+    // Reject multi-word lowercase sentence fragments unless it looks like a repository slug
+    const isRepoSlug = /^[a-z0-9]+(?:[-_][a-z0-9]+)+$/i.test(clean);
+    const hasCapWord = words.some((w) => /^[A-Z]/.test(w));
+    if (!hasCapWord && !isRepoSlug) return false;
+
+    // Single-word project name (e.g. "Veyrai", "Atlas", "Chronos") requires strong contextual
+    // evidence (action verbs, tech tags, repo/live URL, dates, or multi-sentence detail) and
+    // must never be a lowercase or generic verb/gerund/fragment like "Testing" or "Reviewing".
+    if (words.length === 1) {
+      if (/(?:ing|ed)$/i.test(clean) && !/github\.com|https?:\/\//i.test(evidenceText)) {
+        return false;
+      }
+      const hasStrongContext =
+        evidenceText.length >= 24 &&
+        (/(?:github\.com|https?:\/\/)/i.test(evidenceText) ||
+          /\b(20\d\d|19\d\d)\b/.test(evidenceText) ||
+          /\b(?:built|designed|implemented|architected|developed|engineered|deployed|created|trained|optimized|python|typescript|javascript|react|node|next\.js|go|java|docker|kubernetes|postgres|redis|mongodb|aws|ai|llm|rag)\b/i.test(
+            evidenceText
+          ));
+      if (!hasStrongContext) return false;
+    }
+
+    return true;
+  }
+
+  /**
+   * Coalesces soft-wrapped prose lines inside a section while preserving headers,
+   * bullet items, URLs, and title|meta lines so multi-line sentences never shatter
+   * into single-word fake project headers.
+   */
+  private static coalesceSectionLines(sectionLines: string[]): string[] {
+    const out: string[] = [];
+    for (const rawLine of sectionLines) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      if (out.length === 0) {
+        out.push(line);
+        continue;
+      }
+
+      const prev = out[out.length - 1];
+      const startsBullet = /^[•\-\*–—\d+[.)]\s*/.test(line);
+      const hasStructuralHeaderSignal =
+        /[|—–]/.test(line) ||
+        /^project\s*:/i.test(line) ||
+        /^[A-Z][A-Za-z0-9\s.+&-]{1,55}\([^)]{2,60}\)\s*$/.test(line);
+      const prevIsClearHeading =
+        prev.length <= 65 &&
+        (/^[•\-\*–—\d+[.)]\s*/.test(prev) === false) &&
+        (/[|—–:]/.test(prev) ||
+          (/\b(20\d\d|19\d\d|present)\b/i.test(prev) && prev.split(/\s+/).length <= 8));
+
+      const prevEndsContinuation =
+        /[,;:\-&/+]$/.test(prev) ||
+        /\b(?:or|and|by|with|for|of|in|on|to|from|the|a|an|other|team)$/i.test(prev);
+      const curStartsLowerContinuation = /^[a-z0-9(,;&+]/.test(line);
+      const curIsTinyFragment =
+        line.split(/\s+/).length <= 2 &&
+        line.length <= 24 &&
+        !hasStructuralHeaderSignal &&
+        !startsBullet;
+
+      if (
+        !startsBullet &&
+        !hasStructuralHeaderSignal &&
+        !prevIsClearHeading &&
+        (prevEndsContinuation || curStartsLowerContinuation || curIsTinyFragment)
+      ) {
+        out[out.length - 1] = `${prev} ${line}`.replace(/\s+/g, " ").trim();
+      } else {
+        out.push(line);
+      }
+    }
+    return out;
+  }
+
   /**
    * Complete, evidence-grounded resume parser.
-   * Extracts every project with deep technical attributes and missing information flags.
+   * Extracts only validated projects backed by contextual evidence and rejects
+   * stopwords, broken PDF glyphs, and random sentence fragments.
    * All extracted text is sanitized to guarantee PostgreSQL UTF-8 compatibility.
    */
   public static parseResumeText(rawText: string): ParsedResume {
-    const sanitizedRawText = ResumeService.sanitizeResumeText(rawText);
+    const preRepaired = repairSplitSubwordTokens(rawText || "").text;
+    const sanitizedRawText = ResumeService.sanitizeResumeText(preRepaired);
     const rawLines = sanitizedRawText.split(/\r?\n/).map((l) => l.trim());
     const lines = rawLines.filter(Boolean);
 
@@ -1155,42 +1304,31 @@ export class ResumeService {
     const experience: ParsedResume["experience"] = [];
     const education: ParsedResume["education"] = [];
 
-    // Parse Sections
+    // Parse Sections cleanly
     let currentSection: "NONE" | "EXPERIENCE" | "PROJECTS" | "EDUCATION" = "NONE";
-    const projectRawChunks: { header: string; lines: string[] }[] = [];
+    const rawProjectSectionLines: string[] = [];
 
     for (let i = 0; i < rawLines.length; i++) {
       const line = rawLines[i].trim();
       if (!line) continue;
-      const lower = line.toLowerCase();
+      const lower = line.toLowerCase().replace(/[:\-]+$/g, "").trim();
 
-      // Section Headings detection
-      if (/^(experience|work history|employment history|work experience|professional experience)\b/i.test(lower)) {
+      if (/^(experience|work history|employment history|work experience|professional experience)$/i.test(lower)) {
         currentSection = "EXPERIENCE";
         continue;
-      } else if (/^(projects|personal projects|technical projects|academic projects|key projects|selected projects)\b/i.test(lower)) {
+      } else if (/^(projects|personal projects|technical projects|academic projects|key projects|selected projects|notable projects)$/i.test(lower)) {
         currentSection = "PROJECTS";
         continue;
-      } else if (/^(education|academic background|qualifications)\b/i.test(lower)) {
+      } else if (/^(education|academic background|qualifications|academics)$/i.test(lower)) {
         currentSection = "EDUCATION";
         continue;
-      } else if (/^(skills|technical skills|technologies|certifications|awards|honors|publications|interests)\b/i.test(lower)) {
+      } else if (/^(skills|technical skills|core competencies|technologies|certifications|awards|honors|publications|interests|summary|objective|about|profile)$/i.test(lower)) {
         currentSection = "NONE";
         continue;
       }
 
       if (currentSection === "PROJECTS") {
-        const isBullet = /^[•\-\*–—\d+\.]\s*/.test(line);
-        const isHeaderCandidate = !isBullet && line.length < 90 && !line.endsWith(".");
-
-        if (isHeaderCandidate) {
-          projectRawChunks.push({ header: line, lines: [] });
-        } else if (projectRawChunks.length > 0) {
-          projectRawChunks[projectRawChunks.length - 1].lines.push(line.replace(/^[•\-\*–—]\s*/, ""));
-        } else {
-          // If no explicit header yet, treat first line as header
-          projectRawChunks.push({ header: line, lines: [] });
-        }
+        rawProjectSectionLines.push(line);
       } else if (currentSection === "EXPERIENCE" && line.length > 10) {
         if (!line.startsWith("•") && !line.startsWith("-") && /developer|engineer|lead|architect|manager|intern|specialist|consultant|founder/i.test(line)) {
           const parts = line.split(/[|–-]/);
@@ -1221,32 +1359,103 @@ export class ResumeService {
       }
     }
 
-    // Process Extracted Projects
-    const projects: ExtractedProject[] = [];
+    const coalescedProjectLines = ResumeService.coalesceSectionLines(rawProjectSectionLines);
+    const projectRawChunks: { header: string; lines: string[]; explicitRepoOnly?: boolean }[] = [];
 
-    // Fallback if no project section was labeled explicitly, search for lines mentioning "project:" or "github.com/"
+    for (let i = 0; i < coalescedProjectLines.length; i++) {
+      const line = coalescedProjectLines[i];
+      const isBullet = /^[•\-\*–—]\s*/.test(line) || /^\d+[.)]\s+/.test(line);
+      const nextLine = coalescedProjectLines[i + 1] || "";
+      const nextIsBullet = /^[•\-\*–—]\s*/.test(nextLine);
+      const hasSeparatorMeta = /[|—–]/.test(line) || /^[^:]{3,55}:\s+\S+/.test(line);
+      const hasDateOrParenTech =
+        /\((?:[^)]{2,60})\)/.test(line) || /\b(?:20\d\d|19\d\d|Present)\b/i.test(line);
+      const hasUrl = /(?:https?:\/\/|github\.com\/)/i.test(line);
+
+      // A line inside PROJECTS opens a new project chunk ONLY with structural project cues:
+      //  1) explicit separator / meta ("Name | React, Go | 2024" or "Name: Description")
+      //  2) explicit GitHub/live link on its header
+      //  3) clean Title-Case heading followed by bullet details or tech/date cue
+      //  4) numbered bullet whose left side before colon/dash is a project title
+      const cleanLeft = ResumeService.normalizeProjectTitleCandidate(line.split(/[|—–:]/)[0] || line);
+      const looksLikeHeadingText =
+        !isBullet &&
+        line.length >= 3 &&
+        line.length <= 92 &&
+        !/[.!?]$/.test(line) &&
+        !/,$/.test(line) &&
+        /^[A-Z]/.test(cleanLeft) &&
+        cleanLeft.split(/\s+/).length <= 8;
+
+      if (
+        (hasSeparatorMeta || hasUrl || hasDateOrParenTech || (looksLikeHeadingText && nextIsBullet)) &&
+        ResumeService.isValidProjectCandidateTitle(cleanLeft, `${line} ${nextLine}`)
+      ) {
+        if (/^[^:]{3,55}:\s+\S+/.test(line) && !hasUrl && !/[|—–]/.test(line)) {
+          const colonIdx = line.indexOf(":");
+          projectRawChunks.push({
+            header: line.slice(0, colonIdx).trim(),
+            lines: [line.slice(colonIdx + 1).trim()],
+          });
+        } else {
+          projectRawChunks.push({ header: line, lines: [] });
+        }
+        continue;
+      }
+
+      if (isBullet && projectRawChunks.length === 0) {
+        // Bullet at top level in PROJECTS with inline title before separator ("• Chronos - Distributed job scheduler")
+        const stripped = line.replace(/^[•\-\*–—\d+.)\]]+\s*/, "").trim();
+        const bulletSep = stripped.match(/^([^|:—–]{3,55})\s*[|:—–-]\s+(.+)$/);
+        if (bulletSep && ResumeService.isValidProjectCandidateTitle(bulletSep[1], stripped)) {
+          projectRawChunks.push({ header: bulletSep[1].trim(), lines: [bulletSep[2].trim()] });
+          continue;
+        }
+      }
+
+      if (projectRawChunks.length > 0) {
+        projectRawChunks[projectRawChunks.length - 1].lines.push(
+          line.replace(/^[•\-\*–—]\s*/, "")
+        );
+      }
+    }
+
+    // Fallback when no explicit PROJECTS section existed: check explicit "Project:" lines or GitHub repo URLs
     if (projectRawChunks.length === 0) {
       for (const line of lines) {
-        if (/^project:\s*(.+)/i.test(line)) {
-          const pName = line.replace(/^project:\s*/i, "").trim();
-          projectRawChunks.push({ header: pName, lines: [] });
+        if (/^project\s*:\s*(.+)/i.test(line)) {
+          const pName = line.replace(/^project\s*:\s*/i, "").trim();
+          const colonMeta = pName.split(/[|—–]/);
+          if (ResumeService.isValidProjectCandidateTitle(colonMeta[0], line)) {
+            projectRawChunks.push({ header: pName, lines: [] });
+          }
         }
       }
     }
 
+    const projects: ExtractedProject[] = [];
+    const seenProjectNames = new Set<string>();
+
     for (let idx = 0; idx < projectRawChunks.length; idx++) {
       const chunk = projectRawChunks[idx];
-      const headerParts = chunk.header.split(/[|–-]/);
-      const title = headerParts[0]?.trim() || `Project ${idx + 1}`;
+      const headerParts = chunk.header.split(/[|—–]|(?:\s+-\s+)/);
+      const title = ResumeService.normalizeProjectTitleCandidate(headerParts[0] || "");
       const headerMeta = headerParts.slice(1).join(" - ").trim();
 
       const allProjectLines = [...chunk.lines];
       if (headerMeta) allProjectLines.unshift(headerMeta);
-      const combinedText = [title, ...allProjectLines].join(" ");
+      const combinedText = [title, ...allProjectLines].join(" ").trim();
 
-      // Match URLs
-      const ghMatch = combinedText.match(/https?:\/\/github\.com\/[a-zA-Z0-9_\-\.]+\/[a-zA-Z0-9_\-\.]+/i);
-      const liveMatch = combinedText.match(/https?:\/\/(?!github\.com)[a-zA-Z0-9_\-\.]+\.[a-zA-Z]{2,}(?:\/[^\s]*)?/i);
+      // Match URLs first so they contribute to evidence validation
+      const ghMatch = combinedText.match(/https?:\/\/github\.com\/[a-zA-Z0-9_\-.]+\/[a-zA-Z0-9_\-.]+/i);
+      const liveMatch = combinedText.match(/https?:\/\/(?!github\.com)[a-zA-Z0-9_\-.]+\.[a-zA-Z]{2,}(?:\/[^\s]*)?/i);
+
+      // Strict candidate validation against fragments, stopwords & single-word nouns without evidence
+      if (!ResumeService.isValidProjectCandidateTitle(title, combinedText)) {
+        continue;
+      }
+      const dedupKey = title.toLowerCase();
+      if (seenProjectNames.has(dedupKey)) continue;
 
       // Match Technologies specifically for this project
       const projTechs: string[] = [];
@@ -1257,6 +1466,23 @@ export class ResumeService {
           projTechs.push(tech);
         }
       }
+
+      // Reject multi-word titles that have ZERO description, ZERO tech, ZERO links, and ZERO verbs
+      const hasActionOrDetail =
+        allProjectLines.some((l) => l.length >= 16) ||
+        /\b(?:built|designed|implemented|architected|developed|engineered|deployed|created|trained|optimized|system|platform|pipeline|service|engine|dashboard|api|app|cli|model)\b/i.test(
+          combinedText
+        );
+      if (
+        allProjectLines.length === 0 &&
+        projTechs.length === 0 &&
+        !ghMatch &&
+        !liveMatch &&
+        !hasActionOrDetail
+      ) {
+        continue;
+      }
+      seenProjectNames.add(dedupKey);
 
       // Detect Algorithms & Models
       const algoKeywords = [
@@ -1342,7 +1568,14 @@ export class ResumeService {
         missingInformation.push("Public repository or live deployment link not provided in resume text");
       }
 
-      const description = allProjectLines.length > 0 ? allProjectLines.join("\n") : headerMeta || "Project extracted from resume";
+      const description = allProjectLines.length > 0 ? allProjectLines.join("\n") : headerMeta || "";
+      const confidence: "high" | "medium" =
+        Boolean(ghMatch || liveMatch) || (projTechs.length >= 1 && allProjectLines.length >= 1) || allProjectLines.length >= 2
+          ? "high"
+          : "medium";
+      const evidenceSnippet = ResumeService.sanitizeResumeText(
+        [chunk.header, ...chunk.lines].join(" | ")
+      ).slice(0, 260);
 
       projects.push({
         id: `proj_${idx + 1}_${Date.now()}`,
@@ -1358,6 +1591,8 @@ export class ResumeService {
         metrics: projMetrics.length > 0 ? projMetrics.map((m) => ResumeService.sanitizeResumeText(m)) : undefined,
         githubUrl: ghMatch ? ResumeService.sanitizeResumeText(ghMatch[0]) : undefined,
         liveUrl: liveMatch ? ResumeService.sanitizeResumeText(liveMatch[0]) : undefined,
+        confidence,
+        evidenceSnippet,
         missingInformation: missingInformation.length > 0 ? missingInformation.map((m) => ResumeService.sanitizeResumeText(m)) : undefined,
         rawSnippet: ResumeService.sanitizeResumeText([chunk.header, ...chunk.lines].join("\n")),
       });
@@ -1373,5 +1608,76 @@ export class ResumeService {
       metrics: metrics.slice(0, 15).map((m) => ResumeService.sanitizeResumeText(m)),
       rawText: sanitizedRawText,
     };
+  }
+
+  /**
+   * Deterministic parse plus optional bounded multi-model disambiguation strictly when a
+   * candidate has an explicit PROJECTS section whose entries lacked clear separator cues.
+   * All AI-returned titles MUST appear verbatim in the source text and pass entity validation.
+   */
+  public static async parseResumeTextWithOptionalAI(
+    rawText: string,
+    env?: Record<string, string | undefined>
+  ): Promise<ParsedResume> {
+    const base = ResumeService.parseResumeText(rawText);
+    if (base.projects.length > 0) return base;
+
+    const rawTextSafe = base.rawText || rawText || "";
+    const projSectionMatch = rawTextSafe.match(
+      /(?:^|\n)(?:projects|personal projects|technical projects|key projects|selected projects)\s*:?\s*\n([\s\S]{80,2500})(?:\n(?:experience|education|skills|certifications|awards|publications)\b|$)/i
+    );
+    if (!projSectionMatch) return base;
+
+    try {
+      const sectionBody = projSectionMatch[1].slice(0, 2200);
+      const aiRes = await executeMultiModelIntelligence({
+        taskType: "DOCUMENT_EXTRACTION",
+        systemPrompt: `You extract ONLY genuine named software/technical projects from a candidate resume's PROJECTS section.
+STRICT ANTI-FABRICATION RULES:
+1. NEVER invent project names or extract individual words/conjunctions/prose fragments ("or", "team", "other", "by", "Testing", "deliverables").
+2. Every returned "name" MUST appear verbatim (case-insensitive) inside the source section.
+3. If the section contains only general prose or job descriptions with NO distinct named projects, return {"projects": []}.
+Return STRICT JSON: {"projects":[{"name":"string","description":"string","technologies":["string"],"githubUrl":"optional string"}]}`,
+        userPrompt: `PROJECTS SECTION SOURCE:\n${sectionBody}`,
+        temperature: 0.1,
+        maxTokens: 900,
+        requireJson: true,
+        env,
+      });
+
+      const list = Array.isArray(aiRes.parsedJson?.projects) ? aiRes.parsedJson.projects : [];
+      const lowerSource = rawTextSafe.toLowerCase();
+      const verifiedProjects: ExtractedProject[] = [];
+      for (let idx = 0; idx < list.length && verifiedProjects.length < 8; idx++) {
+        const item = list[idx];
+        const cleanName = ResumeService.normalizeProjectTitleCandidate(String(item?.name || ""));
+        const desc = ResumeService.sanitizeResumeText(String(item?.description || ""));
+        const combined = `${cleanName} ${desc}`;
+        if (
+          cleanName.length >= 2 &&
+          lowerSource.includes(cleanName.toLowerCase()) &&
+          ResumeService.isValidProjectCandidateTitle(cleanName, combined) &&
+          desc.length >= 12
+        ) {
+          verifiedProjects.push({
+            id: `proj_ai_${idx + 1}_${Date.now()}`,
+            name: cleanName,
+            description: desc,
+            technologies: Array.isArray(item?.technologies)
+              ? item.technologies.map((t: any) => String(t).trim()).filter(Boolean).slice(0, 10)
+              : [],
+            githubUrl: typeof item?.githubUrl === "string" ? item.githubUrl.trim() || undefined : undefined,
+            confidence: "medium",
+            evidenceSnippet: combined.slice(0, 220),
+          });
+        }
+      }
+      if (verifiedProjects.length > 0) {
+        return { ...base, projects: verifiedProjects };
+      }
+    } catch {
+      // Safe fallback to deterministic output
+    }
+    return base;
   }
 }

@@ -24,6 +24,137 @@ export interface TextReconstructionResult {
 
 const KNOWN_DOTTED_TECH_SUFFIX_RE = /^(?:net|js|ts|jsx|tsx|mjs|cjs|py|go|io|ai|dev|org|com|edu|in|co|uk|gov|mil|app|cloud|db|sql|xml|json|yaml|yml|md|pdf|docx|txt|csv|env|css|scss|html)$/i;
 
+const VALID_SHORT_WORDS = new Set([
+  "a", "i", "am", "an", "as", "at", "be", "by", "do", "go", "he", "hi", "if", "in", "is", "it",
+  "me", "my", "no", "of", "oh", "ok", "on", "or", "ox", "so", "to", "up", "us", "we",
+  "act", "add", "age", "ago", "aid", "aim", "air", "all", "and", "any", "app", "apt", "arc",
+  "are", "arm", "art", "ask", "ate", "bad", "bag", "ban", "bar", "bat", "bay", "bed", "bet",
+  "bid", "big", "bin", "bio", "bit", "bot", "box", "boy", "bug", "bus", "but", "buy", "can",
+  "cap", "car", "cat", "cpu", "cup", "cut", "day", "dev", "did", "die", "dig", "dim", "doc",
+  "dog", "dot", "dry", "due", "dug", "ear", "eat", "eco", "egg", "end", "era", "err", "eve",
+  "eye", "fan", "far", "fat", "fed", "fee", "few", "fit", "fix", "fly", "for", "fun", "gap",
+  "gas", "gen", "get", "gig", "god", "got", "gun", "gut", "guy", "had", "has", "hat", "her",
+  "hex", "hid", "him", "his", "hit", "hot", "how", "hub", "hug", "ice", "ill", "ink", "ion",
+  "its", "jam", "jar", "jaw", "jet", "job", "jog", "joy", "key", "kid", "kit", "lab", "lag",
+  "lap", "law", "lay", "led", "leg", "let", "lid", "lie", "lip", "lit", "log", "lot", "low",
+  "mad", "man", "map", "mat", "max", "may", "men", "met", "mid", "min", "mix", "mob", "mod",
+  "mom", "mud", "mug", "net", "new", "nod", "nor", "not", "now", "nut", "odd", "off", "oil",
+  "old", "one", "ops", "opt", "our", "out", "owe", "own", "pad", "pan", "par", "pay", "pen",
+  "per", "pet", "pic", "pie", "pin", "pit", "pod", "pop", "pot", "pro", "pub", "put", "rag",
+  "ram", "ran", "rap", "rat", "raw", "red", "rep", "rib", "rid", "rig", "rim", "rob", "rod",
+  "row", "rub", "rug", "run", "sad", "sat", "saw", "say", "sdk", "sea", "see", "set", "she",
+  "shy", "sin", "sip", "sir", "sit", "six", "ski", "sky", "son", "sow", "spa", "spy", "sql",
+  "sub", "sum", "sun", "tab", "tag", "tap", "tar", "tax", "tea", "ten", "the", "tie", "tin",
+  "tip", "toe", "ton", "too", "top", "tow", "toy", "try", "two", "ups", "urn", "use", "van",
+  "vet", "via", "war", "was", "wax", "way", "web", "wed", "wet", "who", "why", "win", "wit",
+  "won", "yes", "yet", "you", "zip", "zoo",
+  // Tech abbreviations that must remain separate
+  "ai", "api", "aws", "ci", "cd", "cli", "cnn", "css", "csv", "db", "dl", "dom", "eda",
+  "etl", "gcp", "git", "gpu", "gui", "http", "iaas", "ide", "io", "ios", "ip", "js", "json",
+  "jvm", "k8s", "kpi", "llm", "ml", "mvp", "nat", "nlp", "npm", "ocr", "oop", "orm", "os",
+  "paas", "pdf", "py", "qa", "rb", "rest", "rnn", "rpc", "rs", "saas", "sh", "sre", "ssh",
+  "ssl", "sso", "tcp", "tf", "tls", "ts", "ui", "url", "ux", "vpc", "xml", "yaml",
+]);
+
+/**
+ * Stage B2 — Repairs PDF optical kerning subword splits like "m em bers" -> "members"
+ * and "subm itted" -> "submitted" where pieces are orphaned non-words.
+ * Never merges valid standalone English words or tech acronyms.
+ */
+export function repairSplitSubwordTokens(text: string): { text: string; repaired: boolean } {
+  if (!text) return { text: "", repaired: false };
+  let repairedAny = false;
+
+  const fixedLines = text.split("\n").map((line) => {
+    const tokens = line.split(" ").filter((t) => t.length > 0);
+    if (tokens.length < 2) return line;
+
+    const out: string[] = [];
+    let i = 0;
+    while (i < tokens.length) {
+      const stripPunct = (tok: string) => {
+        const m = tok.match(/^([A-Za-z]+)([.,;:!?)]*)$/);
+        return m ? { word: m[1], trail: m[2] } : null;
+      };
+
+      const p1 = stripPunct(tokens[i]);
+      if (
+        p1 &&
+        !p1.trail &&
+        p1.word.length >= 1 &&
+        p1.word.length <= 4 &&
+        /^[a-z]+$/.test(p1.word) &&
+        !VALID_SHORT_WORDS.has(p1.word.toLowerCase())
+      ) {
+        // Greedily merge 1..3 adjacent orphaned lowercase subword fragments (e.g. "m" + "em" + "bers,")
+        let combinedWord = p1.word;
+        let trail = "";
+        let j = i + 1;
+        let mergedCount = 1;
+        while (j < tokens.length && mergedCount < 4) {
+          const pj = stripPunct(tokens[j]);
+          if (
+            !pj ||
+            pj.word.length > 5 ||
+            !/^[a-z]+$/.test(pj.word) ||
+            (VALID_SHORT_WORDS.has(pj.word.toLowerCase()) && j > i + 1)
+          ) {
+            break;
+          }
+          // Stop before merging a clear valid standalone word at j if we already merged 2 parts
+          if (mergedCount >= 2 && VALID_SHORT_WORDS.has(pj.word.toLowerCase())) {
+            break;
+          }
+          combinedWord += pj.word;
+          trail = pj.trail;
+          mergedCount++;
+          j++;
+          if (trail) break;
+        }
+
+        if (
+          mergedCount >= 2 &&
+          combinedWord.length >= 4 &&
+          /[aeiouy]/i.test(combinedWord)
+        ) {
+          out.push(combinedWord + trail);
+          repairedAny = true;
+          i = j;
+          continue;
+        }
+      }
+
+      // Also check case where p1 is valid-looking prefix like "P" + "vt." or "subm" + "itted" (even capitalized p1 like "Mem" + "bers")
+      const p2 = i + 1 < tokens.length ? stripPunct(tokens[i + 1]) : null;
+      if (
+        p1 &&
+        p2 &&
+        !p1.trail &&
+        p1.word.length >= 1 &&
+        p1.word.length <= 5 &&
+        p2.word.length >= 2 &&
+        p2.word.length <= 5 &&
+        /^[A-Z]?[a-z]*$/.test(p1.word) &&
+        /^[a-z]+$/.test(p2.word) &&
+        !VALID_SHORT_WORDS.has(p1.word.toLowerCase()) &&
+        !VALID_SHORT_WORDS.has(p2.word.toLowerCase()) &&
+        /[aeiouy]/i.test(p1.word + p2.word)
+      ) {
+        out.push(p1.word + p2.word + p2.trail);
+        repairedAny = true;
+        i += 2;
+        continue;
+      }
+
+      out.push(tokens[i]);
+      i++;
+    }
+    return out.join(" ");
+  });
+
+  return { text: fixedLines.join("\n"), repaired: repairedAny };
+}
+
 export function normalizeUnicodeAndLigatures(raw: string): string {
   if (!raw) return "";
   return raw
@@ -266,8 +397,12 @@ export function reconstructExtractedText(
     if (hyphenFixed.repaired && !recoveryApplied.includes("HYPHEN_LINEBREAK_REPAIR")) {
       recoveryApplied.push("HYPHEN_LINEBREAK_REPAIR");
     }
+    const subwordFixed = repairSplitSubwordTokens(hyphenFixed.text);
+    if (subwordFixed.repaired && !recoveryApplied.includes("KERNING_SUBWORD_REPAIR")) {
+      recoveryApplied.push("KERNING_SUBWORD_REPAIR");
+    }
     processedPages.push(
-      hyphenFixed.text
+      subwordFixed.text
         .replace(/[^\S\n]+/g, " ")
         .replace(/\n{3,}/g, "\n\n")
         .trim()

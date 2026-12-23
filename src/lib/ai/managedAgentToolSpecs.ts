@@ -26,7 +26,7 @@ export const INTERVIEW_BRAIN_CLIENT_TOOLS: ManagedAgentToolSpec[] = [
     name: "switch_interview_round",
     description:
       "Immediately switches the active authenticated Veyrai interview session between rounds ('technical', 'coding', 'system_design', or 'previous') and loads any role-appropriate coding or system design problem. Session authentication and interview ID are bound automatically by Veyrai—NEVER ask the candidate for any interview ID.",
-    pre_tool_speech: "auto",
+    pre_tool_speech: "off",
     execution_mode: "async",
     expects_response: true,
     response_timeout_secs: 25,
@@ -177,7 +177,7 @@ export const INTERVIEW_BRAIN_CLIENT_TOOLS: ManagedAgentToolSpec[] = [
     name: "request_coding_task",
     description:
       "Transitions the candidate UI into Live Coding mode or generates a fresh, validated coding problem on request (different, harder, easier, skip, already known, or specific topic). Session context is bound automatically—never ask the candidate for an interview ID.",
-    pre_tool_speech: "auto",
+    pre_tool_speech: "off",
     execution_mode: "async",
     expects_response: true,
     response_timeout_secs: 25,
@@ -201,7 +201,7 @@ export const INTERVIEW_BRAIN_CLIENT_TOOLS: ManagedAgentToolSpec[] = [
     name: "request_system_design_task",
     description:
       "Transitions the candidate UI into System Design whiteboard mode or generates a new architecture challenge on request (different challenge, harder, AI infrastructure, distributed systems, etc.). Interview session context is bound automatically—never ask the candidate for an interview ID.",
-    pre_tool_speech: "auto",
+    pre_tool_speech: "off",
     execution_mode: "async",
     expects_response: true,
     response_timeout_secs: 25,
@@ -225,7 +225,7 @@ export const INTERVIEW_BRAIN_CLIENT_TOOLS: ManagedAgentToolSpec[] = [
     name: "request_mode_change",
     description:
       "Switches the active Veyrai interview workspace mode (avatar, coding, whiteboard, or screen) upon authorized progression or candidate request. Session context is bound automatically—never ask the candidate for an interview ID.",
-    pre_tool_speech: "auto",
+    pre_tool_speech: "off",
     execution_mode: "async",
     expects_response: true,
     response_timeout_secs: 25,

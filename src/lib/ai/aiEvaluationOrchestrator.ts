@@ -447,15 +447,56 @@ Return STRICT JSON ONLY conforming to:
 
     const execFn: ModelExecutorFn =
       params.executeModelFn ||
-      (async (req) =>
-        AIProviderRouter.executeChat({
+      (async (req) => {
+        const { authorizeExternalLlmExecution, CartesiaPolicyBlockedError } = await import(
+          "./cartesiaAIGateway.ts"
+        );
+        const policyCheck = authorizeExternalLlmExecution({
+          workflow: "EMPLOYER_CANDIDATE_SUMMARY",
+          requestedProvider: "groq",
+        });
+        if (!policyCheck.allowed) {
+          throw new CartesiaPolicyBlockedError({
+            code: policyCheck.code || "EXTERNAL_AI_BLOCKED_BY_CARTESIA_POLICY",
+            message: policyCheck.reason,
+            workflow: "EMPLOYER_CANDIDATE_SUMMARY",
+            requestedProvider: "groq",
+            traceId: policyCheck.traceId,
+          });
+        }
+        const { executeMultiModelIntelligence } = await import("./multiModelOrchestrator.ts");
+        const mmTask =
+          req.task === "DEEP_EVALUATION"
+            ? "SCORECARD_EVALUATION"
+            : req.task === "FALLBACK_INFERENCE" || req.task === "STANDARD_INTERVIEW_TURN"
+            ? "SCORECARD_SECOND_PASS"
+            : "SCORECARD_EVALUATION";
+        const mmRes = await executeMultiModelIntelligence({
+          taskType: mmTask,
+          systemPrompt: req.systemPrompt,
+          userPrompt: req.userPrompt,
+          temperature: req.temperature,
+          maxTokens: req.maxTokens,
+          requireJson: req.jsonMode ?? true,
+        });
+        if (mmRes.ok && mmRes.content) {
+          return {
+            content: mmRes.content,
+            provider: mmRes.provider,
+            model: mmRes.model,
+            latencyMs: mmRes.latencyMs,
+            isFree: true,
+          };
+        }
+        return AIProviderRouter.executeChat({
           task: req.task,
           systemPrompt: req.systemPrompt,
           userPrompt: req.userPrompt,
           temperature: req.temperature,
           maxTokens: req.maxTokens,
           jsonMode: req.jsonMode,
-        }));
+        });
+      });
 
     let lastCritique: string | undefined;
 

@@ -80,8 +80,8 @@ export async function POST(req: NextRequest) {
 
     const sanitizedFilename = ResumeService.sanitizeResumeText(filename).replace(/[\r\n\t]/g, " ").slice(0, 200) || "Uploaded_Resume.pdf";
 
-    // Parse resume into structured data with guaranteed UTF-8 sanitized attributes
-    const parsed = ResumeService.parseResumeText(sanitizedText);
+    // Parse resume into structured data with guaranteed UTF-8 sanitized attributes + optional bounded AI disambiguation
+    const parsed = await ResumeService.parseResumeTextWithOptionalAI(sanitizedText);
 
     // Save to database with Postgres UTF-8 resilience
     let resume;

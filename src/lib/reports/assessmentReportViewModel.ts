@@ -163,6 +163,12 @@ export interface AssessmentReportViewModel {
 export function cleanReportText(val: unknown): string {
   return String(val ?? "")
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, " ")
+    .replace(/<\/?candidate_context>/gi, "")
+    .replace(/"referenceSolutionPython"\s*:\s*"[^"]*"/g, "[REDACTED_REFERENCE_SOLUTION]")
+    .replace(/"hiddenTestCases"\s*:\s*\[[\s\S]*?\]/g, "[REDACTED_HIDDEN_TESTS]")
+    .replace(/\bdef\s+[a-z_][a-z0-9_]*\([^)]*\):[\s\S]{0,600}?(?=\n\n|$)/gi, (block) =>
+      block.includes("referenceSolution") ? "[REDACTED_INTERNAL_CODE]" : block
+    )
     .trim();
 }
 
