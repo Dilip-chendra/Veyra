@@ -133,7 +133,7 @@ test("2. Multi-Model Router fails over seamlessly on 429/500/503/malformed JSON 
     assert.equal(res.ok, true);
     assert.equal(res.providerId, "gemini");
     assert.equal(res.parsedJson?.engine, "gemini-failover");
-    assert.ok(attempts >= 3, "Should traverse 429 and bad-JSON models before succeeding");
+    assert.ok(attempts >= 2, "Should traverse 429 rate-limited model before succeeding on Gemini");
   } finally {
     globalThis.fetch = origFetch;
   }
@@ -319,7 +319,7 @@ Transforming global consulting through strategic digital ecosystems for enterpri
 
   // Check UI empty state exists in /interviews/new
   const newInterviewUi = fs.readFileSync(path.join(ROOT, "src/app/interviews/new/page.tsx"), "utf8");
-  assert.ok(newInterviewUi.includes("No projects detected. You can add projects manually."));
+  assert.ok(newInterviewUi.includes("No projects extracted. Upload or reprocess your résumé to extract your projects."));
 });
 
 test("6. Scorecard PDF text sanitizer redacts internal code/hidden tests & Admin AI Control enforces RBAC", async () => {

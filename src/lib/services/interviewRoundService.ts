@@ -124,6 +124,8 @@ export interface InterviewRoundPolicy {
 export interface InterviewRoundState {
   activeMode: InterviewRoundMode;
   previousRound: InterviewRoundMode | null;
+  transitionStatus?: "IDLE" | "TRANSITIONING";
+  transitionSeq?: number;
   allowedRounds: SwitchableRoundMode[];
   mandatoryRounds: SwitchableRoundMode[];
   completedRounds: SwitchableRoundMode[];
@@ -131,6 +133,9 @@ export interface InterviewRoundState {
   lockedMode: boolean;
   codingProblem: CodingProblemSpec | null;
   systemDesignProblem: SystemDesignProblemSpec | null;
+  /** Server-side ONLY preloaded ID queues for sub-10ms round switching */
+  preloadedCodingIds?: string[];
+  preloadedDesignIds?: string[];
   savedCodeByProblem: Record<string, SavedCodeDraft>;
   whiteboardState?: { nodes?: any[]; edges?: any[] } | null;
   questionHistory?: QuestionHistoryEntry[];
@@ -185,8 +190,13 @@ export function sanitizeCodingProblemForClient(
 export function sanitizeRoundStateForClient(
   state: InterviewRoundState
 ): InterviewRoundState {
+  const {
+    preloadedCodingIds: _pc,
+    preloadedDesignIds: _pd,
+    ...rest
+  } = state;
   return {
-    ...state,
+    ...rest,
     codingProblem: sanitizeCodingProblemForClient(state.codingProblem),
   };
 }
@@ -359,7 +369,7 @@ export function detectNaturalLanguageRoundSwitch(
     /\b(?:switch|move|go|transition|proceed|jump|head|start|open|begin|enter|change|return|take me|bring up|launch|let's do|lets do|can we do|can we switch|could we switch|want to|would like to|ready for|give me|generate|swap)\b/;
 
   const codingTarget =
-    /\b(?:coding\s*(?:round|ground|around|problem|question|task|challenge|test|mode|editor|workspace|interview)|code\s*ground|live\s*coding|code\s*editor|write\s*(?:some\s*)?code|programming\s*(?:round|problem|task)|algorithmic\s*(?:challenge|problem)|to\s*coding)\b/;
+    /\b(?:coding\s*(?:round|ground|around|problem|question|task|challenge|test|mode|editor|workspace|interview)|code\s*ground|live\s*coding|code\s*editor|write\s*(?:some\s*)?code|programming\s*(?:round|problem|task)|algorithmic\s*(?:challenge|problem)|(?:to|start|begin)\s+(?:the\s+)?coding)\b/;
 
   const designTarget =
     /\b(?:system\s*design(?:ed)?\s*(?:round|problem|question|task|mode|workspace|interview|challenge)?|white\s*board|architecture\s*(?:round|diagram|board|canvas|challenge|problem|question)|design\s*(?:round|problem|workspace|challenge)|distributed\s*systems\s*(?:challenge|problem)|ai\s*infrastructure\s*(?:problem|challenge))\b/;
@@ -964,10 +974,10 @@ export function applyRoundTransitionToBlueprint(
       }
     }
     nextProblemId = state.codingProblem?.id;
-    const actionPhrase = input.forceNewProblem && prevMode === "coding"
-      ? `I've generated a fresh coding challenge "${state.codingProblem?.title}" (${state.codingProblem?.difficulty}) in your editor, while keeping your earlier submissions saved.`
-      : `I've switched us to the Coding Round and generated "${state.codingProblem?.title}" (${state.codingProblem?.difficulty}) in your editor.`;
-    authoritativeSpokenPrompt = `${actionPhrase} Review the problem statement, input/output format, constraints, and examples, and walk me through your approach as you implement it.`;
+    authoritativeSpokenPrompt =
+      input.forceNewProblem && prevMode === "coding"
+        ? `Sure, I've loaded a fresh coding challenge "${state.codingProblem?.title}" (${state.codingProblem?.difficulty}) in your editor while keeping your previous draft saved.`
+        : `Sure, let's move to the coding round. I've opened "${state.codingProblem?.title}" (${state.codingProblem?.difficulty}) in your editor—walk me through your approach as you implement it.`;
   } else if (normalizedTarget === "whiteboard") {
     const needsDesign = !state.systemDesignProblem || Boolean(input.forceNewProblem);
     if (needsDesign) {
@@ -1011,19 +1021,21 @@ export function applyRoundTransitionToBlueprint(
       }
     }
     nextProblemId = state.systemDesignProblem?.id;
-    const actionPhrase = input.forceNewProblem && prevMode === "whiteboard"
-      ? `I've generated a new system design challenge: "${state.systemDesignProblem?.title}", while keeping your existing architecture diagram and notes intact.`
-      : `I've opened the System Design whiteboard for "${state.systemDesignProblem?.title}".`;
-    authoritativeSpokenPrompt = `${actionPhrase} Start by mapping out the key components, data stores, latency targets, and scaling bottlenecks.`;
+    authoritativeSpokenPrompt =
+      input.forceNewProblem && prevMode === "whiteboard"
+        ? `Sure, I've loaded a fresh system design challenge: "${state.systemDesignProblem?.title}" while keeping your existing diagram intact.`
+        : `Absolutely, let's move to system design. I've opened the whiteboard for "${state.systemDesignProblem?.title}"—start by outlining the core components and bottlenecks.`;
   } else {
     authoritativeSpokenPrompt =
-      "I've switched us back to the Technical Interview discussion while keeping your code and architecture work saved.";
+      "Sure, let's go back to the technical interview while keeping your code and architecture notes saved.";
   }
 
   if (prevMode !== normalizedTarget) {
     state.previousRound = prevMode;
   }
   state.activeMode = normalizedTarget;
+  state.transitionStatus = "IDLE";
+  state.transitionSeq = (Number(state.transitionSeq || 0) || 0) + 1;
   state.updatedAt = nowIso;
   if (input.transitionId) state.lastTransitionId = input.transitionId;
 

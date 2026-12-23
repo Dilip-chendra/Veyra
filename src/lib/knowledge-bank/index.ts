@@ -434,6 +434,72 @@ export function getFallbackSystemDesignProblem(params: {
 }
 
 /**
+ * Retrieves an exact verified coding problem by Knowledge Bank ID (server-only).
+ */
+export function getCodingProblemById(id: string): CodingProblemSpec | null {
+  const entry = RAW_CODING_BANK.find((c) => c.id === id);
+  return entry ? mapRawCodingToSpec(entry) : null;
+}
+
+/**
+ * Retrieves an exact verified system design problem by Knowledge Bank ID (server-only).
+ */
+export function getSystemDesignProblemById(id: string): SystemDesignProblemSpec | null {
+  const entry = RAW_SD_BANK.find((s) => s.id === id);
+  return entry ? mapRawSdToSpec(entry) : null;
+}
+
+/**
+ * Selects a compact, role-aligned & difficulty-balanced set of Knowledge Bank IDs
+ * when an interview initializes so subsequent round transitions load instantaneously
+ * (< 5ms) without blocking on external LLM generation.
+ */
+export function preloadCandidateIdsForRole(
+  role: string,
+  excludeIds: string[] = []
+): {
+  roleSlug: RoleSlug;
+  codingIds: string[];
+  systemDesignIds: string[];
+} {
+  const canonical = resolveCanonicalRole(role);
+  const excluded = new Set(excludeIds);
+
+  const roleCoding = RAW_CODING_BANK.filter(
+    (c) => !excluded.has(c.id) && c.roleSlugs.includes(canonical.slug)
+  );
+  const codingPool = roleCoding.length > 0 ? roleCoding : RAW_CODING_BANK;
+  const pickBalanced = <T extends { id: string; difficulty?: string }>(pool: T[], limit: number): string[] => {
+    const out: string[] = [];
+    for (const diff of ["MEDIUM", "EASY", "HARD"]) {
+      for (const item of pool) {
+        if (out.length >= limit) break;
+        if (normalizeDifficulty(item.difficulty) === diff && !out.includes(item.id)) {
+          out.push(item.id);
+          break;
+        }
+      }
+    }
+    for (const item of pool) {
+      if (out.length >= limit) break;
+      if (!out.includes(item.id)) out.push(item.id);
+    }
+    return out;
+  };
+
+  const roleSd = RAW_SD_BANK.filter(
+    (s) => !excluded.has(s.id) && s.roleSlugs.includes(canonical.slug)
+  );
+  const sdPool = roleSd.length > 0 ? roleSd : RAW_SD_BANK;
+
+  return {
+    roleSlug: canonical.slug,
+    codingIds: pickBalanced(codingPool, 8),
+    systemDesignIds: pickBalanced(sdPool, 8),
+  };
+}
+
+/**
  * Returns aggregate verified Knowledge Bank counts & domain distribution (for Founder AI Hub
  * and unit/integration health verification). Never exposes secrets or full hidden test payloads.
  */

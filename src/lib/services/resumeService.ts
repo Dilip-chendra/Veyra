@@ -1,4 +1,8 @@
 import type { ParsedResume, ExtractedProject } from "../../types/index.ts";
+import {
+  RESUME_PROJECT_EXTRACTION_PIPELINE,
+  RESUME_PROJECT_EXTRACTION_VERSION,
+} from "./resumeProjectCleanupService.ts";
 import zlib from "node:zlib";
 import {
   reconstructExtractedText,
@@ -1607,6 +1611,8 @@ export class ResumeService {
       claims: claims.slice(0, 20).map((c) => ResumeService.sanitizeResumeText(c)),
       metrics: metrics.slice(0, 15).map((m) => ResumeService.sanitizeResumeText(m)),
       rawText: sanitizedRawText,
+      extractionVersion: RESUME_PROJECT_EXTRACTION_VERSION,
+      extractionPipeline: RESUME_PROJECT_EXTRACTION_PIPELINE,
     };
   }
 

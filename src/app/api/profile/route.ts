@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getSessionFromRequest } from "@/lib/auth";
+import { filterOutLegacyAutoExtractedProjects } from "@/lib/services/resumeProjectCleanupService";
 
 export async function GET(req: NextRequest) {
   const session = await getSessionFromRequest(req);
@@ -8,7 +9,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const [profile, claims, skillAssessments, resumes, projects] = await Promise.all([
+  const [profile, claims, skillAssessments, resumes, rawProjects] = await Promise.all([
     db.candidateProfile.findUnique({
       where: { userId: session.userId },
     }),
@@ -35,22 +36,31 @@ export async function GET(req: NextRequest) {
     }),
   ]);
 
-  return NextResponse.json({
-    profile: profile || {
-      targetRole: "Software Engineer",
-      experienceLevel: "Mid-Level",
-      preferredLanguage: "en-US",
-      technicalDomains: "[]",
-      interviewerStyle: "PROFESSIONAL",
-      targetCompanies: "",
-      interviewGoals: "",
-      confidenceLevel: "Moderate",
+  const { projects } = filterOutLegacyAutoExtractedProjects(rawProjects);
+
+  return NextResponse.json(
+    {
+      profile: profile || {
+        targetRole: "Software Engineer",
+        experienceLevel: "Mid-Level",
+        preferredLanguage: "en-US",
+        technicalDomains: "[]",
+        interviewerStyle: "PROFESSIONAL",
+        targetCompanies: "",
+        interviewGoals: "",
+        confidenceLevel: "Moderate",
+      },
+      claims,
+      skillAssessments,
+      resumes,
+      projects,
     },
-    claims,
-    skillAssessments,
-    resumes,
-    projects,
-  });
+    {
+      headers: {
+        "Cache-Control": "no-store, no-cache, must-revalidate",
+      },
+    }
+  );
 }
 
 export async function POST(req: NextRequest) {

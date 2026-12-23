@@ -220,6 +220,9 @@ export interface ParsedResume {
   claims: string[];
   metrics: string[];
   rawText?: string;
+  extractionVersion?: number;
+  extractionPipeline?: string;
+  legacyProjectsClearedAt?: string;
 }
 
 export interface ProjectIntelligence {

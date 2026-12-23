@@ -3,6 +3,8 @@ import { db } from "@/lib/db";
 import { getSessionFromRequest } from "@/lib/auth";
 import { ResumeService } from "@/lib/services/resumeService";
 
+import { RESUME_PROJECT_EXTRACTION_VERSION } from "@/lib/services/resumeProjectCleanupService";
+
 export async function POST(req: NextRequest) {
   const session = await getSessionFromRequest(req);
   if (!session) {
@@ -143,7 +145,7 @@ export async function POST(req: NextRequest) {
               repoUrl: ResumeService.sanitizeResumeText(proj.githubUrl || "").slice(0, 255),
               architectureSummary: ResumeService.sanitizeResumeText(proj.architecture || proj.description || "").slice(0, 500),
               techStack: JSON.stringify(proj.technologies || []),
-              claims: JSON.stringify(proj),
+              claims: JSON.stringify({ ...proj, extractionVersion: RESUME_PROJECT_EXTRACTION_VERSION }),
             },
           });
           savedProjects.push(p);

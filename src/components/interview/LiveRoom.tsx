@@ -73,6 +73,7 @@ import { AssessmentPolicyService } from "@/lib/services/assessmentPolicyService"
 import { DynamicAssessmentWatermark } from "@/components/watermark/DynamicAssessmentWatermark";
 import { DeveloperDiagnosticsDrawer } from "./DeveloperDiagnosticsDrawer";
 import {
+  detectNaturalLanguageRoundSwitch,
   sanitizeInterviewerSpokenText,
   getRoundDisplayName,
   type CodingProblemSpec,
@@ -227,6 +228,23 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   const [isSwitchingRound, setIsSwitchingRound] = useState<boolean>(false);
   const [roundNotice, setRoundNotice] = useState<{ kind: "info" | "error"; text: string } | null>(null);
   const roundSwitchLockRef = useRef<boolean>(false);
+  const transitionSeqRef = useRef<number>(0);
+  const transitionAbortRef = useRef<AbortController | null>(null);
+  const activeModeRef = useRef<InterviewRoundMode>(activeMode);
+  const roundStateRef = useRef<InterviewRoundState | null>(roundState);
+  useEffect(() => { activeModeRef.current = activeMode; }, [activeMode]);
+  useEffect(() => { roundStateRef.current = roundState; }, [roundState]);
+
+  // Background preload Monaco Editor, CodeEditorPane, and SystemDesignCanvas for <1s round switches
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const t = window.setTimeout(() => {
+      void import("@/components/coding/CodeEditorPane").catch(() => {});
+      void import("@monaco-editor/react").catch(() => {});
+      void import("@/components/whiteboard/SystemDesignCanvas").catch(() => {});
+    }, 250);
+    return () => window.clearTimeout(t);
+  }, []);
   const latestCodeDraftRef = useRef<{ problemId?: string; language: string; code: string } | null>(null);
   const latestWhiteboardRef = useRef<WhiteboardGraph | null>(whiteboardGraph);
   const draftSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -291,21 +309,97 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   const handleRoundTransition = useCallback(
     async (
       targetRound: SwitchableRoundMode | "previous",
-      opts?: { forceNewProblem?: boolean; focusArea?: string; difficultyOverride?: "EASY" | "MEDIUM" | "HARD" }
+      opts?: {
+        forceNewProblem?: boolean;
+        focusArea?: string;
+        difficultyOverride?: "EASY" | "MEDIUM" | "HARD";
+        source?: "manual_ui" | "voice_turn" | "voice_agent";
+        speakAck?: boolean;
+      }
     ) => {
-      if (roundSwitchLockRef.current || isSessionTerminatedRef.current) return;
+      if (isSessionTerminatedRef.current) return;
+
+      const mySeq = ++transitionSeqRef.current;
+      if (transitionAbortRef.current) {
+        try { transitionAbortRef.current.abort(); } catch {}
+      }
+      const controller = new AbortController();
+      transitionAbortRef.current = controller;
+
       roundSwitchLockRef.current = true;
       setIsSwitchingRound(true);
       setRoundNotice(null);
 
+      // Interrupt any active interviewer speech or in-flight conversational turn immediately
+      if (currentAbortControllerRef.current) {
+        try { currentAbortControllerRef.current.abort(); } catch {}
+        currentAbortControllerRef.current = null;
+      }
+      if (typeof window !== "undefined") {
+        try { (window as unknown as { __veyraStopTTS?: () => void }).__veyraStopTTS?.(); } catch {}
+      }
+      setIsAiSpeaking(false);
+      setIsWelcomePlaying(false);
+
+      const resolvedOptimisticMode =
+        targetRound === "previous"
+          ? (roundStateRef.current?.previousRound && roundStateRef.current.previousRound !== "screen"
+              ? roundStateRef.current.previousRound
+              : "avatar")
+          : targetRound;
+
+      const resolvedInterviewerSpeaker =
+        (interviewerGender || (interviewerName?.toLowerCase().includes("marcus") ? "male" : "female")) === "male"
+          ? "Marcus Vance"
+          : "Elena Rostova";
+
+      const rs = roundStateRef.current;
+      const canOptimisticSwap =
+        !rs ||
+        (!rs.strictMandatoryOrder &&
+          (!Array.isArray(rs.allowedRounds) || rs.allowedRounds.includes(resolvedOptimisticMode)));
+
+      const prevModeSnapshot = activeModeRef.current;
+      if (canOptimisticSwap) {
+        setActiveMode(resolvedOptimisticMode);
+        if (resolvedOptimisticMode === "coding" || resolvedOptimisticMode === "whiteboard") {
+          setMobileWorkspaceTab("workspace");
+        }
+        if (opts?.speakAck) {
+          const ackText =
+            resolvedOptimisticMode === "coding"
+              ? "Sure, let's move to the coding round."
+              : resolvedOptimisticMode === "whiteboard"
+                ? "Absolutely, let's move to system design."
+                : "Sure, let's go back to the technical interview.";
+          const ackTurnId = `ack_${mySeq}_${Date.now()}`;
+          setTranscript((prev) => [
+            ...prev,
+            {
+              id: ackTurnId,
+              role: "interviewer",
+              speaker: resolvedInterviewerSpeaker,
+              text: ackText,
+              timestampSeconds: Math.max(0, Math.floor((Date.now() - sessionStartTimeRef.current) / 1000)),
+            },
+          ]);
+          if (voiceTransportMode === "standalone") {
+            setSpeechEvent({ turnId: ackTurnId, text: ackText, timestamp: Date.now() });
+            setSpeechTextToPlay(ackText);
+            setIsAiSpeaking(true);
+          }
+        }
+      }
+
       try {
-        const transitionId = `rt_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        const transitionId = `rt_${mySeq}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
         const res = await fetch(`/api/interviews/${encodeURIComponent(interviewId)}/round`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
           body: JSON.stringify({
             targetRound,
-            source: "manual_ui",
+            source: opts?.source || "manual_ui",
             forceNewProblem: Boolean(opts?.forceNewProblem),
             focusArea: opts?.focusArea,
             difficultyOverride: opts?.difficultyOverride,
@@ -314,11 +408,15 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
             currentWhiteboardState: latestWhiteboardRef.current || undefined,
           }),
         });
+        if (transitionSeqRef.current !== mySeq) return;
         const data = (await res.json().catch(() => ({}))) as Record<string, any>;
         if (!res.ok || data.ok === false) {
+          if (canOptimisticSwap && data.blockedByPolicy) {
+            setActiveMode(prevModeSnapshot);
+          }
           setRoundNotice({
             kind: "error",
-            text: String(data.error || "Unable to switch round or generate a new problem right now."),
+            text: String(data.error || "Unable to switch round or load a challenge right now."),
           });
           return;
         }
@@ -332,17 +430,20 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
         setTimeout(() => {
           setRoundNotice((cur) => (cur?.kind === "info" ? null : cur));
         }, 2800);
-      } catch {
+      } catch (err: any) {
+        if (err?.name === "AbortError" || transitionSeqRef.current !== mySeq) return;
         setRoundNotice({
           kind: "error",
           text: "Couldn't synchronize round change right now. Please retry.",
         });
       } finally {
-        roundSwitchLockRef.current = false;
-        setIsSwitchingRound(false);
+        if (transitionSeqRef.current === mySeq) {
+          roundSwitchLockRef.current = false;
+          setIsSwitchingRound(false);
+        }
       }
     },
-    [interviewId, applyAuthoritativeRoundPayload]
+    [interviewId, applyAuthoritativeRoundPayload, interviewerGender, interviewerName, voiceTransportMode]
   );
 
   // Sync round metadata cleanly if LiveRoom starts in coding/whiteboard via initialType without problem loaded
@@ -1150,6 +1251,36 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
       }
       lastCandidateAnswerRef.current = trimmed;
       setLivePartialTranscript("");
+
+      // Sub-millisecond deterministic round-switch fast-path (avoids slow full-LLM /turn block)
+      const detectedSwitch = detectNaturalLanguageRoundSwitch(
+        trimmed,
+        activeModeRef.current,
+        roundStateRef.current?.previousRound || null
+      );
+      if (detectedSwitch && detectedSwitch.targetRound) {
+        const fastSec = Math.max(0, Math.floor((Date.now() - sessionStartTimeRef.current) / 1000));
+        setTranscript((prev) => [
+          ...prev,
+          {
+            id: String(Date.now()),
+            role: "candidate",
+            speaker: "Candidate",
+            text: trimmed,
+            timestampSeconds: fastSec,
+          },
+        ]);
+        setTextInput("");
+        handleCandidateSpeechReset();
+        void handleRoundTransition(detectedSwitch.targetRound, {
+          forceNewProblem: detectedSwitch.forceNewProblem,
+          focusArea: detectedSwitch.focusArea,
+          difficultyOverride: detectedSwitch.difficultyOverride,
+          source: "voice_turn",
+          speakAck: true,
+        });
+        return;
+      }
 
       // Audit response for LLM copying or rapid insertion
       const typingDuration = textInputStartTimeRef.current > 0 ? Date.now() - textInputStartTimeRef.current : 0;
@@ -2737,6 +2868,20 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                   timestampSeconds: sec,
                 },
               ]);
+              const instantSwitch = detectNaturalLanguageRoundSwitch(
+                candidateText,
+                activeModeRef.current,
+                roundStateRef.current?.previousRound || null
+              );
+              if (instantSwitch && instantSwitch.confidence === "HIGH" && instantSwitch.targetRound) {
+                void handleRoundTransition(instantSwitch.targetRound, {
+                  forceNewProblem: instantSwitch.forceNewProblem,
+                  focusArea: instantSwitch.focusArea,
+                  difficultyOverride: instantSwitch.difficultyOverride,
+                  source: "voice_turn",
+                  speakAck: true,
+                });
+              }
             }}
             onManagedAgentResponse={(interviewerText) => {
               const safeText = sanitizeInterviewerSpokenText(interviewerText);
