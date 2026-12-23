@@ -43,6 +43,7 @@ import {
   recordExecutionTraceSql,
   type EdgeParameterizedSql,
 } from "../lib/ai/cartesiaAIGateway.ts";
+import { executeMultiModelIntelligence } from "../lib/ai/multiModelOrchestrator.ts";
 import type { InterviewReportData, RubricDimensionResult, RubricScoresV2 } from "../types/index.ts";
 
 const EVALUATION_VERSION = "v4.0-ai-evidence-grounded";
@@ -146,134 +147,24 @@ async function callEdgeLlmJson(
     return null;
   }
 
-  const temperature = opts.temperature ?? 0.2;
-  const maxTokens = opts.maxTokens ?? 1400;
-  const timeoutMs = opts.timeoutMs ?? 8000;
-  const fastTurn = opts.fastTurn === true;
-  const deadline =
-    typeof opts.maxTotalBudgetMs === "number" && opts.maxTotalBudgetMs > 0
-      ? Date.now() + opts.maxTotalBudgetMs
-      : null;
+  const taskType = opts.fastTurn ? "OPENING_QUESTION" : "SCORECARD_EVALUATION";
+  const mmRes = await executeMultiModelIntelligence({
+    taskType,
+    systemPrompt,
+    userPrompt,
+    temperature: opts.temperature ?? 0.2,
+    maxTokens: opts.maxTokens ?? 1400,
+    requireJson: false,
+    policy,
+    env: env as Record<string, string | undefined>,
+  });
 
-  const remainingTimeout = () => {
-    if (!deadline) return timeoutMs;
-    const rem = deadline - Date.now();
-    return rem >= 600 ? Math.min(timeoutMs, rem) : 0;
-  };
-
-  const groqKey = getEnvVar(env, "GROQ_API_KEY");
-  if (groqKey) {
-    const groqModels = fastTurn
-      ? ["qwen/qwen3.8-27b", "openai/gpt-oss-120b"]
-      : ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"];
-    for (const groqModel of groqModels) {
-      const attemptTimeout = remainingTimeout();
-      if (!attemptTimeout) break;
-      try {
-        const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${groqKey}`,
-          },
-          body: JSON.stringify({
-            model: groqModel,
-            messages: [
-              { role: "system", content: systemPrompt },
-              { role: "user", content: userPrompt },
-            ],
-            temperature,
-            max_tokens: maxTokens,
-            response_format: { type: "json_object" },
-            ...(typeof opts.seed === "number" ? { seed: opts.seed } : {}),
-          }),
-          signal: AbortSignal.timeout(attemptTimeout),
-        });
-        if (res.ok) {
-          const data: any = await res.json();
-          const content = data?.choices?.[0]?.message?.content;
-          if (typeof content === "string" && content.trim()) {
-            return { content, provider: "Groq", model: groqModel };
-          }
-        }
-      } catch {}
-    }
-  }
-
-  const geminiKey = getEnvVar(env, "GEMINI_API_KEY");
-  if (geminiKey) {
-    for (const gemModel of ["gemini-flash-lite-latest", "gemini-3-flash-preview"]) {
-      const attemptTimeout = remainingTimeout();
-      if (!attemptTimeout) break;
-      try {
-        const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${gemModel}:generateContent?key=${encodeURIComponent(geminiKey)}`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              systemInstruction: { parts: [{ text: systemPrompt }] },
-              contents: [{ role: "user", parts: [{ text: userPrompt }] }],
-              generationConfig: {
-                temperature,
-                maxOutputTokens: maxTokens,
-                responseMimeType: "application/json",
-              },
-            }),
-            signal: AbortSignal.timeout(attemptTimeout),
-          }
-        );
-        if (res.ok) {
-          const data: any = await res.json();
-          const content = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-          if (typeof content === "string" && content.trim()) {
-            return { content, provider: "Google Gemini", model: gemModel };
-          }
-        }
-      } catch {}
-    }
-  }
-
-  const openRouterKey = getEnvVar(env, "OPENROUTER_API_KEY");
-  if (openRouterKey && !fastTurn) {
-    for (const includeResponseFormat of [true, false]) {
-      const attemptTimeout = remainingTimeout();
-      if (!attemptTimeout) break;
-      try {
-        const payload: Record<string, unknown> = {
-          model: "openrouter/free",
-          messages: [
-            { role: "system", content: systemPrompt },
-            { role: "user", content: userPrompt },
-          ],
-          temperature,
-          max_tokens: maxTokens,
-        };
-        if (includeResponseFormat) {
-          payload.response_format = { type: "json_object" };
-        }
-        const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${openRouterKey}`,
-          },
-          body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(attemptTimeout),
-        });
-        if (res.ok) {
-          const data: any = await res.json();
-          const content = data?.choices?.[0]?.message?.content;
-          if (typeof content === "string" && content.trim()) {
-            return { content, provider: "OpenRouter", model: "openrouter/free" };
-          }
-        } else if (includeResponseFormat && res.status === 400) {
-          continue;
-        } else {
-          break;
-        }
-      } catch {}
-    }
+  if (mmRes.ok && mmRes.content && mmRes.content.trim()) {
+    return {
+      content: mmRes.content,
+      provider: mmRes.provider,
+      model: mmRes.model,
+    };
   }
 
   return null;

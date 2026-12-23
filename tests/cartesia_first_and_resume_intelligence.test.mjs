@@ -30,14 +30,29 @@ import { ALL_ORG_FEATURES, getPlanAllowedFeaturePool } from "../src/lib/services
 
 const ROOT = process.cwd();
 
-test("1. Cartesia-First AI Gateway enforces 14 verified models & blocks silent external fallbacks", async () => {
+test("1. AI Gateway enforces verified Cartesia models, Multi-Model default allowlist & strict/kill-switch gates", async () => {
   assert.equal(CARTESIA_API_VERSION, "2026-08-14");
   assert.equal(CARTESIA_VERIFIED_MODELS.length, 14);
 
-  const strictPolicy = resolveAIPolicyRuntime({ env: {} });
+  // Phase 8 default runtime enables approved multi-model free providers while still honoring kill-switch & strict mode
+  const defaultPolicy = resolveAIPolicyRuntime({ env: {} });
+  assert.equal(defaultPolicy.cartesiaOnlyMode, false);
+  assert.equal(defaultPolicy.allowExternalInference, true);
+  assert.equal(defaultPolicy.emergencyKillSwitch, false);
+
+  for (const extProvider of ["groq", "gemini", "openrouter", "mistral", "cloudflare"]) {
+    const allowedDecision = authorizeExternalLlmExecution({
+      workflow: "EDGE_INTERVIEW_TURN",
+      requestedProvider: extProvider,
+      policy: defaultPolicy,
+    });
+    assert.equal(allowedDecision.allowed, true, `${extProvider} must be allowed in Phase 8 multi-model mode`);
+  }
+
+  // Strict Cartesia-only override explicitly blocks all external providers
+  const strictPolicy = resolveAIPolicyRuntime({ env: { CARTESIA_POLICY_STRICT_ONLY: "true" } });
   assert.equal(strictPolicy.cartesiaOnlyMode, true);
   assert.equal(strictPolicy.allowExternalInference, false);
-  assert.equal(strictPolicy.emergencyKillSwitch, false);
 
   for (const extProvider of ["groq", "gemini", "openrouter", "mistral", "cloudflare"]) {
     const decision = authorizeExternalLlmExecution({
@@ -45,7 +60,7 @@ test("1. Cartesia-First AI Gateway enforces 14 verified models & blocks silent e
       requestedProvider: extProvider,
       policy: strictPolicy,
     });
-    assert.equal(decision.allowed, false, `${extProvider} must be blocked by strict Cartesia policy`);
+    assert.equal(decision.allowed, false, `${extProvider} must be blocked under CARTESIA_POLICY_STRICT_ONLY`);
     assert.equal(decision.code, "EXTERNAL_AI_BLOCKED_BY_CARTESIA_POLICY");
   }
 
@@ -56,6 +71,7 @@ test("1. Cartesia-First AI Gateway enforces 14 verified models & blocks silent e
         workflow: "TEST_DIRECT_CALL",
         systemPrompt: "sys",
         userPrompt: "usr",
+        env: { CARTESIA_POLICY_STRICT_ONLY: "true" },
       });
     },
     (err) => err instanceof CartesiaPolicyBlockedError && err.code === "EXTERNAL_AI_BLOCKED_BY_CARTESIA_POLICY"

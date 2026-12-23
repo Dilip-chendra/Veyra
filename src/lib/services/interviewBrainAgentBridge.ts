@@ -207,8 +207,12 @@ export class InterviewBrainAgentBridge {
         const forceNewProblem = Boolean(input.args?.new_problem);
         const diffPrefRaw = String(input.args?.difficulty_preference || "").toUpperCase();
         const difficultyOverride =
-          diffPrefRaw === "EASY" || diffPrefRaw === "MEDIUM" || diffPrefRaw === "HARD"
-            ? (diffPrefRaw as "EASY" | "MEDIUM" | "HARD")
+          diffPrefRaw === "EASY" || diffPrefRaw === "EASIER"
+            ? ("EASY" as const)
+            : diffPrefRaw === "MEDIUM"
+            ? ("MEDIUM" as const)
+            : diffPrefRaw === "HARD" || diffPrefRaw === "HARDER"
+            ? ("HARD" as const)
             : undefined;
         const changeReason = typeof input.args?.change_reason === "string" ? input.args.change_reason : undefined;
 

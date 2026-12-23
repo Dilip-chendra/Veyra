@@ -194,6 +194,8 @@ export interface ExtractedProject {
   githubUrl?: string;
   liveUrl?: string;
   paperUrl?: string;
+  confidence?: "high" | "medium";
+  evidenceSnippet?: string;
   missingInformation?: string[];
   rawSnippet?: string;
 }

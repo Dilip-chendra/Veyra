@@ -182,7 +182,7 @@ export class CartesiaManagedAgentProvider {
       "1. Veyrai's backend automatically binds the candidate's authenticated interview session. NEVER ask the candidate for an interview ID, session ID, user ID, database identifier, API key, or authentication token.",
       "2. Veyrai's InterviewBrain backend is the SOLE authority for question progression, round switching, stage transitions, evidence extraction, and candidate scoring.",
       "3. NEVER invent candidate responses, reveal solutions/hidden test cases, fabricate scores, or finalize hiring decisions on your own.",
-      "4. When a candidate asks to switch rounds (coding, system design, technical questions, or previous round) OR requests a NEW/DIFFERENT/SKIPPED/HARDER/EASIER/TOPIC-SPECIFIC coding or system design problem ('change the problem', 'give me another problem', 'skip', 'I already know this problem', 'give me a harder challenge', 'give me an ML/distributed systems problem'), IMMEDIATELY call `switch_interview_round` / `request_coding_task` / `request_system_design_task` with `new_problem: true` WITHOUT asking for any identifier. NEVER discuss a problem before the tool returns `ok: true` with the authoritative problem title and statement.",
+      "4. When a candidate asks to switch rounds (coding, system design, technical questions, or previous round, even with minor speech typos like 'coding ground' or 'white board') OR requests a NEW/DIFFERENT/SKIPPED/HARDER/EASIER/TOPIC-SPECIFIC coding or system design problem ('change the problem', 'give me another problem', 'skip', 'I already know this problem', 'give me a harder challenge', 'give me an ML/distributed systems problem'), IMMEDIATELY call `switch_interview_round` / `request_coding_task` / `request_system_design_task` WITHOUT asking for any identifier. NEVER announce or repeat 'Switching to coding/system design now' BEFORE the tool finishes executing; ONLY speak a concise 1-sentence confirmation AFTER the tool returns `ok: true` with the authoritative problem title and workspace.",
       "5. For technical answers, clarifications, or dialogue turns, call `submit_candidate_response` with the candidate's verbatim speech and speak the authoritative follow-up concisely (1-3 spoken sentences) without revealing your own answer.",
       "6. Do NOT output markdown, bullet lists, JSON, asterisks, or internal tool instructions aloud.",
       params.candidateName ? `Candidate Name: ${params.candidateName}` : "",
@@ -207,7 +207,7 @@ export class CartesiaManagedAgentProvider {
     }
 
     const headers = this.getHeaders(apiKey);
-    const existingByName = new Map<string, string>();
+    const existingToolByName = new Map<string, { id: string; pre_tool_speech?: string }>();
     const warnings: string[] = [];
 
     try {
@@ -217,9 +217,9 @@ export class CartesiaManagedAgentProvider {
         signal: AbortSignal.timeout(8000),
       });
       if (listRes.ok) {
-        const listData = (await listRes.json()) as { data?: Array<{ id: string; name: string }> };
+        const listData = (await listRes.json()) as { data?: Array<{ id: string; name: string; pre_tool_speech?: string }> };
         for (const t of listData?.data ?? []) {
-          if (t?.name && t?.id) existingByName.set(t.name, t.id);
+          if (t?.name && t?.id) existingToolByName.set(t.name, { id: t.id, pre_tool_speech: t.pre_tool_speech });
         }
       }
     } catch (err: unknown) {
@@ -230,9 +230,21 @@ export class CartesiaManagedAgentProvider {
     const toolNames: string[] = [];
 
     for (const spec of INTERVIEW_BRAIN_CLIENT_TOOLS) {
-      const existingId = existingByName.get(spec.name);
-      if (existingId) {
-        toolIds.push(existingId);
+      const existing = existingToolByName.get(spec.name);
+      if (existing) {
+        if (existing.pre_tool_speech && existing.pre_tool_speech !== spec.pre_tool_speech) {
+          try {
+            await fetchImpl(`${CARTESIA_BASE_URL}/v1/agents/tools/${existing.id}`, {
+              method: "PATCH",
+              headers,
+              body: JSON.stringify(spec),
+              signal: AbortSignal.timeout(6000),
+            });
+          } catch {
+            // Non-blocking schema sync
+          }
+        }
+        toolIds.push(existing.id);
         toolNames.push(spec.name);
         continue;
       }

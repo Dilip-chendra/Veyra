@@ -23,6 +23,13 @@ import {
   type AIPolicyRuntime,
   type EdgeParameterizedSql,
 } from "../ai/cartesiaAIGateway.ts";
+import { executeMultiModelIntelligence } from "../ai/multiModelOrchestrator.ts";
+import {
+  getFallbackCodingProblem,
+  getFallbackSystemDesignProblem,
+  getFallbackTechnicalQuestion,
+  selectGroundingTopics,
+} from "../knowledge-bank/index.ts";
 import {
   applyRoundTransitionToBlueprint,
   buildCodingProblemForRole,
@@ -123,6 +130,7 @@ export interface AdaptiveRuntimeDeps {
   llmTransport?: LlmJsonTransportFn;
   sandboxExecutor?: CodingSandboxExecutorFn;
   policyOverride?: Partial<AIPolicyRuntime>;
+  allowKnowledgeBankFallback?: boolean;
 }
 
 const STOPWORDS = new Set([
@@ -284,205 +292,25 @@ async function defaultLlmJsonTransport(params: {
   errorCode?: string;
   error?: string;
 }> {
-  const approved = new Set((params.policy.approvedExternalProviders || []).map((p) => p.toLowerCase()));
-  const providerAllowed = (name: string) => approved.size === 0 || approved.has("*") || approved.has(name.toLowerCase());
-  const errors: string[] = [];
-  const attemptNo = params.attempt ?? 1;
-
-  const tryGroq = async () => {
-    const groqKey = readEnv(params.env, "GROQ_API_KEY");
-    if (!groqKey || !providerAllowed("groq")) return null;
-    const groqModels =
-      params.taskType === "ADAPTIVE_FOLLOWUP" || params.taskType === "OPENING_QUESTION"
-        ? ["qwen/qwen3.8-27b", "openai/gpt-oss-20b", "openai/gpt-oss-120b"]
-        : ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"];
-
-    for (const model of groqModels) {
-      try {
-        const payload: Record<string, unknown> = {
-          model,
-          messages: [
-            { role: "system", content: params.systemPrompt },
-            { role: "user", content: params.userPrompt },
-          ],
-          temperature: params.temperature,
-          max_tokens: params.maxTokens,
-          response_format: { type: "json_object" },
-        };
-        if (model.startsWith("openai/gpt-oss")) {
-          payload.reasoning_effort = attemptNo > 1 ? "medium" : "low";
-        }
-        const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${groqKey}`,
-          },
-          body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(10000),
-        });
-        if (res.ok) {
-          const data: any = await res.json();
-          const content = data?.choices?.[0]?.message?.content;
-          if (typeof content === "string" && content.trim() && extractJsonObject(content)) {
-            return { ok: true, content, provider: "Groq", model };
-          }
-          errors.push(`Groq/${model}: invalid or truncated JSON`);
-        } else {
-          errors.push(`Groq/${model}: HTTP ${res.status}`);
-        }
-      } catch (err: any) {
-        errors.push(`Groq/${model}: ${err?.message || "timeout"}`);
-      }
-    }
-    return null;
-  };
-
-  const tryGemini = async () => {
-    const geminiKey = readEnv(params.env, "GEMINI_API_KEY");
-    if (!geminiKey || !providerAllowed("gemini")) return null;
-    const geminiModels = ["gemini-flash-lite-latest", "gemini-3-flash-preview"];
-    for (const model of geminiModels) {
-      try {
-        const genConfig: Record<string, unknown> = {
-          temperature: params.temperature,
-          maxOutputTokens: params.maxTokens,
-          responseMimeType: "application/json",
-        };
-        if (model.startsWith("gemini-3")) {
-          genConfig.thinkingConfig = { thinkingBudget: 512 };
-        }
-        const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiKey)}`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              systemInstruction: { parts: [{ text: params.systemPrompt }] },
-              contents: [{ role: "user", parts: [{ text: params.userPrompt }] }],
-              generationConfig: genConfig,
-            }),
-            signal: AbortSignal.timeout(10000),
-          }
-        );
-        if (res.ok) {
-          const data: any = await res.json();
-          const content = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-          if (typeof content === "string" && content.trim() && extractJsonObject(content)) {
-            return { ok: true, content, provider: "Google Gemini", model };
-          }
-          errors.push(`Gemini/${model}: truncated or invalid JSON (${data?.candidates?.[0]?.finishReason || "unknown"})`);
-        } else {
-          errors.push(`Gemini/${model}: HTTP ${res.status}`);
-        }
-      } catch (err: any) {
-        errors.push(`Gemini/${model}: ${err?.message || "timeout"}`);
-      }
-    }
-    return null;
-  };
-
-  // On attempts 1 & 2, keep Groq -> Gemini so targeted repair runs on the fast primary reasoning model.
-  // On attempts 3+, rotate Gemini first -> Groq fallback.
-  if (attemptNo >= 3) {
-    const g = await tryGemini();
-    if (g) return g;
-    const q = await tryGroq();
-    if (q) return q;
-  } else {
-    const q = await tryGroq();
-    if (q) return q;
-    const g = await tryGemini();
-    if (g) return g;
-  }
-
-  // Tier 3: OpenRouter Free Tier
-  const openRouterKey = readEnv(params.env, "OPENROUTER_API_KEY");
-  if (openRouterKey && providerAllowed("openrouter")) {
-    for (const useJsonFmt of [true, false]) {
-      try {
-        const payload: Record<string, unknown> = {
-          model: "openrouter/free",
-          messages: [
-            { role: "system", content: params.systemPrompt },
-            { role: "user", content: params.userPrompt },
-          ],
-          temperature: params.temperature,
-          max_tokens: params.maxTokens,
-        };
-        if (useJsonFmt) payload.response_format = { type: "json_object" };
-        const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${openRouterKey}`,
-          },
-          body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(9000),
-        });
-        if (res.ok) {
-          const data: any = await res.json();
-          const content = data?.choices?.[0]?.message?.content;
-          if (typeof content === "string" && content.trim()) {
-            return { ok: true, content, provider: "OpenRouter", model: "openrouter/free" };
-          }
-        } else if (useJsonFmt && res.status === 400) {
-          continue;
-        } else {
-          errors.push(`OpenRouter: HTTP ${res.status}`);
-          break;
-        }
-      } catch (err: any) {
-        errors.push(`OpenRouter: ${err?.message || "timeout"}`);
-        break;
-      }
-    }
-  }
-
-  // Tier 4: Cloudflare Workers AI REST API
-  const cfAccount = readEnv(params.env, "CLOUDFLARE_ACCOUNT_ID");
-  const cfKey = readEnv(params.env, "CLOUDFLARE_API_KEY");
-  if (cfAccount && cfKey && providerAllowed("cloudflare")) {
-    const cfModel = "@cf/meta/llama-3.1-8b-instruct";
-    try {
-      const res = await fetch(
-        `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(cfAccount)}/ai/run/${cfModel}`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${cfKey}`,
-          },
-          body: JSON.stringify({
-            messages: [
-              { role: "system", content: params.systemPrompt },
-              { role: "user", content: params.userPrompt },
-            ],
-            max_tokens: params.maxTokens,
-          }),
-          signal: AbortSignal.timeout(8000),
-        }
-      );
-      if (res.ok) {
-        const data: any = await res.json();
-        const content = data?.result?.response || data?.result?.choices?.[0]?.message?.content;
-        if (typeof content === "string" && content.trim()) {
-          return { ok: true, content, provider: "Cloudflare Workers AI", model: cfModel };
-        }
-      } else {
-        errors.push(`CloudflareAI: HTTP ${res.status}`);
-      }
-    } catch (err: any) {
-      errors.push(`CloudflareAI: ${err?.message || "timeout"}`);
-    }
-  }
+  const res = await executeMultiModelIntelligence({
+    taskType: params.taskType,
+    systemPrompt: params.systemPrompt,
+    userPrompt: params.userPrompt,
+    temperature: params.temperature,
+    maxTokens: params.maxTokens,
+    requireJson: true,
+    attempt: params.attempt,
+    policy: params.policy,
+    env: params.env,
+  });
 
   return {
-    ok: false,
-    provider: "none",
-    model: "unavailable",
-    errorCode: "AI_PROVIDERS_UNAVAILABLE",
-    error: errors.length > 0 ? errors.join(" | ") : "No configured AI generation provider succeeded.",
+    ok: res.ok,
+    content: res.content,
+    provider: res.provider,
+    model: res.model,
+    errorCode: res.errorCode,
+    error: res.error,
   };
 }
 
@@ -512,7 +340,7 @@ export async function executeAdaptiveLlmJson<T = Record<string, any>>(params: {
     ? { ...basePolicy, ...params.deps.policyOverride }
     : basePolicy;
 
-  const candidateProviders = ["groq", "gemini", "openrouter", "cloudflare"];
+  const candidateProviders = ["groq", "mistral", "gemini", "openrouter", "cloudflare"];
   const requestedProvider =
     candidateProviders.find(
       (p) =>
@@ -536,7 +364,7 @@ export async function executeAdaptiveLlmJson<T = Record<string, any>>(params: {
         userId: params.context.userId || null,
         orgId: params.context.orgId || null,
         entityId: params.context.interviewId || null,
-        requestedProvider: "groq/gemini/openrouter/cloudflare",
+        requestedProvider: "groq/mistral/gemini/openrouter/cloudflare",
         actualProvider: "CartesiaPolicyGuard",
         actualModel: "external-inference-blocked",
         evaluationSource: "BLOCKED_EXTERNAL_PROVIDER",
@@ -765,6 +593,17 @@ function buildInterviewContextBlock(ctx: AdaptiveInterviewContext): string {
   const excludedTitles = (ctx.questionHistory || []).map((q) => q.title).filter(Boolean);
   if (excludedTitles.length > 0) {
     parts.push(`ALREADY USED IN THIS INTERVIEW (MUST NOT REPEAT OR REPHRASE):\n- ${excludedTitles.join("\n- ")}`);
+  }
+  const grounding = selectGroundingTopics({
+    role: ctx.role,
+    kind: ctx.currentRound === "coding" ? "coding" : ctx.currentRound === "whiteboard" ? "system_design" : "technical_qa",
+    excludeTitles: excludedTitles,
+    limit: 4,
+  });
+  if (grounding.suggestedTopics.length > 0) {
+    parts.push(
+      `Role Domain Diversity Hints (${grounding.roleDisplayName}): consider fresh scenarios touching areas such as ${grounding.suggestedTopics.join(", ")}.`
+    );
   }
   return parts.join("\n");
 }
@@ -1401,6 +1240,22 @@ Return STRICT JSON ONLY: { "openingQuestion": "string", "targetObjective": "stri
   });
 
   if (!res.ok || !res.data?.openingQuestion || !String(res.data.openingQuestion).trim()) {
+    const canFallback = deps?.allowKnowledgeBankFallback ?? !deps?.llmTransport;
+    if (canFallback && res.errorCode !== "AI_EMERGENCY_KILL_SWITCH") {
+      const bankQa = getFallbackTechnicalQuestion({
+        role: ctx.role,
+        focusArea: ctx.requestedFocusArea,
+        difficulty: ctx.difficulty,
+        excludeTitles: ctx.previousQuestions,
+      });
+      return {
+        ok: true,
+        questionText: bankQa.question,
+        provider: "knowledge_bank",
+        model: `verified-bank-v1:${bankQa.id}`,
+        traceId: res.traceId,
+      };
+    }
     return { ok: false, error: res.error || "Failed to generate opening question." };
   }
 
@@ -1535,6 +1390,34 @@ Candidate Latest Answer:
     };
   }
 
+  const canFallback = params.deps?.allowKnowledgeBankFallback ?? !params.deps?.llmTransport;
+  if (canFallback && lastCode !== "AI_EMERGENCY_KILL_SWITCH") {
+    const excludedTitles = [
+      ...(params.ctx.previousQuestions || []),
+      ...(params.ctx.questionHistory || []).map((q) => q.title),
+    ];
+    const bankQa = getFallbackTechnicalQuestion({
+      role: params.ctx.role,
+      focusArea: params.ctx.requestedFocusArea,
+      difficulty: params.ctx.requestedDifficulty || params.ctx.difficulty,
+      excludeTitles: excludedTitles,
+    });
+    return {
+      ok: true,
+      spokenResponse: bankQa.question,
+      intent: "technical_depth_probe",
+      answerCompleteness: "partial",
+      shouldAdvanceQuestion: true,
+      adaptedDifficulty: bankQa.difficulty,
+      behaviorState: "QUESTIONING",
+      emotion: "attentive",
+      identifiedGapOrStrength: bankQa.rubricSignals[0],
+      provider: "knowledge_bank",
+      model: `verified-bank-v1:${bankQa.id}`,
+      traceId: createTraceId("kb_turn"),
+    };
+  }
+
   return {
     ok: false,
     errorCode: lastCode,
@@ -1657,31 +1540,51 @@ export async function orchestrateRoundTransitionWithAI(
             input.deps
           );
           if (!genCoding.ok || !genCoding.problem) {
-            const safeState = sanitizeRoundStateForClient(preState);
-            return {
-              ok: false,
-              status: 503,
-              code: genCoding.errorCode || "AI_CODING_GENERATION_FAILED",
-              error:
-                genCoding.error ||
-                "Live AI coding problem generation failed. Your existing workspace was preserved.",
-              activeMode: safeState.activeMode,
-              previousRound: safeState.previousRound,
-              roundState: safeState,
-              updatedBlueprint: input.blueprint,
-              codingProblem: safeState.codingProblem,
-              systemDesignProblem: safeState.systemDesignProblem,
-              authoritativeSpokenPrompt:
-                "I couldn't generate a validated new coding challenge right now. Your existing workspace and code remain saved—please try again.",
+            const canBankFallback =
+              input.deps?.allowKnowledgeBankFallback ?? !input.deps?.llmTransport;
+            if (canBankFallback && genCoding.errorCode !== "AI_EMERGENCY_KILL_SWITCH") {
+              const bankCoding = getFallbackCodingProblem({
+                role: input.role,
+                focusArea: input.focusArea,
+                difficulty: effectiveDifficulty,
+                excludeIds: (preState.questionHistory || []).map((q) => q.id),
+                excludeFingerprints: (preState.questionHistory || []).map((q) => q.fingerprint),
+                excludeTitles: (preState.questionHistory || []).map((q) => q.title),
+              });
+              generatedCodingProblem = bankCoding;
+              generationMeta = {
+                provider: "knowledge_bank",
+                model: `verified-bank-v1:${bankCoding.id}`,
+                problemId: bankCoding.id,
+              };
+            } else {
+              const safeState = sanitizeRoundStateForClient(preState);
+              return {
+                ok: false,
+                status: 503,
+                code: genCoding.errorCode || "AI_CODING_GENERATION_FAILED",
+                error:
+                  genCoding.error ||
+                  "Live AI coding problem generation failed. Your existing workspace was preserved.",
+                activeMode: safeState.activeMode,
+                previousRound: safeState.previousRound,
+                roundState: safeState,
+                updatedBlueprint: input.blueprint,
+                codingProblem: safeState.codingProblem,
+                systemDesignProblem: safeState.systemDesignProblem,
+                authoritativeSpokenPrompt:
+                  "I couldn't generate a validated new coding challenge right now. Your existing workspace and code remain saved—please try again.",
+              };
+            }
+          } else {
+            generatedCodingProblem = genCoding.problem;
+            generationMeta = {
+              provider: genCoding.provider,
+              model: genCoding.model,
+              traceId: genCoding.traceId,
+              problemId: genCoding.problem.id,
             };
           }
-          generatedCodingProblem = genCoding.problem;
-          generationMeta = {
-            provider: genCoding.provider,
-            model: genCoding.model,
-            traceId: genCoding.traceId,
-            problemId: genCoding.problem.id,
-          };
         }
       } else if (
         normalizedTarget === "whiteboard" &&
@@ -1707,31 +1610,51 @@ export async function orchestrateRoundTransitionWithAI(
             input.deps
           );
           if (!genDesign.ok || !genDesign.problem) {
-            const safeState = sanitizeRoundStateForClient(preState);
-            return {
-              ok: false,
-              status: 503,
-              code: genDesign.errorCode || "AI_SYSTEM_DESIGN_GENERATION_FAILED",
-              error:
-                genDesign.error ||
-                "Live AI system design challenge generation failed. Your architecture diagram was preserved.",
-              activeMode: safeState.activeMode,
-              previousRound: safeState.previousRound,
-              roundState: safeState,
-              updatedBlueprint: input.blueprint,
-              codingProblem: safeState.codingProblem,
-              systemDesignProblem: safeState.systemDesignProblem,
-              authoritativeSpokenPrompt:
-                "I couldn't generate a new system design challenge right now. Your diagram and notes are preserved—please try again.",
+            const canBankFallback =
+              input.deps?.allowKnowledgeBankFallback ?? !input.deps?.llmTransport;
+            if (canBankFallback && genDesign.errorCode !== "AI_EMERGENCY_KILL_SWITCH") {
+              const bankDesign = getFallbackSystemDesignProblem({
+                role: input.role,
+                focusArea: input.focusArea,
+                difficulty: effectiveDifficulty,
+                excludeIds: (preState.questionHistory || []).map((q) => q.id),
+                excludeFingerprints: (preState.questionHistory || []).map((q) => q.fingerprint),
+                excludeTitles: (preState.questionHistory || []).map((q) => q.title),
+              });
+              generatedSystemDesignProblem = bankDesign;
+              generationMeta = {
+                provider: "knowledge_bank",
+                model: `verified-bank-v1:${bankDesign.id}`,
+                problemId: bankDesign.id,
+              };
+            } else {
+              const safeState = sanitizeRoundStateForClient(preState);
+              return {
+                ok: false,
+                status: 503,
+                code: genDesign.errorCode || "AI_SYSTEM_DESIGN_GENERATION_FAILED",
+                error:
+                  genDesign.error ||
+                  "Live AI system design challenge generation failed. Your architecture diagram was preserved.",
+                activeMode: safeState.activeMode,
+                previousRound: safeState.previousRound,
+                roundState: safeState,
+                updatedBlueprint: input.blueprint,
+                codingProblem: safeState.codingProblem,
+                systemDesignProblem: safeState.systemDesignProblem,
+                authoritativeSpokenPrompt:
+                  "I couldn't generate a new system design challenge right now. Your diagram and notes are preserved—please try again.",
+              };
+            }
+          } else {
+            generatedSystemDesignProblem = genDesign.problem;
+            generationMeta = {
+              provider: genDesign.provider,
+              model: genDesign.model,
+              traceId: genDesign.traceId,
+              problemId: genDesign.problem.id,
             };
           }
-          generatedSystemDesignProblem = genDesign.problem;
-          generationMeta = {
-            provider: genDesign.provider,
-            model: genDesign.model,
-            traceId: genDesign.traceId,
-            problemId: genDesign.problem.id,
-          };
         }
       }
     }

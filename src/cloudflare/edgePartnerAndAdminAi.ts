@@ -18,6 +18,8 @@ import {
   loadEdgeAIPolicyConfig,
 } from "../lib/ai/cartesiaAIGateway.ts";
 import { ModelRegistry } from "../lib/ai/modelRegistry.ts";
+import { getMultiModelTelemetrySnapshot } from "../lib/ai/multiModelOrchestrator.ts";
+import { getKnowledgeBankStats } from "../lib/knowledge-bank/index.ts";
 import { analyzeResumeIntelligence } from "../lib/resume/intelligenceEngine.ts";
 import { parseResumeDocumentInput } from "../lib/resume/documentParser.ts";
 import {
@@ -195,7 +197,10 @@ export async function handleAdminAiControlGet(
   ctx: EdgeExecutionContext
 ): Promise<Response> {
   const session = await verifyEdgeSession(req, env, ctx);
-  if (!session || !isFounderActor(session)) {
+  if (!session) {
+    return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+  }
+  if (!isFounderActor(session)) {
     return jsonResponse({ error: "Forbidden: Founder access required" }, 403, PRIVATE_NO_STORE_HEADERS);
   }
   const sql = getSql(env);
@@ -266,6 +271,8 @@ export async function handleAdminAiControlGet(
       customResumeRoles: extractCustomRolesFromPolicy(policy),
       defaultRoleCount: DEFAULT_ROLE_TAXONOMY.length,
       walletTelemetry: walletStatus,
+      multiModelTelemetry: getMultiModelTelemetrySnapshot(env as Record<string, string | undefined>),
+      knowledgeBankStats: getKnowledgeBankStats(),
       traceSummary,
       recentTraces,
       provisionedAgents: agentRows,
@@ -281,7 +288,10 @@ export async function handleAdminAiControlPatch(
   ctx: EdgeExecutionContext
 ): Promise<Response> {
   const session = await verifyEdgeSession(req, env, ctx);
-  if (!session || !isFounderActor(session)) {
+  if (!session) {
+    return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
+  }
+  if (!isFounderActor(session)) {
     return jsonResponse({ error: "Forbidden: Founder access required" }, 403, PRIVATE_NO_STORE_HEADERS);
   }
   const sql = getSql(env);

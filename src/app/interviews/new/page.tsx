@@ -37,20 +37,9 @@ import { LoadingButton, StageProgressIndicator } from "@/components/ui/loading";
 import { AIModelToolbar } from "@/components/ai/AIModelToolbar";
 import type { ExtractedProject } from "@/types";
 
-const STANDARD_ROLES = [
-  "AI Engineer",
-  "ML Engineer",
-  "Data Scientist",
-  "Software Engineer",
-  "GenAI Engineer",
-  "LLM Engineer",
-  "AI Agent Developer",
-  "Python Developer",
-  "Backend Developer",
-  "Data Analyst",
-  "Product Manager",
-  "Business Analyst",
-];
+import { STANDARD_ROLES as CANONICAL_STANDARD_ROLES } from "@/lib/knowledge-bank/roleCatalog";
+
+const STANDARD_ROLES = CANONICAL_STANDARD_ROLES;
 
 export default function NewInterviewPage() {
   const router = useRouter();
@@ -91,6 +80,7 @@ export default function NewInterviewPage() {
 
   // 5b. Multi-Project Extraction & Editing State
   const [extractedProjects, setExtractedProjects] = useState<ExtractedProject[]>([]);
+  const [hasParsedResume, setHasParsedResume] = useState(false);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [editingProject, setEditingProject] = useState<ExtractedProject | null>(null);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -323,13 +313,16 @@ export default function NewInterviewPage() {
         projectsToSet.push(...data.parsed.projects);
       }
 
+      setExtractedProjects(projectsToSet);
+      setHasParsedResume(true);
       if (projectsToSet.length > 0) {
-        setExtractedProjects(projectsToSet);
         setSelectedProjectId(projectsToSet[0].id || null);
         setProjectMode("extracted");
         if (projectsToSet[0].githubUrl) {
           setGithubRepoUrl(projectsToSet[0].githubUrl);
         }
+      } else {
+        setSelectedProjectId(null);
       }
 
       setResumeSuccessMsg(
@@ -402,13 +395,16 @@ export default function NewInterviewPage() {
         projectsToSet.push(...data.parsed.projects);
       }
 
+      setExtractedProjects(projectsToSet);
+      setHasParsedResume(true);
       if (projectsToSet.length > 0) {
-        setExtractedProjects(projectsToSet);
         setSelectedProjectId(projectsToSet[0].id || null);
         setProjectMode("extracted");
         if (projectsToSet[0].githubUrl) {
           setGithubRepoUrl(projectsToSet[0].githubUrl);
         }
+      } else {
+        setSelectedProjectId(null);
       }
 
       setResumeSuccessMsg(
@@ -1123,15 +1119,38 @@ export default function NewInterviewPage() {
               <GithubIcon className="w-4 h-4 text-indigo-400" />
               <span>3. Project Intelligence & Repository Defense</span>
             </label>
-            {extractedProjects.length > 0 && (
+            {extractedProjects.length > 0 ? (
               <span className="text-[11px] text-indigo-300 bg-indigo-950/70 border border-indigo-800/80 px-2.5 py-0.5 rounded-full font-mono">
-                {extractedProjects.length} candidate project(s) parsed
+                {extractedProjects.length} verified project(s) parsed
               </span>
-            )}
+            ) : hasParsedResume ? (
+              <span className="text-[11px] text-slate-400 bg-slate-900 border border-slate-800 px-2.5 py-0.5 rounded-full">
+                No projects detected
+              </span>
+            ) : null}
           </div>
 
+          {hasParsedResume && extractedProjects.length === 0 && projectMode !== "extracted" && (
+            <div className="p-3.5 rounded-2xl bg-slate-950/80 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="text-xs text-slate-300">
+                No projects detected. You can add projects manually, link a GitHub repository, or describe your architecture below.
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingProject({ id: `manual_${Date.now()}`, name: "", description: "", technologies: [], missingInformation: [] });
+                  setIsEditModalOpen(true);
+                }}
+                className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 text-indigo-300 text-xs font-semibold transition-colors"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Project Manually</span>
+              </button>
+            </div>
+          )}
+
           <div className="flex items-center gap-1.5 sm:gap-2 bg-slate-950 p-1.5 rounded-2xl border border-slate-800 max-w-xl overflow-x-auto">
-            {extractedProjects.length > 0 && (
+            {(extractedProjects.length > 0 || hasParsedResume) && (
               <button
                 type="button"
                 onClick={() => setProjectMode("extracted")}
@@ -1171,7 +1190,37 @@ export default function NewInterviewPage() {
             </button>
           </div>
 
-          {/* Mode A: Extracted Project Selection Cards */}
+          {/* Mode A: Extracted Project Selection Cards (or Honest Empty State) */}
+          {projectMode === "extracted" && extractedProjects.length === 0 && (
+            <div className="p-6 rounded-2xl bg-slate-950/80 border border-slate-800 text-center space-y-3">
+              <p className="text-sm font-semibold text-slate-200">
+                No projects detected. You can add projects manually.
+              </p>
+              <p className="text-xs text-slate-400 max-w-lg mx-auto">
+                Veyrai only extracts verified projects with contextual evidence so sentence fragments or unrelated document prose never appear as fake projects.
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingProject({ id: `manual_${Date.now()}`, name: "", description: "", technologies: [], missingInformation: [] });
+                    setIsEditModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition-colors"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Project Manually</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setProjectMode("manual")}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-semibold transition-colors"
+                >
+                  <span>Describe Project Instead</span>
+                </button>
+              </div>
+            </div>
+          )}
           {projectMode === "extracted" && extractedProjects.length > 0 && (
             <div className="space-y-3">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
@@ -1201,6 +1250,17 @@ export default function NewInterviewPage() {
                             <span>{p.name}</span>
                           </h4>
                           <div className="flex items-center gap-1.5 shrink-0">
+                            {p.confidence && (
+                              <span
+                                className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
+                                  p.confidence === "high"
+                                    ? "bg-emerald-950/60 border-emerald-700/70 text-emerald-300"
+                                    : "bg-slate-900 border-slate-700 text-slate-300"
+                                }`}
+                              >
+                                {p.confidence === "high" ? "Verified" : "Match"}
+                              </span>
+                            )}
                             {isSelected && (
                               <span className="flex items-center gap-1 text-[10px] font-bold text-indigo-300 bg-indigo-900/60 px-2 py-0.5 rounded-full border border-indigo-700">
                                 <Check className="w-3 h-3 text-indigo-400" />

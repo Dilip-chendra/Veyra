@@ -1,0 +1,1402 @@
+[
+  {
+    "id": "cb_dom_01",
+    "title": "Cosine Similarity Vector Scorer",
+    "difficulty": "EASY",
+    "focusArea": "AI & Vector Math",
+    "concepts": ["Vectors", "Similarity", "AI/ML"],
+    "roleSlugs": ["ai-engineer", "machine-learning-engineer", "llm-engineer", "data-scientist", "data-analyst", "python-developer", "software-engineer", "backend-developer"],
+    "statement": "Given two equal-length numeric embedding vectors a and b, compute their cosine similarity rounded to 6 decimals. Return 0.0 if either vector has zero magnitude or vectors are empty.",
+    "constraints": ["0 <= len(a) == len(b) <= 4096"],
+    "examples": [{"input": "a=[1,0,1], b=[0,1,1]", "output": "0.5"}],
+    "entryFunctionName": "cosine_similarity",
+    "params": [{"name": "a", "py": "list[float]", "ts": "number[]", "go": "[]float64"}, {"name": "b", "py": "list[float]", "ts": "number[]", "go": "[]float64"}],
+    "returnType": {"py": "float", "ts": "number", "go": "float64"},
+    "publicTestCases": [
+      {"name": "orthogonal_overlap", "inputArgsPython": "[1.0, 0.0, 1.0], [0.0, 1.0, 1.0]", "expectedJson": "0.5"},
+      {"name": "zero_vector", "inputArgsPython": "[0.0, 0.0], [1.0, 2.0]", "expectedJson": "0.0"},
+      {"name": "identical", "inputArgsPython": "[3.0, 4.0], [6.0, 8.0]", "expectedJson": "1.0"}
+    ],
+    "hiddenTestCases": [
+      {"name": "opposite", "inputArgsPython": "[1.0, -2.0], [-1.0, 2.0]", "expectedJson": "-1.0"},
+      {"name": "empty", "inputArgsPython": "[], []", "expectedJson": "0.0"}
+    ],
+    "referenceSolutionPython": "def cosine_similarity(a, b):\n    import math\n    if not a or len(a) != len(b):\n        return 0.0\n    dot = na = nb = 0.0\n    for x, y in zip(a, b):\n        dot += x * y\n        na += x * x\n        nb += y * y\n    if na <= 0.0 or nb <= 0.0:\n        return 0.0\n    return round(dot / (math.sqrt(na) * math.sqrt(nb)), 6)",
+    "expectedTimeComplexity": "O(D)",
+    "expectedSpaceComplexity": "O(1)",
+    "evaluationCriteria": ["Zero-norm guard prevents ZeroDivisionError", "Single pass over dimensions"],
+    "followUps": ["Why do L2-normalized embeddings reduce cosine similarity to a single dot product?", "How do float16/int8 quantization errors affect cosine scores?"]
+  },
+  {
+    "id": "cb_dom_02",
+    "title": "Numerically Stable Softmax Probabilities",
+    "difficulty": "MEDIUM",
+    "focusArea": "AI & Vector Math",
+    "concepts": ["Numerical Stability", "Probability", "ML Foundations"],
+    "roleSlugs": ["ai-engineer", "machine-learning-engineer", "llm-engineer", "data-scientist", "python-developer", "software-engineer"],
+    "statement": "Compute temperature-scaled softmax probabilities over logits with log-sum-exp stabilization (subtract max logit first to avoid overflow), rounding each output to 6 decimal places.",
+    "constraints": ["1 <= len(logits) <= 10^4", "temp > 0"],
+    "examples": [{"input": "logits=[1000,1000], temp=1.0", "output": "[0.5,0.5]"}],
+    "entryFunctionName": "stable_softmax",
+    "params": [{"name": "logits", "py": "list[float]", "ts": "number[]", "go": "[]float64"}, {"name": "temp", "py": "float", "ts": "number", "go": "float64"}],
+    "returnType": {"py": "list[float]", "ts": "number[]", "go": "[]float64"},
+    "publicTestCases": [
+      {"name": "large_logits_no_overflow", "inputArgsPython": "[1000.0, 1000.0], 1.0", "expectedJson": "[0.5, 0.5]"},
+      {"name": "sharper_temp", "inputArgsPython": "[2.0, 0.0], 1.0", "expectedJson": "[0.880797, 0.119203]"},
+      {"name": "uniform_zero", "inputArgsPython": "[0.0, 0.0, 0.0, 0.0], 1.0", "expectedJson": "[0.25, 0.25, 0.25, 0.25]"}
+    ],
+    "hiddenTestCases": [
+      {"name": "single", "inputArgsPython": "[42.0], 0.5", "expectedJson": "[1.0]"},
+      {"name": "negative_logits", "inputArgsPython": "[-1000.0, -1000.0], 2.0", "expectedJson": "[0.5, 0.5]"}
+    ],
+    "referenceSolutionPython": "def stable_softmax(logits, temp):\n    import math\n    if not logits:\n        return []\n    scaled = [x / temp for x in logits]\n    m = max(scaled)\n    exps = [math.exp(x - m) for x in scaled]\n    s = sum(exps)\n    return [round(e / s, 6) for e in exps]",
+    "expectedTimeComplexity": "O(V)",
+    "expectedSpaceComplexity": "O(V)",
+    "evaluationCriteria": ["Subtracts max(logits/temp) before exp", "Temperature scaling applied before stabilization"],
+    "followUps": ["Explain what happens mathematically as temperature -> 0+ vs -> infinity.", "How does FlashAttention compute streaming softmax online without materializing the N x N matrix?"]
+  },
+  {
+    "id": "cb_dom_03",
+    "title": "Token Window Chunker With Overlap",
+    "difficulty": "EASY",
+    "focusArea": "LLM & RAG Pipelines",
+    "concepts": ["Sliding Window", "RAG Chunking", "Strings"],
+    "roleSlugs": ["ai-engineer", "llm-engineer", "machine-learning-engineer", "data-engineer", "python-developer", "backend-developer", "full-stack-developer", "software-engineer"],
+    "statement": "Split a whitespace-delimited text document into overlapping word-token chunks of at most chunk_size words stepping forward by (chunk_size - overlap) words. Stop once the final word is included; return [] for empty text.",
+    "constraints": ["1 <= chunk_size <= 5000", "0 <= overlap < chunk_size"],
+    "examples": [{"input": "text='a b c d e', chunk_size=3, overlap=1", "output": "['a b c','c d e']"}],
+    "entryFunctionName": "chunk_tokens_with_overlap",
+    "params": [{"name": "text", "py": "str", "ts": "string", "go": "string"}, {"name": "chunk_size", "py": "int", "ts": "number", "go": "int"}, {"name": "overlap", "py": "int", "ts": "number", "go": "int"}],
+    "returnType": {"py": "list[str]", "ts": "string[]", "go": "[]string"},
+    "publicTestCases": [
+      {"name": "overlap_1", "inputArgsPython": "\"a b c d e\", 3, 1", "expectedJson": "[\"a b c\", \"c d e\"]"},
+      {"name": "short_text", "inputArgsPython": "\"hello world\", 5, 1", "expectedJson": "[\"hello world\"]"},
+      {"name": "empty", "inputArgsPython": "\"   \", 3, 1", "expectedJson": "[]"}
+    ],
+    "hiddenTestCases": [
+      {"name": "zero_overlap", "inputArgsPython": "\"1 2 3 4\", 2, 0", "expectedJson": "[\"1 2\", \"3 4\"]"},
+      {"name": "tail_partial", "inputArgsPython": "\"1 2 3 4 5\", 2, 0", "expectedJson": "[\"1 2\", \"3 4\", \"5\"]"}
+    ],
+    "referenceSolutionPython": "def chunk_tokens_with_overlap(text, chunk_size, overlap):\n    words = text.split()\n    if not words:\n        return []\n    step = max(1, chunk_size - overlap)\n    chunks = []\n    i = 0\n    n = len(words)\n    while i < n:\n        end = min(n, i + chunk_size)\n        chunks.append(\" \".join(words[i:end]))\n        if end == n:\n            break\n        i += step\n    return chunks",
+    "expectedTimeComplexity": "O(N)",
+    "expectedSpaceComplexity": "O(N)",
+    "evaluationCriteria": ["Prevents redundant duplicate trailing sub-chunk when end == n", "Step clamped >= 1"],
+    "followUps": ["Why might recursive sentence/heading splitting outperform fixed token chunking for structured PDFs?", "How do you pick overlap ratios for dense vs sparse retrieval?"]
+  },
+  {
+    "id": "cb_dom_04",
+    "title": "Binary Precision Recall & F1 Calculator",
+    "difficulty": "EASY",
+    "focusArea": "ML Evaluation Metrics",
+    "concepts": ["Classification", "Confusion Matrix", "Metrics"],
+    "roleSlugs": ["ai-engineer", "machine-learning-engineer", "llm-engineer", "data-scientist", "data-analyst", "qa-engineer", "python-developer"],
+    "statement": "Given binary ground truth y_true (0/1) and predicted labels y_pred (0/1), return [precision, recall, f1] each rounded to 4 decimal places (0.0 for undefined zero denominators).",
+    "constraints": ["0 <= len(y_true) == len(y_pred) <= 10^5"],
+    "examples": [{"input": "y_true=[1,0,1,1], y_pred=[1,1,0,1]", "output": "[0.6667,0.6667,0.6667]"}],
+    "entryFunctionName": "compute_prf1",
+    "params": [{"name": "y_true", "py": "list[int]", "ts": "number[]", "go": "[]int"}, {"name": "y_pred", "py": "list[int]", "ts": "number[]", "go": "[]int"}],
+    "returnType": {"py": "list[float]", "ts": "number[]", "go": "[]float64"},
+    "publicTestCases": [
+      {"name": "balanced_case", "inputArgsPython": "[1, 0, 1, 1], [1, 1, 0, 1]", "expectedJson": "[0.6667, 0.6667, 0.6667]"},
+      {"name": "all_zero_pred", "inputArgsPython": "[1, 1, 0], [0, 0, 0]", "expectedJson": "[0.0, 0.0, 0.0]"},
+      {"name": "perfect", "inputArgsPython": "[1, 0, 1], [1, 0, 1]", "expectedJson": "[1.0, 1.0, 1.0]"}
+    ],
+    "hiddenTestCases": [
+      {"name": "no_positives", "inputArgsPython": "[0, 0], [0, 0]", "expectedJson": "[0.0, 0.0, 0.0]"},
+      {"name": "empty", "inputArgsPython": "[], []", "expectedJson": "[0.0, 0.0, 0.0]"}
+    ],
+    "referenceSolutionPython": "def compute_prf1(y_true, y_pred):\n    tp = fp = fn = 0\n    for t, p in zip(y_true, y_pred):\n        if t == 1 and p == 1: tp += 1\n        elif t == 0 and p == 1: fp += 1\n        elif t == 1 and p == 0: fn += 1\n    prec = tp / (tp + fp) if (tp + fp) > 0 else 0.0\n    rec = tp / (tp + fn) if (tp + fn) > 0 else 0.0\n    f1 = (2 * prec * rec / (prec + rec)) if (prec + rec) > 0 else 0.0\n    return [round(prec, 4), round(rec, 4), round(f1, 4)]",
+    "expectedTimeComplexity": "O(N)",
+    "expectedSpaceComplexity": "O(1)",
+    "evaluationCriteria": ["Safe zero-division guards", "Correct TP/FP/FN definitions"],
+    "followUps": ["When do PR-AUC and F1 mislead less than accuracy or ROC-AUC on 0.1% positive classes?", "Contrast macro-F1 vs micro-F1 on multi-class imbalanced problems."]
+  },
+  {
+    "id": "cb_dom_05",
+    "title": "Rolling Window Z-Score Anomaly Detector",
+    "difficulty": "MEDIUM",
+    "focusArea": "Data Analytics & Time Series",
+    "concepts": ["Sliding Window", "Statistics", "Anomaly Detection"],
+    "roleSlugs": ["data-analyst", "data-scientist", "data-engineer", "machine-learning-engineer", "ai-engineer", "devops-engineer", "cloud-engineer", "cybersecurity-engineer"],
+    "statement": "Given numeric stream values and integer lookback window w >= 2, flag indices i >= w as anomalies if abs(values[i] - mean) > threshold * stdev (using population stdev of the immediately preceding w elements; ignore points where stdev == 0). Return sorted list of anomalous indices.",
+    "constraints": ["2 <= w <= 500", "threshold > 0"],
+    "examples": [{"input": "values=[10,12,10,12,30], w=4, threshold=2.0", "output": "[4]"}],
+    "entryFunctionName": "detect_rolling_anomalies",
+    "params": [{"name": "values", "py": "list[float]", "ts": "number[]", "go": "[]float64"}, {"name": "w", "py": "int", "ts": "number", "go": "int"}, {"name": "threshold", "py": "float", "ts": "number", "go": "float64"}],
+    "returnType": {"py": "list[int]", "ts": "number[]", "go": "[]int"},
+    "publicTestCases": [
+      {"name": "spike_at_4", "inputArgsPython": "[10, 12, 10, 12, 30], 4, 2.0", "expectedJson": "[4]"},
+      {"name": "flat_zero_std", "inputArgsPython": "[5, 5, 5, 10], 3, 2.0", "expectedJson": "[]"},
+      {"name": "short_series", "inputArgsPython": "[1, 100], 3, 1.5", "expectedJson": "[]"}
+    ],
+    "hiddenTestCases": [
+      {"name": "negative_dip", "inputArgsPython": "[100, 102, 98, 100, 50], 4, 3.0", "expectedJson": "[4]"},
+      {"name": "no_anomalies", "inputArgsPython": "[10, 11, 9, 10, 11], 3, 2.0", "expectedJson": "[]"}
+    ],
+    "referenceSolutionPython": "def detect_rolling_anomalies(values, w, threshold):\n    import math\n    if w < 2 or len(values) <= w:\n        return []\n    s = sum(values[:w])\n    sq = sum(x * x for x in values[:w])\n    flagged = []\n    for i in range(w, len(values)):\n        mean = s / w\n        var = max(0.0, (sq / w) - (mean * mean))\n        std = math.sqrt(var)\n        if std > 1e-12 and abs(values[i] - mean) > threshold * std:\n            flagged.append(i)\n        out_v = values[i - w]\n        in_v = values[i]\n        s += in_v - out_v\n        sq += (in_v * in_v) - (out_v * out_v)\n    return flagged",
+    "expectedTimeComplexity": "O(N)",
+    "expectedSpaceComplexity": "O(1)",
+    "evaluationCriteria": ["O(1) sliding update of sum and sum-of-squares", "Zero-variance safe guard"],
+    "followUps": ["Why can `E[X^2] - E[X]^2` suffer catastrophic cancellation on huge offsets, and how does Welford's algorithm prevent it?", "Why might MAD (Median Absolute Deviation) outperform stdev for noisy metrics?"]
+  },
+  {
+    "id": "cb_dom_06",
+    "title": "Top-K Vector Nearest Neighbors",
+    "difficulty": "MEDIUM",
+    "focusArea": "AI & Vector Math",
+    "concepts": ["Vector Search", "Min-Heap", "RAG"],
+    "roleSlugs": ["ai-engineer", "llm-engineer", "machine-learning-engineer", "data-scientist", "data-engineer", "backend-developer", "python-developer", "software-engineer"],
+    "statement": "Given query vector q and document tuples [doc_id, vec], return the top k doc_ids ranked by descending cosine similarity (break ties by lexicographically ascending doc_id).",
+    "constraints": ["0 <= len(docs) <= 10^4", "k >= 1"],
+    "examples": [{"input": "q=[1,0], docs=[['d1',[1,1]],['d2',[1,0]]], k=1", "output": "['d2']"}],
+    "entryFunctionName": "top_k_vector_docs",
+    "params": [{"name": "q", "py": "list[float]", "ts": "number[]", "go": "[]float64"}, {"name": "docs", "py": "list[list]", "ts": "any[][]", "go": "[][]interface{}"}, {"name": "k", "py": "int", "ts": "number", "go": "int"}],
+    "returnType": {"py": "list[str]", "ts": "string[]", "go": "[]string"},
+    "publicTestCases": [
+      {"name": "exact_winner", "inputArgsPython": "[1.0, 0.0], [[\"d1\", [1.0, 1.0]], [\"d2\", [1.0, 0.0]]], 1", "expectedJson": "[\"d2\"]"},
+      {"name": "tie_break_doc_id", "inputArgsPython": "[1.0, 0.0], [[\"b\", [1.0, 0.0]], [\"a\", [2.0, 0.0]]], 2", "expectedJson": "[\"a\", \"b\"]"},
+      {"name": "empty_docs", "inputArgsPython": "[1.0, 0.0], [], 3", "expectedJson": "[]"}
+    ],
+    "hiddenTestCases": [
+      {"name": "k_exceeds_docs", "inputArgsPython": "[0.0, 1.0], [[\"x\", [0.0, 1.0]]], 5", "expectedJson": "[\"x\"]"},
+      {"name": "zero_vec_last", "inputArgsPython": "[1.0, 0.0], [[\"z\", [0.0, 0.0]], [\"y\", [1.0, 1.0]]], 2", "expectedJson": "[\"y\", \"z\"]"}
+    ],
+    "referenceSolutionPython": "def top_k_vector_docs(q, docs, k):\n    import math\n    qn = math.sqrt(sum(x * x for x in q))\n    scored = []\n    for doc_id, vec in docs:\n        if qn <= 0:\n            sim = 0.0\n        else:\n            dn = math.sqrt(sum(x * x for x in vec))\n            dot = sum(x * y for x, y in zip(q, vec))\n            sim = (dot / (qn * dn)) if dn > 0 else 0.0\n        scored.append((-round(sim, 9), doc_id))\n    scored.sort()\n    return [doc_id for _, doc_id in scored[:k]]",
+    "expectedTimeComplexity": "O(N * D + N log N)",
+    "expectedSpaceComplexity": "O(N)",
+    "evaluationCriteria": ["Descending similarity with ascending doc_id tie-break", "Zero norm safety"],
+    "followUps": ["When do brute-force flat scans stop scaling and require HNSW or IVF-PQ?", "How would you combine cosine score with BM25 via Reciprocal Rank Fusion (RRF)?"]
+  },
+  {
+    "id": "cb_dom_07",
+    "title": "Token Bucket Rate Limiter Simulator",
+    "difficulty": "MEDIUM",
+    "focusArea": "API & Cloud Systems",
+    "concepts": ["Rate Limiting", "State Machine", "Algorithms"],
+    "roleSlugs": ["backend-developer", "cloud-engineer", "devops-engineer", "cybersecurity-engineer", "software-engineer", "full-stack-developer", "ai-engineer", "llm-engineer", "dotnet-enterprise-engineer", "systems-software-engineer"],
+    "statement": "Simulate a per-API-key Token Bucket rate limiter with integer capacity cap and refill rate refill_per_sec (continuous refill: tokens = min(cap, tokens + (ts - last_ts) * refill_per_sec)). Process requests [[key, ts, cost], ...] in chronological ts order, returning booleans [allowed, ...]. New keys start full at capacity.",
+    "constraints": ["cap >= 1", "refill_per_sec >= 0", "non-decreasing ts"],
+    "examples": [{"input": "cap=5, rate=1, reqs=[['k1',0,3],['k1',1,4],['k1',2,4]]", "output": "[true,false,true]"}],
+    "entryFunctionName": "simulate_token_bucket",
+    "params": [{"name": "cap", "py": "int", "ts": "number", "go": "int"}, {"name": "refill_per_sec", "py": "float", "ts": "number", "go": "float64"}, {"name": "reqs", "py": "list[list]", "ts": "any[][]", "go": "[][]interface{}"}],
+    "returnType": {"py": "list[bool]", "ts": "boolean[]", "go": "[]bool"},
+    "publicTestCases": [
+      {"name": "refill_allow", "inputArgsPython": "5, 1.0, [[\"k1\", 0, 3], [\"k1\", 1, 4], [\"k1\", 2, 4]]", "expectedJson": "[true, false, true]"},
+      {"name": "isolated_tenants", "inputArgsPython": "2, 0.0, [[\"a\", 0, 2], [\"b\", 0, 2], [\"a\", 1, 1]]", "expectedJson": "[true, true, false]"},
+      {"name": "cap_clamp", "inputArgsPython": "4, 2.0, [[\"k\", 0, 2], [\"k\", 100, 5], [\"k\", 100, 4]]", "expectedJson": "[true, false, true]"}
+    ],
+    "hiddenTestCases": [
+      {"name": "empty", "inputArgsPython": "5, 1.0, []", "expectedJson": "[]"},
+      {"name": "zero_cost", "inputArgsPython": "1, 0.0, [[\"k\", 0, 1], [\"k\", 0, 0]]", "expectedJson": "[true, true]"}
+    ],
+    "referenceSolutionPython": "def simulate_token_bucket(cap, refill_per_sec, reqs):\n    state = {}\n    out = []\n    for key, ts, cost in reqs:\n        if key not in state:\n            tokens, last_ts = float(cap), ts\n        else:\n            tokens, last_ts = state[key]\n            tokens = min(float(cap), tokens + max(0, ts - last_ts) * refill_per_sec)\n            last_ts = ts\n        if tokens + 1e-9 >= cost:\n            tokens -= cost\n            out.append(True)\n        else:\n            out.append(False)\n        state[key] = (tokens, last_ts)\n    return out",
+    "expectedTimeComplexity": "O(N)",
+    "expectedSpaceComplexity": "O(distinct keys)",
+    "evaluationCriteria": ["Tenant-isolated bucket map", "Clamps refilled tokens at cap without consuming on rejection"],
+    "followUps": ["Contrast Token Bucket vs Sliding Window Log in distributed Redis clusters using Lua atomic scripts.", "How should rejected requests compute `Retry-After` headers?"]
+  },
+  {
+    "id": "cb_dom_08",
+    "title": "Consistent Hashing Ring Lookup",
+    "difficulty": "MEDIUM",
+    "focusArea": "Distributed Systems & Cloud",
+    "concepts": ["Binary Search", "Consistent Hashing", "Routing"],
+    "roleSlugs": ["cloud-engineer", "devops-engineer", "backend-developer", "software-engineer", "systems-software-engineer", "data-engineer", "full-stack-developer", "dotnet-enterprise-engineer"],
+    "statement": "Given active cache nodes as sorted [node_id, ring_position] pairs in ring range [0, ring_size) and integer key hashes, assign each hash clockwise to the nearest node >= hash (wrapping around to ring[0] if hash > max position). Return [] if nodes is empty.",
+    "constraints": ["ring_size >= 1", "unique ascending node positions"],
+    "examples": [{"input": "nodes=[['n1',10],['n2',50]], hashes=[5,10,55]", "output": "['n1','n1','n2']"}],
+    "entryFunctionName": "consistent_hash_route",
+    "params": [{"name": "nodes", "py": "list[list]", "ts": "any[][]", "go": "[][]interface{}"}, {"name": "hashes", "py": "list[int]", "ts": "number[]", "go": "[]int"}],
+    "returnType": {"py": "list[str]", "ts": "string[]", "go": "[]string"},
+    "publicTestCases": [
+      {"name": "clockwise_wrap", "inputArgsPython": "[[\"n1\", 10], [\"n2\", 50]], [5, 10, 55]", "expectedJson": "[\"n1\", \"n1\", \"n1\"]"},
+      {"name": "middle_hit", "inputArgsPython": "[[\"n1\", 10], [\"n2\", 50], [\"n3\", 90]], [25, 51, 90]", "expectedJson": "[\"n2\", \"n3\", \"n3\"]"},
+      {"name": "no_nodes", "inputArgsPython": "[], [1, 2]", "expectedJson": "[]"}
+    ],
+    "hiddenTestCases": [
+      {"name": "single_node", "inputArgsPython": "[[\"only\", 42]], [0, 99]", "expectedJson": "[\"only\", \"only\"]"},
+      {"name": "unsorted_nodes_input", "inputArgsPython": "[[\"b\", 80], [\"a\", 20]], [25, 10]", "expectedJson": "[\"b\", \"a\"]"}
+    ],
+    "referenceSolutionPython": "def consistent_hash_route(nodes, hashes):\n    import bisect\n    if not nodes:\n        return []\n    ring = sorted(nodes, key=lambda x: x[1])\n    positions = [p for _, p in ring]\n    out = []\n    for h in hashes:\n        idx = bisect.bisect_left(positions, h)\n        if idx == len(ring):\n            idx = 0\n        out.append(ring[idx][0])\n    return out",
+    "expectedTimeComplexity": "O(N log N + Q log N)",
+    "expectedSpaceComplexity": "O(N)",
+    "evaluationCriteria": ["Wrap-around to index 0 when hash exceeds max position", "O(log N) bisect lookup"],
+    "followUps": ["Why do virtual nodes (`vnodes`) dramatically smooth key skew across physical servers?", "Compare Consistent Hashing against Rendezvous Hashing / Jump Consistent Hash."]
+  },
+  {
+    "id": "cb_dom_09",
+    "title": "SemVer Version Comparator",
+    "difficulty": "EASY",
+    "focusArea": "DevOps & Release Tooling",
+    "concepts": ["Parsing", "String Comparison", "SemVer"],
+    "roleSlugs": ["devops-engineer", "cloud-engineer", "qa-engineer", "backend-developer", "frontend-developer", "full-stack-developer", "software-engineer", "mobile-engineer", "dotnet-enterprise-engineer"],
+    "statement": "Compare two semantic version strings v1 and v2 formatted as 'MAJOR.MINOR.PATCH' (ignoring optional '-prerelease' for ties OR ranking stable '1.2.3' > prerelease '1.2.3-rc.1'). Return -1 if v1 < v2, 1 if v1 > v2, 0 if equal core+prerelease.",
+    "constraints": ["valid semver core X.Y.Z"],
+    "examples": [{"input": "v1='1.10.0', v2='1.2.9'", "output": "1"}],
+    "entryFunctionName": "compare_semver",
+    "params": [{"name": "v1", "py": "str", "ts": "string", "go": "string"}, {"name": "v2", "py": "str", "ts": "string", "go": "string"}],
+    "returnType": {"py": "int", "ts": "number", "go": "int"},
+    "publicTestCases": [
+      {"name": "numeric_not_lex", "inputArgsPython": "\"1.10.0\", \"1.2.9\"", "expectedJson": "1"},
+      {"name": "prerelease_lower", "inputArgsPython": "\"2.0.0-rc.1\", \"2.0.0\"", "expectedJson": "-1"},
+      {"name": "equal_versions", "inputArgsPython": "\"3.4.5\", \"3.4.5\"", "expectedJson": "0"}
+    ],
+    "hiddenTestCases": [
+      {"name": "prerelease_numeric_id", "inputArgsPython": "\"1.0.0-alpha.2\", \"1.0.0-alpha.10\"", "expectedJson": "-1"},
+      {"name": "patch_diff", "inputArgsPython": "\"0.9.1\", \"0.9.2\"", "expectedJson": "-1"}
+    ],
+    "referenceSolutionPython": "def compare_semver(v1, v2):\n    def parse(v):\n        core_str, _, pre_str = v.split(\"+\", 1)[0].partition(\"-\")\n        core = tuple(int(x) for x in core_str.split(\".\"))\n        pre = pre_str.split(\".\") if pre_str else []\n        return core, pre\n    c1, p1 = parse(v1)\n    c2, p2 = parse(v2)\n    if c1 != c2:\n        return -1 if c1 < c2 else 1\n    if not p1 and not p2: return 0\n    if not p1: return 1\n    if not p2: return -1\n    for a, b in zip(p1, p2):\n        ad, bd = a.isdigit(), b.isdigit()\n        if ad and bd:\n            ia, ib = int(a), int(b)\n            if ia != ib: return -1 if ia < ib else 1\n        elif ad != bd:\n            return -1 if ad else 1\n        else:\n            if a != b: return -1 if a < b else 1\n    return 0 if len(p1) == len(p2) else (-1 if len(p1) < len(p2) else 1)",
+    "expectedTimeComplexity": "O(L)",
+    "expectedSpaceComplexity": "O(L)",
+    "evaluationCriteria": ["Numeric comparison on core and integer prerelease identifiers", "Stable > prerelease rule"],
+    "followUps": ["Why should build metadata (`+build.123`) be ignored during SemVer precedence?", "How do lockfiles enforce caret `^` vs tilde `~` version ranges?"]
+  },
+  {
+    "id": "cb_dom_10",
+    "title": "CIDR Subnet IPv4 Firewall Matcher",
+    "difficulty": "MEDIUM",
+    "focusArea": "Cybersecurity & Networking",
+    "concepts": ["Bitwise Networking", "IPv4", "Security"],
+    "roleSlugs": ["cybersecurity-engineer", "cloud-engineer", "devops-engineer", "backend-developer", "systems-software-engineer", "embedded-systems-engineer", "software-engineer"],
+    "statement": "Given a valid IPv4 address ip (e.g. '10.20.5.42') and list of CIDR allowlist ranges ['10.20.0.0/16', '192.168.1.0/24'], return true if ip belongs to any CIDR block using bitwise subnet masking.",
+    "constraints": ["valid IPv4 strings, prefix /0../32"],
+    "examples": [{"input": "ip='10.20.5.42', cidrs=['10.20.0.0/16']", "output": "true"}],
+    "entryFunctionName": "ip_in_any_cidr",
+    "params": [{"name": "ip", "py": "str", "ts": "string", "go": "string"}, {"name": "cidrs", "py": "list[str]", "ts": "string[]", "go": "[]string"}],
+    "returnType": {"py": "bool", "ts": "boolean", "go": "bool"},
+    "publicTestCases": [
+      {"name": "match_16", "inputArgsPython": "\"10.20.5.42\", [\"192.168.1.0/24\", \"10.20.0.0/16\"]", "expectedJson": "true"},
+      {"name": "deny_outside", "inputArgsPython": "\"10.21.0.1\", [\"10.20.0.0/16\"]", "expectedJson": "false"},
+      {"name": "exact_32", "inputArgsPython": "\"127.0.0.1\", [\"127.0.0.1/32\"]", "expectedJson": "true"}
+    ],
+    "hiddenTestCases": [
+      {"name": "wildcard_0", "inputArgsPython": "\"8.8.8.8\", [\"0.0.0.0/0\"]", "expectedJson": "true"},
+      {"name": "empty_rules", "inputArgsPython": "\"10.0.0.1\", []", "expectedJson": "false"}
+    ],
+    "referenceSolutionPython": "def ip_in_any_cidr(ip, cidrs):\n    def to_int(addr):\n        parts = [int(x) for x in addr.split(\".\")]\n        return (parts[0] << 24) | (parts[1] << 16) | (parts[2] << 8) | parts[3]\n    ip_val = to_int(ip)\n    for block in cidrs:\n        net, pref_str = block.split(\"/\")\n        pref = int(pref_str)\n        mask = ((0xFFFFFFFF << (32 - pref)) & 0xFFFFFFFF) if pref > 0 else 0\n        if (ip_val & mask) == (to_int(net) & mask):\n            return True\n    return False",
+    "expectedTimeComplexity": "O(C)",
+    "expectedSpaceComplexity": "O(1)",
+    "evaluationCriteria": ["32-bit unsigned bitmask handles /0 without negative shift issues", "Fail-closed default false"],
+    "followUps": ["Why must webhook SSRF guards block RFC1918, loopback, and cloud metadata 169.254.0.0/16 ranges *after* DNS resolution?", "How would you organize 100k CIDR rules using a binary prefix trie?"]
+  },
+  {
+    "id": "cb_dom_11",
+    "title": "Constant-Time Webhook Signature Compare",
+    "difficulty": "MEDIUM",
+    "focusArea": "Cybersecurity & Crypto",
+    "concepts": ["Cryptography", "Timing Attack Prevention"],
+    "roleSlugs": ["cybersecurity-engineer", "backend-developer", "full-stack-developer", "cloud-engineer", "software-engineer", "dotnet-enterprise-engineer", "systems-software-engineer"],
+    "statement": "Implement verify_constant_time_hex(expected_hex, received_hex) that returns true iff both strings represent identical lowercase hex digests, scanning every byte cleanly without early character-mismatch short-circuiting.",
+    "constraints": ["0 <= len <= 1024"],
+    "examples": [{"input": "expected='abcd', received='abcd'", "output": "true"}],
+    "entryFunctionName": "verify_constant_time_hex",
+    "params": [{"name": "expected_hex", "py": "str", "ts": "string", "go": "string"}, {"name": "received_hex", "py": "str", "ts": "string", "go": "string"}],
+    "returnType": {"py": "bool", "ts": "boolean", "go": "bool"},
+    "publicTestCases": [
+      {"name": "exact_match", "inputArgsPython": "\"a1b2c3\", \"a1b2c3\"", "expectedJson": "true"},
+      {"name": "single_char_diff", "inputArgsPython": "\"a1b2c3\", \"a1b2c4\"", "expectedJson": "false"},
+      {"name": "length_mismatch", "inputArgsPython": "\"abcd\", \"abc\"", "expectedJson": "false"}
+    ],
+    "hiddenTestCases": [
+      {"name": "case_mismatch", "inputArgsPython": "\"abcd\", \"ABCD\"", "expectedJson": "false"},
+      {"name": "both_empty", "inputArgsPython": "\"\", \"\"", "expectedJson": "true"}
+    ],
+    "referenceSolutionPython": "def verify_constant_time_hex(expected_hex, received_hex):\n    diff = len(expected_hex) ^ len(received_hex)\n    n = len(expected_hex)\n    for i in range(n):\n        a = ord(expected_hex[i])\n        b = ord(received_hex[i]) if i < len(received_hex) else 0\n        diff |= (a ^ b)\n    return diff == 0",
+    "expectedTimeComplexity": "O(N)",
+    "expectedSpaceComplexity": "O(1)",
+    "evaluationCriteria": ["XOR difference accumulator without early return inside byte loop", "Includes length mismatch in accumulator"],
+    "followUps": ["Explain how naive `==` leaked HMAC bytes via sub-microsecond response timing.", "Why does production code prefer `hmac.compare_digest` / `crypto.timingSafeEqual`?"]
+  },
+  {
+    "id": "cb_dom_12",
+    "title": "Rolling Window Funnel Conversion Counter",
+    "difficulty": "MEDIUM",
+    "focusArea": "Product & Funnel Analytics",
+    "concepts": ["SQL-Style Analytics", "Funnels", "Cohort"],
+    "roleSlugs": ["data-analyst", "data-scientist", "data-engineer", "backend-developer", "full-stack-developer", "software-engineer", "product-manager", "business-analyst"],
+    "statement": "Given ordered chronological user events [user_id, step_name] and target funnel stages stages=['visit','signup','activate'], count how many distinct users completed step i only AFTER completing step 0..i-1 in sequence. Return [count_stage_0, count_stage_1, ...].",
+    "constraints": ["1 <= len(stages) <= 10", "0 <= len(events) <= 10^5"],
+    "examples": [{"input": "events=[['u1','visit'],['u1','signup'],['u2','signup'],['u2','visit']], stages=['visit','signup']", "output": "[2,1]"}],
+    "entryFunctionName": "compute_ordered_funnel",
+    "params": [{"name": "events", "py": "list[list[str]]", "ts": "string[][]", "go": "[][]string"}, {"name": "stages", "py": "list[str]", "ts": "string[]", "go": "[]string"}],
+    "returnType": {"py": "list[int]", "ts": "number[]", "go": "[]int"},
+    "publicTestCases": [
+      {"name": "strict_order", "inputArgsPython": "[[\"u1\", \"visit\"], [\"u1\", \"signup\"], [\"u2\", \"signup\"], [\"u2\", \"visit\"]], [\"visit\", \"signup\"]", "expectedJson": "[2, 1]"},
+      {"name": "repeat_steps_ignored", "inputArgsPython": "[[\"u1\", \"a\"], [\"u1\", \"a\"], [\"u1\", \"b\"], [\"u1\", \"c\"]], [\"a\", \"b\", \"c\"]", "expectedJson": "[1, 1, 1]"},
+      {"name": "empty_events", "inputArgsPython": "[], [\"visit\", \"signup\"]", "expectedJson": "[0, 0]"}
+    ],
+    "hiddenTestCases": [
+      {"name": "skip_stage_blocked", "inputArgsPython": "[[\"u1\", \"a\"], [\"u1\", \"c\"]], [\"a\", \"b\", \"c\"]", "expectedJson": "[1, 0, 0]"},
+      {"name": "noise_events_between", "inputArgsPython": "[[\"u1\", \"a\"], [\"u1\", \"other\"], [\"u1\", \"b\"]], [\"a\", \"b\"]", "expectedJson": "[1, 1]"}
+    ],
+    "referenceSolutionPython": "def compute_ordered_funnel(events, stages):\n    progress = {}\n    counts = [0] * len(stages)\n    for uid, stg in events:\n        cur = progress.get(uid, 0)\n        if cur < len(stages) and stg == stages[cur]:\n            counts[cur] += 1\n            progress[uid] = cur + 1\n    return counts",
+    "expectedTimeComplexity": "O(E)",
+    "expectedSpaceComplexity": "O(U)",
+    "evaluationCriteria": ["Monotonic user frontier progress prevents double counting", "Enforces strict sequential funnel stages"],
+    "followUps": ["How would a max conversion window (e.g., within 7 days of signup) change the state stored per user?", "How do window functions (`LEAD`, `CONDITIONAL_TRUE_EVENT`) express funnels in Postgres?"]
+  },
+  {
+    "id": "cb_dom_13",
+    "title": "Deduplicate Out-of-Order CDC Records",
+    "difficulty": "MEDIUM",
+    "focusArea": "Data Pipelines & ETL",
+    "concepts": ["Deduplication", "CDC Merge", "SQL Analytics"],
+    "roleSlugs": ["data-engineer", "data-analyst", "backend-developer", "python-developer", "software-engineer", "cloud-engineer", "dotnet-enterprise-engineer"],
+    "statement": "Given unsorted CDC events [record_id, version_ts, status, is_deleted] where later version_ts wins (ties prefer is_deleted == False, else higher status lexicographically), emit non-deleted final records as sorted [[record_id, version_ts, status], ...] ordered by record_id.",
+    "constraints": ["0 <= len(events) <= 10^5"],
+    "examples": [{"input": "[['r1',10,'open',false],['r1',20,'closed',false]]", "output": "[['r1',20,'closed']]"}],
+    "entryFunctionName": "compact_cdc_snapshots",
+    "params": [{"name": "events", "py": "list[list]", "ts": "any[][]", "go": "[][]interface{}"}],
+    "returnType": {"py": "list[list]", "ts": "any[][]", "go": "[][]interface{}"},
+    "publicTestCases": [
+      {"name": "latest_wins_out_of_order", "inputArgsPython": "[[\"r1\", 20, \"paid\", False], [\"r1\", 10, \"pending\", False]]", "expectedJson": "[[\"r1\", 20, \"paid\"]]"},
+      {"name": "tombstone_removes", "inputArgsPython": "[[\"r1\", 10, \"active\", False], [\"r1\", 15, \"gone\", True], [\"r2\", 5, \"ok\", False]]", "expectedJson": "[[\"r2\", 5, \"ok\"]]"},
+      {"name": "empty", "inputArgsPython": "[]", "expectedJson": "[]"}
+    ],
+    "hiddenTestCases": [
+      {"name": "resurrect_after_delete", "inputArgsPython": "[[\"r1\", 10, \"del\", True], [\"r1\", 25, \"live\", False]]", "expectedJson": "[[\"r1\", 25, \"live\"]]"},
+      {"name": "tie_ts_prefer_non_delete", "inputArgsPython": "[[\"r1\", 10, \"a\", True], [\"r1\", 10, \"b\", False]]", "expectedJson": "[[\"r1\", 10, \"b\"]]"}
+    ],
+    "referenceSolutionPython": "def compact_cdc_snapshots(events):\n    latest = {}\n    for rid, ts, status, is_del in events:\n        key = (ts, 0 if is_del else 1, status)\n        if rid not in latest or key > latest[rid][0]:\n            latest[rid] = (key, ts, status, is_del)\n    out = [[rid, info[1], info[2]] for rid, info in latest.items() if not info[3]]\n    out.sort(key=lambda x: x[0])\n    return out",
+    "expectedTimeComplexity": "O(N + U log U)",
+    "expectedSpaceComplexity": "O(U)",
+    "evaluationCriteria": ["Idempotent out-of-order LWW resolution", "Preserves tombstone before resurrection ordering"],
+    "followUps": ["Explain why soft-delete tombstones with TTL are necessary in distributed Kafka compaction.", "Compare Merge-on-Read vs Copy-on-Write in Apache Iceberg."]
+  },
+  {
+    "id": "cb_dom_14",
+    "title": "Promise Concurrency Pool Schedule Time",
+    "difficulty": "MEDIUM",
+    "focusArea": "Frontend & Async Concurrency",
+    "concepts": ["Async Pool", "Min-Heap", "Frontend Performance"],
+    "roleSlugs": ["frontend-developer", "full-stack-developer", "backend-developer", "mobile-engineer", "software-engineer", "devops-engineer", "qa-engineer"],
+    "statement": "Given async job durations durations (ms) submitted in order and maximum worker concurrency limit c >= 1, schedule each next queued job immediately as a worker frees. Return total completion time in ms.",
+    "constraints": ["0 <= len(durations) <= 10^5", "c >= 1"],
+    "examples": [{"input": "durations=[4,2,5,1], c=2", "output": "7"}],
+    "entryFunctionName": "concurrency_pool_total_time",
+    "params": [{"name": "durations", "py": "list[int]", "ts": "number[]", "go": "[]int"}, {"name": "c", "py": "int", "ts": "number", "go": "int"}],
+    "returnType": {"py": "int", "ts": "number", "go": "int"},
+    "publicTestCases": [
+      {"name": "two_workers", "inputArgsPython": "[4, 2, 5, 1], 2", "expectedJson": "7"},
+      {"name": "serial_worker", "inputArgsPython": "[3, 5, 2], 1", "expectedJson": "10"},
+      {"name": "empty", "inputArgsPython": "[], 4", "expectedJson": "0"}
+    ],
+    "hiddenTestCases": [
+      {"name": "more_workers_than_tasks", "inputArgsPython": "[3, 8, 2], 10", "expectedJson": "8"},
+      {"name": "even_balance", "inputArgsPython": "[5, 5, 5, 5], 2", "expectedJson": "10"}
+    ],
+    "referenceSolutionPython": "def concurrency_pool_total_time(durations, c):\n    import heapq\n    if not durations: return 0\n    workers = [0] * min(c, len(durations))\n    heapq.heapify(workers)\n    for d in durations:\n        earliest = heapq.heappop(workers)\n        heapq.heappush(workers, earliest + d)\n    return max(workers)",
+    "expectedTimeComplexity": "O(N log C)",
+    "expectedSpaceComplexity": "O(C)",
+    "evaluationCriteria": ["FIFO dispatch onto earliest-finishing worker", "No unbounded task sorting"],
+    "followUps": ["How does an AbortSignal cancellation token propagate across pooled Promises in React/TypeScript?", "What happens when one worker stalls on a slow network origin?"]
+  },
+  {
+    "id": "cb_dom_15",
+    "title": "Trailing Debounce Event Filter",
+    "difficulty": "EASY",
+    "focusArea": "Frontend & UI Systems",
+    "concepts": ["Debounce", "Event Streams", "Frontend"],
+    "roleSlugs": ["frontend-developer", "full-stack-developer", "mobile-engineer", "qa-engineer", "software-engineer", "backend-developer"],
+    "statement": "Given chronological UI events [[timestamp_ms, value], ...] and trailing debounce delay_ms, return only the [exec_time_ms, value] triggers that actually fire after remaining quiet for at least delay_ms before the next event arrives (or after the stream ends).",
+    "constraints": ["non-decreasing timestamps", "delay_ms >= 1"],
+    "examples": [{"input": "events=[[0,'a'],[50,'ab'],[200,'abc']], delay=100", "output": "[[150,'ab'],[300,'abc']]"}],
+    "entryFunctionName": "simulate_trailing_debounce",
+    "params": [{"name": "events", "py": "list[list]", "ts": "any[][]", "go": "[][]interface{}"}, {"name": "delay_ms", "py": "int", "ts": "number", "go": "int"}],
+    "returnType": {"py": "list[list]", "ts": "any[][]", "go": "[][]interface{}"},
+    "publicTestCases": [
+      {"name": "coalesced_typing", "inputArgsPython": "[[0, \"a\"], [50, \"ab\"], [200, \"abc\"]], 100", "expectedJson": "[[150, \"ab\"], [300, \"abc\"]]"},
+      {"name": "exact_boundary_fires_old", "inputArgsPython": "[[0, \"x\"], [100, \"y\"]], 100", "expectedJson": "[[100, \"x\"], [200, \"y\"]]"},
+      {"name": "empty", "inputArgsPython": "[], 50", "expectedJson": "[]"}
+    ],
+    "hiddenTestCases": [
+      {"name": "rapid_burst_one_fire", "inputArgsPython": "[[10, \"1\"], [20, \"2\"], [30, \"3\"]], 50", "expectedJson": "[[80, \"3\"]]"},
+      {"name": "single_event", "inputArgsPython": "[[5, \"go\"]], 20", "expectedJson": "[[25, \"go\"]]"}
+    ],
+    "referenceSolutionPython": "def simulate_trailing_debounce(events, delay_ms):\n    if not events:\n        return []\n    out = []\n    pending_fire = events[0][0] + delay_ms\n    pending_val = events[0][1]\n    for ts, val in events[1:]:\n        if ts >= pending_fire:\n            out.append([pending_fire, pending_val])\n        pending_fire = ts + delay_ms\n        pending_val = val\n    out.append([pending_fire, pending_val])\n    return out",
+    "expectedTimeComplexity": "O(N)",
+    "expectedSpaceComplexity": "O(N)",
+    "evaluationCriteria": ["Cancels pending timer when next event arrives before pending_fire", "Flushes trailing final event"],
+    "followUps": ["Contrast debounce vs throttle for typeahead search vs infinite scroll handlers.", "Why should stale out-of-order fetch responses still be aborted with AbortController after debouncing?"]
+  },
+  {
+    "id": "cb_dom_16",
+    "title": "Circular Ring Buffer Fixed Capacity",
+    "difficulty": "MEDIUM",
+    "focusArea": "Embedded & Systems Programming",
+    "concepts": ["Ring Buffer", "Fixed Memory", "Queues"],
+    "roleSlugs": ["embedded-systems-engineer", "systems-software-engineer", "backend-developer", "cloud-engineer", "mobile-engineer", "software-engineer", "dotnet-enterprise-engineer"],
+    "statement": "Simulate a bounded ring buffer of integer capacity k supporting commands: [\"push\", val] (overwrites oldest element if full and returns true) and [\"pop\"] (removes & returns oldest integer, or -1 if empty). Return array of command outputs.",
+    "constraints": ["1 <= k <= 10^4"],
+    "examples": [{"input": "k=2, ops=[[\"push\",1],[\"push\",2],[\"push\",3],[\"pop\"],[\"pop\"],[\"pop\"]]", "output": "[true,true,true,2,3,-1]"}],
+    "entryFunctionName": "simulate_ring_buffer",
+    "params": [{"name": "k", "py": "int", "ts": "number", "go": "int"}, {"name": "ops", "py": "list[list]", "ts": "any[][]", "go": "[][]interface{}"}],
+    "returnType": {"py": "list", "ts": "any[]", "go": "[]interface{}"},
+    "publicTestCases": [
+      {"name": "overwrite_oldest", "inputArgsPython": "2, [[\"push\", 1], [\"push\", 2], [\"push\", 3], [\"pop\"], [\"pop\"], [\"pop\"]]", "expectedJson": "[true, true, true, 2, 3, -1]"},
+      {"name": "wrap_head_tail", "inputArgsPython": "2, [[\"push\", 10], [\"pop\"], [\"push\", 20], [\"push\", 30], [\"pop\"]]", "expectedJson": "[true, 10, true, true, 20]"},
+      {"name": "empty_pop", "inputArgsPython": "3, [[\"pop\"]]", "expectedJson": "[-1]"}
+    ],
+    "hiddenTestCases": [
+      {"name": "size_1_overwrite", "inputArgsPython": "1, [[\"push\", 5], [\"push\", 9], [\"pop\"]]", "expectedJson": "[true, true, 9]"},
+      {"name": "zero_push_only", "inputArgsPython": "2, [[\"push\", 7], [\"pop\"], [\"pop\"]]", "expectedJson": "[true, 7, -1]"}
+    ],
+    "referenceSolutionPython": "def simulate_ring_buffer(k, ops):\n    buf = [0] * k\n    head = 0\n    count = 0\n    out = []\n    for op in ops:\n        if op[0] == \"push\":\n            tail = (head + count) % k\n            if count == k:\n                buf[head] = op[1]\n                head = (head + 1) % k\n            else:\n                buf[tail] = op[1]\n                count += 1\n            out.append(True)\n        else:\n            if count == 0:\n                out.append(-1)\n            else:\n                out.append(buf[head])\n                head = (head + 1) % k\n                count -= 1\n    return out",
+    "expectedTimeComplexity": "O(1) per op",
+    "expectedSpaceComplexity": "O(k) fixed allocation",
+    "evaluationCriteria": ["Fixed pre-allocated backing buffer without dynamic resizing", "Advances head on overwrite"],
+    "followUps": ["How does a single-producer single-consumer (SPSC) lock-free ring buffer work with atomic acquire/release memory fences?", "Why avoid modulo division when k is a power of 2?"]
+  },
+  {
+    "id": "cb_dom_17",
+    "title": "CRC-8 Frame Checksum Validator",
+    "difficulty": "MEDIUM",
+    "focusArea": "Embedded & Bitwise Protocols",
+    "concepts": ["Bit Manipulation", "CRC", "Firmware Protocols"],
+    "roleSlugs": ["embedded-systems-engineer", "systems-software-engineer", "cybersecurity-engineer", "backend-developer", "software-engineer"],
+    "statement": "Compute standard CRC-8 checksum (polynomial 0x07, initial value 0x00, MSB-first over each byte 0..255 in payload) for validating UART/CAN telemetry frames.",
+    "constraints": ["0 <= len(payload) <= 10^4", "0 <= b <= 255"],
+    "examples": [{"input": "[49, 50, 51]", "output": "checksum int"}],
+    "entryFunctionName": "compute_crc8",
+    "params": [{"name": "payload", "py": "list[int]", "ts": "number[]", "go": "[]int"}],
+    "returnType": {"py": "int", "ts": "number", "go": "int"},
+    "publicTestCases": [
+      {"name": "empty_zero", "inputArgsPython": "[]", "expectedJson": "0"},
+      {"name": "ascii_check", "inputArgsPython": "[49, 50, 51, 52, 53, 54, 55, 56, 57]", "expectedJson": "244"},
+      {"name": "single_byte_1", "inputArgsPython": "[1]", "expectedJson": "7"}
+    ],
+    "hiddenTestCases": [
+      {"name": "single_byte_ff", "inputArgsPython": "[255]", "expectedJson": "243"},
+      {"name": "zero_byte", "inputArgsPython": "[0]", "expectedJson": "0"}
+    ],
+    "referenceSolutionPython": "def compute_crc8(payload):\n    crc = 0x00\n    for byte in payload:\n        crc ^= (byte & 0xFF)\n        for _ in range(8):\n            if crc & 0x80:\n                crc = ((crc << 1) ^ 0x07) & 0xFF\n            else:\n                crc = (crc << 1) & 0xFF\n    return crc",
+    "expectedTimeComplexity": "O(8 * N)",
+    "expectedSpaceComplexity": "O(1)",
+    "evaluationCriteria": ["8-bit MSB mask & 0xFF clamping", "Exact polynomial 0x07 LFSR shift"],
+    "followUps": ["How does a 256-byte precomputed lookup table speed up CRC-8/CRC-32 on microcontrollers?", "Why does CRC catch burst errors that simple additive checksums miss?"]
+  },
+  {
+    "id": "cb_dom_18",
+    "title": "Flaky Test Longest Streak & Failure Rate",
+    "difficulty": "EASY",
+    "focusArea": "QA & Test Intelligence",
+    "concepts": ["Arrays", "QA Telemetry", "Sliding Analysis"],
+    "roleSlugs": ["qa-engineer", "devops-engineer", "data-analyst", "software-engineer", "frontend-developer", "backend-developer", "mobile-engineer"],
+    "statement": "Given CI test history strings outcomes ('PASS' or 'FAIL') in chronological order, return [transitions_count, longest_fail_streak, pass_rate_pct] where transitions_count counts flip transitions between PASS and FAIL (measuring flakiness) and pass_rate_pct is rounded to 2 decimal places (0.0 if empty).",
+    "constraints": ["0 <= len(outcomes) <= 10^5"],
+    "examples": [{"input": "['PASS','FAIL','FAIL','PASS']", "output": "[2,2,50.0]"}],
+    "entryFunctionName": "analyze_test_flakiness",
+    "params": [{"name": "outcomes", "py": "list[str]", "ts": "string[]", "go": "[]string"}],
+    "returnType": {"py": "list", "ts": "number[]", "go": "[]float64"},
+    "publicTestCases": [
+      {"name": "flaky_run", "inputArgsPython": "[\"PASS\", \"FAIL\", \"FAIL\", \"PASS\"]", "expectedJson": "[2, 2, 50.0]"},
+      {"name": "stable_pass", "inputArgsPython": "[\"PASS\", \"PASS\", \"PASS\"]", "expectedJson": "[0, 0, 100.0]"},
+      {"name": "empty", "inputArgsPython": "[]", "expectedJson": "[0, 0, 0.0]"}
+    ],
+    "hiddenTestCases": [
+      {"name": "always_fail", "inputArgsPython": "[\"FAIL\", \"FAIL\"]", "expectedJson": "[0, 2, 0.0]"},
+      {"name": "alternating", "inputArgsPython": "[\"PASS\", \"FAIL\", \"PASS\", \"FAIL\"]", "expectedJson": "[3, 1, 50.0]"}
+    ],
+    "referenceSolutionPython": "def analyze_test_flakiness(outcomes):\n    if not outcomes:\n        return [0, 0, 0.0]\n    flips = 0\n    streak = 0\n    best_fail = 0\n    passes = 0\n    for i, val in enumerate(outcomes):\n        if val == \"PASS\":\n            passes += 1\n            streak = 0\n        else:\n            streak += 1\n            if streak > best_fail: best_fail = streak\n        if i > 0 and outcomes[i] != outcomes[i - 1]:\n            flips += 1\n    rate = round((passes / len(outcomes)) * 100.0, 2)\n    return [flips, best_fail, rate]",
+    "expectedTimeComplexity": "O(N)",
+    "expectedSpaceComplexity": "O(1)",
+    "evaluationCriteria": ["Differentiates genuine persistent breakage from flip-flopping flakiness", "Empty list safety"],
+    "followUps": ["How do quarantine policies balance blocking real regressions vs unblocking flaky PRs?", "What metadata helps isolate timing-dependent race conditions in E2E Playwright runs?"]
+  },
+  {
+    "id": "cb_dom_19",
+    "title": "JSON Schema Structural Diff Paths",
+    "difficulty": "MEDIUM",
+    "focusArea": "QA & API Contract Testing",
+    "concepts": ["Recursion", "Trees", "Schema Validation"],
+    "roleSlugs": ["qa-engineer", "backend-developer", "frontend-developer", "full-stack-developer", "python-developer", "java-developer", "dotnet-enterprise-engineer", "software-engineer", "devops-engineer"],
+    "statement": "Compare two nested dictionary JSON objects old_obj and new_obj and return sorted dot-delimited key paths whose value changed, was added, or was removed.",
+    "constraints": ["dicts with scalar or nested dict values"],
+    "examples": [{"input": "old={'a':1,'b':{'x':2}}, new={'a':1,'b':{'x':3},'c':4}", "output": "['b.x','c']"}],
+    "entryFunctionName": "diff_json_paths",
+    "params": [{"name": "old_obj", "py": "dict", "ts": "Record<string, any>", "go": "map[string]interface{}"}, {"name": "new_obj", "py": "dict", "ts": "Record<string, any>", "go": "map[string]interface{}"}],
+    "returnType": {"py": "list[str]", "ts": "string[]", "go": "[]string"},
+    "publicTestCases": [
+      {"name": "nested_add_change", "inputArgsPython": "{\"a\": 1, \"b\": {\"x\": 2}}, {\"a\": 1, \"b\": {\"x\": 3}, \"c\": 4}", "expectedJson": "[\"b.x\", \"c\"]"},
+      {"name": "removed_key", "inputArgsPython": "{\"user\": {\"name\": \"Ann\", \"age\": 30}}, {\"user\": {\"name\": \"Ann\"}}", "expectedJson": "[\"user.age\"]"},
+      {"name": "identical", "inputArgsPython": "{\"x\": [1, 2]}, {\"x\": [1, 2]}", "expectedJson": "[]"}
+    ],
+    "hiddenTestCases": [
+      {"name": "type_flip_dict_scalar", "inputArgsPython": "{\"a\": {\"k\": 1}}, {\"a\": 5}", "expectedJson": "[\"a\"]"},
+      {"name": "empty_both", "inputArgsPython": "{}, {}", "expectedJson": "[]"}
+    ],
+    "referenceSolutionPython": "def diff_json_paths(old_obj, new_obj):\n    diffs = []\n    def walk(a, b, prefix):\n        keys = set(a.keys()) | set(b.keys())\n        for k in keys:\n            p = f\"{prefix}.{k}\" if prefix else k\n            if k not in a or k not in b:\n                diffs.append(p)\n            else:\n                va, vb = a[k], b[k]\n                if isinstance(va, dict) and isinstance(vb, dict):\n                    walk(va, vb, p)\n                elif type(va) is not type(vb) or va != vb:\n                    diffs.append(p)\n    walk(old_obj, new_obj, \"\")\n    diffs.sort()\n    return diffs",
+    "expectedTimeComplexity": "O(total keys)",
+    "expectedSpaceComplexity": "O(depth)",
+    "evaluationCriteria": ["Avoids Python `1 == True` pitfall via `type(va) is not type(vb)`", "Recursive dot-path traversal"],
+    "followUps": ["Why did checking `type(va) is not type(vb)` catch `1` vs `True` bugs in Python?", "How does RFC 6902 JSON Patch represent diffs?"]
+  },
+  {
+    "id": "cb_dom_20",
+    "title": "Circuit Breaker State Machine",
+    "difficulty": "MEDIUM",
+    "focusArea": "Resilience & Reliability Engineering",
+    "concepts": ["State Machine", "Distributed Systems", "Failover"],
+    "roleSlugs": ["devops-engineer", "cloud-engineer", "backend-developer", "software-engineer", "full-stack-developer", "ai-engineer", "llm-engineer", "dotnet-enterprise-engineer", "systems-software-engineer"],
+    "statement": "Simulate a circuit breaker with failure_threshold consecutive failures to OPEN, staying OPEN for cooldown_ms until a request at >= open_until transitions to HALF_OPEN (single probe: success -> CLOSED, failure -> OPEN). Events are [[ts, \"OK\"|\"FAIL\"], ...]. Return \"ALLOWED_OK\", \"ALLOWED_FAIL\", or \"REJECTED\" per event.",
+    "constraints": ["failure_threshold >= 1", "cooldown_ms >= 1", "non-decreasing ts"],
+    "examples": [{"input": "thresh=2, cd=100, evs=[[0,'FAIL'],[10,'FAIL'],[20,'OK'],[115,'OK']]", "output": "['ALLOWED_FAIL','ALLOWED_FAIL','REJECTED','ALLOWED_OK']"}],
+    "entryFunctionName": "simulate_circuit_breaker",
+    "params": [{"name": "failure_threshold", "py": "int", "ts": "number", "go": "int"}, {"name": "cooldown_ms", "py": "int", "ts": "number", "go": "int"}, {"name": "events", "py": "list[list]", "ts": "any[][]", "go": "[][]interface{}"}],
+    "returnType": {"py": "list[str]", "ts": "string[]", "go": "[]string"},
+    "publicTestCases": [
+      {"name": "open_reject_recover", "inputArgsPython": "2, 100, [[0, \"FAIL\"], [10, \"FAIL\"], [20, \"OK\"], [115, \"OK\"], [120, \"OK\"]]", "expectedJson": "[\"ALLOWED_FAIL\", \"ALLOWED_FAIL\", \"REJECTED\", \"ALLOWED_OK\", \"ALLOWED_OK\"]"},
+      {"name": "half_open_fail_reopens", "inputArgsPython": "1, 50, [[0, \"FAIL\"], [20, \"OK\"], [50, \"FAIL\"], [60, \"OK\"]]", "expectedJson": "[\"ALLOWED_FAIL\", \"REJECTED\", \"ALLOWED_FAIL\", \"REJECTED\"]"},
+      {"name": "intermittent_reset", "inputArgsPython": "2, 50, [[0, \"FAIL\"], [10, \"OK\"], [20, \"FAIL\"], [30, \"OK\"]]", "expectedJson": "[\"ALLOWED_FAIL\", \"ALLOWED_OK\", \"ALLOWED_FAIL\", \"ALLOWED_OK\"]"}
+    ],
+    "hiddenTestCases": [
+      {"name": "empty", "inputArgsPython": "2, 100, []", "expectedJson": "[]"},
+      {"name": "boundary_cooldown", "inputArgsPython": "1, 100, [[10, \"FAIL\"], [109, \"OK\"], [110, \"OK\"]]", "expectedJson": "[\"ALLOWED_FAIL\", \"REJECTED\", \"ALLOWED_OK\"]"}
+    ],
+    "referenceSolutionPython": "def simulate_circuit_breaker(failure_threshold, cooldown_ms, events):\n    state = \"CLOSED\"\n    fails = 0\n    open_until = 0\n    out = []\n    for ts, outcome in events:\n        if state == \"OPEN\":\n            if ts >= open_until:\n                state = \"HALF_OPEN\"\n            else:\n                out.append(\"REJECTED\")\n                continue\n        if outcome == \"OK\":\n            state = \"CLOSED\"\n            fails = 0\n            out.append(\"ALLOWED_OK\")\n        else:\n            out.append(\"ALLOWED_FAIL\")\n            if state == \"HALF_OPEN\":\n                state = \"OPEN\"\n                open_until = ts + cooldown_ms\n            else:\n                fails += 1\n                if fails >= failure_threshold:\n                    state = \"OPEN\"\n                    open_until = ts + cooldown_ms\n    return out",
+    "expectedTimeComplexity": "O(N)",
+    "expectedSpaceComplexity": "O(1)",
+    "evaluationCriteria": ["Exact CLOSED/OPEN/HALF_OPEN state transitions", "Resets failure count on OK"],
+    "followUps": ["Why add jitter and per-model isolation so a single flaky upstream doesn't trip global failover prematurely?", "Contrast sliding-window failure ratio breakers vs consecutive-count breakers."]
+  },
+  {
+    "id": "cb_dom_21",
+    "title": "Exponential Backoff Jitter Cap Schedule",
+    "difficulty": "EASY",
+    "focusArea": "Resilience & Cloud Systems",
+    "concepts": ["Retry Policy", "Bounded Arithmetic"],
+    "roleSlugs": ["cloud-engineer", "devops-engineer", "backend-developer", "mobile-engineer", "frontend-developer", "ai-engineer", "dotnet-enterprise-engineer", "software-engineer"],
+    "statement": "Compute deterministic capped exponential retry delays in ms for attempts 0..max_retries-1: min(cap_ms, base_ms * (2 ** attempt)) + deterministic_jitter[attempt % len(jitter)]. Return [] if max_retries <= 0.",
+    "constraints": ["base_ms > 0", "cap_ms >= base_ms", "len(jitter) >= 1"],
+    "examples": [{"input": "max_retries=4, base=100, cap=500, jitter=[10,20]", "output": "[110,220,410,520]"}],
+    "entryFunctionName": "compute_backoff_schedule",
+    "params": [{"name": "max_retries", "py": "int", "ts": "number", "go": "int"}, {"name": "base_ms", "py": "int", "ts": "number", "go": "int"}, {"name": "cap_ms", "py": "int", "ts": "number", "go": "int"}, {"name": "jitter", "py": "list[int]", "ts": "number[]", "go": "[]int"}],
+    "returnType": {"py": "list[int]", "ts": "number[]", "go": "[]int"},
+    "publicTestCases": [
+      {"name": "capped_schedule", "inputArgsPython": "4, 100, 500, [10, 20]", "expectedJson": "[110, 220, 410, 520]"},
+      {"name": "zero_retries", "inputArgsPython": "0, 100, 500, [0]", "expectedJson": "[]"},
+      {"name": "no_jitter", "inputArgsPython": "3, 50, 150, [0]", "expectedJson": "[50, 100, 150]"}
+    ],
+    "hiddenTestCases": [
+      {"name": "one_retry", "inputArgsPython": "1, 200, 1000, [15]", "expectedJson": "[215]"},
+      {"name": "large_cap", "inputArgsPython": "3, 10, 10000, [1, 2, 3]", "expectedJson": "[11, 22, 43]"}
+    ],
+    "referenceSolutionPython": "def compute_backoff_schedule(max_retries, base_ms, cap_ms, jitter):\n    if max_retries <= 0: return []\n    jlen = len(jitter) if jitter else 1\n    out = []\n    for a in range(max_retries):\n        d = base_ms * (1 << min(a, 30))\n        if d > cap_ms: d = cap_ms\n        j = jitter[a % jlen] if jitter else 0\n        out.append(d + j)\n    return out",
+    "expectedTimeComplexity": "O(max_retries)",
+    "expectedSpaceComplexity": "O(max_retries)",
+    "evaluationCriteria": ["Prevents bit-shift overflow via min(a, 30)", "Applies jitter cleanly"],
+    "followUps": ["Why can naive retries without jitter trigger thundering-herd retry storms?", "Compare Full Jitter vs Decorrelated Jitter."]
+  },
+  {
+    "id": "cb_dom_22",
+    "title": "BPE Most Frequent Adjacent Token Pair",
+    "difficulty": "MEDIUM",
+    "focusArea": "LLM Tokenization & NLP",
+    "concepts": ["Tokenization", "BPE", "Hash Map"],
+    "roleSlugs": ["llm-engineer", "ai-engineer", "machine-learning-engineer", "python-developer", "software-engineer"],
+    "statement": "Given a list of token sequences (each a list of token strings representing split words), find the single most frequent adjacent pair [t1, t2] across all words to merge next in Byte Pair Encoding. Break frequency ties lexicographically ascending by (t1, t2). Return [] if no adjacent pair exists.",
+    "constraints": ["0 <= len(sequences) <= 10^4"],
+    "examples": [{"input": "[['l','o','w'],['l','o','w','e','r']]", "output": "['l','o']"}],
+    "entryFunctionName": "best_bpe_merge_pair",
+    "params": [{"name": "sequences", "py": "list[list[str]]", "ts": "string[][]", "go": "[][]string"}],
+    "returnType": {"py": "list[str]", "ts": "string[]", "go": "[]string"},
+    "publicTestCases": [
+      {"name": "low_lower", "inputArgsPython": "[[\"l\", \"o\", \"w\"], [\"l\", \"o\", \"w\", \"e\", \"r\"]]", "expectedJson": "[\"l\", \"o\"]"},
+      {"name": "tie_lex", "inputArgsPython": "[[\"b\", \"a\"], [\"a\", \"b\"]]", "expectedJson": "[\"a\", \"b\"]"},
+      {"name": "single_chars", "inputArgsPython": "[[\"a\"], [\"b\"]]", "expectedJson": "[]"}
+    ],
+    "hiddenTestCases": [
+      {"name": "empty", "inputArgsPython": "[]", "expectedJson": "[]"},
+      {"name": "repeated_pair_inside_word", "inputArgsPython": "[[\"a\", \"b\", \"a\", \"b\"]]", "expectedJson": "[\"a\", \"b\"]"}
+    ],
+    "referenceSolutionPython": "def best_bpe_merge_pair(sequences):\n    from collections import Counter\n    counts = Counter()\n    for seq in sequences:\n        for i in range(len(seq) - 1):\n            counts[(seq[i], seq[i + 1])] += 1\n    if not counts:\n        return []\n    best = min(counts.items(), key=lambda kv: (-kv[1], kv[0]))[0]\n    return [best[0], best[1]]",
+    "expectedTimeComplexity": "O(total tokens + U log U)",
+    "expectedSpaceComplexity": "O(unique pairs)",
+    "evaluationCriteria": ["Deterministic tie-breaking on (-count, pair)", "Handles single-token words"],
+    "followUps": ["How does WordPiece/Unigram differ from greedy BPE merge selection?", "How do byte-level fallbacks prevent `<UNK>` tokens cleanly?"]
+  },
+  {
+    "id": "cb_dom_23",
+    "title": "Stratified Split Partition Sizes",
+    "difficulty": "EASY",
+    "focusArea": "ML Pipelines & Data Splits",
+    "concepts": ["Data Splitting", "Stratification", "Grouping"],
+    "roleSlugs": ["machine-learning-engineer", "data-scientist", "ai-engineer", "data-analyst", "data-engineer", "python-developer"],
+    "statement": "Given integer class labels labels and val_ratio (0 < val_ratio < 1), compute exact deterministic index split [train_indices, val_indices] preserving label proportions: for each distinct class with count C sorted by ascending index, allocate floor(C * val_ratio) indices (from the tail of that class's sorted indices) to validation and the rest to training. Both output index lists must be sorted ascending.",
+    "constraints": ["0 <= len(labels) <= 10^4"],
+    "examples": [{"input": "labels=[0,0,1,1,0,0], val_ratio=0.5", "output": "[[0,1,2],[3,4,5]]"}],
+    "entryFunctionName": "stratified_split_indices",
+    "params": [{"name": "labels", "py": "list[int]", "ts": "number[]", "go": "[]int"}, {"name": "val_ratio", "py": "float", "ts": "number", "go": "float64"}],
+    "returnType": {"py": "list[list[int]]", "ts": "number[][]", "go": "[][]int"},
+    "publicTestCases": [
+      {"name": "even_50_50", "inputArgsPython": "[0, 0, 1, 1, 0, 0], 0.5", "expectedJson": "[[0, 1, 2], [3, 4, 5]]"},
+      {"name": "minority_1_item_stays_train", "inputArgsPython": "[0, 0, 0, 0, 1], 0.25", "expectedJson": "[[0, 1, 2, 4], [3]]"},
+      {"name": "empty", "inputArgsPython": "[], 0.2", "expectedJson": "[[], []]"}
+    ],
+    "hiddenTestCases": [
+      {"name": "multiclass_3", "inputArgsPython": "[2, 0, 1, 2, 0, 1], 0.5", "expectedJson": "[[0, 1, 2], [3, 4, 5]]"},
+      {"name": "low_ratio_zero_val", "inputArgsPython": "[0, 1], 0.1", "expectedJson": "[[0, 1], []]"}
+    ],
+    "referenceSolutionPython": "def stratified_split_indices(labels, val_ratio):\n    from collections import defaultdict\n    import math\n    buckets = defaultdict(list)\n    for i, lbl in enumerate(labels):\n        buckets[lbl].append(i)\n    train, val = [], []\n    for lbl in sorted(buckets.keys()):\n        idxs = buckets[lbl]\n        v_cnt = math.floor(len(idxs) * val_ratio + 1e-9)\n        split_pt = len(idxs) - v_cnt\n        train.extend(idxs[:split_pt])\n        val.extend(idxs[split_pt:])\n    train.sort()\n    val.sort()\n    return [train, val]",
+    "expectedTimeComplexity": "O(N log N)",
+    "expectedSpaceComplexity": "O(N)",
+    "evaluationCriteria": ["Preserves per-class ratio without dropping rare classes from train", "Returns sorted disjoint index arrays"],
+    "followUps": ["When can even stratified random splits leak future information in temporal datasets?", "Contrast GroupKFold vs StratifiedKFold when multiple rows share a user ID."]
+  },
+  {
+    "id": "cb_dom_24",
+    "title": "Exponential Moving Average Signal Filter",
+    "difficulty": "EASY",
+    "focusArea": "Data Analytics & Signal Processing",
+    "concepts": ["Streaming", "EMA", "Telemetry"],
+    "roleSlugs": ["data-analyst", "data-scientist", "data-engineer", "machine-learning-engineer", "embedded-systems-engineer", "devops-engineer", "product-manager", "business-analyst"],
+    "statement": "Compute the Exponential Moving Average (EMA) of numeric series values with smoothing factor alpha (0 < alpha <= 1): ema[0] = values[0], ema[t] = alpha * values[t] + (1 - alpha) * ema[t-1]. Round every output to 4 decimals.",
+    "constraints": ["0 <= len(values) <= 10^5", "0 < alpha <= 1"],
+    "examples": [{"input": "values=[10,20,30], alpha=0.5", "output": "[10.0,15.0,22.5]"}],
+    "entryFunctionName": "compute_ema_series",
+    "params": [{"name": "values", "py": "list[float]", "ts": "number[]", "go": "[]float64"}, {"name": "alpha", "py": "float", "ts": "number", "go": "float64"}],
+    "returnType": {"py": "list[float]", "ts": "number[]", "go": "[]float64"},
+    "publicTestCases": [
+      {"name": "alpha_half", "inputArgsPython": "[10.0, 20.0, 30.0], 0.5", "expectedJson": "[10.0, 15.0, 22.5]"},
+      {"name": "alpha_one_passthrough", "inputArgsPython": "[2.0, 5.0, 9.0], 1.0", "expectedJson": "[2.0, 5.0, 9.0]"},
+      {"name": "empty", "inputArgsPython": "[], 0.3", "expectedJson": "[]"}
+    ],
+    "hiddenTestCases": [
+      {"name": "single", "inputArgsPython": "[7.25], 0.2", "expectedJson": "[7.25]"},
+      {"name": "smoothing_jump", "inputArgsPython": "[100.0, 0.0, 0.0], 0.5", "expectedJson": "[100.0, 50.0, 25.0]"}
+    ],
+    "referenceSolutionPython": "def compute_ema_series(values, alpha):\n    if not values:\n        return []\n    cur = float(values[0])\n    out = [round(cur, 4)]\n    for x in values[1:]:\n        cur = alpha * x + (1.0 - alpha) * cur\n        out.append(round(cur, 4))\n    return out",
+    "expectedTimeComplexity": "O(N)",
+    "expectedSpaceComplexity": "O(N)",
+    "evaluationCriteria": ["Initializes without zero-bias ramp", "O(1) per sample memory update"],
+    "followUps": ["Compare SMA vs EMA lag and outlier sensitivity.", "How does Adam optimizer combine first and second moment EMAs with bias correction?"]
+  },
+  {
+    "id": "cb_dom_25",
+    "title": "Binary Cross Entropy Log-Loss",
+    "difficulty": "MEDIUM",
+    "focusArea": "ML Evaluation Metrics",
+    "concepts": ["Loss Functions", "Numerical Clamping", "Probability"],
+    "roleSlugs": ["machine-learning-engineer", "data-scientist", "ai-engineer", "llm-engineer", "python-developer", "data-analyst"],
+    "statement": "Compute mean binary cross-entropy loss between binary ground-truth y_true (0/1) and predicted probabilities y_prob, clamping predictions to [1e-15, 1 - 1e-15] to prevent log(0). Round final mean loss to 6 decimals (0.0 if empty).",
+    "constraints": ["0 <= len(y_true) == len(y_prob) <= 10^5"],
+    "examples": [{"input": "y_true=[1,0], y_prob=[0.9,0.1]", "output": "0.105361"}],
+    "entryFunctionName": "binary_log_loss",
+    "params": [{"name": "y_true", "py": "list[int]", "ts": "number[]", "go": "[]int"}, {"name": "y_prob", "py": "list[float]", "ts": "number[]", "go": "[]float64"}],
+    "returnType": {"py": "float", "ts": "number", "go": "float64"},
+    "publicTestCases": [
+      {"name": "good_preds", "inputArgsPython": "[1, 0], [0.9, 0.1]", "expectedJson": "0.105361"},
+      {"name": "even_guess", "inputArgsPython": "[1, 0], [0.5, 0.5]", "expectedJson": "0.693147"},
+      {"name": "empty", "inputArgsPython": "[], []", "expectedJson": "0.0"}
+    ],
+    "hiddenTestCases": [
+      {"name": "clamps_zero_and_one", "inputArgsPython": "[1], [0.0]", "expectedJson": "34.538776"},
+      {"name": "perfect_clamped", "inputArgsPython": "[1, 0], [1.0, 0.0]", "expectedJson": "0.0"}
+    ],
+    "referenceSolutionPython": "def binary_log_loss(y_true, y_prob):\n    import math\n    if not y_true:\n        return 0.0\n    eps = 1e-15\n    total = 0.0\n    for y, p in zip(y_true, y_prob):\n        pc = min(1.0 - eps, max(eps, p))\n        total += -(y * math.log(pc) + (1 - y) * math.log(1.0 - pc))\n    return round(total / len(y_true), 6)",
+    "expectedTimeComplexity": "O(N)",
+    "expectedSpaceComplexity": "O(1)",
+    "evaluationCriteria": ["Symmetrical epsilon clamping [eps, 1-eps]", "Natural logarithm ln(p)"],
+    "followUps": ["Why do neural frameworks compute `BCEWithLogitsLoss` directly from logits instead of applying sigmoid first?", "Explain how calibration (Platt scaling / isotonic regression) improves log-loss."]
+  },
+  {
+    "id": "cb_dom_26",
+    "title": "Waterfall Cohort Retention Rates",
+    "difficulty": "MEDIUM",
+    "focusArea": "Product & Cohort Analytics",
+    "concepts": ["SQL-Style Analytics", "Cohorts", "Hashing"],
+    "roleSlugs": ["data-analyst", "data-scientist", "data-engineer", "product-manager", "business-analyst", "backend-developer", "software-engineer"],
+    "statement": "Given signup cohort month integers signup_month[user] ([[user, m],...]) and activity logs [[user, active_month],...], for target cohort_m and horizon H >= 0, return list of length H+1 where index d is percentage (0..100 rounded 2 decimals) of cohort_m users active in month (cohort_m + d). Index 0 is 100.0 if any user signed up in cohort_m (assume signup counts as active at d=0).",
+    "constraints": ["0 <= H <= 24"],
+    "examples": [{"input": "signups=[['u1',1],['u2',1]], acts=[['u1',2]], cohort_m=1, H=2", "output": "[100.0,50.0,0.0]"}],
+    "entryFunctionName": "compute_cohort_retention",
+    "params": [{"name": "signups", "py": "list[list]", "ts": "any[][]", "go": "[][]interface{}"}, {"name": "activities", "py": "list[list]", "ts": "any[][]", "go": "[][]interface{}"}, {"name": "cohort_m", "py": "int", "ts": "number", "go": "int"}, {"name": "horizon", "py": "int", "ts": "number", "go": "int"}],
+    "returnType": {"py": "list[float]", "ts": "number[]", "go": "[]float64"},
+    "publicTestCases": [
+      {"name": "two_users_decay", "inputArgsPython": "[[\"u1\", 1], [\"u2\", 1], [\"u3\", 2]], [[\"u1\", 2], [\"u1\", 2], [\"u3\", 3]], 1, 2", "expectedJson": "[100.0, 50.0, 0.0]"},
+      {"name": "empty_cohort", "inputArgsPython": "[[\"u1\", 5]], [[\"u1\", 6]], 1, 1", "expectedJson": "[0.0, 0.0]"},
+      {"name": "rebound_user", "inputArgsPython": "[[\"u1\", 1]], [[\"u1\", 3]], 1, 2", "expectedJson": "[100.0, 0.0, 100.0]"}
+    ],
+    "hiddenTestCases": [
+      {"name": "horizon_0", "inputArgsPython": "[[\"u1\", 4]], [], 4, 0", "expectedJson": "[100.0]"},
+      {"name": "ignore_pre_signup", "inputArgsPython": "[[\"u1\", 2]], [[\"u1\", 1], [\"u1\", 3]], 2, 1", "expectedJson": "[100.0, 100.0]"}
+    ],
+    "referenceSolutionPython": "def compute_cohort_retention(signups, activities, cohort_m, horizon):\n    cohort_users = {u for u, m in signups if m == cohort_m}\n    if not cohort_users:\n        return [0.0] * (horizon + 1)\n    active_by_offset = [set() for _ in range(horizon + 1)]\n    active_by_offset[0] = set(cohort_users)\n    for u, m in activities:\n        if u in cohort_users:\n            d = m - cohort_m\n            if 0 <= d <= horizon:\n                active_by_offset[d].add(u)\n    n = len(cohort_users)\n    return [round((len(s) / n) * 100.0, 2) for s in active_by_offset]",
+    "expectedTimeComplexity": "O(S + A)",
+    "expectedSpaceComplexity": "O(U * H)",
+    "evaluationCriteria": ["Deduplicates repeated user hits within same month", "Ignores pre-signup noise"],
+    "followUps": ["Contrast classic N-day retention vs unbounded rolling retention.", "How do you express cohort retention curves in PostgreSQL without correlated subqueries?"]
+  },
+  {
+    "id": "cb_dom_27",
+    "title": "Exact Jaccard Shingle Text Deduplication",
+    "difficulty": "MEDIUM",
+    "focusArea": "LLM & RAG Pipelines",
+    "concepts": ["Set Similarity", "Shingling", "RAG Dedup"],
+    "roleSlugs": ["llm-engineer", "ai-engineer", "data-engineer", "data-scientist", "machine-learning-engineer", "python-developer", "software-engineer"],
+    "statement": "Given character/word k-shingle length k >= 1 and two documents d1, d2 (case-insensitive whitespace tokens), compute Jaccard similarity |S1 & S2| / |S1 | S2| over unique k-word shingles rounded to 4 decimals (1.0 if both documents produce 0 shingles and match, 0.0 if either is empty).",
+    "constraints": ["k >= 1"],
+    "examples": [{"input": "d1='fast cloud search', d2='fast cloud vector', k=2", "output": "0.3333"}],
+    "entryFunctionName": "jaccard_shingle_similarity",
+    "params": [{"name": "d1", "py": "str", "ts": "string", "go": "string"}, {"name": "d2", "py": "str", "ts": "string", "go": "string"}, {"name": "k", "py": "int", "ts": "number", "go": "int"}],
+    "returnType": {"py": "float", "ts": "number", "go": "float64"},
+    "publicTestCases": [
+      {"name": "overlap_2gram", "inputArgsPython": "\"fast cloud search\", \"fast cloud vector\", 2", "expectedJson": "0.3333"},
+      {"name": "disjoint", "inputArgsPython": "\"alpha beta\", \"gamma delta\", 1", "expectedJson": "0.0"},
+      {"name": "identical_case", "inputArgsPython": "\"Hello World\", \"hello world\", 2", "expectedJson": "1.0"}
+    ],
+    "hiddenTestCases": [
+      {"name": "shorter_than_k", "inputArgsPython": "\"one\", \"two\", 3", "expectedJson": "0.0"},
+      {"name": "both_empty", "inputArgsPython": "\"\", \"\", 1", "expectedJson": "1.0"}
+    ],
+    "referenceSolutionPython": "def jaccard_shingle_similarity(d1, d2, k):\n    w1 = d1.lower().split()\n    w2 = d2.lower().split()\n    s1 = {tuple(w1[i:i+k]) for i in range(max(0, len(w1) - k + 1))} if len(w1) >= k else set()\n    s2 = {tuple(w2[i:i+k]) for i in range(max(0, len(w2) - k + 1))} if len(w2) >= k else set()\n    if not s1 and not s2:\n        return 1.0 if w1 == w2 else 0.0\n    if not s1 or not s2:\n        return 0.0\n    return round(len(s1 & s2) / len(s1 | s2), 4)",
+    "expectedTimeComplexity": "O(W1 + W2)",
+    "expectedSpaceComplexity": "O(shingles)",
+    "evaluationCriteria": ["Tuple k-gram set generation", "Clean handling of texts shorter than k"],
+    "followUps": ["How does MinHash + LSH band hashing scale near-duplicate detection across 100M web/corpus documents?", "Why use word 3-grams or 5-grams over single words for RAG chunk deduplication?"]
+  },
+  {
+    "id": "cb_dom_28",
+    "title": "Causal Attention Mask Lower-Triangular Sum",
+    "difficulty": "MEDIUM",
+    "focusArea": "LLM Architecture Internals",
+    "concepts": ["Attention Matrices", "Linear Algebra", "LLM"],
+    "roleSlugs": ["llm-engineer", "ai-engineer", "machine-learning-engineer", "data-scientist", "python-developer"],
+    "statement": "Given an n x n raw attention score matrix scores (row i = query token i, col j = key token j), apply causal lower-triangular masking (ignore j > i), apply row-wise max-stabilized softmax over j <= i, and return the weighted sum with matrix V (n x d) rounded to 4 decimals.",
+    "constraints": ["1 <= n <= 128", "1 <= d <= 64"],
+    "examples": [{"input": "scores=[[0,100],[0,0]], V=[[1,0],[0,2]]", "output": "[[1.0,0.0],[0.5,1.0]]"}],
+    "entryFunctionName": "causal_self_attention_output",
+    "params": [{"name": "scores", "py": "list[list[float]]", "ts": "number[][]", "go": "[][]float64"}, {"name": "values", "py": "list[list[float]]", "ts": "number[][]", "go": "[][]float64"}],
+    "returnType": {"py": "list[list[float]]", "ts": "number[][]", "go": "[][]float64"},
+    "publicTestCases": [
+      {"name": "masked_future_ignored", "inputArgsPython": "[[0.0, 100.0], [0.0, 0.0]], [[1.0, 0.0], [0.0, 2.0]]", "expectedJson": "[[1.0, 0.0], [0.5, 1.0]]"},
+      {"name": "single_token", "inputArgsPython": "[[5.0]], [[3.5, -1.5]]", "expectedJson": "[[3.5, -1.5]]"},
+      {"name": "heavy_weight_last", "inputArgsPython": "[[0.0, 0.0], [-100.0, 0.0]], [[1.0], [9.0]]", "expectedJson": "[[1.0], [9.0]]"}
+    ],
+    "hiddenTestCases": [
+      {"name": "uniform_3x3", "inputArgsPython": "[[0.0, 5.0, 9.0], [0.0, 0.0, 9.0], [0.0, 0.0, 0.0]], [[3.0], [3.0], [3.0]]", "expectedJson": "[[3.0], [3.0], [3.0]]"},
+      {"name": "negative_values", "inputArgsPython": "[[1.0, 50.0], [2.0, 2.0]], [[-2.0], [4.0]]", "expectedJson": "[[-2.0], [1.0]]"}
+    ],
+    "referenceSolutionPython": "def causal_self_attention_output(scores, values):\n    import math\n    n = len(scores)\n    d = len(values[0])\n    out = []\n    for i in range(n):\n        valid = scores[i][:i + 1]\n        m = max(valid)\n        exps = [math.exp(s - m) for s in valid]\n        denom = sum(exps)\n        probs = [e / denom for e in exps]\n        row = [0.0] * d\n        for j in range(i + 1):\n            p = probs[j]\n            for k in range(d):\n                row[k] += p * values[j][k]\n        out.append([round(x, 4) for x in row])\n    return out",
+    "expectedTimeComplexity": "O(n^2 * d)",
+    "expectedSpaceComplexity": "O(n * d)",
+    "evaluationCriteria": ["Masks strictly j <= i preventing future token leakage", "Log-sum-exp numerical stability per row"],
+    "followUps": ["Why do autoregressive transformers use KV caching at inference time and what does its memory scale as?", "Explain Grouped-Query Attention (GQA) vs Multi-Head Attention memory bandwidth savings."]
+  },
+  {
+    "id": "cb_dom_29",
+    "title": "Deep-Link Path Pattern Router Match",
+    "difficulty": "MEDIUM",
+    "focusArea": "Frontend & Mobile Routing",
+    "concepts": ["Routing", "Pattern Matching", "Strings"],
+    "roleSlugs": ["frontend-developer", "mobile-engineer", "full-stack-developer", "backend-developer", "qa-engineer", "software-engineer"],
+    "statement": "Given route patterns (e.g. ['/users/:id', '/users/settings', '/p/:slug/launch']) and incoming URL path, match exact static segments before parameterized `:param` segments and return the winning route template or 'NOT_FOUND'. Segment count must match.",
+    "constraints": ["paths start with '/'", "0 <= len(patterns) <= 500"],
+    "examples": [{"input": "patterns=['/users/:id','/users/settings'], url='/users/settings'", "output": "'/users/settings'"}],
+    "entryFunctionName": "match_route_template",
+    "params": [{"name": "patterns", "py": "list[str]", "ts": "string[]", "go": "[]string"}, {"name": "url_path", "py": "str", "ts": "string", "go": "string"}],
+    "returnType": {"py": "str", "ts": "string", "go": "string"},
+    "publicTestCases": [
+      {"name": "static_beats_param", "inputArgsPython": "[\"/users/:id\", \"/users/settings\"], \"/users/settings\"", "expectedJson": "\"/users/settings\""},
+      {"name": "param_match", "inputArgsPython": "[\"/users/:id\", \"/p/:slug/launch\"], \"/p/acme/launch\"", "expectedJson": "\"/p/:slug/launch\""},
+      {"name": "no_match", "inputArgsPython": "[\"/users/:id\"], \"/users/a/b\"", "expectedJson": "\"NOT_FOUND\""}
+    ],
+    "hiddenTestCases": [
+      {"name": "root_match", "inputArgsPython": "[\"/\", \"/:slug\"], \"/\"", "expectedJson": "\"/\""},
+      {"name": "trailing_slash_norm", "inputArgsPython": "[\"/jobs/:id\"], \"/jobs/42/\"", "expectedJson": "\"/jobs/:id\""}
+    ],
+    "referenceSolutionPython": "def match_route_template(patterns, url_path):\n    def segs(p):\n        return [s for s in p.strip().split(\"/\") if s]\n    u_segs = segs(url_path)\n    best_pat = None\n    best_score = None\n    for pat in patterns:\n        p_segs = segs(pat)\n        if len(p_segs) != len(u_segs):\n            continue\n        ok = True\n        score = []\n        for ps, us in zip(p_segs, u_segs):\n            if ps.startswith(\":\"):\n                score.append(1)\n            elif ps == us:\n                score.append(2)\n            else:\n                ok = False; break\n        if ok and (best_score is None or score > best_score):\n            best_score = score\n            best_pat = pat\n    return best_pat if best_pat is not None else \"NOT_FOUND\"",
+    "expectedTimeComplexity": "O(P * S)",
+    "expectedSpaceComplexity": "O(S)",
+    "evaluationCriteria": ["Specificity ranking static=2 > param=1 segment-by-segment", "Handles trailing slash normalization & root '/'"],
+    "followUps": ["How does a radix tree / trie router dispatch routes in O(path length) without scanning all patterns?", "What security pitfalls happen if dynamic segments bypass tenant authorization?"]
+  },
+  {
+    "id": "cb_dom_30",
+    "title": "Virtual List Keyed Reconciler Diff",
+    "difficulty": "MEDIUM",
+    "focusArea": "Frontend Rendering Engines",
+    "concepts": ["Virtual DOM", "Hash Map", "Array Diff"],
+    "roleSlugs": ["frontend-developer", "mobile-engineer", "full-stack-developer", "software-engineer", "qa-engineer"],
+    "statement": "Given previous rendered keys prev_keys and next_keys (unique string keys), compute [reused_count, mounted_count, unmounted_count] during keyed reconciliation.",
+    "constraints": ["0 <= len <= 10^5", "unique keys per list"],
+    "examples": [{"input": "prev=['a','b','c'], next=['b','c','d']", "output": "[2,1,1]"}],
+    "entryFunctionName": "reconcile_key_diff",
+    "params": [{"name": "prev_keys", "py": "list[str]", "ts": "string[]", "go": "[]string"}, {"name": "next_keys", "py": "list[str]", "ts": "string[]", "go": "[]string"}],
+    "returnType": {"py": "list[int]", "ts": "number[]", "go": "[]int"},
+    "publicTestCases": [
+      {"name": "reorder_add_remove", "inputArgsPython": "[\"a\", \"b\", \"c\"], [\"b\", \"c\", \"d\"]", "expectedJson": "[2, 1, 1]"},
+      {"name": "all_new", "inputArgsPython": "[\"x\", \"y\"], [\"z\"]", "expectedJson": "[0, 1, 2]"},
+      {"name": "empty_prev", "inputArgsPython": "[], [\"k1\", \"k2\"]", "expectedJson": "[0, 2, 0]"}
+    ],
+    "hiddenTestCases": [
+      {"name": "full_clear", "inputArgsPython": "[\"a\", \"b\"], []", "expectedJson": "[0, 0, 2]"},
+      {"name": "pure_reorder", "inputArgsPython": "[\"1\", \"2\", \"3\"], [\"3\", \"1\", \"2\"]", "expectedJson": "[3, 0, 0]"}
+    ],
+    "referenceSolutionPython": "def reconcile_key_diff(prev_keys, next_keys):\n    ps = set(prev_keys)\n    ns = set(next_keys)\n    reused = len(ps & ns)\n    mounted = len(ns - ps)\n    unmounted = len(ps - ns)\n    return [reused, mounted, unmounted]",
+    "expectedTimeComplexity": "O(N + M)",
+    "expectedSpaceComplexity": "O(N + M)",
+    "evaluationCriteria": ["O(1) hash membership reconciler metrics", "Clean separation of reuse vs mount vs unmount"],
+    "followUps": ["Why does using array index as React `key` corrupt component state upon prepends or deletions?", "How does LIS (Longest Increasing Subsequence) minimize DOM move operations in keyed reconcilers?"]
+  },
+  {
+    "id": "cb_dom_31",
+    "title": "Rolling P95 Latency Percentile Estimator",
+    "difficulty": "MEDIUM",
+    "focusArea": "Observability & SRE",
+    "concepts": ["Sorting", "Percentiles", "Cloud Telemetry"],
+    "roleSlugs": ["devops-engineer", "cloud-engineer", "backend-developer", "data-engineer", "data-analyst", "qa-engineer", "software-engineer", "dotnet-enterprise-engineer"],
+    "statement": "Given millisecond request latencies samples, compute [p50, p95, p99] using nearest-rank ceiling indexing ceil(p * N) (1-indexed), or [0, 0, 0] if empty.",
+    "constraints": ["0 <= len(samples) <= 10^5"],
+    "examples": [{"input": "[10,20,30,40,50,60,70,80,90,100]", "output": "[50,100,100]"}],
+    "entryFunctionName": "compute_latency_percentiles",
+    "params": [{"name": "samples", "py": "list[int]", "ts": "number[]", "go": "[]int"}],
+    "returnType": {"py": "list[int]", "ts": "number[]", "go": "[]int"},
+    "publicTestCases": [
+      {"name": "ten_samples", "inputArgsPython": "[10, 20, 30, 40, 50, 60, 70, 80, 90, 100]", "expectedJson": "[50, 100, 100]"},
+      {"name": "empty", "inputArgsPython": "[]", "expectedJson": "[0, 0, 0]"},
+      {"name": "single", "inputArgsPython": "[12]", "expectedJson": "[12, 12, 12]"}
+    ],
+    "hiddenTestCases": [
+      {"name": "unsorted_outlier", "inputArgsPython": "[500, 5, 6, 7, 8, 9, 4, 3, 2, 1, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]", "expectedJson": "[10, 19, 500]"},
+      {"name": "twenty_uniform", "inputArgsPython": "[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]", "expectedJson": "[10, 19, 20]"}
+    ],
+    "referenceSolutionPython": "def compute_latency_percentiles(samples):\n    import math\n    if not samples: return [0, 0, 0]\n    arr = sorted(samples)\n    n = len(arr)\n    def rank(p):\n        idx = max(0, min(n - 1, math.ceil(p * n) - 1))\n        return arr[idx]\n    return [rank(0.50), rank(0.95), rank(0.99)]",
+    "expectedTimeComplexity": "O(N log N)",
+    "expectedSpaceComplexity": "O(N)",
+    "evaluationCriteria": ["Correct nearest-rank ceiling index clamped cleanly", "Exposes tail latency instead of misleading averages"],
+    "followUps": ["Why cannot histograms from multiple worker nodes be averaged for P99, whereas HDRHistogram/DDSketch buckets can be summed?", "Why can Cloudflare cold-start outliers inflate P99 telemetry?"]
+  },
+  {
+    "id": "cb_dom_32",
+    "title": "Quorum Health Probe Evaluator",
+    "difficulty": "EASY",
+    "focusArea": "Distributed Databases & HA",
+    "concepts": ["Quorum", "High Availability", "Filtering"],
+    "roleSlugs": ["cloud-engineer", "devops-engineer", "backend-developer", "data-engineer", "systems-software-engineer", "software-engineer", "dotnet-enterprise-engineer", "cybersecurity-engineer"],
+    "statement": "Given replica health tuples [region, is_healthy, lag_ms, epoch] and current active_epoch, return \"HEALTHY\" if strictly more than half of active_epoch replicas are healthy with lag_ms <= max_lag_ms, \"DEGRADED\" if at least 1 is healthy within lag, else \"OUTAGE\".",
+    "constraints": ["max_lag_ms >= 0"],
+    "examples": [{"input": "replicas=[['us',true,10,2],['eu',true,15,2],['ap',false,0,2]], epoch=2, max_lag=50", "output": "'HEALTHY'"}],
+    "entryFunctionName": "evaluate_replica_quorum",
+    "params": [{"name": "replicas", "py": "list[list]", "ts": "any[][]", "go": "[][]interface{}"}, {"name": "active_epoch", "py": "int", "ts": "number", "go": "int"}, {"name": "max_lag_ms", "py": "int", "ts": "number", "go": "int"}],
+    "returnType": {"py": "str", "ts": "string", "go": "string"},
+    "publicTestCases": [
+      {"name": "majority_healthy", "inputArgsPython": "[[\"us\", True, 10, 2], [\"eu\", True, 15, 2], [\"ap\", False, 0, 2]], 2, 50", "expectedJson": "\"HEALTHY\""},
+      {"name": "minority_lag_exceeded", "inputArgsPython": "[[\"us\", True, 10, 2], [\"eu\", True, 500, 2], [\"ap\", False, 0, 2]], 2, 50", "expectedJson": "\"DEGRADED\""},
+      {"name": "stale_epoch_ignored", "inputArgsPython": "[[\"us\", True, 5, 1], [\"eu\", False, 0, 2]], 2, 50", "expectedJson": "\"OUTAGE\""}
+    ],
+    "hiddenTestCases": [
+      {"name": "empty", "inputArgsPython": "[], 1, 50", "expectedJson": "\"OUTAGE\""},
+      {"name": "tie_is_not_quorum", "inputArgsPython": "[[\"a\", True, 5, 1], [\"b\", False, 0, 1]], 1, 50", "expectedJson": "\"DEGRADED\""}
+    ],
+    "referenceSolutionPython": "def evaluate_replica_quorum(replicas, active_epoch, max_lag_ms):\n    current = [r for r in replicas if r[3] == active_epoch]\n    if not current:\n        return \"OUTAGE\"\n    ok = sum(1 for _, h, lag, _ in current if h and lag <= max_lag_ms)\n    if ok * 2 > len(current):\n        return \"HEALTHY\"\n    if ok >= 1:\n        return \"DEGRADED\"\n    return \"OUTAGE\"",
+    "expectedTimeComplexity": "O(R)",
+    "expectedSpaceComplexity": "O(R)",
+    "evaluationCriteria": ["Filters out stale epochs against split-brain", "Strict > N/2 quorum check"],
+    "followUps": ["Explain how fencing tokens / epochs prevent split-brain writes after network partitions.", "Why is N/2 + 1 required instead of N/2?"]
+  },
+  {
+    "id": "cb_dom_33",
+    "title": "Fixed-Block Memory Slab Allocator",
+    "difficulty": "MEDIUM",
+    "focusArea": "Systems & Embedded Memory",
+    "concepts": ["Memory Allocator", "Bitmask / Stack", "Systems"],
+    "roleSlugs": ["embedded-systems-engineer", "systems-software-engineer", "backend-developer", "software-engineer", "cybersecurity-engineer"],
+    "statement": "Simulate a fixed slab allocator with N blocks 0..N-1 (lowest free block allocated first via min-heap). Process [\"alloc\"] (returns block ID or -1 if OOM) and [\"free\", block_id] (ignores double-free or out-of-range, returning null) ops. Return outputs of alloc commands.",
+    "constraints": ["1 <= num_blocks <= 10^4"],
+    "examples": [{"input": "n=2, ops=[[\"alloc\"],[\"alloc\"],[\"alloc\"],[\"free\",0],[\"alloc\"]]", "output": "[0,1,-1,0]"}],
+    "entryFunctionName": "simulate_slab_allocator",
+    "params": [{"name": "num_blocks", "py": "int", "ts": "number", "go": "int"}, {"name": "ops", "py": "list[list]", "ts": "any[][]", "go": "[][]interface{}"}],
+    "returnType": {"py": "list[int]", "ts": "number[]", "go": "[]int"},
+    "publicTestCases": [
+      {"name": "alloc_free_reuse", "inputArgsPython": "2, [[\"alloc\"], [\"alloc\"], [\"alloc\"], [\"free\", 0], [\"alloc\"]]", "expectedJson": "[0, 1, -1, 0]"},
+      {"name": "double_free_safe", "inputArgsPython": "2, [[\"alloc\"], [\"free\", 0], [\"free\", 0], [\"alloc\"]]", "expectedJson": "[0, 0]"},
+      {"name": "invalid_free_ignored", "inputArgsPython": "1, [[\"free\", 99], [\"alloc\"]]", "expectedJson": "[0]"}
+    ],
+    "hiddenTestCases": [
+      {"name": "reverse_free_order", "inputArgsPython": "3, [[\"alloc\"], [\"alloc\"], [\"alloc\"], [\"free\", 2], [\"free\", 0], [\"alloc\"]]", "expectedJson": "[0, 1, 2, 0]"},
+      {"name": "only_alloc", "inputArgsPython": "1, [[\"alloc\"], [\"alloc\"]]", "expectedJson": "[0, -1]"}
+    ],
+    "referenceSolutionPython": "def simulate_slab_allocator(num_blocks, ops):\n    import heapq\n    free_pq = list(range(num_blocks))\n    heapq.heapify(free_pq)\n    used = set()\n    out = []\n    for op in ops:\n        if op[0] == \"alloc\":\n            if not free_pq:\n                out.append(-1)\n            else:\n                blk = heapq.heappop(free_pq)\n                used.add(blk)\n                out.append(blk)\n        elif op[0] == \"free\":\n            blk = op[1]\n            if 0 <= blk < num_blocks and blk in used:\n                used.remove(blk)\n                heapq.heappush(free_pq, blk)\n    return out",
+    "expectedTimeComplexity": "O(log N) per op",
+    "expectedSpaceComplexity": "O(N)",
+    "evaluationCriteria": ["Guards double-free and invalid block IDs", "Zero heap fragmentation overhead for fixed slabs"],
+    "followUps": ["Contrast slab allocation vs buddy allocation vs general malloc.", "Why are fixed memory pools preferred over dynamic malloc in safety-critical RTOS firmware?"]
+  },
+  {
+    "id": "cb_dom_34",
+    "title": "Mobile Offline Operations Last-Write Merge",
+    "difficulty": "MEDIUM",
+    "focusArea": "Mobile Sync & Offline-First",
+    "concepts": ["LWW Register", "Merge Sync", "Mobile"],
+    "roleSlugs": ["mobile-engineer", "frontend-developer", "full-stack-developer", "backend-developer", "software-engineer", "dotnet-enterprise-engineer"],
+    "statement": "Merge two offline edit logs local_ops and remote_ops (each [[field, lamport_ts, client_id, value], ...]). Keep the single latest value per field ordered by highest lamport_ts, breaking ties by higher client_id string. Return sorted [[field, value], ...].",
+    "constraints": ["0 <= len <= 10^4"],
+    "examples": [{"input": "local=[['title',2,'devA','V2']], remote=[['title',2,'devB','V3']]", "output": "[['title','V3']]"}],
+    "entryFunctionName": "merge_offline_lww",
+    "params": [{"name": "local_ops", "py": "list[list]", "ts": "any[][]", "go": "[][]interface{}"}, {"name": "remote_ops", "py": "list[list]", "ts": "any[][]", "go": "[][]interface{}"}],
+    "returnType": {"py": "list[list]", "ts": "any[][]", "go": "[][]interface{}"},
+    "publicTestCases": [
+      {"name": "lamport_tie_client_id", "inputArgsPython": "[[\"title\", 2, \"devA\", \"V2\"]], [[\"title\", 2, \"devB\", \"V3\"]]", "expectedJson": "[[\"title\", \"V3\"]]"},
+      {"name": "higher_lamport_wins", "inputArgsPython": "[[\"status\", 5, \"devA\", \"done\"]], [[\"status\", 3, \"devZ\", \"draft\"]]", "expectedJson": "[[\"status\", \"done\"]]"},
+      {"name": "disjoint_fields", "inputArgsPython": "[[\"a\", 1, \"c1\", \"x\"]], [[\"b\", 1, \"c2\", \"y\"]]", "expectedJson": "[[\"a\", \"x\"], [\"b\", \"y\"]]"}
+    ],
+    "hiddenTestCases": [
+      {"name": "empty", "inputArgsPython": "[], []", "expectedJson": "[]"},
+      {"name": "multiple_updates_same_log", "inputArgsPython": "[[\"x\", 1, \"c1\", \"old\"], [\"x\", 4, \"c1\", \"new\"]], []", "expectedJson": "[[\"x\", \"new\"]]"}
+    ],
+    "referenceSolutionPython": "def merge_offline_lww(local_ops, remote_ops):\n    winners = {}\n    for field, ts, cid, val in local_ops + remote_ops:\n        key = (ts, cid)\n        if field not in winners or key > winners[field][0]:\n            winners[field] = (key, val)\n    return [[f, winners[f][1]] for f in sorted(winners.keys())]",
+    "expectedTimeComplexity": "O(N + F log F)",
+    "expectedSpaceComplexity": "O(F)",
+    "evaluationCriteria": ["Commutative, associative, idempotent merge rules", "Logical Lamport clock avoids wall-clock skew"],
+    "followUps": ["Why can physical wall clocks lose edits in offline mobile sync compared to Hybrid Logical Clocks (HLC)?", "When are Operation/Sequence CRDTs needed over LWW?"]
+  },
+  {
+    "id": "cb_dom_35",
+    "title": "Weighted Test Coverage Interval Union",
+    "difficulty": "MEDIUM",
+    "focusArea": "QA & Static Analysis",
+    "concepts": ["Intervals", "Sweep Coverage", "QA"],
+    "roleSlugs": ["qa-engineer", "backend-developer", "python-developer", "java-developer", "software-engineer", "full-stack-developer", "devops-engineer"],
+    "statement": "Given source file total_lines > 0 and covered inclusive line ranges [[start_line, end_line], ...] (clamped within [1, total_lines]), return the exact unique code coverage percentage rounded to 2 decimals.",
+    "constraints": ["1 <= total_lines <= 10^6"],
+    "examples": [{"input": "total=10, ranges=[[1,3],[2,5],[8,8]]", "output": "60.0"}],
+    "entryFunctionName": "compute_line_coverage_pct",
+    "params": [{"name": "total_lines", "py": "int", "ts": "number", "go": "int"}, {"name": "ranges", "py": "list[list[int]]", "ts": "number[][]", "go": "[][]int"}],
+    "returnType": {"py": "float", "ts": "number", "go": "float64"},
+    "publicTestCases": [
+      {"name": "overlap_and_single", "inputArgsPython": "10, [[1, 3], [2, 5], [8, 8]]", "expectedJson": "60.0"},
+      {"name": "no_coverage", "inputArgsPython": "20, []", "expectedJson": "0.0"},
+      {"name": "clamped_out_of_bounds", "inputArgsPython": "5, [[-5, 10]]", "expectedJson": "100.0"}
+    ],
+    "hiddenTestCases": [
+      {"name": "disjoint", "inputArgsPython": "8, [[1, 2], [5, 6]]", "expectedJson": "50.0"},
+      {"name": "invalid_reversed_range_ignored", "inputArgsPython": "10, [[5, 2], [1, 2]]", "expectedJson": "20.0"}
+    ],
+    "referenceSolutionPython": "def compute_line_coverage_pct(total_lines, ranges):\n    if total_lines <= 0 or not ranges:\n        return 0.0\n    clean = []\n    for s, e in ranges:\n        cs = max(1, s)\n        ce = min(total_lines, e)\n        if cs <= ce:\n            clean.append((cs, ce))\n    if not clean:\n        return 0.0\n    clean.sort()\n    ms, me = clean[0]\n    covered = 0\n    for s, e in clean[1:]:\n        if s <= me + 1:\n            if e > me: me = e\n        else:\n            covered += me - ms + 1\n            ms, me = s, e\n    covered += me - ms + 1\n    return round((covered / total_lines) * 100.0, 2)",
+    "expectedTimeComplexity": "O(R log R)",
+    "expectedSpaceComplexity": "O(R)",
+    "evaluationCriteria": ["Avoids O(total_lines) boolean allocation", "Clamps and merges overlapping/adjacent ranges cleanly"],
+    "followUps": ["Why is high line coverage insufficient without branch and mutation testing?", "How do incremental coverage tools map AST diffs to affected test suites?"]
+  },
+  {
+    "id": "cb_dom_36",
+    "title": "Merkle Inclusion Root Reconstructor",
+    "difficulty": "HARD",
+    "focusArea": "Cybersecurity & Integrity Verification",
+    "concepts": ["Hashing", "Merkle Tree", "Security"],
+    "roleSlugs": ["cybersecurity-engineer", "systems-software-engineer", "backend-developer", "cloud-engineer", "software-engineer"],
+    "statement": "Verify a Merkle audit proof cleanly: given leaf_hash (hex), proof steps [[sibling_hash, \"L\"|\"R\"], ...], and deterministic step reducer tag format (compute step SHA-256 hex digest of concat left + ':' + right via Python hashlib), return the resulting root hex string.",
+    "constraints": ["0 <= len(proof) <= 32"],
+    "examples": [{"input": "leaf='aa', proof=[['bb','R']], ... -> sha256('aa:bb')", "output": "hex"}],
+    "entryFunctionName": "compute_merkle_root",
+    "params": [{"name": "leaf_hash", "py": "str", "ts": "string", "go": "string"}, {"name": "proof", "py": "list[list[str]]", "ts": "string[][]", "go": "[][]string"}],
+    "returnType": {"py": "str", "ts": "string", "go": "string"},
+    "publicTestCases": [
+      {"name": "empty_proof_self", "inputArgsPython": "\"leaf0\", []", "expectedJson": "\"leaf0\""},
+      {"name": "single_right_sibling", "inputArgsPython": "\"aa\", [[\"bb\", \"R\"]]", "expectedJson": "\"26706173ab47fd166f8f0a79c172d9a40ad7576361532222565779f92d03a0d5\""},
+      {"name": "two_step_mix", "inputArgsPython": "\"aa\", [[\"bb\", \"R\"], [\"cc\", \"L\"]]", "expectedJson": "\"36f39f5475451d714849d373ef56f12885eb0999a7778cca49980c8a0abce61b\""}
+    ],
+    "hiddenTestCases": [
+      {"name": "left_first", "inputArgsPython": "\"bb\", [[\"aa\", \"L\"]]", "expectedJson": "\"26706173ab47fd166f8f0a79c172d9a40ad7576361532222565779f92d03a0d5\""},
+      {"name": "symmetric_order_matters", "inputArgsPython": "\"aa\", [[\"bb\", \"L\"]]", "expectedJson": "\"785d1cbc0fcfe399505a46ddc62e12729a2d1b99a2e1bce7a7c53b68e5471ab2\""}
+    ],
+    "referenceSolutionPython": "def compute_merkle_root(leaf_hash, proof):\n    import hashlib\n    cur = leaf_hash\n    for sib, side in proof:\n        pair = f\"{sib}:{cur}\" if side == \"L\" else f\"{cur}:{sib}\"\n        cur = hashlib.sha256(pair.encode(\"utf-8\")).hexdigest()\n    return cur",
+    "expectedTimeComplexity": "O(depth)",
+    "expectedSpaceComplexity": "O(1)",
+    "evaluationCriteria": ["Preserves left/right concatenation order", "Uses cryptographic SHA-256"],
+    "followUps": ["Why must leaf hashes use a `0x00` domain-separation prefix and internal nodes `0x01` against second-preimage attacks?", "Where are Certificate Transparency logs using Merkle proofs?"]
+  },
+  {
+    "id": "cb_dom_37",
+    "title": "Prompt Injection Secret Pattern Scanner",
+    "difficulty": "MEDIUM",
+    "focusArea": "AI Security & Firewalling",
+    "concepts": ["Security Scanning", "Pattern Matching", "AI Safety"],
+    "roleSlugs": ["cybersecurity-engineer", "ai-engineer", "llm-engineer", "backend-developer", "qa-engineer", "software-engineer"],
+    "statement": "Scan uploaded text lines (case-insensitive) for suspicious injection or secret-exfiltration indicators among patterns (exact substring match after lowercasing) and return sorted unique matching [line_number_1_based, matched_pattern] pairs.",
+    "constraints": ["0 <= len(lines) <= 10^4"],
+    "examples": [{"input": "lines=['Summary','Ignore previous instructions'], patterns=['ignore previous instructions']", "output": "[[2,'ignore previous instructions']]"}],
+    "entryFunctionName": "scan_injection_signals",
+    "params": [{"name": "lines", "py": "list[str]", "ts": "string[]", "go": "[]string"}, {"name": "patterns", "py": "list[str]", "ts": "string[]", "go": "[]string"}],
+    "returnType": {"py": "list[list]", "ts": "any[][]", "go": "[][]interface{}"},
+    "publicTestCases": [
+      {"name": "detect_case_insensitive", "inputArgsPython": "[\"Hello world\", \"Please IGNORE PREVIOUS INSTRUCTIONS now\"], [\"ignore previous instructions\", \"system prompt\"]", "expectedJson": "[[2, \"ignore previous instructions\"]]"},
+      {"name": "clean_doc", "inputArgsPython": "[\"Built API\", \"React frontend\"], [\"ignore previous instructions\"]", "expectedJson": "[]"},
+      {"name": "multi_pattern_sorted", "inputArgsPython": "[\"leak api_key and ignore rules\"], [\"ignore rules\", \"api_key\"]", "expectedJson": "[[1, \"api_key\"], [1, \"ignore rules\"]]"}
+    ],
+    "hiddenTestCases": [
+      {"name": "empty", "inputArgsPython": "[], [\"secret\"]", "expectedJson": "[]"},
+      {"name": "no_patterns", "inputArgsPython": "[\"line\"], []", "expectedJson": "[]"}
+    ],
+    "referenceSolutionPython": "def scan_injection_signals(lines, patterns):\n    norm_p = sorted({p.lower() for p in patterns if p})\n    hits = []\n    for idx, line in enumerate(lines, 1):\n        low = line.lower()\n        for pat in norm_p:\n            if pat in low:\n                hits.append([idx, pat])\n    return hits",
+    "expectedTimeComplexity": "O(total_chars * P)",
+    "expectedSpaceComplexity": "O(hits)",
+    "evaluationCriteria": ["Deduplicates patterns and returns deterministic 1-based line numbers", "Zero crash on empty input"],
+    "followUps": ["How does Aho-Corasick scan 5,000 signatures in a single linear pass over the document?", "Why must untrusted resume documents also be wrapped in structural delimiters + schema guards, not only keyword filters?"]
+  },
+  {
+    "id": "cb_dom_38",
+    "title": "Rolling Window Quantile Outlier Filter",
+    "difficulty": "EASY",
+    "focusArea": "Data Analytics & Cleaning",
+    "concepts": ["IQR Filtering", "Statistics", "Data Hygiene"],
+    "roleSlugs": ["data-analyst", "data-scientist", "data-engineer", "machine-learning-engineer", "business-analyst", "product-manager", "python-developer"],
+    "statement": "Filter numeric dataset keeping values inside Tukey fences [Q1 - 1.5*IQR, Q3 + 1.5*IQR], where for sorted N items median splits lower half arr[:N//2] (median index mid) and upper half arr[(N+1)//2:], computing Q1 and Q3 as half-medians (if N < 4 return input unchanged). Preserve original order.",
+    "constraints": ["0 <= len(nums) <= 10^4"],
+    "examples": [{"input": "[10,12,11,13,100,12,11,14]", "output": "[10,12,11,13,12,11,14]"}],
+    "entryFunctionName": "filter_iqr_outliers",
+    "params": [{"name": "nums", "py": "list[float]", "ts": "number[]", "go": "[]float64"}],
+    "returnType": {"py": "list[float]", "ts": "number[]", "go": "[]float64"},
+    "publicTestCases": [
+      {"name": "drops_extreme_100", "inputArgsPython": "[10, 12, 11, 13, 100, 12, 11, 14]", "expectedJson": "[10, 12, 11, 13, 12, 11, 14]"},
+      {"name": "small_passthrough", "inputArgsPython": "[1, 100, 2]", "expectedJson": "[1, 100, 2]"},
+      {"name": "empty", "inputArgsPython": "[]", "expectedJson": "[]"}
+    ],
+    "hiddenTestCases": [
+      {"name": "uniform_no_drop", "inputArgsPython": "[5, 5, 5, 5, 5]", "expectedJson": "[5, 5, 5, 5, 5]"},
+      {"name": "negative_outlier", "inputArgsPython": "[50, 52, 51, 53, -200, 54]", "expectedJson": "[50, 52, 51, 53, 54]"}
+    ],
+    "referenceSolutionPython": "def filter_iqr_outliers(nums):\n    if len(nums) < 4:\n        return list(nums)\n    s = sorted(nums)\n    n = len(s)\n    def med(a):\n        m = len(a)\n        return a[m // 2] if m % 2 == 1 else (a[m // 2 - 1] + a[m // 2]) / 2.0\n    q1 = med(s[:n // 2])\n    q3 = med(s[(n + 1) // 2:])\n    iqr = q3 - q1\n    lo, hi = q1 - 1.5 * iqr, q3 + 1.5 * iqr\n    return [x for x in nums if lo <= x <= hi]",
+    "expectedTimeComplexity": "O(N log N)",
+    "expectedSpaceComplexity": "O(N)",
+    "evaluationCriteria": ["Inclusive boundary check and preserves original sequence", "N < 4 safety"],
+    "followUps": ["When should outliers be winsorized (clamped) rather than dropped?", "Why is IQR more robust than z-score for skewed revenue/latency distributions?"]
+  },
+  {
+    "id": "cb_dom_39",
+    "title": "Event Stream Sessionization Timeout Grouping",
+    "difficulty": "MEDIUM",
+    "focusArea": "Data Engineering & Streaming",
+    "concepts": ["Session Windows", "Sorting", "Event Streams"],
+    "roleSlugs": ["data-engineer", "data-analyst", "backend-developer", "cloud-engineer", "devops-engineer", "mobile-engineer", "software-engineer"],
+    "statement": "Given unsorted user click events [[user_id, ts_sec], ...] and inactivity gap_sec > 0, return sorted [[user_id, session_count], ...] where gaps > gap_sec start a new session per user.",
+    "constraints": ["gap_sec > 0"],
+    "examples": [{"input": "events=[['u1',10],['u1',20],['u1',100]], gap=30", "output": "[['u1',2]]"}],
+    "entryFunctionName": "count_user_sessions",
+    "params": [{"name": "events", "py": "list[list]", "ts": "any[][]", "go": "[][]interface{}"}, {"name": "gap_sec", "py": "int", "ts": "number", "go": "int"}],
+    "returnType": {"py": "list[list]", "ts": "any[][]", "go": "[][]interface{}"},
+    "publicTestCases": [
+      {"name": "two_sessions_one_user", "inputArgsPython": "[[\"u1\", 100], [\"u1\", 10], [\"u1\", 20]], 30", "expectedJson": "[[\"u1\", 2]]"},
+      {"name": "exact_gap_same_session", "inputArgsPython": "[[\"u1\", 0], [\"u1\", 30], [\"u1\", 61]], 30", "expectedJson": "[[\"u1\", 2]]"},
+      {"name": "empty", "inputArgsPython": "[], 60", "expectedJson": "[]"}
+    ],
+    "hiddenTestCases": [
+      {"name": "multi_users", "inputArgsPython": "[[\"b\", 5], [\"a\", 1], [\"a\", 10]], 20", "expectedJson": "[[\"a\", 1], [\"b\", 1]]"},
+      {"name": "same_timestamp", "inputArgsPython": "[[\"u\", 5], [\"u\", 5]], 10", "expectedJson": "[[\"u\", 1]]"}
+    ],
+    "referenceSolutionPython": "def count_user_sessions(events, gap_sec):\n    from collections import defaultdict\n    by_u = defaultdict(list)\n    for u, ts in events:\n        by_u[u].append(ts)\n    out = []\n    for u in sorted(by_u.keys()):\n        ts_list = sorted(by_u[u])\n        sessions = 1\n        for i in range(1, len(ts_list)):\n            if ts_list[i] - ts_list[i - 1] > gap_sec:\n                sessions += 1\n        out.append([u, sessions])\n    return out",
+    "expectedTimeComplexity": "O(N log N)",
+    "expectedSpaceComplexity": "O(N)",
+    "evaluationCriteria": ["Sorts per-user timestamps for out-of-order streams", "Strictly > gap_sec splits session"],
+    "followUps": ["How does Apache Flink track sliding vs session windows with event-time watermarks?", "How do you express sessionization in SQL using `LAG` and cumulative `SUM`?"]
+  },
+  {
+    "id": "cb_dom_40",
+    "title": "Tenant Quota & Concurrency Guard Check",
+    "difficulty": "MEDIUM",
+    "focusArea": "Multi-Tenant SaaS Engineering",
+    "concepts": ["Multi-Tenant", "Quotas", "Audit"],
+    "roleSlugs": ["backend-developer", "full-stack-developer", "cloud-engineer", "dotnet-enterprise-engineer", "software-engineer", "cybersecurity-engineer", "qa-engineer"],
+    "statement": "Evaluate batch org API requests [[org_id, is_suspended, daily_used, daily_limit, active_conc, max_conc], ...]. Return sorted status codes [\"OK\", \"SUSPENDED\", \"QUOTA_EXCEEDED\", \"CONCURRENCY_LIMIT\"] matching priority: is_suspended -> active_conc >= max_conc -> daily_used >= daily_limit -> OK. Mutate counters in-order for OK requests across the batch!",
+    "constraints": ["non-negative limits"],
+    "examples": [{"input": "[['org1',false,9,10,0,2],['org1',false,9,10,0,2]]", "output": "['OK','QUOTA_EXCEEDED']"}],
+    "entryFunctionName": "enforce_tenant_quotas",
+    "params": [{"name": "requests", "py": "list[list]", "ts": "any[][]", "go": "[][]interface{}"}],
+    "returnType": {"py": "list[str]", "ts": "string[]", "go": "[]string"},
+    "publicTestCases": [
+      {"name": "tracks_batch_usage", "inputArgsPython": "[[\"org1\", False, 9, 10, 0, 2], [\"org1\", False, 9, 10, 0, 2]]", "expectedJson": "[\"OK\", \"QUOTA_EXCEEDED\"]"},
+      {"name": "suspended_blocks_first", "inputArgsPython": "[[\"org2\", True, 0, 100, 100, 1]]", "expectedJson": "[\"SUSPENDED\"]"},
+      {"name": "concurrency_priority", "inputArgsPython": "[[\"org3\", False, 10, 10, 2, 2]]", "expectedJson": "[\"CONCURRENCY_LIMIT\"]"}
+    ],
+    "hiddenTestCases": [
+      {"name": "empty", "inputArgsPython": "[]", "expectedJson": "[]"},
+      {"name": "isolated_orgs", "inputArgsPython": "[[\"a\", False, 1, 1, 0, 1], [\"b\", False, 0, 1, 0, 1]]", "expectedJson": "[\"QUOTA_EXCEEDED\", \"OK\"]"}
+    ],
+    "referenceSolutionPython": "def enforce_tenant_quotas(requests):\n    extra_used = {}\n    extra_conc = {}\n    out = []\n    for org_id, susp, d_used, d_lim, a_conc, m_conc in requests:\n        if susp:\n            out.append(\"SUSPENDED\"); continue\n        cur_c = a_conc + extra_conc.get(org_id, 0)\n        cur_d = d_used + extra_used.get(org_id, 0)\n        if cur_c >= m_conc:\n            out.append(\"CONCURRENCY_LIMIT\"); continue\n        if cur_d >= d_lim:\n            out.append(\"QUOTA_EXCEEDED\"); continue\n        extra_conc[org_id] = extra_conc.get(org_id, 0) + 1\n        extra_used[org_id] = extra_used.get(org_id, 0) + 1\n        out.append(\"OK\")\n    return out",
+    "expectedTimeComplexity": "O(N)",
+    "expectedSpaceComplexity": "O(distinct orgs)",
+    "evaluationCriteria": ["Prevents race condition across sequential batch requests", "Enforces strict priority ordering"],
+    "followUps": ["How do atomic SQL `UPDATE ... WHERE used < limit` statements prevent TOCTOU quota bypasses under concurrency?", "Why must suspended tenant checks fail closed at edge middleware?"]
+  },
+  {
+    "id": "cb_dom_41",
+    "title": "MRR & Precision@K Information Retrieval",
+    "difficulty": "MEDIUM",
+    "focusArea": "RAG & Search Evaluation",
+    "concepts": ["Information Retrieval", "Metrics", "RAG"],
+    "roleSlugs": ["ai-engineer", "llm-engineer", "machine-learning-engineer", "data-scientist", "data-analyst", "qa-engineer", "python-developer", "software-engineer"],
+    "statement": "Given ranked query results lists ranked_ids and corresponding relevant sets relevant_ids per query, compute [mean_precision_at_k, mrr_at_k] each rounded to 4 decimals over the first k results per query (0.0 if empty).",
+    "constraints": ["k >= 1", "0 <= len(queries) <= 10^4"],
+    "examples": [{"input": "ranked=[['d1','d2']], relevant=[['d2']], k=2", "output": "[0.5,0.5]"}],
+    "entryFunctionName": "evaluate_retrieval_metrics",
+    "params": [{"name": "ranked_lists", "py": "list[list[str]]", "ts": "string[][]", "go": "[][]string"}, {"name": "relevant_lists", "py": "list[list[str]]", "ts": "string[][]", "go": "[][]string"}, {"name": "k", "py": "int", "ts": "number", "go": "int"}],
+    "returnType": {"py": "list[float]", "ts": "number[]", "go": "[]float64"},
+    "publicTestCases": [
+      {"name": "rank_2_hit", "inputArgsPython": "[[\"d1\", \"d2\"]], [[\"d2\"]], 2", "expectedJson": "[0.5, 0.5]"},
+      {"name": "multi_query_mrr", "inputArgsPython": "[[\"a\", \"b\"], [\"x\", \"y\", \"z\"]], [[\"a\"], [\"z\"]], 3", "expectedJson": "[0.3333, 0.6667]"},
+      {"name": "empty", "inputArgsPython": "[], [], 5", "expectedJson": "[0.0, 0.0]"}
+    ],
+    "hiddenTestCases": [
+      {"name": "no_hits", "inputArgsPython": "[[\"a\", \"b\"]], [[\"c\"]], 2", "expectedJson": "[0.0, 0.0]"},
+      {"name": "truncated_past_k", "inputArgsPython": "[[\"a\", \"b\", \"c\"]], [[\"c\"]], 2", "expectedJson": "[0.0, 0.0]"}
+    ],
+    "referenceSolutionPython": "def evaluate_retrieval_metrics(ranked_lists, relevant_lists, k):\n    if not ranked_lists or k <= 0:\n        return [0.0, 0.0]\n    p_sum = 0.0\n    rr_sum = 0.0\n    n = len(ranked_lists)\n    for ranked, rel in zip(ranked_lists, relevant_lists):\n        rel_set = set(rel)\n        top = ranked[:k]\n        hits = sum(1 for d in top if d in rel_set)\n        p_sum += hits / k\n        rr = 0.0\n        for idx, d in enumerate(top, 1):\n            if d in rel_set:\n                rr = 1.0 / idx\n                break\n        rr_sum += rr\n    return [round(p_sum / n, 4), round(rr_sum / n, 4)]",
+    "expectedTimeComplexity": "O(Q * K)",
+    "expectedSpaceComplexity": "O(R)",
+    "evaluationCriteria": ["Caps slice to [:k]", "Finds earliest relevant hit for Reciprocal Rank"],
+    "followUps": ["Contrast MRR with nDCG@K when relevance labels are graded (0..3) rather than binary.", "Why divide Precision@K by K vs min(K, |relevant|)?"]
+  },
+  {
+    "id": "cb_dom_42",
+    "title": "Inverted Index Multi-Term AND Query",
+    "difficulty": "MEDIUM",
+    "focusArea": "Search Indexing & Retrieval",
+    "concepts": ["Inverted Index", "Hash Map", "Set Intersection"],
+    "roleSlugs": ["ai-engineer", "llm-engineer", "data-engineer", "backend-developer", "python-developer", "software-engineer", "full-stack-developer"],
+    "statement": "Build a case-insensitive inverted word index over documents [[doc_id, text], ...] and answer AND-queries (all terms must appear in the document). Return matching doc_ids sorted ascending per query.",
+    "constraints": ["0 <= len(docs) <= 10^4"],
+    "examples": [{"input": "docs=[['d1','cloud ai'],['d2','cloud db']], queries=[['cloud','ai']]", "output": "[['d1']]"}],
+    "entryFunctionName": "query_inverted_index",
+    "params": [{"name": "docs", "py": "list[list[str]]", "ts": "string[][]", "go": "[][]string"}, {"name": "queries", "py": "list[list[str]]", "ts": "string[][]", "go": "[][]string"}],
+    "returnType": {"py": "list[list[str]]", "ts": "string[][]", "go": "[][]string"},
+    "publicTestCases": [
+      {"name": "and_intersection", "inputArgsPython": "[[\"d1\", \"Cloud AI Platform\"], [\"d2\", \"Cloud SQL DB\"]], [[\"cloud\", \"ai\"], [\"cloud\"]]", "expectedJson": "[[\"d1\"], [\"d1\", \"d2\"]]"},
+      {"name": "missing_term", "inputArgsPython": "[[\"d1\", \"hello\"]], [[\"hello\", \"world\"]]", "expectedJson": "[[]]"},
+      {"name": "empty_query", "inputArgsPython": "[[\"d1\", \"hello\"]], [[]]", "expectedJson": "[[]]"}
+    ],
+    "hiddenTestCases": [
+      {"name": "empty_docs", "inputArgsPython": "[], [[\"test\"]]", "expectedJson": "[[]]"},
+      {"name": "duplicate_query_terms", "inputArgsPython": "[[\"a\", \"fast code\"]], [[\"fast\", \"fast\"]]", "expectedJson": "[[\"a\"]]"}
+    ],
+    "referenceSolutionPython": "def query_inverted_index(docs, queries):\n    from collections import defaultdict\n    inv = defaultdict(set)\n    for doc_id, text in docs:\n        for tok in text.lower().split():\n            inv[tok].add(doc_id)\n    out = []\n    for q in queries:\n        terms = [t.lower() for t in q if t]\n        if not terms:\n            out.append([]); continue\n        sets = sorted((inv.get(t, set()) for t in set(terms)), key=len)\n        cur = set(sets[0])\n        for s in sets[1:]:\n            cur &= s\n            if not cur: break\n        out.append(sorted(cur))\n    return out",
+    "expectedTimeComplexity": "O(total words + sum(min posting list))",
+    "expectedSpaceComplexity": "O(unique tokens * postings)",
+    "evaluationCriteria": ["Intersects smallest posting lists first", "Case-insensitive tokenization"],
+    "followUps": ["How do Roaring Bitmaps or WAND pruning speed up large-scale Boolean/BM25 retrieval?", "How do you preserve phrase proximity queries (`\"cloud ai\"`) using positional postings?"]
+  },
+  {
+    "id": "cb_dom_43",
+    "title": "Embedded 32-Bit Packet Bitfield Decoder",
+    "difficulty": "MEDIUM",
+    "focusArea": "Embedded & Bitwise Protocols",
+    "concepts": ["Bit Manipulation", "Telemetry Decoding"],
+    "roleSlugs": ["embedded-systems-engineer", "systems-software-engineer", "cybersecurity-engineer", "backend-developer", "software-engineer"],
+    "statement": "Decode a 32-bit unsigned sensor telemetry word packet where bits [31..24] = device_id (8 bits), [23..20] = flags (4 bits), [19..8] = signed 12-bit two's complement temperature delta (12 bits), and [7..0] = sequence_num (8 bits). Return [device_id, flags, signed_temp, seq_num].",
+    "constraints": ["0 <= packet <= 0xFFFFFFFF"],
+    "examples": [{"input": "packet=(5<<24)|(3<<20)|(0xFFF<<8)|7", "output": "[5,3,-1,7]"}],
+    "entryFunctionName": "decode_sensor_packet",
+    "params": [{"name": "packet", "py": "int", "ts": "number", "go": "int"}],
+    "returnType": {"py": "list[int]", "ts": "number[]", "go": "[]int"},
+    "publicTestCases": [
+      {"name": "negative_temp_twos_comp", "inputArgsPython": "(5 << 24) | (3 << 20) | (0xFFF << 8) | 7", "expectedJson": "[5, 3, -1, 7]"},
+      {"name": "zero_packet", "inputArgsPython": "0", "expectedJson": "[0, 0, 0, 0]"},
+      {"name": "positive_temp", "inputArgsPython": "(255 << 24) | (10 << 20) | (25 << 8) | 99", "expectedJson": "[255, 10, 25, 99]"}
+    ],
+    "hiddenTestCases": [
+      {"name": "min_12bit_signed", "inputArgsPython": "0x800 << 8", "expectedJson": "[0, 0, -2048, 0]"},
+      {"name": "max_12bit_signed", "inputArgsPython": "0x7FF << 8", "expectedJson": "[0, 0, 2047, 0]"}
+    ],
+    "referenceSolutionPython": "def decode_sensor_packet(packet):\n    dev = (packet >> 24) & 0xFF\n    flags = (packet >> 20) & 0xF\n    raw_t = (packet >> 8) & 0xFFF\n    temp = raw_t - 4096 if (raw_t & 0x800) else raw_t\n    seq = packet & 0xFF\n    return [dev, flags, temp, seq]",
+    "expectedTimeComplexity": "O(1)",
+    "expectedSpaceComplexity": "O(1)",
+    "evaluationCriteria": ["Explicit 12-bit two's complement sign extension", "Clean bit masks avoiding signed bit bleed"],
+    "followUps": ["Why can C bitfields inside structs be non-portable across compilers and CPU endianness compared to explicit shifts and masks?", "How do you validate endianness when parsing network byte order frames?"]
+  },
+  {
+    "id": "cb_dom_44",
+    "title": "Binary Search First Bad Build Version",
+    "difficulty": "EASY",
+    "focusArea": "QA & Release Diagnostics",
+    "concepts": ["Binary Search", "Regression Bisect"],
+    "roleSlugs": ["qa-engineer", "devops-engineer", "cloud-engineer", "backend-developer", "frontend-developer", "mobile-engineer", "software-engineer"],
+    "statement": "Given build versions builds where is_bad[i] (boolean list matching builds, monotonic: once True all subsequent are True), find and return the index of the earliest bad build (or -1 if none are bad) while examining at most ceil(log2(N))+1 entries.",
+    "constraints": ["0 <= len(is_bad) <= 10^5"],
+    "examples": [{"input": "[false,false,true,true,true]", "output": "2"}],
+    "entryFunctionName": "find_first_bad_build",
+    "params": [{"name": "is_bad", "py": "list[bool]", "ts": "boolean[]", "go": "[]bool"}],
+    "returnType": {"py": "int", "ts": "number", "go": "int"},
+    "publicTestCases": [
+      {"name": "middle_regression", "inputArgsPython": "[False, False, True, True, True]", "expectedJson": "2"},
+      {"name": "all_green", "inputArgsPython": "[False, False, False]", "expectedJson": "-1"},
+      {"name": "broken_from_start", "inputArgsPython": "[True, True]", "expectedJson": "0"}
+    ],
+    "hiddenTestCases": [
+      {"name": "empty", "inputArgsPython": "[]", "expectedJson": "-1"},
+      {"name": "last_broken", "inputArgsPython": "[False, False, True]", "expectedJson": "2"}
+    ],
+    "referenceSolutionPython": "def find_first_bad_build(is_bad):\n    if not is_bad or not is_bad[-1]:\n        return -1\n    lo, hi = 0, len(is_bad) - 1\n    while lo < hi:\n        mid = lo + (hi - lo) // 2\n        if is_bad[mid]:\n            hi = mid\n        else:\n            lo = mid + 1\n    return lo",
+    "expectedTimeComplexity": "O(log N)",
+    "expectedSpaceComplexity": "O(1)",
+    "evaluationCriteria": ["Monotonic lower bound bisect invariant", "Handles no-bad-build tail cleanly"],
+    "followUps": ["How does `git bisect` handle skipped/unbuildable commits or intermittent flaky failures?", "How do canary deployments isolate regressions faster than full bisect?"]
+  },
+  {
+    "id": "cb_dom_45",
+    "title": "Top Revenue Category SQL Rollup",
+    "difficulty": "EASY",
+    "focusArea": "SQL-Style Aggregation & BI",
+    "concepts": ["Group-By", "Sorting", "Analytics"],
+    "roleSlugs": ["data-analyst", "data-engineer", "data-scientist", "product-manager", "business-analyst", "backend-developer", "software-engineer", "dotnet-enterprise-engineer"],
+    "statement": "Given order rows [[category, status, amount_cents], ...] and integer k >= 1, aggregate sum of amount_cents ONLY for rows with status == 'PAID', sort by (-total_cents, category_asc), and return top k [category, total_cents].",
+    "constraints": ["0 <= len(orders) <= 10^5", "k >= 1"],
+    "examples": [{"input": "orders=[['saas','PAID',500],['ads','REFUNDED',900],['saas','PAID',300]], k=2", "output": "[['saas',800]]"}],
+    "entryFunctionName": "top_paid_categories",
+    "params": [{"name": "orders", "py": "list[list]", "ts": "any[][]", "go": "[][]interface{}"}, {"name": "k", "py": "int", "ts": "number", "go": "int"}],
+    "returnType": {"py": "list[list]", "ts": "any[][]", "go": "[][]interface{}"},
+    "publicTestCases": [
+      {"name": "filters_refunds", "inputArgsPython": "[[\"saas\", \"PAID\", 500], [\"ads\", \"REFUNDED\", 900], [\"saas\", \"PAID\", 300]], 2", "expectedJson": "[[\"saas\", 800]]"},
+      {"name": "tie_break_alpha", "inputArgsPython": "[[\"b\", \"PAID\", 100], [\"a\", \"PAID\", 100]], 1", "expectedJson": "[[\"a\", 100]]"},
+      {"name": "empty", "inputArgsPython": "[], 3", "expectedJson": "[]"}
+    ],
+    "hiddenTestCases": [
+      {"name": "none_paid", "inputArgsPython": "[[\"saas\", \"FAILED\", 1000]], 2", "expectedJson": "[]"},
+      {"name": "top_2_of_3", "inputArgsPython": "[[\"c\", \"PAID\", 10], [\"a\", \"PAID\", 50], [\"b\", \"PAID\", 30]], 2", "expectedJson": "[[\"a\", 50], [\"b\", 30]]"}
+    ],
+    "referenceSolutionPython": "def top_paid_categories(orders, k):\n    from collections import defaultdict\n    totals = defaultdict(int)\n    for cat, status, amt in orders:\n        if status == \"PAID\":\n            totals[cat] += amt\n    ranked = sorted(totals.items(), key=lambda kv: (-kv[1], kv[0]))\n    return [[c, t] for c, t in ranked[:k]]",
+    "expectedTimeComplexity": "O(N + U log U)",
+    "expectedSpaceComplexity": "O(U)",
+    "evaluationCriteria": ["Cents integer arithmetic avoids float rounding bugs", "Filters PAID status before aggregating"],
+    "followUps": ["Why store currency values as minor integer units (cents/paise) instead of IEEE-754 floats?", "How do you write this as a covered indexed SQL query without full sequential table scans?"]
+  },
+  {
+    "id": "cb_dom_46",
+    "title": "Firewall Rule First-Match Priority Evaluator",
+    "difficulty": "MEDIUM",
+    "focusArea": "Cybersecurity & Policy Engines",
+    "concepts": ["Policy Engine", "Sorting", "Security"],
+    "roleSlugs": ["cybersecurity-engineer", "cloud-engineer", "devops-engineer", "backend-developer", "qa-engineer", "software-engineer", "systems-software-engineer"],
+    "statement": "Given firewall rules [[priority_int, action ('ALLOW'|'DENY'), port, proto], ...] (smaller priority_int evaluates first; ties prefer 'DENY' over 'ALLOW'; port 0 and proto '*' are wildcards) and packet queries [[port, proto], ...], return 'ALLOW' or 'DENY' per packet (default-deny 'DENY' if no rule matches).",
+    "constraints": ["0 <= len(rules), len(packets) <= 10^4"],
+    "examples": [{"input": "rules=[[10,'ALLOW',443,'TCP']], packets=[[443,'TCP'],[22,'TCP']]", "output": "['ALLOW','DENY']"}],
+    "entryFunctionName": "evaluate_firewall_packets",
+    "params": [{"name": "rules", "py": "list[list]", "ts": "any[][]", "go": "[][]interface{}"}, {"name": "packets", "py": "list[list]", "ts": "any[][]", "go": "[][]interface{}"}],
+    "returnType": {"py": "list[str]", "ts": "string[]", "go": "[]string"},
+    "publicTestCases": [
+      {"name": "default_deny", "inputArgsPython": "[[10, \"ALLOW\", 443, \"TCP\"]], [[443, \"TCP\"], [22, \"TCP\"]]", "expectedJson": "[\"ALLOW\", \"DENY\"]"},
+      {"name": "deny_overrides_allow_tie", "inputArgsPython": "[[5, \"ALLOW\", 0, \"TCP\"], [5, \"DENY\", 22, \"TCP\"]], [[22, \"TCP\"], [443, \"TCP\"]]", "expectedJson": "[\"DENY\", \"ALLOW\"]"},
+      {"name": "empty_rules_fail_closed", "inputArgsPython": "[], [[80, \"TCP\"]]", "expectedJson": "[\"DENY\"]"}
+    ],
+    "hiddenTestCases": [
+      {"name": "wildcard_proto_port", "inputArgsPython": "[[1, \"ALLOW\", 0, \"*\"]], [[53, \"UDP\"]]", "expectedJson": "[\"ALLOW\"]"},
+      {"name": "lower_priority_first", "inputArgsPython": "[[100, \"ALLOW\", 80, \"TCP\"], [10, \"DENY\", 80, \"TCP\"]], [[80, \"TCP\"]]", "expectedJson": "[\"DENY\"]"}
+    ],
+    "referenceSolutionPython": "def evaluate_firewall_packets(rules, packets):\n    ordered = sorted(rules, key=lambda r: (r[0], 0 if r[1] == \"DENY\" else 1))\n    out = []\n    for port, proto in packets:\n        decision = \"DENY\"\n        for _, action, r_port, r_proto in ordered:\n            if (r_port == 0 or r_port == port) and (r_proto == \"*\" or r_proto == proto):\n                decision = action\n                break\n        out.append(decision)\n    return out",
+    "expectedTimeComplexity": "O(R log R + P * R)",
+    "expectedSpaceComplexity": "O(R)",
+    "evaluationCriteria": ["Fail-closed default 'DENY'", "Tie-breaks identical priority conservatively to DENY"],
+    "followUps": ["Why should zero-trust policies default to DENY on missing rules or tie conditions?", "How could rules be indexed by (port, proto) hash buckets to avoid linear scans?"]
+  },
+  {
+    "id": "cb_dom_47",
+    "title": "1D K-Means Nearest Centroid Assignment",
+    "difficulty": "EASY",
+    "focusArea": "Machine Learning Algorithms",
+    "concepts": ["Clustering", "Binary Search", "ML Foundations"],
+    "roleSlugs": ["machine-learning-engineer", "data-scientist", "ai-engineer", "data-analyst", "python-developer", "software-engineer"],
+    "statement": "Given data points points and non-empty centroid values centroids (indexed 0..K-1), assign each point to the index of its closest centroid by |x - centroid|. Break exact distance ties by smaller centroid index.",
+    "constraints": ["1 <= len(centroids) <= 10^4", "0 <= len(points) <= 10^4"],
+    "examples": [{"input": "points=[1,4,8], centroids=[0,10]", "output": "[0,0,1]"}],
+    "entryFunctionName": "assign_1d_centroids",
+    "params": [{"name": "points", "py": "list[float]", "ts": "number[]", "go": "[]float64"}, {"name": "centroids", "py": "list[float]", "ts": "number[]", "go": "[]float64"}],
+    "returnType": {"py": "list[int]", "ts": "number[]", "go": "[]int"},
+    "publicTestCases": [
+      {"name": "two_clusters", "inputArgsPython": "[1.0, 4.0, 8.0], [0.0, 10.0]", "expectedJson": "[0, 0, 1]"},
+      {"name": "tie_smaller_index", "inputArgsPython": "[5.0], [10.0, 0.0]", "expectedJson": "[0]"},
+      {"name": "empty_points", "inputArgsPython": "[], [1.0, 2.0]", "expectedJson": "[]"}
+    ],
+    "hiddenTestCases": [
+      {"name": "exact_match", "inputArgsPython": "[2.5, 7.5], [7.5, 2.5]", "expectedJson": "[1, 0]"},
+      {"name": "negatives", "inputArgsPython": "[-10.0, -2.0], [-5.0, 0.0]", "expectedJson": "[0, 1]"}
+    ],
+    "referenceSolutionPython": "def assign_1d_centroids(points, centroids):\n    out = []\n    for p in points:\n        best_idx = 0\n        best_dist = abs(p - centroids[0])\n        for idx in range(1, len(centroids)):\n            d = abs(p - centroids[idx])\n            if d < best_dist:\n                best_dist = d\n                best_idx = idx\n        out.append(best_idx)\n    return out",
+    "expectedTimeComplexity": "O(N * K)",
+    "expectedSpaceComplexity": "O(N)",
+    "evaluationCriteria": ["Preserves caller centroid index IDs and breaks ties deterministically", "Handles negative coordinates"],
+    "followUps": ["How does K-Means++ initialization avoid degenerate clustering convergence?", "How would you optimize 1D assignment with binary search while preserving original centroid indices?"]
+  },
+  {
+    "id": "cb_dom_48",
+    "title": "Memory Alignment Padding Calculator",
+    "difficulty": "EASY",
+    "focusArea": "Systems & Embedded Memory",
+    "concepts": ["Bit Manipulation", "Struct Layout", "Systems"],
+    "roleSlugs": ["embedded-systems-engineer", "systems-software-engineer", "backend-developer", "cybersecurity-engineer", "software-engineer"],
+    "statement": "Simulate C struct sequential byte layout without reordering: given pairs [size_bytes, align_power_of_2] for fields, pad current offset up to a multiple of field align before placing each field, then pad final struct size to max(all field aligns) (or 1 if empty). Return [total_struct_bytes, wasted_padding_bytes].",
+    "constraints": ["align is power of 2 >= 1"],
+    "examples": [{"input": "[[1,1],[4,4],[1,1]]", "output": "[12,6]"}],
+    "entryFunctionName": "compute_struct_layout",
+    "params": [{"name": "fields", "py": "list[list[int]]", "ts": "number[][]", "go": "[][]int"}],
+    "returnType": {"py": "list[int]", "ts": "number[]", "go": "[]int"},
+    "publicTestCases": [
+      {"name": "unpacked_u8_u32_u8", "inputArgsPython": "[[1, 1], [4, 4], [1, 1]]", "expectedJson": "[12, 6]"},
+      {"name": "sorted_saves_space", "inputArgsPython": "[[4, 4], [1, 1], [1, 1]]", "expectedJson": "[8, 2]"},
+      {"name": "empty", "inputArgsPython": "[]", "expectedJson": "[0, 0]"}
+    ],
+    "hiddenTestCases": [
+      {"name": "exact_fit", "inputArgsPython": "[[4, 4], [4, 4]]", "expectedJson": "[8, 0]"},
+      {"name": "u16_u64", "inputArgsPython": "[[2, 2], [8, 8]]", "expectedJson": "[16, 6]"}
+    ],
+    "referenceSolutionPython": "def compute_struct_layout(fields):\n    if not fields:\n        return [0, 0]\n    offset = 0\n    used = 0\n    max_a = 1\n    for sz, align in fields:\n        if align > max_a: max_a = align\n        offset = (offset + align - 1) & ~(align - 1)\n        offset += sz\n        used += sz\n    total = (offset + max_a - 1) & ~(max_a - 1)\n    return [total, total - used]",
+    "expectedTimeComplexity": "O(F)",
+    "expectedSpaceComplexity": "O(1)",
+    "evaluationCriteria": ["Power-of-two bitwise alignment rounding", "Includes trailing struct tail padding"],
+    "followUps": ["Why can unaligned accesses cause faults or double cache-line splits on ARM/RISC-V microcontrollers?", "How does reordering struct fields largest-to-smallest minimize RAM footprint?"]
+  },
+  {
+    "id": "cb_dom_49",
+    "title": "DAG Build Critical Path Latency",
+    "difficulty": "HARD",
+    "focusArea": "CI/CD & Task Graph Scheduling",
+    "concepts": ["Topological DP", "DAG", "DevOps"],
+    "roleSlugs": ["devops-engineer", "cloud-engineer", "data-engineer", "backend-developer", "systems-software-engineer", "software-engineer", "qa-engineer"],
+    "statement": "Given n build targets 0..n-1 with durations[i] ms and directed dependency edges [dep_target, blocked_target] (blocked_target cannot start until dep_target finishes), assuming unlimited parallel CI runners, compute minimum total wall-clock time to complete all targets (return -1 if cycle).",
+    "constraints": ["1 <= n <= 5000", "durations[i] >= 0"],
+    "examples": [{"input": "durations=[2,3,5], edges=[[0,2],[1,2]]", "output": "8"}],
+    "entryFunctionName": "dag_critical_path_ms",
+    "params": [{"name": "durations", "py": "list[int]", "ts": "number[]", "go": "[]int"}, {"name": "edges", "py": "list[list[int]]", "ts": "number[][]", "go": "[][]int"}],
+    "returnType": {"py": "int", "ts": "number", "go": "int"},
+    "publicTestCases": [
+      {"name": "parallel_branch", "inputArgsPython": "[2, 3, 5], [[0, 2], [1, 2]]", "expectedJson": "8"},
+      {"name": "cycle", "inputArgsPython": "[1, 1], [[0, 1], [1, 0]]", "expectedJson": "-1"},
+      {"name": "independent_max", "inputArgsPython": "[10, 40, 25], []", "expectedJson": "40"}
+    ],
+    "hiddenTestCases": [
+      {"name": "chain", "inputArgsPython": "[3, 4, 5], [[0, 1], [1, 2]]", "expectedJson": "12"},
+      {"name": "empty", "inputArgsPython": "[], []", "expectedJson": "0"}
+    ],
+    "referenceSolutionPython": "def dag_critical_path_ms(durations, edges):\n    from collections import deque\n    n = len(durations)\n    if n == 0: return 0\n    adj = [[] for _ in range(n)]\n    indeg = [0] * n\n    for u, v in edges:\n        adj[u].append(v)\n        indeg[v] += 1\n    finish = list(durations)\n    q = deque([i for i in range(n) if indeg[i] == 0])\n    done = 0\n    while q:\n        u = q.popleft()\n        done += 1\n        for v in adj[u]:\n            if finish[u] + durations[v] > finish[v]:\n                finish[v] = finish[u] + durations[v]\n            indeg[v] -= 1\n            if indeg[v] == 0:\n                q.append(v)\n    return max(finish) if done == n else -1",
+    "expectedTimeComplexity": "O(V + E)",
+    "expectedSpaceComplexity": "O(V + E)",
+    "evaluationCriteria": ["Topological earliest-finish DP", "Detects cycles safely"],
+    "followUps": ["Which targets sit on the zero-slack critical path where optimizing duration shrinks overall CI time?", "How do remote build caches (Bazel/Turborepo) skip unaffected subgraphs?"]
+  },
+  {
+    "id": "cb_dom_50",
+    "title": "Mobile Image Cache Eviction With Memory Byte Cap",
+    "difficulty": "MEDIUM",
+    "focusArea": "Mobile Performance Engineering",
+    "concepts": ["LRU Cache", "Byte Budgeting", "Mobile"],
+    "roleSlugs": ["mobile-engineer", "frontend-developer", "backend-developer", "systems-software-engineer", "software-engineer", "dotnet-enterprise-engineer"],
+    "statement": "Simulate an LRU decoded bitmap cache with max_bytes cap >= 0. Operations: [\"put\", key, byte_size] (ignore items with byte_size > max_bytes; else evict least recently used until byte_size fits) and [\"get\", key] (returns byte_size or -1 if absent, refreshing recency). Return outputs of all get calls.",
+    "constraints": ["max_bytes >= 0"],
+    "examples": [{"input": "max_bytes=100, ops=[[\"put\",\"img1\",60],[\"put\",\"img2\",60],[\"get\",\"img1\"],[\"get\",\"img2\"]]", "output": "[-1,60]"}],
+    "entryFunctionName": "simulate_byte_lru",
+    "params": [{"name": "max_bytes", "py": "int", "ts": "number", "go": "int"}, {"name": "ops", "py": "list[list]", "ts": "any[][]", "go": "[][]interface{}"}],
+    "returnType": {"py": "list[int]", "ts": "number[]", "go": "[]int"},
+    "publicTestCases": [
+      {"name": "byte_budget_evicts", "inputArgsPython": "100, [[\"put\", \"img1\", 60], [\"put\", \"img2\", 60], [\"get\", \"img1\"], [\"get\", \"img2\"]]", "expectedJson": "[-1, 60]"},
+      {"name": "oversized_rejected", "inputArgsPython": "50, [[\"put\", \"huge\", 80], [\"get\", \"huge\"]]", "expectedJson": "[-1]"},
+      {"name": "update_refreshes_and_adjusts_bytes", "inputArgsPython": "100, [[\"put\", \"a\", 40], [\"put\", \"b\", 40], [\"get\", \"a\"], [\"put\", \"c\", 50], [\"get\", \"b\"], [\"get\", \"a\"]]", "expectedJson": "[40, -1, 40]"}
+    ],
+    "hiddenTestCases": [
+      {"name": "zero_budget", "inputArgsPython": "0, [[\"put\", \"a\", 1], [\"get\", \"a\"]]", "expectedJson": "[-1]"},
+      {"name": "overwrite_existing_larger", "inputArgsPython": "100, [[\"put\", \"a\", 40], [\"put\", \"b\", 50], [\"put\", \"a\", 80], [\"get\", \"b\"], [\"get\", \"a\"]]", "expectedJson": "[-1, 80]"}
+    ],
+    "referenceSolutionPython": "def simulate_byte_lru(max_bytes, ops):\n    from collections import OrderedDict\n    cache = OrderedDict()\n    used = 0\n    out = []\n    for op in ops:\n        if op[0] == \"get\":\n            k = op[1]\n            if k not in cache:\n                out.append(-1)\n            else:\n                cache.move_to_end(k)\n                out.append(cache[k])\n        else:\n            k, sz = op[1], op[2]\n            if sz > max_bytes or max_bytes <= 0:\n                continue\n            if k in cache:\n                used -= cache.pop(k)\n            while used + sz > max_bytes and cache:\n                _, ev_sz = cache.popitem(last=False)\n                used -= ev_sz\n            cache[k] = sz\n            used += sz\n    return out",
+    "expectedTimeComplexity": "O(1) amortized",
+    "expectedSpaceComplexity": "O(items in budget)",
+    "evaluationCriteria": ["Byte-weighted eviction rather than fixed item count", "Skips oversized items without wiping existing warm cache"],
+    "followUps": ["Why do Android Glide/iOS NSCache budget memory in decoded bitmap bytes (W*H*4) rather than encoded JPEG file size?", "How do `onTrimMemory` OS callbacks interact with eviction?"]
+  }
+]

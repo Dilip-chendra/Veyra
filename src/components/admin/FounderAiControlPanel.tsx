@@ -161,11 +161,11 @@ export default function FounderAiControlPanel() {
                 <span
                   className={`px-2 py-0.5 rounded font-mono text-[10px] ${
                     policy.allowExternalInference
-                      ? "bg-amber-500/20 text-amber-300"
-                      : "bg-emerald-500/20 text-emerald-300"
+                      ? "bg-emerald-500/20 text-emerald-300"
+                      : "bg-amber-500/20 text-amber-300"
                   }`}
                 >
-                  {policy.allowExternalInference ? "OVERRIDE ON" : "CARTESIA-ONLY"}
+                  {policy.allowExternalInference ? "MULTI-MODEL ON" : "CARTESIA-ONLY"}
                 </span>
               </div>
               <div className="grid grid-cols-2 gap-1.5 text-[10px]">
@@ -278,6 +278,108 @@ export default function FounderAiControlPanel() {
             </div>
           </div>
         </>
+      )}
+
+      {/* Multi-Model Router Telemetry & Knowledge Bank Status */}
+      {(data?.multiModelTelemetry || data?.knowledgeBankStats) && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {data?.multiModelTelemetry && (
+            <div className="p-4 rounded-2xl bg-slate-950 border border-white/10 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-slate-200">Multi-Model Intelligence Router</span>
+                <span className="text-[10px] font-mono text-indigo-300">
+                  Groq · Gemini · Mistral · OpenRouter · CF AI ({data.multiModelTelemetry.catalogSize} models)
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5 text-[10px] font-mono">
+                {(data.multiModelTelemetry.providers || []).map((p: any) => (
+                  <span
+                    key={p.providerId}
+                    className={`px-2 py-0.5 rounded border ${
+                      p.status === "HEALTHY"
+                        ? "bg-emerald-950/60 border-emerald-700/60 text-emerald-300"
+                        : p.status === "NOT_CONFIGURED"
+                          ? "bg-slate-900 border-slate-800 text-slate-500"
+                          : "bg-amber-950/60 border-amber-700/60 text-amber-300"
+                    }`}
+                  >
+                    {p.providerId}: {p.status}
+                  </span>
+                ))}
+              </div>
+              {Array.isArray(data.multiModelTelemetry.providers) && data.multiModelTelemetry.providers.length > 0 && (
+                <div className="overflow-x-auto rounded-lg border border-white/5">
+                  <table className="w-full text-left text-[10px] font-mono">
+                    <thead className="bg-slate-900/70 text-slate-400">
+                      <tr>
+                        <th className="p-1.5">Provider</th>
+                        <th className="p-1.5">Req / Err</th>
+                        <th className="p-1.5">Avg / Last ms</th>
+                        <th className="p-1.5">Circuit</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/5">
+                      {data.multiModelTelemetry.providers.map((p: any) => (
+                        <tr key={p.providerId}>
+                          <td className="p-1.5 text-slate-200">{p.providerId}</td>
+                          <td className="p-1.5 text-slate-300">{p.requests} / {p.failures} ({p.errorRatePct}%)</td>
+                          <td className="p-1.5 text-slate-300">{p.avgLatencyMs ?? 0}ms / {p.lastLatencyMs ?? 0}ms</td>
+                          <td className="p-1.5">
+                            <span className={p.circuitOpen ? "text-rose-400" : "text-emerald-400"}>
+                              {p.circuitOpen ? "OPEN" : "CLOSED"}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {Array.isArray(data.multiModelTelemetry.recentFailovers) &&
+                data.multiModelTelemetry.recentFailovers.length > 0 && (
+                  <div className="text-[10px] text-amber-300 font-mono">
+                    Latest Failover: {data.multiModelTelemetry.recentFailovers[0].fromProvider} -&gt;{" "}
+                    {data.multiModelTelemetry.recentFailovers[0].toProvider}:{" "}
+                    {data.multiModelTelemetry.recentFailovers[0].reason}
+                  </div>
+                )}
+            </div>
+          )}
+
+          {data?.knowledgeBankStats && (
+            <div className="p-4 rounded-2xl bg-slate-950 border border-white/10 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-slate-200">Verified Knowledge Bank &amp; Outage Failover</span>
+                <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-mono text-[10px]">
+                  {data.knowledgeBankStats.totalItems} VERIFIED ITEMS
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono">
+                <div className="p-2 rounded-lg bg-slate-900 border border-white/5">
+                  <div className="text-slate-400 text-[10px]">Roles</div>
+                  <div className="text-white font-bold">{data.knowledgeBankStats.totalRoles}</div>
+                </div>
+                <div className="p-2 rounded-lg bg-slate-900 border border-white/5">
+                  <div className="text-slate-400 text-[10px]">Tech Q&amp;As</div>
+                  <div className="text-white font-bold">{data.knowledgeBankStats.totalTechnicalQAs}</div>
+                </div>
+                <div className="p-2 rounded-lg bg-slate-900 border border-white/5">
+                  <div className="text-slate-400 text-[10px]">Coding</div>
+                  <div className="text-white font-bold">{data.knowledgeBankStats.totalCodingProblems}</div>
+                </div>
+                <div className="p-2 rounded-lg bg-slate-900 border border-white/5">
+                  <div className="text-slate-400 text-[10px]">System Design</div>
+                  <div className="text-white font-bold">
+                    {data.knowledgeBankStats.totalSystemDesignProblems} ({data.knowledgeBankStats.systemDesignDomainsCount}d)
+                  </div>
+                </div>
+              </div>
+              <p className="text-[11px] text-slate-400">
+                Provides topic diversity hints for live LLMs and deterministic failover (with hidden test stripping) when all external providers are unreachable.
+              </p>
+            </div>
+          )}
+        </div>
       )}
 
       {/* Trace Audit Stream */}
