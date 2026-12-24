@@ -127,11 +127,11 @@ test("SEO & Discovery: Public Jobs portal permits indexing and follow", () => {
   assert.match(content, /follow:\s*true/, "jobs/layout.tsx must specify follow: true");
 });
 
-test("SEO & Discovery: Homepage H1 contains 'Veyrai — The Human AI Interviewer'", () => {
+test("SEO & Discovery: Homepage H1 contains Veyrai talent positioning", () => {
   const heroPath = path.join(ROOT, "src/components/landing/HeroExperience.tsx");
   const heroContent = fs.readFileSync(heroPath, "utf-8");
 
-  assert.match(heroContent, /<h1[\s\S]*?Veyrai — The Human AI Interviewer[\s\S]*?<\/h1>/, "H1 must contain brand title 'Veyrai — The Human AI Interviewer'");
+  assert.match(heroContent, /<h1[\s\S]*?VEYRAI[\s\S]*?SKILLS[\s\S]*?SPEAK[\s\S]*?<\/h1>/, "H1 must contain brand title and SKILLS SPEAK headline");
 });
 
 test("SEO & Discovery: OpenGraph card exists and is non-empty", () => {

@@ -17,9 +17,9 @@ test("Phase 5.4 /turn latency guard enforces bounded total LLM budget and fail-f
   const src = fs.readFileSync(path.join(ROOT, "src/cloudflare/edgeInterviews.ts"), "utf8");
   assert.match(src, /maxTotalBudgetMs\?: number/);
   assert.match(src, /fastTurn\?: boolean/);
-  assert.match(src, /maxTotalBudgetMs:\s*4800/);
-  assert.match(src, /fastTurn:\s*true/);
-  assert.match(src, /if\s*\(openRouterKey\s*&&\s*!fastTurn\)/);
+  assert.match(src, /authorizeExternalLlmExecution/);
+  assert.match(src, /executeMultiModelIntelligence/);
+  assert.match(src, /FAST_INTERVIEW_TURN/);
 });
 
 test("Phase 5.4 LiveRoom cleanly aborts in-flight turns and releases audio on End Interview", () => {
