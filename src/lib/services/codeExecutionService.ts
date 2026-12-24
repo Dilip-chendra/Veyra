@@ -115,38 +115,58 @@ export class CodeExecutionService {
     const startTime = Date.now();
     let codeToExecute = sourceCode;
 
-    // Intelligent test harness injection if test cases provided and not manually invoked
+    // Intelligent test harness injection only when explicit inputs exist or target function takes 0 params
     if (testCases && testCases.length > 0) {
       if (langKey === "python") {
-        const fnMatch = sourceCode.match(/def\s+([a-zA-Z0-9_]+)\s*\(/);
+        const fnMatch = sourceCode.match(/def\s+([a-zA-Z0-9_]+)\s*\(([^)]*)\)/);
         const fnName = fnMatch ? fnMatch[1] : null;
-        if (fnName) {
+        const fnTakesZeroParams = Boolean(fnMatch && !fnMatch[2].trim());
+        const hasAnyInput = testCases.some((tc) => Boolean((tc.input || "").trim()));
+        if (fnName && (hasAnyInput || fnTakesZeroParams)) {
           codeToExecute += "\n\n# --- Veyrai Automated Test Harness ---\n";
           testCases.forEach((tc, idx) => {
-            const callExpr = tc.input.includes("(") ? tc.input : `${fnName}(${tc.input})`;
+            const rawIn = (tc.input || "").trim();
+            if (!rawIn && !fnTakesZeroParams) return;
+            const callExpr = rawIn.includes("(") ? rawIn : `${fnName}(${rawIn})`;
             codeToExecute += `try:\n    import json as _veyra_json\n    _res = ${callExpr}\n    print(f"__TC_${idx}__:{_veyra_json.dumps(_res) if isinstance(_res, (list, dict, tuple, bool)) or _res is None else _res}")\nexcept Exception as _e:\n    print("__TC_${idx}__:ERROR:", _e)\n`;
           });
         }
       } else if (langKey === "javascript" || langKey === "typescript") {
         const fnMatch =
-          sourceCode.match(/function\s+([a-zA-Z0-9_]+)\s*\(/) ||
-          sourceCode.match(/(?:const|let|var)\s+([a-zA-Z0-9_]+)\s*=\s*(?:async\s+)?(?:\(|[a-zA-Z0-9_]+\s*=>)/);
+          sourceCode.match(/function\s+([a-zA-Z0-9_]+)\s*\(([^)]*)\)/) ||
+          sourceCode.match(/(?:const|let|var)\s+([a-zA-Z0-9_]+)\s*=\s*(?:async\s+)?\(([^)]*)\)\s*=>/);
         const fnName = fnMatch ? fnMatch[1] : null;
-        if (fnName) {
+        const fnTakesZeroParams = Boolean(fnMatch && !(fnMatch[2] || "").trim());
+        const hasAnyInput = testCases.some((tc) => Boolean((tc.input || "").trim()));
+        if (fnName && (hasAnyInput || fnTakesZeroParams)) {
           codeToExecute += "\n\n// --- Veyrai Automated Test Harness ---\n";
           testCases.forEach((tc, idx) => {
-            const callExpr = tc.input.includes("(") ? tc.input : `${fnName}(${tc.input})`;
+            const rawIn = (tc.input || "").trim();
+            if (!rawIn && !fnTakesZeroParams) return;
+            const callExpr = rawIn.includes("(") ? rawIn : `${fnName}(${rawIn})`;
             codeToExecute += `try {\n  const _res_${idx} = ${callExpr};\n  console.log("__TC_${idx}__:" + (typeof _res_${idx} === "object" && _res_${idx} !== null ? JSON.stringify(_res_${idx}) : String(_res_${idx})));\n} catch (_e) {\n  console.log("__TC_${idx}__:ERROR:" + (_e?.message || String(_e)));\n}\n`;
           });
         }
       }
     }
 
+    let timeoutObserved = false;
+    const checkTimeoutErr = (err: any) => {
+      if (
+        err?.name === "AbortError" ||
+        err?.name === "TimeoutError" ||
+        /timeout|timed out|time limit|aborted/i.test(String(err?.message || ""))
+      ) {
+        timeoutObserved = true;
+      }
+    };
+
     // Tier 1: Try custom Piston URL if explicitly configured to a custom non-default server
     if (process.env.PISTON_API_URL && !process.env.PISTON_API_URL.includes("emkc.org")) {
       try {
         return await this.executeWithPiston(langKey, codeToExecute, stdin, testCases, startTime);
       } catch (err: any) {
+        checkTimeoutErr(err);
         console.warn("[CodeExecutionService] Custom Piston failed, failing over to Judge0 sandbox:", err.message);
       }
     }
@@ -155,7 +175,8 @@ export class CodeExecutionService {
     try {
       return await this.executeWithJudge0(langKey, codeToExecute, stdin, testCases, startTime);
     } catch (err: any) {
-      console.warn("[CodeExecutionService] Judge0 sandbox error, failing over to Wandbox:", err.message);
+      checkTimeoutErr(err);
+      console.warn("[CodeExecutionService] Judge0 sandbox error, failing over to Codapi/Wandbox:", err.message);
     }
 
     // Tier 3: Isolated remote Codapi Sandbox (when no stdin needed) & Wandbox failover
@@ -163,6 +184,7 @@ export class CodeExecutionService {
       try {
         return await this.executeWithCodapi(langKey, codeToExecute, testCases, startTime);
       } catch (err: any) {
+        checkTimeoutErr(err);
         console.warn("[CodeExecutionService] Codapi sandbox error, failing over to Wandbox:", err.message);
       }
     }
@@ -171,16 +193,28 @@ export class CodeExecutionService {
     try {
       return await this.executeWithWandbox(langKey, codeToExecute, stdin, testCases, startTime);
     } catch (err: any) {
+      checkTimeoutErr(err);
       console.warn("[CodeExecutionService] Wandbox sandbox invocation error:", err.message);
     }
 
-    // Tier 4: If Wandbox also failed and Piston auth/endpoint is configured, try Piston as last fallback
+    // Tier 5: If Wandbox also failed and Piston auth/endpoint is configured, try Piston as last fallback
     if (process.env.PISTON_API_URL || process.env.PISTON_API_KEY) {
       try {
         return await this.executeWithPiston(langKey, codeToExecute, stdin, testCases, startTime);
       } catch (err: any) {
+        checkTimeoutErr(err);
         console.warn("[CodeExecutionService] Piston fallback error:", err.message);
       }
+    }
+
+    if (timeoutObserved) {
+      return this.buildExecutionResult(
+        "",
+        "Time Limit Exceeded: Execution exceeded the isolated sandbox time limit.",
+        124,
+        testCases,
+        startTime
+      );
     }
 
     // Strict Security Boundary: Return SANDBOX_UNAVAILABLE if all external isolated sandboxes are unreachable
@@ -371,12 +405,12 @@ export class CodeExecutionService {
   ): Promise<CodeRunResult> {
     const codapiMap: Record<string, string> = {
       python: "python",
-      javascript: "javascript",
+      javascript: "typescript",
       typescript: "typescript",
       go: "go",
       rust: "rust",
       java: "java",
-      cpp: "gcc",
+      cpp: "cpp",
       c: "gcc",
       sql: "sqlite",
     };
@@ -397,7 +431,12 @@ export class CodeExecutionService {
     }
     const rawStdout = String(data.stdout || "");
     const stderr = String(data.stderr || "");
-    const exitCode = data.ok ? 0 : 1;
+    const timedOut = /timeout|timed out|time limit/i.test(stderr);
+    const exitCode = timedOut
+      ? 124
+      : data.ok && !(stderr.trim() && !rawStdout.trim())
+        ? 0
+        : 1;
     return this.buildExecutionResult(rawStdout, stderr, exitCode, testCases, startTime);
   }
 

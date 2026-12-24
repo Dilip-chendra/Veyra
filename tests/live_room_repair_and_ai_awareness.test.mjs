@@ -393,8 +393,13 @@ test("8. Cloudflare Git Build Dispatch & CI Workflow Parity", () => {
 
   const wranglerRaw = fs.readFileSync(path.join(ROOT, "wrangler.jsonc"), "utf8");
   assert.ok(wranglerRaw.includes("ensure-cloudflare-build.mjs"));
+  assert.ok(/"keep_vars"\s*:\s*true/.test(wranglerRaw), "wrangler.jsonc must enforce keep_vars: true");
+
+  const ensureSrc = fs.readFileSync(path.join(ROOT, "scripts/ensure-cloudflare-build.mjs"), "utf8");
+  assert.ok(ensureSrc.includes("keep_vars !== true"));
 
   const ciRaw = fs.readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8");
   assert.ok(ciRaw.includes("live_room_repair_and_ai_awareness.test.mjs"));
-  assert.ok(ciRaw.includes("fix/live-room-critical-repair-and-ai-awareness"));
+  assert.ok(ciRaw.includes("feat/live-room-hardening-and-e2e"));
+  assert.ok(ciRaw.includes("--keep-vars"));
 });

@@ -267,7 +267,17 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
     if (nextRs) {
       setRoundState(nextRs);
       if (nextRs.savedCodeByProblem) {
-        setSavedCodeByProblem((prev) => ({ ...prev, ...nextRs.savedCodeByProblem }));
+        setSavedCodeByProblem((prev) => {
+          const merged: Record<string, SavedCodeDraft> = { ...prev };
+          for (const [pid, draft] of Object.entries(nextRs.savedCodeByProblem || {})) {
+            const prevTs = prev[pid]?.updatedAt ? Date.parse(String(prev[pid].updatedAt)) || 0 : 0;
+            const nextTs = draft?.updatedAt ? Date.parse(String(draft.updatedAt)) || 0 : 0;
+            if (!prev[pid] || nextTs >= prevTs) {
+              merged[pid] = draft;
+            }
+          }
+          return merged;
+        });
       }
       if (nextRs.whiteboardState?.nodes) {
         const g: WhiteboardGraph = {
@@ -299,31 +309,132 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
     }
   }, []);
 
+  const pendingDraftStorageKey = `veyra_liveroom_pending_draft_${interviewId}`;
+  const writeLocalDraftSnapshot = useCallback(
+    (
+      pendingSync: boolean,
+      codeDraft?: typeof latestCodeDraftRef.current,
+      wbDraft?: WhiteboardGraph | null
+    ) => {
+      if (typeof window === "undefined") return;
+      try {
+        const snapshot = {
+          savedAt: Date.now(),
+          pendingSync,
+          activeMode: activeModeRef.current,
+          codeDraft: codeDraft ?? latestCodeDraftRef.current,
+          whiteboard: wbDraft ?? latestWhiteboardRef.current,
+        };
+        window.localStorage.setItem(pendingDraftStorageKey, JSON.stringify(snapshot));
+      } catch {}
+    },
+    [pendingDraftStorageKey]
+  );
+
   const persistDraftNow = useCallback(
     (codeDraft?: typeof latestCodeDraftRef.current, wbDraft?: WhiteboardGraph | null) => {
       if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
+      const effectiveCode = codeDraft || latestCodeDraftRef.current || undefined;
+      const effectiveWb = wbDraft || latestWhiteboardRef.current || undefined;
+      writeLocalDraftSnapshot(true, effectiveCode ?? null, effectiveWb ?? null);
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        return;
+      }
       fetch(`/api/interviews/${encodeURIComponent(interviewId)}/round`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        keepalive: true,
         body: JSON.stringify({
           action: "save_draft",
-          currentCodeState: codeDraft || latestCodeDraftRef.current || undefined,
-          currentWhiteboardState: wbDraft || latestWhiteboardRef.current || undefined,
+          currentCodeState: effectiveCode,
+          currentWhiteboardState: effectiveWb,
         }),
-      }).catch(() => {});
+      })
+        .then((res) => {
+          if (res.ok) {
+            writeLocalDraftSnapshot(false, effectiveCode ?? null, effectiveWb ?? null);
+          }
+        })
+        .catch(() => {
+          writeLocalDraftSnapshot(true, effectiveCode ?? null, effectiveWb ?? null);
+        });
     },
-    [interviewId]
+    [interviewId, writeLocalDraftSnapshot]
   );
 
   const scheduleDraftPersist = useCallback(
     (codeDraft?: typeof latestCodeDraftRef.current, wbDraft?: WhiteboardGraph | null) => {
+      const effectiveCode = codeDraft ?? latestCodeDraftRef.current;
+      const effectiveWb = wbDraft ?? latestWhiteboardRef.current;
+      writeLocalDraftSnapshot(true, effectiveCode, effectiveWb);
       if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
       draftSaveTimerRef.current = setTimeout(() => {
         persistDraftNow(codeDraft, wbDraft);
       }, 900);
     },
-    [persistDraftNow]
+    [persistDraftNow, writeLocalDraftSnapshot]
   );
+
+  // Restore any unsaved/offline-queued local draft on reload & auto-flush when network reconnects
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const raw = window.localStorage.getItem(pendingDraftStorageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.codeDraft?.code && parsed.codeDraft.problemId) {
+          latestCodeDraftRef.current = parsed.codeDraft;
+          setSavedCodeByProblem((prev) => ({
+            ...prev,
+            [parsed.codeDraft.problemId]: prev[parsed.codeDraft.problemId] || {
+              code: String(parsed.codeDraft.code),
+              language: String(parsed.codeDraft.language || "python"),
+              updatedAt: new Date(parsed.savedAt || Date.now()).toISOString(),
+              lastRunSummary: parsed.codeDraft.lastRunSummary,
+            },
+          }));
+        }
+        if (parsed?.whiteboard?.nodes && Array.isArray(parsed.whiteboard.nodes) && parsed.whiteboard.nodes.length > 0) {
+          latestWhiteboardRef.current = parsed.whiteboard;
+          setWhiteboardGraph(parsed.whiteboard);
+        }
+        if (parsed?.pendingSync) {
+          persistDraftNow(parsed.codeDraft || undefined, parsed.whiteboard || undefined);
+        }
+      }
+    } catch {}
+
+    const handleOnline = () => {
+      try {
+        const raw = window.localStorage.getItem(pendingDraftStorageKey);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (parsed?.pendingSync) {
+          persistDraftNow(
+            parsed.codeDraft || latestCodeDraftRef.current || undefined,
+            parsed.whiteboard || latestWhiteboardRef.current || undefined
+          );
+        }
+      } catch {}
+    };
+
+    const handlePageHide = () => {
+      try {
+        const raw = window.localStorage.getItem(pendingDraftStorageKey);
+        const parsed = raw ? JSON.parse(raw) : null;
+        if (parsed?.pendingSync || latestCodeDraftRef.current || latestWhiteboardRef.current) {
+          persistDraftNow(latestCodeDraftRef.current || undefined, latestWhiteboardRef.current || undefined);
+        }
+      } catch {}
+    };
+
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("pagehide", handlePageHide);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("pagehide", handlePageHide);
+    };
+  }, [pendingDraftStorageKey, persistDraftNow]);
 
   const autoRoundInitRef = useRef<string | null>(null);
   const handleRoundTransition = useCallback(

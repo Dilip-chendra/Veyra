@@ -15,6 +15,7 @@ on:
       - feat/universal-partner-studio
       - feat/self-service-partner-onboarding
       - fix/live-room-critical-repair-and-ai-awareness
+      - feat/live-room-hardening-and-e2e
   pull_request:
     branches:
       - main
@@ -129,10 +130,10 @@ jobs:
 
           if [ "${{ github.ref }}" = "refs/heads/main" ]; then
             TARGET_URL="https://veyrai.world"
-            npx wrangler deploy --env=""
+            npx wrangler deploy --env="" --keep-vars
           else
             TARGET_URL="https://veyra-staging.soultech351.workers.dev"
-            npx wrangler deploy --env staging
+            npx wrangler deploy --env staging --keep-vars
           fi
 
           echo "Verifying live Cloudflare deployment at $TARGET_URL ..."

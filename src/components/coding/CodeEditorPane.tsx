@@ -261,6 +261,7 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
   const lastCodeLengthRef = useRef<number>(STARTER_CODE.python.length);
   const lastCodeTimeRef = useRef<number>(Date.now());
   const startTimeRef = useRef<number>(Date.now());
+  const hasUserEditedRef = useRef<boolean>(false);
 
   const triggerPasteAlert = useCallback((msg: string) => {
     setPasteAlertMessage(msg);
@@ -297,6 +298,7 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
         });
       }
 
+      hasUserEditedRef.current = true;
       lastCodeLengthRef.current = newCode.length;
       lastCodeTimeRef.current = now;
       setCode(newCode);
@@ -330,6 +332,7 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
     const nextPid = problem?.id || null;
     if (nextPid !== activeProblemIdRef.current) {
       activeProblemIdRef.current = nextPid;
+      hasUserEditedRef.current = false;
       const targetLang = savedDraft?.language || languageRef.current;
       if (savedDraft?.code) {
         setLanguage(targetLang);
@@ -344,6 +347,11 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
       setConfirmingReset(false);
       setSubmittedNotice(false);
       setIsProblemCollapsed(false);
+    } else if (!hasUserEditedRef.current && savedDraft?.code) {
+      const targetLang = savedDraft.language || languageRef.current;
+      setLanguage(targetLang);
+      setCode(savedDraft.code);
+      lastCodeLengthRef.current = savedDraft.code.length;
     }
   }, [problem, savedDraft, resolveStarter]);
 
@@ -426,6 +434,7 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
   }, [pastePolicy, triggerPasteAlert, onIntegrityEvent]);
 
   const handleLanguageChange = (newLang: string) => {
+    hasUserEditedRef.current = true;
     setLanguage(newLang);
     const newStarter = resolveStarter(newLang, problem);
     setCode(newStarter);
