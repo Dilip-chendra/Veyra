@@ -289,7 +289,6 @@ export async function handleInterviewLiveDataGet(
   const isEmployerReview =
     session.userId !== interview.userId &&
     (session.role === "ADMIN" ||
-      session.role === "COFOUNDER" ||
       (session.role === "EMPLOYER" && Boolean(session.orgId) && session.orgId === interview.orgId));
 
   const interviewerGender: "female" | "male" =
@@ -608,9 +607,7 @@ export async function handleInterviewCreatePost(
   const userEmailNorm = String(user.email || session.email || "").trim().toLowerCase();
   const isExemptLeader =
     isFounderActor({ email: userEmailNorm, role: String(user.role || session.role) }) ||
-    userEmailNorm === founderEmail ||
-    userEmailNorm === "sudhavalli.ommurali@gmail.com" ||
-    user.role === "COFOUNDER";
+    userEmailNorm === founderEmail;
 
   if (!isExemptLeader && (user.trustState === "RESTRICTED" || user.trustState === "SUSPENDED")) {
     return jsonResponse(
@@ -1699,10 +1696,7 @@ export async function handleInterviewTurnPost(
       .trim()
       .toLowerCase();
     const sessionEmailNorm = (session.email || "").trim().toLowerCase();
-    const isLeadershipSession =
-      sessionEmailNorm === founderEmail ||
-      sessionEmailNorm === "sudhavalli.ommurali@gmail.com" ||
-      session.role === "COFOUNDER";
+    const isLeadershipSession = sessionEmailNorm === founderEmail;
     if (!isLeadershipSession) {
       tx.push(
         sql(
@@ -3946,7 +3940,7 @@ export async function handleAssessmentAdjudicateEdgePost(
   const interview = ivRows[0];
   if (!interview) return jsonResponse({ error: "Assessment session not found" }, 404, PRIVATE_NO_STORE_HEADERS);
 
-  const isGlobalStaff = session.role === "ADMIN" || session.role === "COFOUNDER";
+  const isGlobalStaff = session.role === "ADMIN";
   let isAuthorizedReviewer = isGlobalStaff;
   if (!isAuthorizedReviewer && interview.orgId) {
     const memberRows = (await sql(

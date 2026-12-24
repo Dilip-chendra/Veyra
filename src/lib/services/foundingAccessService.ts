@@ -441,7 +441,7 @@ export class FoundingAccessService {
       };
     }
 
-    if (config.requireEmailVerification && !user.emailVerified && user.role !== "ADMIN" && user.role !== "COFOUNDER") {
+    if (config.requireEmailVerification && !user.emailVerified && user.role !== "ADMIN") {
       return {
         activated: false,
         error: "Please verify your email address before activating VEYRAI FOUNDING ACCESS — 8 MONTHS FREE.",

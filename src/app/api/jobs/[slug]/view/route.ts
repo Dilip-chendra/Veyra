@@ -30,9 +30,7 @@ export async function POST(
         const emailLower = typeof session.email === "string" ? session.email.toLowerCase().trim() : "";
         if (
           session.role === "ADMIN" ||
-          session.role === "COFOUNDER" ||
-          emailLower === "dilip.madagari@gmail.com" ||
-          emailLower === "sudhavalli.ommurali@gmail.com"
+          emailLower === "dilip.madagari@gmail.com"
         ) {
           isAdmin = true;
         }

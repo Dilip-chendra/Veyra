@@ -1227,7 +1227,7 @@ export async function canAccessEdgeInterviewStrict(
   session: { userId: string; email: string; role: string; orgId?: string | null },
   interview: { userId: string; orgId?: string | null; blueprint?: string | null }
 ): Promise<boolean> {
-  if (session.role === "ADMIN" || session.role === "COFOUNDER") return true;
+  if (session.role === "ADMIN") return true;
   if (interview.userId === session.userId) return true;
   if (session.role !== "EMPLOYER" || !session.orgId || !interview.orgId) {
     return false;

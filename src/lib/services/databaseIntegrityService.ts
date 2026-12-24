@@ -63,7 +63,6 @@ export interface IntegrityScanReport {
 const KNOWN_INTERNAL_EMAILS = new Set([
   "dilip.madagari@gmail.com",
   "dilipcreation427@gmail.com",
-  "sudhavalli.ommurali@gmail.com",
   "founder@veyrai.world",
   "security@veyrai.world",
   "admin@veyrai.world",
@@ -149,11 +148,10 @@ export class DatabaseIntegrityService {
 
     const reasons: string[] = [];
 
-    // 1. Internal Founder / Co-Founder / Staff classification
+    // 1. Internal Founder / Staff classification
     if (
       KNOWN_INTERNAL_EMAILS.has(emailLower) ||
       input.role === "ADMIN" ||
-      input.role === "COFOUNDER" ||
       domain === "veyrai.world" ||
       domain === "veyraai.xyz"
     ) {

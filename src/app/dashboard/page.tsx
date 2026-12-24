@@ -111,8 +111,7 @@ export default function DashboardPage() {
   const recentSession = interviewsList[0];
   const emailLower = typeof session?.email === "string" ? session.email.toLowerCase().trim() : "";
   const isFounder = emailLower === "dilip.madagari@gmail.com";
-  const isCoFounder = emailLower === "sudhavalli.ommurali@gmail.com" || session?.role === "COFOUNDER";
-  const isFounderOrAdmin = session?.role === "ADMIN" || isFounder || isCoFounder;
+  const isFounderOrAdmin = session?.role === "ADMIN" || isFounder;
 
   if (loading) {
     return (
@@ -902,16 +901,10 @@ export default function DashboardPage() {
                   className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-lg shadow-purple-600/25 transition-all hover:scale-[1.02]"
                 >
                   <Play className="w-3.5 h-3.5 fill-white" />
-                  <span>
-                    {isCoFounder
-                      ? "Start Co-Founder Interview (Unlimited)"
-                      : "Start Founder Demo Interview (Unlimited)"}
-                  </span>
+                  <span>Start Founder Demo Interview (Unlimited)</span>
                 </Link>
                 <p className="text-[10px] text-center text-purple-300/80">
-                  {isCoFounder
-                    ? "Co-Founder Privileges Active • Zero Credit Consumption • Unlimited Live Sessions"
-                    : "Founder Privileges Active • Zero Credit Consumption • Unlimited Live Demos"}
+                  Founder Privileges Active • Zero Credit Consumption • Unlimited Live Demos
                 </p>
               </div>
             ) : entitlements.activeSubscription && entitlements.activeSubscription.interviewsRemaining > 0 ? (
@@ -1159,9 +1152,9 @@ export default function DashboardPage() {
       </div>
 
       <InterviewPaywallModal
-        isOpen={isPaywallOpen && !(isFounder || isCoFounder || entitlements?.statusCode === "FOUNDER_UNLIMITED" || entitlements?.accessType === "FOUNDER_UNLIMITED")}
+        isOpen={isPaywallOpen && !(isFounder || entitlements?.statusCode === "FOUNDER_UNLIMITED" || entitlements?.accessType === "FOUNDER_UNLIMITED")}
         onClose={() => setIsPaywallOpen(false)}
-        isDeviceLimit={!(isFounder || isCoFounder) && Boolean(entitlements?.deviceTrialAlreadyUsed || entitlements?.isDeviceLimit || entitlements?.statusCode === "DEVICE_TRIAL_ALREADY_USED")}
+        isDeviceLimit={!isFounder && Boolean(entitlements?.deviceTrialAlreadyUsed || entitlements?.isDeviceLimit || entitlements?.statusCode === "DEVICE_TRIAL_ALREADY_USED")}
         onSuccess={() => {
           setIsPaywallOpen(false);
           loadEntitlements();

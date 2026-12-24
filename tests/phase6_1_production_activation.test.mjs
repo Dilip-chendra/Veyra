@@ -18,7 +18,7 @@ test("Phase 6.1 AI Evaluation: Edge fallback removes word-count scoring (no synt
   assert.match(edgeInterviewsSrc, /export function buildEdgeReportPayload/);
   assert.match(edgeInterviewsSrc, /assessmentStatus:\s*"ASSESSMENT_PENDING_REVIEW"/);
   assert.match(edgeInterviewsSrc, /overallScore:\s*null/);
-  assert.match(edgeInterviewsSrc, /llama-3\.3-70b-versatile/);
+  assert.match(edgeInterviewsSrc, /authorizeExternalLlmExecution/);
   assert.match(edgeInterviewsSrc, /maxTotalBudgetMs:\s*16500/);
 
   const typesSrc = fs.readFileSync(path.join(ROOT, "src/types/index.ts"), "utf8");

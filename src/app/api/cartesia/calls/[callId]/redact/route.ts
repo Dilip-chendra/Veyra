@@ -42,7 +42,7 @@ export async function POST(
     if (!AuthorizationService.canAccessInterview(session, interview)) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
-  } else if (session.role !== "ADMIN" && session.role !== "COFOUNDER") {
+  } else if (session.role !== "ADMIN") {
     return NextResponse.json(
       { error: "interviewId is required to authorize call recording redaction." },
       { status: 400 }

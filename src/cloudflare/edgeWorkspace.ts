@@ -72,7 +72,7 @@ export async function handleAuthenticatedShellGet(
     });
   }
 
-  if (pathname.startsWith("/admin") && session.role !== "ADMIN" && session.role !== "COFOUNDER") {
+  if (pathname.startsWith("/admin") && session.role !== "ADMIN") {
     return new Response(null, {
       status: 307,
       headers: { Location: "/dashboard", ...PRIVATE_NO_STORE_HEADERS },
@@ -1121,9 +1121,7 @@ export async function handleBillingEntitlementsGet(
   const isLeadershipDemo =
     isFounderEmail(userEmailNorm) ||
     userEmailNorm === founderEmail ||
-    (isFounderEmail(userEmailNorm) && userRole === "ADMIN") ||
-    userEmailNorm === "sudhavalli.ommurali@gmail.com" ||
-    userRole === "COFOUNDER";
+    (isFounderEmail(userEmailNorm) && userRole === "ADMIN");
 
   const dayAgoMs = Date.now() - 24 * 60 * 60 * 1000;
   const activeStatuses = new Set(["IN_PROGRESS", "SCHEDULED", "READY", "WAITING_FOR_INPUT", "PROCESSING_INPUT"]);

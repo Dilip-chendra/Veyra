@@ -55,9 +55,9 @@ export async function POST(req: NextRequest) {
     const effectiveRole =
       normalizedUserEmail === "dilip.madagari@gmail.com"
         ? "ADMIN"
-        : normalizedUserEmail === "sudhavalli.ommurali@gmail.com" || user.role === "COFOUNDER"
-        ? "COFOUNDER"
-        : user.role;
+        : user.role === "ADMIN" || user.role === "EMPLOYER"
+        ? user.role
+        : "CANDIDATE";
 
     const token = await createSessionToken({
       userId: user.id,

@@ -15,8 +15,8 @@ export async function POST(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  // Employers, Co-Founders, and Admins are permitted to adjudicate assessments
-  if (session.role !== "EMPLOYER" && session.role !== "ADMIN" && session.role !== "COFOUNDER") {
+  // Employers and Admins are permitted to adjudicate assessments
+  if (session.role !== "EMPLOYER" && session.role !== "ADMIN") {
     return NextResponse.json(
       { error: "Forbidden: Only employers or authorized reviewers may adjudicate assessment integrity" },
       { status: 403 }

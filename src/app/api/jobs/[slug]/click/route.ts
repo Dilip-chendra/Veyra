@@ -26,9 +26,7 @@ export async function POST(
     const emailLower = typeof session.email === "string" ? session.email.toLowerCase().trim() : "";
     const isAdmin =
       session.role === "ADMIN" ||
-      session.role === "COFOUNDER" ||
-      emailLower === "dilip.madagari@gmail.com" ||
-      emailLower === "sudhavalli.ommurali@gmail.com";
+      emailLower === "dilip.madagari@gmail.com";
 
     let body: any = {};
     try {

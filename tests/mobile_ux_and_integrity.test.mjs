@@ -95,10 +95,15 @@ test("Voice Interruption & Acoustic Bleed Contracts: Self-interruption and echo 
     "utf-8"
   );
 
-  // VoiceController acoustic bleed check
+  // VoiceController & AudioIsolationService acoustic bleed check
+  const audioIsolationContent = fs.readFileSync(
+    path.join(process.cwd(), "src/lib/services/audioIsolationService.ts"),
+    "utf-8"
+  );
   assert.match(voiceControllerContent, /isInterviewerAcousticBleed/);
   assert.match(voiceControllerContent, /interviewerSpokenText/);
-  assert.match(voiceControllerContent, /FILLER_PHRASES/);
+  assert.match(voiceControllerContent, /AudioIsolationService\.isAcousticEcho/);
+  assert.match(audioIsolationContent, /shouldSuppressPlaybackBleed/);
 
   // Cartesia STT echo filter
   assert.match(cartesiaSttContent, /isAcousticEchoBleed/);
@@ -152,6 +157,8 @@ test("Interviewer Circular Badge Contracts: Compact circle by default, expands f
   assert.match(avatarContent, /setIsPersonaExpanded/);
   assert.match(avatarContent, /rounded-full overflow-hidden border-2/);
 
-  // Ensures switch button is rendered for both Elena and Marcus
-  assert.match(avatarContent, /Switch to \{isMale \? "Elena Rostova" : "Marcus Vance"\}/);
+  // Ensures persona display and zero mid-interview persona switch button
+  assert.match(avatarContent, /Marcus Vance/);
+  assert.match(avatarContent, /Elena Rostova/);
+  assert.ok(!avatarContent.includes("Switch to "), "Mid-interview persona switcher must remain disabled");
 });

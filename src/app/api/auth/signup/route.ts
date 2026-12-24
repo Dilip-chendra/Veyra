@@ -110,13 +110,8 @@ export async function POST(req: NextRequest) {
     // Atomic creation
     const user = await db.$transaction(async (tx) => {
       const normalizedSignupEmail = email.toLowerCase().trim();
-      const initialRole =
-        normalizedSignupEmail === "dilip.madagari@gmail.com"
-          ? "ADMIN"
-          : normalizedSignupEmail === "sudhavalli.ommurali@gmail.com"
-          ? "COFOUNDER"
-          : "CANDIDATE";
-      const isCoFounderOrFounder = normalizedSignupEmail === "dilip.madagari@gmail.com" || normalizedSignupEmail === "sudhavalli.ommurali@gmail.com";
+      const isFounder = normalizedSignupEmail === "dilip.madagari@gmail.com";
+      const initialRole = isFounder ? "ADMIN" : "CANDIDATE";
 
       const newUser = await tx.user.create({
         data: {
@@ -125,8 +120,8 @@ export async function POST(req: NextRequest) {
           passwordHash,
           role: initialRole,
           phone: normalizedPhone,
-          trustState: isCoFounderOrFounder ? "EMAIL_VERIFIED" : "IDENTITY_UNVERIFIED",
-          emailVerified: isCoFounderOrFounder ? new Date() : null,
+          trustState: isFounder ? "EMAIL_VERIFIED" : "IDENTITY_UNVERIFIED",
+          emailVerified: isFounder ? new Date() : null,
         },
       });
 
