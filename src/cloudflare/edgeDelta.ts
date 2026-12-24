@@ -1177,7 +1177,7 @@ export async function handleDeltaSessionGet(
   if (!rec) return jsonResponse({ error: "DELTA assessment session not found." }, 404, PRIVATE_NO_STORE_HEADERS);
 
   const isCandidate = rec.candidateUserId === session.userId;
-  let isOrgReviewer = session.orgId === rec.orgId && ["EMPLOYER", "ADMIN", "COFOUNDER"].includes(session.role);
+  let isOrgReviewer = session.orgId === rec.orgId && ["EMPLOYER", "ADMIN"].includes(session.role);
   if (!isCandidate && !isOrgReviewer && !isFounderActor(session) && rec.orgId) {
     const staffRows = (await sql(
       `SELECT "orgRole" FROM "OrganizationMember" WHERE "orgId" = $1 AND "userId" = $2 AND "status" = 'ACTIVE' LIMIT 1`,

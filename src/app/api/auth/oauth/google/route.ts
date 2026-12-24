@@ -152,8 +152,6 @@ export async function POST(req: NextRequest) {
         const initialOAuthRole =
           normalizedOAuthEmail === "dilip.madagari@gmail.com"
             ? "ADMIN"
-            : normalizedOAuthEmail === "sudhavalli.ommurali@gmail.com"
-            ? "COFOUNDER"
             : "CANDIDATE";
 
         targetUser = await db.$transaction(async (tx) => {
@@ -231,9 +229,9 @@ export async function POST(req: NextRequest) {
     const effectiveRole =
       targetUser.email.toLowerCase().trim() === "dilip.madagari@gmail.com"
         ? "ADMIN"
-        : targetUser.email.toLowerCase().trim() === "sudhavalli.ommurali@gmail.com" || targetUser.role === "COFOUNDER"
-        ? "COFOUNDER"
-        : targetUser.role;
+        : targetUser.role === "ADMIN" || targetUser.role === "EMPLOYER"
+        ? targetUser.role
+        : "CANDIDATE";
 
     const token = await createSessionToken({
       userId: targetUser.id,

@@ -4,7 +4,7 @@ import { HistoricalAuditService } from "@/lib/services/historicalAuditService";
 
 export async function GET(req: NextRequest) {
   const session = await getSessionFromRequest(req);
-  if (!session || (session.role !== "ADMIN" && session.role !== "COFOUNDER")) {
+  if (!session || session.role !== "ADMIN") {
     return NextResponse.json({ error: "Forbidden: Admin access required" }, { status: 403 });
   }
 
@@ -24,7 +24,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   const session = await getSessionFromRequest(req);
-  if (!session || (session.role !== "ADMIN" && session.role !== "COFOUNDER")) {
+  if (!session || session.role !== "ADMIN") {
     return NextResponse.json({ error: "Forbidden: Admin access required" }, { status: 403 });
   }
 

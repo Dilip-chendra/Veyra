@@ -120,13 +120,10 @@ export async function issueEdgeSessionForUser(params: {
 
 function normalizeUserRole(email: string, dbRole: string, emailVerified: unknown) {
   const normalized = email.toLowerCase().trim();
-  let role = dbRole || "CANDIDATE";
+  let role = dbRole === "ADMIN" || dbRole === "EMPLOYER" ? dbRole : "CANDIDATE";
   let verified = emailVerified;
   if (normalized === "dilip.madagari@gmail.com") {
     role = "ADMIN";
-    if (!verified) verified = new Date().toISOString();
-  } else if (normalized === "sudhavalli.ommurali@gmail.com" || role === "COFOUNDER") {
-    role = "COFOUNDER";
     if (!verified) verified = new Date().toISOString();
   }
   return { role, emailVerified: verified };

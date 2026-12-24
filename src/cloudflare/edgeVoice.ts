@@ -1035,7 +1035,7 @@ export async function handleCartesiaCallRedactPost(
     if (!sql || !(await canAccessEdgeInterviewStrict(sql, session, iv as any))) {
       return jsonResponse({ error: "Forbidden" }, 403, PRIVATE_NO_STORE_HEADERS);
     }
-  } else if (session.role !== "ADMIN" && session.role !== "COFOUNDER") {
+  } else if (session.role !== "ADMIN") {
     return jsonResponse(
       { error: "interviewId is required to authorize call recording redaction." },
       400,
@@ -1269,7 +1269,7 @@ export async function handleCodeExecutePost(
       const ivRows = (await sql(
         `SELECT "id", "userId", "orgId", "blueprint" FROM "Interview"
          WHERE "id" = $1
-           AND ("userId" = $2 OR $3 IN ('ADMIN', 'COFOUNDER') OR ($3 = 'EMPLOYER' AND $4::text IS NOT NULL AND "orgId" = $4))
+           AND ("userId" = $2 OR $3 = 'ADMIN' OR ($3 = 'EMPLOYER' AND $4::text IS NOT NULL AND "orgId" = $4))
          LIMIT 1`,
         [body.interviewId, session.userId, session.role, session.orgId || null]
       ).catch(() => [])) as Array<Record<string, any>>;
@@ -1319,7 +1319,7 @@ export async function handleCodeExecutePost(
                SELECT $1, i."id", 'CODE_EXECUTED', $3
                FROM "Interview" i
                WHERE i."id" = $2
-                 AND (i."userId" = $4 OR $5 IN ('ADMIN', 'COFOUNDER') OR ($5 = 'EMPLOYER' AND $6::text IS NOT NULL AND i."orgId" = $6))`,
+                 AND (i."userId" = $4 OR $5 = 'ADMIN' OR ($5 = 'EMPLOYER' AND $6::text IS NOT NULL AND i."orgId" = $6))`,
               [
                 generateId("evt"),
                 body.interviewId,

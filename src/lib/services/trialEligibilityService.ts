@@ -52,8 +52,8 @@ export class TrialEligibilityService {
     await ensureDatabaseSchema().catch(() => {});
 
     // -------------------------------------------------------------
-    // RULE 0: Founder & Co-Founder Account Exemption
-    // dilip.madagari@gmail.com & sudhavalli.ommurali@gmail.com have permanent demonstration access with zero trial consumption
+    // RULE 0: Founder Account Exemption
+    // dilip.madagari@gmail.com has permanent demonstration access with zero trial consumption
     // -------------------------------------------------------------
     const founderEmail = (process.env.FOUNDER_ADMIN_EMAIL || "dilip.madagari@gmail.com").trim().toLowerCase();
     const userObj = await db.user.findUnique({
@@ -62,7 +62,7 @@ export class TrialEligibilityService {
     }).catch(() => null);
 
     const emailNorm = userObj?.email?.trim().toLowerCase();
-    if (emailNorm === founderEmail || emailNorm === "sudhavalli.ommurali@gmail.com" || userObj?.role === "COFOUNDER") {
+    if (emailNorm === founderEmail) {
       return {
         allowed: true,
         reason: "TRIAL_ELIGIBLE",
@@ -288,7 +288,7 @@ export class TrialEligibilityService {
   }): Promise<void> {
     const { userId, installationId, interviewSessionId, req } = params;
 
-    // Never mark device or user trial consumed for founder or co-founder demonstration accounts
+    // Never mark device or user trial consumed for founder demonstration accounts
     const founderEmail = (process.env.FOUNDER_ADMIN_EMAIL || "dilip.madagari@gmail.com").trim().toLowerCase();
     const userObj = await db.user.findUnique({
       where: { id: userId },
@@ -296,7 +296,7 @@ export class TrialEligibilityService {
     }).catch(() => null);
 
     const emailNorm = userObj?.email?.trim().toLowerCase();
-    if (emailNorm === founderEmail || emailNorm === "sudhavalli.ommurali@gmail.com" || userObj?.role === "COFOUNDER") {
+    if (emailNorm === founderEmail) {
       return;
     }
 

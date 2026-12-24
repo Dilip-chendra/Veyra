@@ -263,14 +263,12 @@ export async function POST(
 
     // On Turn 1: Finalize credit consumption and record device trial usage
     // (Prevents free trial from being burned if candidate exited at the camera/preflight check)
-    // Founder & Co-Founder account demonstrations are strictly exempt from credit consumption
+    // Founder account demonstrations are strictly exempt from credit consumption
     const founderEmail = (process.env.FOUNDER_ADMIN_EMAIL || "dilip.madagari@gmail.com").trim().toLowerCase();
     const sessionEmailNorm = (session.email || "").trim().toLowerCase();
     const isLeadershipSession =
       sessionEmailNorm === founderEmail ||
-      sessionEmailNorm === "sudhavalli.ommurali@gmail.com" ||
-      session.role === "COFOUNDER" ||
-      Boolean(await db.user.findFirst({ where: { id: session.userId, email: { in: [founderEmail, "sudhavalli.ommurali@gmail.com"] } } }).catch(() => null));
+      Boolean(await db.user.findFirst({ where: { id: session.userId, email: founderEmail } }).catch(() => null));
 
     if (existingTurns.length === 0 && !isLeadershipSession) {
       try {

@@ -1,5 +1,5 @@
 import type { UserSession } from "../../types/index.ts";
-import { FOUNDER_EMAIL, isCoFounderEmail, isFounderEmail } from "../auth/rbac.ts";
+import { FOUNDER_EMAIL, isFounderEmail } from "../auth/rbac.ts";
 
 export type OrgRole =
   | "ORG_OWNER"
@@ -255,7 +255,6 @@ export function isFounderActor(
   actor: { email?: string | null; role?: string | null } | null | undefined
 ): boolean {
   if (!actor?.email) return false;
-  if (isCoFounderEmail(actor.email)) return false;
   return isFounderEmail(actor.email) && actor.role === "ADMIN";
 }
 

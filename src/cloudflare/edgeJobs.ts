@@ -797,7 +797,7 @@ export async function handleJobViewOrClickPost(
   }
 
   const session = await verifyEdgeSession(req, env, ctx);
-  if (session?.role === "ADMIN" || session?.role === "COFOUNDER") {
+  if (session?.role === "ADMIN") {
     return jsonResponse({ counted: false, reason: "ADMIN_PREVIEW_EXCLUDED" }, 200, NO_STORE_CACHE_HEADERS);
   }
 

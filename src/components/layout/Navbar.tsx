@@ -231,10 +231,7 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
 
   const emailNorm = typeof session?.email === "string" ? session.email.trim().toLowerCase() : "";
   const isAuthorizedFounder = emailNorm === "dilip.madagari@gmail.com";
-  const isAuthorizedCoFounder =
-    !isAuthorizedFounder &&
-    (session?.role === "COFOUNDER" || emailNorm === "sudhavalli.ommurali@gmail.com");
-  const hasLeadershipAccess = isAuthorizedFounder || isAuthorizedCoFounder;
+  const hasLeadershipAccess = isAuthorizedFounder;
 
   const showAnnouncement =
     !session &&

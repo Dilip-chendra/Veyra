@@ -10,7 +10,7 @@ export async function POST(req: Request) {
   }
 
   const role = (session.role || "").toUpperCase();
-  if (role !== "ADMIN" && role !== "COFOUNDER" && role !== "EMPLOYER") {
+  if (role !== "ADMIN" && role !== "EMPLOYER") {
     return Response.json(
       { error: "Forbidden: Organisation workspace setup requires approval. Please submit an organisation request first." },
       { status: 403 }

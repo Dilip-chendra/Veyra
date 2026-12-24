@@ -784,12 +784,6 @@ export async function ensureDatabaseSchema(): Promise<void> {
         data: { role: "ADMIN", trustState: "EMAIL_VERIFIED" },
       }).catch(() => {});
 
-      // Guarantee co-founder privileges for sudhavalli.ommurali@gmail.com
-      await db.user.updateMany({
-        where: { email: "sudhavalli.ommurali@gmail.com" },
-        data: { role: "COFOUNDER", trustState: "EMAIL_VERIFIED" },
-      }).catch(() => {});
-
       g.hasEnsuredSchema = true;
     } catch (err: any) {
       g.ensureSchemaPromise = undefined;

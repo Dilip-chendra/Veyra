@@ -199,17 +199,8 @@ export class FounderAuthorizationService {
       );
     }
 
-    // Auto-guarantee role persistence and verification for co-founder and founder
-    if (normalizedEmail === COFOUNDER_EMAIL && (user.role !== "COFOUNDER" || !user.emailVerified)) {
-      await db.user.update({
-        where: { id: user.id },
-        data: {
-          role: "COFOUNDER",
-          trustState: "EMAIL_VERIFIED",
-          emailVerified: user.emailVerified || new Date(),
-        },
-      }).catch(() => {});
-    } else if (normalizedEmail === FOUNDER_EMAIL && (user.role !== "ADMIN" || !user.emailVerified)) {
+    // Auto-guarantee role persistence and verification for founder only
+    if (normalizedEmail === FOUNDER_EMAIL && (user.role !== "ADMIN" || !user.emailVerified)) {
       await db.user.update({
         where: { id: user.id },
         data: {
@@ -223,8 +214,8 @@ export class FounderAuthorizationService {
     return {
       userId: user.id,
       email: user.email,
-      name: user.name || (normalizedEmail === COFOUNDER_EMAIL ? "Co-Founder" : "Founder"),
-      role: normalizedEmail === COFOUNDER_EMAIL ? "COFOUNDER" : user.role,
+      name: user.name || "Founder",
+      role: user.role,
     };
   }
 

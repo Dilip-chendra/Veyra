@@ -189,7 +189,7 @@ export default function InterviewReportPage() {
     viewModel.qualityState === "EVALUATION_UNAVAILABLE" ||
     report?.assessmentStatus === "ASSESSMENT_PENDING_REVIEW";
 
-  const isReviewer = ["ADMIN", "COFOUNDER", "EMPLOYER"].includes(viewerRole);
+  const isReviewer = ["ADMIN", "EMPLOYER"].includes(viewerRole);
 
   const handlePdfDownload = async () => {
     setDownloadingPdf(true);
