@@ -18,6 +18,7 @@ import {
   hydrateRoundStateFromBlueprint,
   sanitizeInterviewerSpokenText,
 } from "@/lib/services/interviewRoundService";
+import { analyzeSystemDesignTopology } from "@/lib/services/systemDesignTopologyService";
 import { orchestrateRoundTransitionWithAI } from "@/lib/services/adaptiveQuestionOrchestrator";
 
 export const runtime = "nodejs";
@@ -510,6 +511,38 @@ export async function POST(
       }
     );
 
+    // Build compact sanitized live workspace digest for coding & system design awareness
+    const wbGraph = whiteboardState?.nodes?.length
+      ? whiteboardState
+      : parsedBpObj?.roundState?.whiteboardState || parsedBpObj?.whiteboardState;
+    const wbTopology = wbGraph?.nodes?.length
+      ? analyzeSystemDesignTopology(
+          wbGraph.nodes.map((n: any) => ({
+            id: String(n?.id || ""),
+            type: String(n?.type || "component"),
+            label: String(n?.data?.label || n?.label || n?.type || "node"),
+            config: n?.config,
+          })),
+          Array.isArray(wbGraph.edges)
+            ? wbGraph.edges.map((e: any) => ({
+                id: String(e?.id || ""),
+                from: String(e?.from || e?.source || ""),
+                to: String(e?.to || e?.target || ""),
+                label: e?.label ? String(e.label) : undefined,
+              }))
+            : [],
+          wbGraph.lastSimulation === "10x_load" || wbGraph.lastSimulation === "outage_failover"
+            ? wbGraph.lastSimulation
+            : "baseline"
+        )
+      : null;
+
+    const codingDigest = codeState?.code
+      ? PromptProtectionService.sanitizeUntrustedInput(
+          `Problem=${nodeRoundState.codingProblem?.title || "Coding Task"} | Lang=${codeState.language || "python"} | CodeExcerpt=${String(codeState.code).slice(0, 750)} | LastRun=${String(codeState.testResults || codeState.lastRunSummary || "")}${codeState.compilerError ? ` | Error=${String(codeState.compilerError).slice(0, 200)}` : ""}`
+        ).sanitized
+      : undefined;
+
     // ── STEP 3: CONVERSATIONAL RESPONSE GENERATION ─────────────────────────
     const genResult = await ConversationalResponseGenerator.generateResponse({
       candidateTranscript: candidateAnswer,
@@ -528,6 +561,13 @@ export async function POST(
         : undefined,
       candidateProfile: richCandidateProfile,
       history,
+      liveWorkspaceContext: {
+        codingSummary: codingDigest,
+        whiteboardSummary: wbTopology
+          ? `${wbTopology.nodeCount} nodes (${wbTopology.aiDigest.nodeLabels.join(", ")}), ${wbTopology.edgeCount} flows (${wbTopology.aiDigest.connectionsSummary})${wbTopology.aiDigest.simulationAlerts.length ? `; alerts: ${wbTopology.aiDigest.simulationAlerts.slice(0, 3).join(" | ")}` : ""}`
+          : undefined,
+        supervisedMode: String(parsedBpObj?.assessmentMode || "CONTROLLED").toUpperCase() !== "PRACTICE",
+      },
     });
 
     const turnLatencyMs = Date.now() - turnStartTime;

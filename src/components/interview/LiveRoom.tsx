@@ -9,6 +9,7 @@ import { TimerDisplay } from "./TimerDisplay";
 import { LiveTranscript, TranscriptItem } from "./LiveTranscript";
 import { HumanTakeoverBar } from "./HumanTakeoverBar";
 import { trackAnalyticsEvent } from "@/lib/analytics";
+import { generatePersonalizedGreeting } from "@/lib/services/questionDistributionService";
 
 const CodeEditorPane = dynamic(
   () => import("@/components/coding/CodeEditorPane").then((m) => m.CodeEditorPane),
@@ -130,7 +131,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   interviewId,
   roleTitle,
   durationMinutes,
-  initialQuestion = "Welcome. I've reviewed your background for this role. To kick off our session, walk me through the most technically challenging project you've led recently and what specific trade-offs you made.",
+  initialQuestion,
   interviewerGender,
   interviewerName,
   interviewerTitle,
@@ -245,9 +246,20 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
     }, 250);
     return () => window.clearTimeout(t);
   }, []);
-  const latestCodeDraftRef = useRef<{ problemId?: string; language: string; code: string } | null>(null);
+  const latestCodeDraftRef = useRef<{
+    problemId?: string;
+    language: string;
+    code: string;
+    lastRunSummary?: string;
+    compilerError?: string;
+    passedCount?: number;
+    totalCount?: number;
+    exitCode?: number;
+  } | null>(null);
   const latestWhiteboardRef = useRef<WhiteboardGraph | null>(whiteboardGraph);
   const draftSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const consecutiveCodeFailRef = useRef<number>(0);
+  const greetingSpokenForSessionRef = useRef<boolean>(false);
   const [voiceTransportMode, setVoiceTransportMode] = useState<"probing" | "managed_agent" | "standalone">("probing");
 
   const applyAuthoritativeRoundPayload = useCallback((payload: Record<string, any>) => {
@@ -287,22 +299,30 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
     }
   }, []);
 
-  const scheduleDraftPersist = useCallback(
-    (codeDraft?: { problemId?: string; language: string; code: string } | null, wbDraft?: WhiteboardGraph | null) => {
+  const persistDraftNow = useCallback(
+    (codeDraft?: typeof latestCodeDraftRef.current, wbDraft?: WhiteboardGraph | null) => {
       if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
-      draftSaveTimerRef.current = setTimeout(() => {
-        fetch(`/api/interviews/${encodeURIComponent(interviewId)}/round`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action: "save_draft",
-            currentCodeState: codeDraft || latestCodeDraftRef.current || undefined,
-            currentWhiteboardState: wbDraft || latestWhiteboardRef.current || undefined,
-          }),
-        }).catch(() => {});
-      }, 900);
+      fetch(`/api/interviews/${encodeURIComponent(interviewId)}/round`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "save_draft",
+          currentCodeState: codeDraft || latestCodeDraftRef.current || undefined,
+          currentWhiteboardState: wbDraft || latestWhiteboardRef.current || undefined,
+        }),
+      }).catch(() => {});
     },
     [interviewId]
+  );
+
+  const scheduleDraftPersist = useCallback(
+    (codeDraft?: typeof latestCodeDraftRef.current, wbDraft?: WhiteboardGraph | null) => {
+      if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
+      draftSaveTimerRef.current = setTimeout(() => {
+        persistDraftNow(codeDraft, wbDraft);
+      }, 900);
+    },
+    [persistDraftNow]
   );
 
   const autoRoundInitRef = useRef<string | null>(null);
@@ -881,19 +901,32 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
         (window as unknown as { __veyraResumeAudio?: () => Promise<void> }).__veyraResumeAudio?.();
       } catch {}
 
-      const questionTextToUse = data.questionText || initialQuestion;
+      const questionTextToUse =
+        data.questionText ||
+        initialQuestion ||
+        generatePersonalizedGreeting({
+          candidateName,
+          role: roleTitle,
+          interviewType,
+          interviewerName: currentInterviewerName,
+          sessionSalt: interviewId,
+        }).greeting;
       const questionIdToUse = data.questionId || "init";
 
       // Seed exactly one initial question into transcript
-      setTranscript([
-        {
-          id: questionIdToUse,
-          role: "interviewer",
-          speaker: currentInterviewerName,
-          text: questionTextToUse,
-          timestampSeconds: 0,
-        },
-      ]);
+      setTranscript((prev) =>
+        prev.some((t) => t.id === questionIdToUse || t.text.trim() === questionTextToUse.trim())
+          ? prev
+          : [
+              {
+                id: questionIdToUse,
+                role: "interviewer",
+                speaker: currentInterviewerName,
+                text: questionTextToUse,
+                timestampSeconds: 0,
+              },
+            ]
+      );
 
       sessionStartTimeRef.current = data.startedAt ? new Date(data.startedAt).getTime() : Date.now();
       setIsSecureMode(true);
@@ -902,20 +935,23 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
       setHasStartedSession(true);
       trackAnalyticsEvent("interview_started", { mode: mode.toLowerCase() }, "session_started");
 
-      const initTurnId = `init_${Date.now()}`;
-      activeTurnIdRef.current = initTurnId;
-      setIsWelcomePlaying(true);
-      setBehaviorState("INTRODUCING");
-      setEmotion("warm");
-      setGaze("CANDIDATE");
+      // Prevent duplicate greeting playback on reconnect or re-render
+      if (!greetingSpokenForSessionRef.current) {
+        greetingSpokenForSessionRef.current = true;
+        const initTurnId = `init_${Date.now()}`;
+        activeTurnIdRef.current = initTurnId;
+        setIsWelcomePlaying(true);
+        setBehaviorState("INTRODUCING");
+        setEmotion("warm");
+        setGaze("CANDIDATE");
 
-      // Queue initial question speech
-      setSpeechEvent({
-        turnId: initTurnId,
-        text: questionTextToUse,
-        timestamp: Date.now(),
-      });
-      setSpeechTextToPlay(questionTextToUse);
+        setSpeechEvent({
+          turnId: initTurnId,
+          text: questionTextToUse,
+          timestamp: Date.now(),
+        });
+        setSpeechTextToPlay(questionTextToUse);
+      }
 
       // Transition to ACTIVE_INTERVIEW
       setAssessmentState("ACTIVE_INTERVIEW");
@@ -1320,8 +1356,8 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
         setIsWelcomePlaying(false);
       }
 
-      // Prevent duplicate turn submission
-      if (lastCandidateAnswerRef.current === trimmed) {
+      // Prevent duplicate turn submission unless carrying updated workspace artifacts
+      if (!extraContext?.codeState && !extraContext?.whiteboardState && lastCandidateAnswerRef.current === trimmed) {
         console.log("[LiveRoom] Ignored duplicate candidate answer:", trimmed);
         handleCandidateSpeechReset();
         return;
@@ -1434,6 +1470,11 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                     problemId: latestCodeDraftRef.current.problemId,
                     language: latestCodeDraftRef.current.language,
                     code: latestCodeDraftRef.current.code,
+                    lastRunSummary: latestCodeDraftRef.current.lastRunSummary,
+                    compilerError: latestCodeDraftRef.current.compilerError,
+                    passedCount: latestCodeDraftRef.current.passedCount,
+                    totalCount: latestCodeDraftRef.current.totalCount,
+                    exitCode: latestCodeDraftRef.current.exitCode,
                   }
                 : undefined),
             whiteboardState: extraContext?.whiteboardState || latestWhiteboardRef.current || undefined,
@@ -1644,6 +1685,8 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
     const payload = JSON.stringify({
       clientTranscript: transcript,
       durationSeconds: Math.max(0, Math.floor((Date.now() - sessionStartTimeRef.current) / 1000)),
+      whiteboardState: latestWhiteboardRef.current || whiteboardGraph || undefined,
+      latestCodeState: latestCodeDraftRef.current || undefined,
     });
 
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -2344,18 +2387,48 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                     }
                     onDraftChange={(nextCode, nextLang, pid) => {
                       const resolvedPid = pid || codingProblem?.id || "default_coding_problem";
+                      const prev = latestCodeDraftRef.current;
                       const draft: SavedCodeDraft = {
                         code: nextCode,
                         language: nextLang,
                         updatedAt: new Date().toISOString(),
+                        lastRunSummary: prev?.problemId === resolvedPid ? prev.lastRunSummary : undefined,
                       };
                       latestCodeDraftRef.current = {
                         problemId: resolvedPid,
                         language: nextLang,
                         code: nextCode,
+                        lastRunSummary: prev?.problemId === resolvedPid ? prev.lastRunSummary : undefined,
+                        compilerError: prev?.problemId === resolvedPid ? prev.compilerError : undefined,
                       };
-                      setSavedCodeByProblem((prev) => ({ ...prev, [resolvedPid]: draft }));
+                      setSavedCodeByProblem((p) => ({ ...p, [resolvedPid]: draft }));
                       scheduleDraftPersist(latestCodeDraftRef.current, undefined);
+                    }}
+                    onCodeContextUpdate={(ctx) => {
+                      const resolvedPid = ctx.problemId || codingProblem?.id || "default_coding_problem";
+                      const summaryParts: string[] = [];
+                      if (typeof ctx.passedCount === "number" && typeof ctx.totalCount === "number") {
+                        summaryParts.push(`${ctx.passedCount}/${ctx.totalCount} tests passed`);
+                      }
+                      if (typeof ctx.exitCode === "number" && ctx.exitCode !== 0) {
+                        summaryParts.push(`Exit ${ctx.exitCode}`);
+                      }
+                      if (ctx.stdout) summaryParts.push(`stdout=${ctx.stdout.slice(0, 120)}`);
+                      latestCodeDraftRef.current = {
+                        problemId: resolvedPid,
+                        language: ctx.language,
+                        code: ctx.code,
+                        lastRunSummary: summaryParts.join(" | ") || latestCodeDraftRef.current?.lastRunSummary,
+                        compilerError: ctx.stderr ? ctx.stderr.slice(0, 240) : undefined,
+                        passedCount: ctx.passedCount,
+                        totalCount: ctx.totalCount,
+                        exitCode: ctx.exitCode,
+                      };
+                      if (ctx.action === "run" || ctx.action === "submit" || ctx.action === "reset") {
+                        persistDraftNow(latestCodeDraftRef.current, undefined);
+                      } else {
+                        scheduleDraftPersist(latestCodeDraftRef.current, undefined);
+                      }
                     }}
                     onIntegrityEvent={(evt) => {
                       logIntegrityEvent(
@@ -2366,16 +2439,63 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                         evt.details
                       );
                     }}
-                    onCodeExecuted={(_code: string, _lang: string, res: CodeRunResult, pid?: string) => {
-                      if (res.exitCode === 0) {
-                        trackAnalyticsEvent("coding_assessment_completed", { language: _lang }, `code_${_lang}`);
-                      }
-                      const resolvedPid = pid || codingProblem?.id || "default_coding_problem";
-                      const runSummary = String(res.stdout || res.stderr || "").slice(0, 300);
+                    onRequestCodeReview={(_code, _lang, res) => {
+                      const resolvedPid = codingProblem?.id || "default_coding_problem";
+                      const tests = res?.testResults || [];
+                      const passedCnt = tests.filter((t) => t.passed).length;
+                      const testSummary = tests.length
+                        ? `${passedCnt}/${tests.length} public tests passed`
+                        : res
+                          ? `Exit ${res.exitCode}`
+                          : "Submitted without run";
                       latestCodeDraftRef.current = {
                         problemId: resolvedPid,
                         language: _lang,
                         code: _code,
+                        lastRunSummary: testSummary,
+                        compilerError: res?.stderr ? res.stderr.slice(0, 240) : undefined,
+                        passedCount: tests.length ? passedCnt : undefined,
+                        totalCount: tests.length ? tests.length : undefined,
+                        exitCode: res?.exitCode,
+                      };
+                      persistDraftNow(latestCodeDraftRef.current, undefined);
+                      handleCandidateAnswer(`I submitted my ${_lang} solution (${testSummary}).`, {
+                        codeState: {
+                          code: _code,
+                          language: _lang,
+                          testResults: `${testSummary}${res?.stdout ? ` | Output: ${res.stdout.slice(0, 120)}` : ""}${res?.stderr ? ` | Err: ${res.stderr.slice(0, 120)}` : ""}`,
+                          hasErrors: Boolean(res && res.exitCode !== 0),
+                        },
+                      });
+                    }}
+                    onCodeExecuted={(_code: string, _lang: string, res: CodeRunResult, pid?: string) => {
+                      const tests = res.testResults || [];
+                      const passedCnt = tests.filter((t) => t.passed).length;
+                      const allPassed = res.exitCode === 0 && (tests.length === 0 || passedCnt === tests.length);
+                      if (allPassed) {
+                        consecutiveCodeFailRef.current = 0;
+                        trackAnalyticsEvent("coding_assessment_completed", { language: _lang }, `code_${_lang}`);
+                      } else {
+                        consecutiveCodeFailRef.current += 1;
+                      }
+                      const resolvedPid = pid || codingProblem?.id || "default_coding_problem";
+                      const runSummary = [
+                        tests.length ? `${passedCnt}/${tests.length} tests passed` : `Exit ${res.exitCode}`,
+                        res.stdout || "",
+                        res.stderr || "",
+                      ]
+                        .filter(Boolean)
+                        .join(" | ")
+                        .slice(0, 320);
+                      latestCodeDraftRef.current = {
+                        problemId: resolvedPid,
+                        language: _lang,
+                        code: _code,
+                        lastRunSummary: runSummary,
+                        compilerError: res.stderr ? res.stderr.slice(0, 240) : undefined,
+                        passedCount: tests.length ? passedCnt : undefined,
+                        totalCount: tests.length ? tests.length : undefined,
+                        exitCode: res.exitCode,
                       };
                       setSavedCodeByProblem((prev) => ({
                         ...prev,
@@ -2384,17 +2504,28 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                           language: _lang,
                           updatedAt: new Date().toISOString(),
                           lastRunSummary: runSummary,
+                          compilerError: res.stderr ? res.stderr.slice(0, 240) : undefined,
+                          passedCount: tests.length ? passedCnt : undefined,
+                          totalCount: tests.length ? tests.length : undefined,
+                          exitCode: res.exitCode,
                         },
                       }));
-                      scheduleDraftPersist(latestCodeDraftRef.current, undefined);
-                      handleCandidateAnswer(`I executed my code. Output: ${res.stdout || res.stderr}`, {
-                        codeState: {
-                          code: _code,
-                          language: _lang,
-                          testResults: res.stdout || res.stderr,
-                          hasErrors: res.exitCode !== 0,
-                        },
-                      });
+                      persistDraftNow(latestCodeDraftRef.current, undefined);
+                      // Only interrupt automatically after >= 2 consecutive failing runs to avoid nagging on debug iterations
+                      if (!allPassed && consecutiveCodeFailRef.current >= 2) {
+                        consecutiveCodeFailRef.current = 0;
+                        handleCandidateAnswer(
+                          `My latest ${_lang} test run hit an issue (${runSummary.slice(0, 140)}). Can we discuss my current approach?`,
+                          {
+                            codeState: {
+                              code: _code,
+                              language: _lang,
+                              testResults: runSummary,
+                              hasErrors: true,
+                            },
+                          }
+                        );
+                      }
                     }}
                   />
                 </div>
@@ -2483,15 +2614,22 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                     }
                     initialGraph={whiteboardGraph}
                     storageScopeId={interviewId}
+                    supervisedMode={isSecureMode && (policyRules.pastePolicy === "STRICT" || policyRules.pastePolicy === "SUPERVISED")}
                     onGraphChange={(nextGraph: WhiteboardGraph) => {
                       latestWhiteboardRef.current = nextGraph;
                       setWhiteboardGraph(nextGraph);
                       scheduleDraftPersist(undefined, nextGraph);
                     }}
+                    onCanvasContextUpdate={(ctx) => {
+                      latestWhiteboardRef.current = ctx.graph;
+                      if (ctx.action === "simulate_10x" || ctx.action === "simulate_outage" || ctx.action === "submit") {
+                        persistDraftNow(undefined, ctx.graph);
+                      }
+                    }}
                     onArchitectureSubmitted={(_graph: WhiteboardGraph) => {
                       latestWhiteboardRef.current = _graph;
                       setWhiteboardGraph(_graph);
-                      scheduleDraftPersist(undefined, _graph);
+                      persistDraftNow(undefined, _graph);
                       handleCandidateAnswer("I have updated and submitted my system architecture diagram.", {
                         whiteboardState: _graph,
                       });
@@ -2993,6 +3131,15 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
               }
             }}
             onTransportModeChange={setVoiceTransportMode}
+            liveContextProvider={() => ({
+              activeMode: activeModeRef.current,
+              codeState: latestCodeDraftRef.current
+                ? { ...latestCodeDraftRef.current }
+                : null,
+              whiteboardState: latestWhiteboardRef.current
+                ? { ...latestWhiteboardRef.current }
+                : null,
+            })}
           />
         </div>
       )}

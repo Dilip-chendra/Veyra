@@ -1,8 +1,12 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { WhiteboardNode, WhiteboardEdge, WhiteboardGraph } from "@/types";
 import type { SystemDesignProblemSpec } from "@/lib/services/interviewRoundService";
+import {
+  analyzeSystemDesignTopology,
+  type TopologyAnalysisResult,
+} from "@/lib/services/systemDesignTopologyService";
 import {
   Server,
   Database,
@@ -29,18 +33,29 @@ import {
   Radio,
   Smartphone,
   SlidersHorizontal,
+  Undo2,
+  Redo2,
+  Settings2,
 } from "lucide-react";
+
+export interface SystemDesignContextUpdatePayload {
+  graph: WhiteboardGraph;
+  action: "edit" | "simulate_10x" | "simulate_outage" | "submit" | "reset";
+  analysis: TopologyAnalysisResult;
+}
 
 interface SystemDesignCanvasProps {
   onArchitectureSubmitted?: (graph: WhiteboardGraph) => void;
   onSimulationTriggered?: (scenario: "10x_traffic" | "regional_outage") => void;
   onGraphChange?: (graph: WhiteboardGraph) => void;
+  onCanvasContextUpdate?: (ctx: SystemDesignContextUpdatePayload) => void;
   onRequestNewProblem?: () => void;
   isGenerating?: boolean;
   generationError?: string | null;
   problem?: SystemDesignProblemSpec | null;
   initialGraph?: WhiteboardGraph | null;
   storageScopeId?: string;
+  supervisedMode?: boolean;
   className?: string;
 }
 
@@ -122,12 +137,14 @@ export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
   onArchitectureSubmitted,
   onSimulationTriggered,
   onGraphChange,
+  onCanvasContextUpdate,
   onRequestNewProblem,
   isGenerating = false,
   generationError = null,
   problem = null,
   initialGraph = null,
   storageScopeId,
+  supervisedMode = false,
   className = "",
 }) => {
   const scopedStorageKey = storageScopeId
@@ -145,9 +162,17 @@ export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
   );
   const [isPromptCollapsed, setIsPromptCollapsed] = useState<boolean>(false);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
+  const [isConfigOpen, setIsConfigOpen] = useState<boolean>(false);
+  const [confirmingClear, setConfirmingClear] = useState<boolean>(false);
+  const [submittedNotice, setSubmittedNotice] = useState<boolean>(false);
   const [connectSourceId, setConnectSourceId] = useState<string | null>(null);
   const [activeSimulation, setActiveSimulation] = useState<string | null>(null);
   const [simulationAlert, setSimulationAlert] = useState<string | null>(null);
+  const [simulationHighlightIds, setSimulationHighlightIds] = useState<{ nodes: string[]; edges: string[] }>({
+    nodes: [],
+    edges: [],
+  });
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [isCatalogOpen, setIsCatalogOpen] = useState(false);
   const [customLabel, setCustomLabel] = useState("");
@@ -156,13 +181,68 @@ export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
   const [isMobileToolsOpen, setIsMobileToolsOpen] = useState(false);
   const [catalogSearch, setCatalogSearch] = useState("");
   const [zoomLevel, setZoomLevel] = useState<number>(1);
+  const [historyState, setHistoryState] = useState<{ canUndo: boolean; canRedo: boolean }>({
+    canUndo: false,
+    canRedo: false,
+  });
 
-  // Dragging state
-  const draggingNodeRef = useRef<{ id: string; startX: number; startY: number; nodeStartX: number; nodeStartY: number } | null>(null);
+  // Dragging, panning & history state
+  const draggingNodeRef = useRef<{
+    id: string;
+    startX: number;
+    startY: number;
+    nodeStartX: number;
+    nodeStartY: number;
+    moved: boolean;
+  } | null>(null);
+  const panningRef = useRef<{
+    startX: number;
+    startY: number;
+    scrollLeft: number;
+    scrollTop: number;
+  } | null>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
+  const seqRef = useRef<number>(1);
+  const undoStackRef = useRef<WhiteboardGraph[]>([]);
+  const redoStackRef = useRef<WhiteboardGraph[]>([]);
 
-  // Restore saved diagram on mount (DB initialGraph takes precedence, else scoped localStorage)
+  const pushHistorySnapshot = useCallback((curNodes: WhiteboardNode[], curEdges: WhiteboardEdge[]) => {
+    undoStackRef.current = [...undoStackRef.current.slice(-24), { nodes: curNodes, edges: curEdges }];
+    redoStackRef.current = [];
+    setHistoryState({ canUndo: true, canRedo: false });
+  }, []);
+
+  const handleUndo = useCallback(() => {
+    const prev = undoStackRef.current.pop();
+    if (!prev) return;
+    redoStackRef.current.push({ nodes, edges });
+    setNodes(prev.nodes);
+    setEdges(prev.edges);
+    setHistoryState({
+      canUndo: undoStackRef.current.length > 0,
+      canRedo: redoStackRef.current.length > 0,
+    });
+  }, [nodes, edges]);
+
+  const handleRedo = useCallback(() => {
+    const next = redoStackRef.current.pop();
+    if (!next) return;
+    undoStackRef.current.push({ nodes, edges });
+    setNodes(next.nodes);
+    setEdges(next.edges);
+    setHistoryState({
+      canUndo: undoStackRef.current.length > 0,
+      canRedo: redoStackRef.current.length > 0,
+    });
+  }, [nodes, edges]);
+
+  // Restore saved diagram once per session key (DB initialGraph takes precedence, else scoped localStorage)
+  const didRestoreScopeRef = useRef<string | null>(null);
   useEffect(() => {
+    if (didRestoreScopeRef.current === scopedStorageKey) {
+      return;
+    }
+    didRestoreScopeRef.current = scopedStorageKey;
     if (initialGraph?.nodes && Array.isArray(initialGraph.nodes) && initialGraph.nodes.length > 0) {
       return;
     }
@@ -187,11 +267,25 @@ export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
       didMountRef.current = true;
       return;
     }
+    const simMode =
+      activeSimulation === "10x_traffic"
+        ? "10x_load"
+        : activeSimulation === "regional_outage"
+          ? "outage_failover"
+          : "baseline";
     try {
       localStorage.setItem(scopedStorageKey, JSON.stringify({ nodes, edges }));
     } catch {}
-    onGraphChange?.({ nodes, edges });
-  }, [nodes, edges, scopedStorageKey, onGraphChange]);
+    onGraphChange?.({ nodes, edges, lastSimulation: simMode });
+    if (onCanvasContextUpdate) {
+      const analysis = analyzeSystemDesignTopology(nodes, edges, simMode);
+      onCanvasContextUpdate({
+        graph: { nodes, edges, lastSimulation: simMode },
+        action: "edit",
+        analysis,
+      });
+    }
+  }, [nodes, edges, scopedStorageKey, onGraphChange, onCanvasContextUpdate, activeSimulation]);
 
   // Save to localStorage
   const handleSaveDiagram = () => {
@@ -205,47 +299,138 @@ export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
   };
 
   const handleLoadExample = () => {
+    if (supervisedMode) return;
+    pushHistorySnapshot(nodes, edges);
     setNodes(EXAMPLE_NODES);
     setEdges(EXAMPLE_EDGES);
     setSelectedNodeId(null);
+    setSelectedEdgeId(null);
     setConnectSourceId(null);
   };
 
   const handleResetDiagram = () => {
+    pushHistorySnapshot(nodes, edges);
     setNodes([]);
     setEdges([]);
     setSelectedNodeId(null);
+    setSelectedEdgeId(null);
     setConnectSourceId(null);
     setActiveSimulation(null);
     setSimulationAlert(null);
+    setSimulationHighlightIds({ nodes: [], edges: [] });
+    setConfirmingClear(false);
+    setSubmittedNotice(false);
     try {
       localStorage.removeItem(scopedStorageKey);
     } catch {}
+    if (onCanvasContextUpdate) {
+      const emptyAnalysis = analyzeSystemDesignTopology([], [], "baseline");
+      onCanvasContextUpdate({
+        graph: { nodes: [], edges: [], lastSimulation: "baseline" },
+        action: "reset",
+        analysis: emptyAnalysis,
+      });
+    }
   };
 
-  // Node Drag Handlers (Supports both Mouse and Touch)
+  // Compute visible viewport-centered placement avoiding overlaps with existing nodes
+  const computeVisibleSpawnCoords = useCallback(
+    (existingNodes: WhiteboardNode[]): { x: number; y: number } => {
+      const el = canvasRef.current;
+      const zoom = zoomLevel || 1;
+      const vw = el?.clientWidth || 640;
+      const vh = el?.clientHeight || 280;
+      const sl = el?.scrollLeft || 0;
+      const st = el?.scrollTop || 0;
+
+      // Center of currently visible scroll viewport in unscaled canvas coordinates
+      const baseX = Math.max(24, Math.round((sl + vw / 2) / zoom - 95));
+      const baseY = Math.max(20, Math.round((st + Math.min(vh, 360) / 2) / zoom - 44));
+
+      const overlaps = (cx: number, cy: number) =>
+        existingNodes.some((n) => Math.abs(n.x - cx) < 170 && Math.abs(n.y - cy) < 88);
+
+      if (!overlaps(baseX, baseY)) {
+        return { x: baseX, y: baseY };
+      }
+
+      // Spiral outward in small viewport-friendly steps
+      const offsets = [
+        [205, 0], [-205, 0], [0, 96], [205, 96], [-205, 96], [0, -96],
+        [410, 0], [205, -96], [0, 192], [205, 192], [410, 96],
+      ];
+      for (const [dx, dy] of offsets) {
+        const cx = Math.max(20, baseX + dx);
+        const cy = Math.max(20, baseY + dy);
+        if (!overlaps(cx, cy)) return { x: cx, y: cy };
+      }
+
+      return {
+        x: baseX + ((existingNodes.length % 4) * 32),
+        y: baseY + ((existingNodes.length % 4) * 28),
+      };
+    },
+    [zoomLevel]
+  );
+
+  const handleFitToScreen = useCallback(() => {
+    const el = canvasRef.current;
+    if (!el) return;
+    if (nodes.length === 0) {
+      setZoomLevel(1);
+      el.scrollTo({ left: 0, top: 0, behavior: "smooth" });
+      return;
+    }
+    const minX = Math.min(...nodes.map((n) => n.x));
+    const minY = Math.min(...nodes.map((n) => n.y));
+    const maxX = Math.max(...nodes.map((n) => n.x + 190));
+    const maxY = Math.max(...nodes.map((n) => n.y + 84));
+    const contentW = Math.max(220, maxX - minX + 64);
+    const contentH = Math.max(140, maxY - minY + 64);
+    const scaleX = el.clientWidth / contentW;
+    const scaleY = el.clientHeight / contentH;
+    const nextZoom = Math.min(1.15, Math.max(0.55, Math.round(Math.min(scaleX, scaleY) * 100) / 100));
+    setZoomLevel(nextZoom);
+    requestAnimationFrame(() => {
+      if (!canvasRef.current) return;
+      canvasRef.current.scrollTo({
+        left: Math.max(0, Math.round((minX - 24) * nextZoom)),
+        top: Math.max(0, Math.round((minY - 24) * nextZoom)),
+        behavior: "smooth",
+      });
+    });
+  }, [nodes]);
+
+  // Node Drag & Edge Connect Handlers (Supports Mouse, Pen and Touch)
   const handlePointerDownOnNode = (e: React.PointerEvent, id: string) => {
     e.stopPropagation();
+    setSelectedEdgeId(null);
     setSelectedNodeId(id);
 
     // If in connecting mode, connect to target
     if (connectSourceId && connectSourceId !== id) {
-      const exists = edges.some(edge => (edge.source === connectSourceId && edge.target === id) || (edge.source === id && edge.target === connectSourceId));
+      const exists = edges.some(
+        (edge) =>
+          (edge.source === connectSourceId && edge.target === id) ||
+          (edge.source === id && edge.target === connectSourceId)
+      );
       if (!exists) {
+        pushHistorySnapshot(nodes, edges);
+        const edgeId = `edge_${Date.now()}_${seqRef.current++}`;
         const newEdge: WhiteboardEdge = {
-          id: `edge_${Date.now()}`,
+          id: edgeId,
           source: connectSourceId,
           target: id,
           protocol: "https",
-          label: "Connection",
+          label: "HTTPS / RPC",
         };
-        setEdges(prev => [...prev, newEdge]);
+        setEdges((prev) => [...prev, newEdge]);
       }
       setConnectSourceId(null);
       return;
     }
 
-    const node = nodes.find(n => n.id === id);
+    const node = nodes.find((n) => n.id === id);
     if (!node) return;
 
     draggingNodeRef.current = {
@@ -254,19 +439,44 @@ export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
       startY: e.clientY,
       nodeStartX: node.x,
       nodeStartY: node.y,
+      moved: false,
     };
 
     (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
   };
 
-  const handlePointerMove = (e: React.PointerEvent) => {
-    if (!draggingNodeRef.current) return;
-    const { id, startX, startY, nodeStartX, nodeStartY } = draggingNodeRef.current;
-    const dx = e.clientX - startX;
-    const dy = e.clientY - startY;
+  const handlePointerDownOnCanvas = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!canvasRef.current) return;
+    if (e.target === e.currentTarget || (e.target as HTMLElement)?.dataset?.canvasBg === "true") {
+      panningRef.current = {
+        startX: e.clientX,
+        startY: e.clientY,
+        scrollLeft: canvasRef.current.scrollLeft,
+        scrollTop: canvasRef.current.scrollTop,
+      };
+    }
+  };
 
-    setNodes(prev =>
-      prev.map(n =>
+  const handlePointerMove = (e: React.PointerEvent) => {
+    if (panningRef.current && canvasRef.current) {
+      const dx = e.clientX - panningRef.current.startX;
+      const dy = e.clientY - panningRef.current.startY;
+      canvasRef.current.scrollLeft = panningRef.current.scrollLeft - dx;
+      canvasRef.current.scrollTop = panningRef.current.scrollTop - dy;
+      return;
+    }
+    if (!draggingNodeRef.current) return;
+    const { id, startX, startY, nodeStartX, nodeStartY, moved } = draggingNodeRef.current;
+    const zoom = zoomLevel || 1;
+    const dx = (e.clientX - startX) / zoom;
+    const dy = (e.clientY - startY) / zoom;
+    if (!moved && (Math.abs(dx) > 3 || Math.abs(dy) > 3)) {
+      draggingNodeRef.current.moved = true;
+      pushHistorySnapshot(nodes, edges);
+    }
+
+    setNodes((prev) =>
+      prev.map((n) =>
         n.id === id
           ? {
               ...n,
@@ -279,56 +489,107 @@ export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
   };
 
   const handlePointerUp = () => {
-    if (draggingNodeRef.current) {
-      draggingNodeRef.current = null;
-    }
+    draggingNodeRef.current = null;
+    panningRef.current = null;
   };
 
   const handleAddPreset = (preset: ComponentPreset) => {
-    const newNode: WhiteboardNode = {
-      id: String(Date.now()),
-      type: preset.type,
-      label: preset.label,
-      x: 350 + Math.floor(Math.random() * 120),
-      y: 100 + Math.floor(Math.random() * 120),
-    };
-    setNodes(prev => [...prev, newNode]);
-    setSelectedNodeId(newNode.id);
+    pushHistorySnapshot(nodes, edges);
+    const newId = `node_${Date.now()}_${seqRef.current++}`;
+    setNodes((prev) => {
+      const pos = computeVisibleSpawnCoords(prev);
+      return [
+        ...prev,
+        {
+          id: newId,
+          type: preset.type,
+          label: preset.label,
+          x: pos.x,
+          y: pos.y,
+          config: { replicas: preset.type === "client" ? 1 : 2 },
+        },
+      ];
+    });
+    setSelectedNodeId(newId);
+    setSelectedEdgeId(null);
     setIsCatalogOpen(false);
+    setSubmittedNotice(false);
   };
 
   const handleAddCustomNode = (e: React.FormEvent) => {
     e.preventDefault();
     if (!customLabel.trim()) return;
 
-    const newNode: WhiteboardNode = {
-      id: String(Date.now()),
-      type: customType,
-      label: customLabel.trim(),
-      x: 350 + Math.floor(Math.random() * 100),
-      y: 100 + Math.floor(Math.random() * 100),
-    };
-    setNodes(prev => [...prev, newNode]);
-    setSelectedNodeId(newNode.id);
+    pushHistorySnapshot(nodes, edges);
+    const newId = `node_${Date.now()}_${seqRef.current++}`;
+    const trimmedLabel = customLabel.trim();
+    setNodes((prev) => {
+      const pos = computeVisibleSpawnCoords(prev);
+      return [
+        ...prev,
+        {
+          id: newId,
+          type: customType,
+          label: trimmedLabel,
+          x: pos.x,
+          y: pos.y,
+          config: { replicas: 1 },
+        },
+      ];
+    });
+    setSelectedNodeId(newId);
+    setSelectedEdgeId(null);
     setCustomLabel("");
     setIsCustomModalOpen(false);
+    setSubmittedNotice(false);
   };
 
   const handleDeleteSelected = () => {
+    if (selectedEdgeId) {
+      pushHistorySnapshot(nodes, edges);
+      setEdges((prev) => prev.filter((e) => e.id !== selectedEdgeId));
+      setSelectedEdgeId(null);
+      return;
+    }
     if (!selectedNodeId) return;
-    setNodes(prev => prev.filter(n => n.id !== selectedNodeId));
-    setEdges(prev => prev.filter(e => e.source !== selectedNodeId && e.target !== selectedNodeId));
+    pushHistorySnapshot(nodes, edges);
+    setNodes((prev) => prev.filter((n) => n.id !== selectedNodeId));
+    setEdges((prev) => prev.filter((e) => e.source !== selectedNodeId && e.target !== selectedNodeId));
     setSelectedNodeId(null);
+    setIsConfigOpen(false);
     setConnectSourceId(null);
   };
 
   const handleUpdateLabel = (id: string, newLabel: string) => {
-    setNodes(prev => prev.map(n => n.id === id ? { ...n, label: newLabel } : n));
+    setNodes((prev) => prev.map((n) => (n.id === id ? { ...n, label: newLabel } : n)));
+  };
+
+  const handleUpdateNodeConfig = (id: string, patch: Record<string, any>) => {
+    setNodes((prev) =>
+      prev.map((n) => (n.id === id ? { ...n, config: { ...(n.config || {}), ...patch } } : n))
+    );
   };
 
   const handleSimulate10x = () => {
     setActiveSimulation("10x_traffic");
-    setSimulationAlert("[LOAD SURGE] Simulation: Traffic surged to 500k RPS. Redis memory saturation: 92%. Connection pool limits protecting primary DB.");
+    const analysis = analyzeSystemDesignTopology(nodes, edges, "10x_load");
+    const firstIssue = analysis.bottlenecks[0];
+    const summaryPrefix = `[10x LOAD SIMULATION · Est. ceiling ~${analysis.estimatedCapacityRps.toLocaleString()} RPS]`;
+    const alertText = firstIssue
+      ? `${summaryPrefix} ${firstIssue.title}: ${firstIssue.detail}`
+      : `${summaryPrefix} Topology (${analysis.nodeCount} components, ${analysis.edgeCount} flows) includes load balancing & caching protections.`;
+    setSimulationAlert(alertText);
+    setSimulationHighlightIds({
+      nodes: Array.from(new Set(analysis.bottlenecks.flatMap((b) => b.affectedNodeIds))),
+      edges: Array.from(new Set(analysis.bottlenecks.flatMap((b) => b.affectedEdgeIds))),
+    });
+    if (onCanvasContextUpdate) {
+      onCanvasContextUpdate({
+        graph: { nodes, edges, lastSimulation: "10x_load" },
+        action: "simulate_10x",
+        analysis,
+      });
+    }
     if (onSimulationTriggered) {
       onSimulationTriggered("10x_traffic");
     }
@@ -336,15 +597,48 @@ export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
 
   const handleSimulateOutage = () => {
     setActiveSimulation("regional_outage");
-    setSimulationAlert("[FAILOVER EVENT] Primary availability zone severed. Read-Replica auto-promoted to primary. Network isolated cleanly.");
+    const analysis = analyzeSystemDesignTopology(nodes, edges, "outage_failover");
+    const firstIssue = analysis.bottlenecks[0];
+    const summaryPrefix = `[OUTAGE FAILOVER SIMULATION]`;
+    const alertText = firstIssue
+      ? `${summaryPrefix} ${firstIssue.title}: ${firstIssue.detail}`
+      : `${summaryPrefix} Graph (${analysis.nodeCount} nodes) shows redundant DB/compute posture with zero obvious single-node chokes.`;
+    setSimulationAlert(alertText);
+    setSimulationHighlightIds({
+      nodes: Array.from(new Set(analysis.bottlenecks.flatMap((b) => b.affectedNodeIds))),
+      edges: Array.from(new Set(analysis.bottlenecks.flatMap((b) => b.affectedEdgeIds))),
+    });
+    if (onCanvasContextUpdate) {
+      onCanvasContextUpdate({
+        graph: { nodes, edges, lastSimulation: "outage_failover" },
+        action: "simulate_outage",
+        analysis,
+      });
+    }
     if (onSimulationTriggered) {
       onSimulationTriggered("regional_outage");
     }
   };
 
   const handleSubmitArchitecture = () => {
+    const simMode =
+      activeSimulation === "10x_traffic"
+        ? "10x_load"
+        : activeSimulation === "regional_outage"
+          ? "outage_failover"
+          : "baseline";
+    const graphPayload: WhiteboardGraph = { nodes, edges, lastSimulation: simMode };
+    setSubmittedNotice(true);
+    if (onCanvasContextUpdate) {
+      const analysis = analyzeSystemDesignTopology(nodes, edges, simMode);
+      onCanvasContextUpdate({
+        graph: graphPayload,
+        action: "submit",
+        analysis,
+      });
+    }
     if (onArchitectureSubmitted) {
-      onArchitectureSubmitted({ nodes, edges });
+      onArchitectureSubmitted(graphPayload);
     }
   };
 
@@ -426,7 +720,7 @@ export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
             </div>
           )}
           {!isPromptCollapsed && (
-            <div className="mt-1.5 space-y-1.5 max-h-36 overflow-y-auto pr-1 select-text">
+            <div className="mt-1.5 space-y-1.5 max-h-24 sm:max-h-28 overflow-y-auto pr-1 select-text">
               <p className="text-[11px] sm:text-xs text-slate-300 leading-relaxed whitespace-pre-wrap break-words">
                 {problem.prompt}
               </p>
@@ -592,7 +886,7 @@ export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
 
         {/* Action Controls */}
         <div className="flex items-center gap-2 flex-wrap">
-          {selectedNodeId && (
+          {selectedNodeId && nodes.some((n) => n.id === selectedNodeId) && (
             <>
               <button
                 onClick={() => setConnectSourceId(selectedNodeId === connectSourceId ? null : selectedNodeId)}
@@ -618,30 +912,74 @@ export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
           )}
 
           <button
+            type="button"
+            onClick={handleUndo}
+            disabled={!historyState.canUndo}
+            className="p-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-slate-300 rounded text-[11px] border border-slate-700 transition-colors cursor-pointer"
+            title="Undo last diagram change"
+          >
+            <Undo2 className="w-3 h-3" />
+          </button>
+
+          <button
+            type="button"
+            onClick={handleRedo}
+            disabled={!historyState.canRedo}
+            className="p-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-slate-300 rounded text-[11px] border border-slate-700 transition-colors cursor-pointer"
+            title="Redo diagram change"
+          >
+            <Redo2 className="w-3 h-3" />
+          </button>
+
+          <button
+            type="button"
             onClick={handleSaveDiagram}
-            className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded text-[11px] font-medium flex items-center gap-1 transition-colors border border-slate-700"
+            className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded text-[11px] font-medium flex items-center gap-1 transition-colors border border-slate-700 cursor-pointer"
           >
             <Save className="w-3 h-3 text-emerald-400" />
             <span>{saveSuccess ? "Saved!" : "Save"}</span>
           </button>
 
-          <button
-            onClick={handleLoadExample}
-            className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded text-[11px] font-medium flex items-center gap-1 border border-slate-700 transition-colors cursor-pointer"
-            title="Load sample architecture template"
-          >
-            <Sparkles className="w-3 h-3 text-indigo-400" />
-            <span>Example</span>
-          </button>
+          {!supervisedMode && (
+            <button
+              type="button"
+              onClick={handleLoadExample}
+              className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded text-[11px] font-medium flex items-center gap-1 border border-slate-700 transition-colors cursor-pointer"
+              title="Load sample architecture template"
+            >
+              <Sparkles className="w-3 h-3 text-indigo-400" />
+              <span>Example</span>
+            </button>
+          )}
 
-          <button
-            onClick={handleResetDiagram}
-            className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-slate-200 rounded text-[11px] flex items-center gap-1 transition-colors cursor-pointer"
-            title="Clear canvas"
-          >
-            <RotateCcw className="w-3 h-3" />
-            <span>Clear</span>
-          </button>
+          {confirmingClear ? (
+            <div className="flex items-center gap-1 px-2 py-0.5 rounded bg-rose-950/80 border border-rose-500/50 text-[10px]">
+              <button
+                type="button"
+                onClick={handleResetDiagram}
+                className="px-1.5 py-0.5 rounded bg-rose-600 hover:bg-rose-500 text-white font-bold cursor-pointer"
+              >
+                Confirm Clear
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmingClear(false)}
+                className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => (nodes.length > 0 ? setConfirmingClear(true) : handleResetDiagram())}
+              className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-slate-200 rounded text-[11px] flex items-center gap-1 transition-colors cursor-pointer"
+              title="Clear canvas"
+            >
+              <RotateCcw className="w-3 h-3" />
+              <span>Clear</span>
+            </button>
+          )}
 
           <button
             onClick={handleExportJSON}
@@ -674,10 +1012,11 @@ export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
           </button>
 
           <button
+            type="button"
             onClick={handleSubmitArchitecture}
             className="px-3 py-1 bg-indigo-600 hover:bg-indigo-500 text-white rounded text-[11px] font-semibold flex items-center gap-1 transition-colors shadow-sm cursor-pointer"
           >
-            <Send className="w-3 h-3" /> Submit
+            <Send className="w-3 h-3" /> {submittedNotice ? "Submitted" : "Submit"}
           </button>
         </div>
       </div>
@@ -707,16 +1046,19 @@ export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
               <span>{saveSuccess ? "Saved!" : "Save Diagram"}</span>
             </button>
 
-            <button
-              onClick={() => {
-                handleLoadExample();
-                setIsMobileToolsOpen(false);
-              }}
-              className="p-2 rounded-xl bg-slate-800 border border-slate-700 text-slate-200 flex items-center gap-2"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
-              <span>Load Template</span>
-            </button>
+            {!supervisedMode && (
+              <button
+                type="button"
+                onClick={() => {
+                  handleLoadExample();
+                  setIsMobileToolsOpen(false);
+                }}
+                className="p-2 rounded-xl bg-slate-800 border border-slate-700 text-slate-200 flex items-center gap-2"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
+                <span>Load Template</span>
+              </button>
+            )}
 
             <button
               onClick={() => {
@@ -773,45 +1115,6 @@ export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
               <span>Failover Test</span>
             </button>
           </div>
-        </div>
-      )}
-
-      {/* Floating Selection Action Pill (Mobile & Desktop contextual dock) */}
-      {selectedNodeId && (
-        <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 p-1.5 rounded-2xl bg-slate-900/95 backdrop-blur-xl border border-indigo-500/50 shadow-2xl animate-in fade-in slide-in-from-bottom-2 duration-150">
-          <button
-            type="button"
-            onClick={() => setConnectSourceId(selectedNodeId === connectSourceId ? null : selectedNodeId)}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
-              connectSourceId === selectedNodeId
-                ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/40"
-                : "bg-slate-800 text-indigo-300 hover:text-white"
-            }`}
-          >
-            <Link2 className="w-3.5 h-3.5" />
-            <span>{connectSourceId === selectedNodeId ? "Tap target node..." : "Connect"}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleDeleteSelected}
-            className="px-3 py-1.5 rounded-xl bg-rose-950/80 hover:bg-rose-900 border border-rose-800/80 text-rose-300 hover:text-white text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>Remove</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedNodeId(null);
-              setConnectSourceId(null);
-            }}
-            className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
-            title="Deselect"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
         </div>
       )}
 
@@ -986,12 +1289,12 @@ export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
         </div>
       )}
 
-      {/* Floating Zoom Controls */}
-      <div className="absolute bottom-4 right-4 z-20 flex items-center gap-1 p-1 rounded-xl bg-slate-900/90 border border-slate-800 shadow-xl backdrop-blur-md text-xs">
+      {/* Floating Zoom & Fit Controls */}
+      <div className="absolute bottom-3 right-3 z-20 flex items-center gap-1 p-1 rounded-xl bg-slate-900/90 border border-slate-800 shadow-xl backdrop-blur-md text-xs">
         <button
           type="button"
-          onClick={(e) => { e.stopPropagation(); setZoomLevel(z => Math.max(0.6, Math.round((z - 0.15) * 100) / 100)); }}
-          className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 transition-colors font-bold"
+          onClick={(e) => { e.stopPropagation(); setZoomLevel((z) => Math.max(0.55, Math.round((z - 0.15) * 100) / 100)); }}
+          className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 transition-colors font-bold cursor-pointer"
           title="Zoom Out"
         >
           -
@@ -1001,52 +1304,169 @@ export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
         </span>
         <button
           type="button"
-          onClick={(e) => { e.stopPropagation(); setZoomLevel(z => Math.min(1.6, Math.round((z + 0.15) * 100) / 100)); }}
-          className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 transition-colors font-bold"
+          onClick={(e) => { e.stopPropagation(); setZoomLevel((z) => Math.min(1.6, Math.round((z + 0.15) * 100) / 100)); }}
+          className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 transition-colors font-bold cursor-pointer"
           title="Zoom In"
         >
           +
         </button>
         <button
           type="button"
-          onClick={(e) => { e.stopPropagation(); setZoomLevel(1); }}
-          className="px-1.5 py-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 text-[10px] font-mono transition-colors"
-          title="Reset Zoom"
+          onClick={(e) => { e.stopPropagation(); handleFitToScreen(); }}
+          className="px-1.5 py-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 text-[10px] font-mono transition-colors cursor-pointer"
+          title="Fit architecture diagram into view"
         >
           Fit
         </button>
       </div>
 
+      {/* Selected Node Configuration / Connection Editor Drawer (single unified bar, non-overlapping with Fit control) */}
+      {(() => {
+        const selNode = selectedNodeId ? nodes.find((n) => n.id === selectedNodeId) || null : null;
+        const selEdge = selectedEdgeId ? edges.find((ed) => ed.id === selectedEdgeId) || null : null;
+        if (!selNode && !selEdge) return null;
+        return (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="flex absolute bottom-3 left-3 z-20 items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 rounded-2xl bg-slate-900/95 border border-slate-700/90 backdrop-blur-md shadow-2xl text-[11px] sm:text-xs max-w-[calc(100%-156px)] flex-wrap"
+        >
+          {selNode && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setConnectSourceId(selectedNodeId === connectSourceId ? null : selectedNodeId)}
+                  className={`flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold transition-colors cursor-pointer ${
+                    connectSourceId === selectedNodeId
+                      ? "bg-indigo-600 text-white"
+                      : "bg-slate-800 hover:bg-slate-700 text-indigo-300"
+                  }`}
+                >
+                  <Link2 className="w-3.5 h-3.5" />
+                  <span>{connectSourceId === selectedNodeId ? "Tap Target..." : "Connect"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsConfigOpen((v) => !v)}
+                  className="flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
+                  title="Edit component capacity & replicas"
+                >
+                  <Settings2 className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Replicas: {selNode.config?.replicas || 1}</span>
+                </button>
+                {isConfigOpen && (
+                  <div className="flex items-center gap-2 bg-slate-950/90 border border-slate-800 rounded-xl px-2 py-1 text-[11px]">
+                    <label className="flex items-center gap-1 text-slate-400">
+                      <span>Replicas</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={64}
+                        value={selNode.config?.replicas ?? 1}
+                        onChange={(e) =>
+                          handleUpdateNodeConfig(selNode.id, {
+                            replicas: Math.max(1, Number(e.target.value || 1)),
+                          })
+                        }
+                        className="w-12 bg-slate-900 border border-slate-700 rounded px-1 py-0.5 text-white text-center"
+                      />
+                    </label>
+                    <label className="flex items-center gap-1 text-slate-400">
+                      <span>RPS</span>
+                      <input
+                        type="number"
+                        min={100}
+                        step={500}
+                        placeholder="auto"
+                        value={selNode.config?.capacityRps ?? ""}
+                        onChange={(e) =>
+                          handleUpdateNodeConfig(selNode.id, {
+                            capacityRps: e.target.value ? Number(e.target.value) : undefined,
+                          })
+                        }
+                        className="w-16 bg-slate-900 border border-slate-700 rounded px-1 py-0.5 text-white text-center"
+                      />
+                    </label>
+                  </div>
+                )}
+              </>
+          )}
+
+          {selEdge && (
+              <div className="flex items-center gap-1.5 text-[11px]">
+                <select
+                  value={selEdge.protocol}
+                  onChange={(e) =>
+                    setEdges((prev) =>
+                      prev.map((ed) =>
+                        ed.id === selEdge.id ? { ...ed, protocol: e.target.value as any } : ed
+                      )
+                    )
+                  }
+                  className="bg-slate-800 border border-slate-700 rounded px-1.5 py-1 text-slate-200"
+                >
+                  <option value="https">HTTPS</option>
+                  <option value="grpc">gRPC</option>
+                  <option value="sql">SQL</option>
+                  <option value="pubsub">Pub/Sub</option>
+                  <option value="tcp">TCP</option>
+                </select>
+                <input
+                  type="text"
+                  value={selEdge.label || ""}
+                  placeholder="Edge label"
+                  onChange={(e) =>
+                    setEdges((prev) =>
+                      prev.map((ed) => (ed.id === selEdge.id ? { ...ed, label: e.target.value } : ed))
+                    )
+                  }
+                  className="w-28 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-slate-200"
+                />
+              </div>
+          )}
+
+          <button
+            type="button"
+            onClick={handleDeleteSelected}
+            className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-950/90 hover:bg-rose-900 border border-rose-800 text-rose-200 font-semibold transition-colors cursor-pointer"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>Remove</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => { setSelectedNodeId(null); setSelectedEdgeId(null); setConnectSourceId(null); setIsConfigOpen(false); }}
+            className="p-1 text-slate-400 hover:text-white cursor-pointer"
+            title="Deselect"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+        );
+      })()}
+
       {/* Interactive System Design Diagram Canvas */}
       <div
         ref={canvasRef}
+        data-canvas-bg="true"
+        onPointerDown={handlePointerDownOnCanvas}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
-        onClick={() => { setSelectedNodeId(null); setConnectSourceId(null); setIsCatalogOpen(false); }}
-        className="relative flex-1 min-h-[220px] bg-slate-950 p-6 overflow-auto bg-[radial-gradient(#1e293b_1px,transparent_1px)] [background-size:16px_16px] select-none touch-none"
+        onClick={() => { setSelectedNodeId(null); setSelectedEdgeId(null); setIsConfigOpen(false); setConnectSourceId(null); setIsCatalogOpen(false); }}
+        className="relative flex-1 min-h-[220px] bg-slate-950 overflow-auto bg-[radial-gradient(#1e293b_1px,transparent_1px)] [background-size:16px_16px] select-none touch-none cursor-grab active:cursor-grabbing"
       >
-        <div
-          style={{
-            transform: `scale(${zoomLevel})`,
-            transformOrigin: "top left",
-            minWidth: "1200px",
-            minHeight: "800px",
-            position: "relative",
-          }}
-        >
-        {/* Clean Canvas Empty State */}
+        {/* Sticky Empty State centered within visible viewport */}
         {nodes.length === 0 && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center text-slate-500 space-y-3 z-0 pointer-events-none">
-            <div className="w-12 h-12 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center text-indigo-400">
-              <Layers className="w-6 h-6 stroke-[1.5]" />
+          <div className="sticky left-0 top-0 h-full w-full flex flex-col items-center justify-center text-slate-500 space-y-2.5 z-10 pointer-events-none px-4 py-4">
+            <div className="w-10 h-10 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center text-indigo-400">
+              <Layers className="w-5 h-5 stroke-[1.5]" />
             </div>
             <div className="text-center space-y-1">
               <p className="text-xs font-bold text-slate-300">Clean Whiteboard Canvas</p>
-              <p className="text-[11px] text-slate-500 max-w-sm px-4">
-                Add services, databases, queues, and caches from the toolbar to design your distributed system, or load the example template.
+              <p className="text-[11px] text-slate-500 max-w-sm">
+                Add services, databases, queues, and caches from the toolbar to design your distributed system.
               </p>
             </div>
-            <div className="flex items-center gap-2 pt-1 pointer-events-auto">
+            <div className="flex items-center gap-2 pt-0.5 pointer-events-auto">
               <button
                 type="button"
                 onClick={(e) => { e.stopPropagation(); setIsCatalogOpen(true); }}
@@ -1054,40 +1474,91 @@ export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
               >
                 + Add Component
               </button>
-              <button
-                type="button"
-                onClick={(e) => { e.stopPropagation(); handleLoadExample(); }}
-                className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 text-xs font-semibold transition-colors cursor-pointer"
-              >
-                Load Example Template
-              </button>
+              {!supervisedMode && (
+                <button
+                  type="button"
+                  onClick={(e) => { e.stopPropagation(); handleLoadExample(); }}
+                  className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  Load Example Template
+                </button>
+              )}
             </div>
           </div>
         )}
-        {/* Render Connected Edges (SVG overlay) */}
-        <svg className="absolute inset-0 w-full h-full pointer-events-none z-0">
+        <div
+          data-canvas-bg="true"
+          style={{
+            transform: `scale(${zoomLevel})`,
+            transformOrigin: "top left",
+            minWidth: "1600px",
+            minHeight: "1000px",
+            position: nodes.length === 0 ? "absolute" : "relative",
+            inset: nodes.length === 0 ? 0 : undefined,
+          }}
+        >
+        {/* Render Connected Edges (interactive SVG overlay with protocol & label badges) */}
+        <svg className="absolute inset-0 w-full h-full z-0" style={{ pointerEvents: "none" }}>
           {edges.map((edge) => {
-            const src = nodes.find(n => n.id === edge.source);
-            const tgt = nodes.find(n => n.id === edge.target);
+            const src = nodes.find((n) => n.id === edge.source);
+            const tgt = nodes.find((n) => n.id === edge.target);
             if (!src || !tgt) return null;
 
             const x1 = src.x + 95;
-            const y1 = src.y + 35;
+            const y1 = src.y + 38;
             const x2 = tgt.x + 95;
-            const y2 = tgt.y + 35;
+            const y2 = tgt.y + 38;
+            const mx = (x1 + x2) / 2;
+            const my = (y1 + y2) / 2;
+            const isEdgeSelected = selectedEdgeId === edge.id;
+            const isEdgeAlert = simulationHighlightIds.edges.includes(edge.id);
 
             return (
-              <g key={edge.id}>
+              <g
+                key={edge.id}
+                style={{ pointerEvents: "visibleStroke", cursor: "pointer" }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setSelectedNodeId(null);
+                  setSelectedEdgeId(edge.id);
+                }}
+              >
                 <line
                   x1={x1}
                   y1={y1}
                   x2={x2}
                   y2={y2}
-                  stroke={activeSimulation === "10x_traffic" ? "#f59e0b" : "#475569"}
-                  strokeWidth="2"
-                  strokeDasharray={edge.protocol === "pubsub" ? "4 4" : undefined}
+                  stroke="transparent"
+                  strokeWidth="12"
                 />
-                <circle cx={(x1 + x2) / 2} cy={(y1 + y2) / 2} r="3" fill="#60a5fa" />
+                <line
+                  x1={x1}
+                  y1={y1}
+                  x2={x2}
+                  y2={y2}
+                  stroke={
+                    isEdgeSelected
+                      ? "#818cf8"
+                      : isEdgeAlert
+                        ? "#f59e0b"
+                        : "#475569"
+                  }
+                  strokeWidth={isEdgeSelected ? "3" : "2"}
+                  strokeDasharray={edge.protocol === "pubsub" ? "5 4" : undefined}
+                />
+                <circle cx={mx} cy={my} r={isEdgeSelected ? "5" : "3.5"} fill={isEdgeSelected ? "#a5b4fc" : "#60a5fa"} />
+                {edge.label && (
+                  <text
+                    x={mx}
+                    y={my - 7}
+                    textAnchor="middle"
+                    fill={isEdgeSelected ? "#c7d2fe" : "#94a3b8"}
+                    fontSize="10"
+                    fontFamily="monospace"
+                  >
+                    {edge.label}
+                  </text>
+                )}
               </g>
             );
           })}
@@ -1098,12 +1569,16 @@ export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
           const isSelected = selectedNodeId === node.id;
           const isConnectSource = connectSourceId === node.id;
           const isSimTarget =
-            (activeSimulation === "10x_traffic" && (node.type === "cache" || node.type === "database")) ||
-            (activeSimulation === "regional_outage" && node.type === "database");
+            Boolean(activeSimulation) &&
+            (simulationHighlightIds.nodes.includes(node.id) ||
+              (simulationHighlightIds.nodes.length === 0 &&
+                ((activeSimulation === "10x_traffic" && (node.type === "cache" || node.type === "database")) ||
+                  (activeSimulation === "regional_outage" && node.type === "database"))));
 
           return (
             <div
               key={node.id}
+              data-canvas-node="true"
               onPointerDown={(e) => handlePointerDownOnNode(e, node.id)}
               style={{
                 position: "absolute",
@@ -1123,24 +1598,32 @@ export const SystemDesignCanvas: React.FC<SystemDesignCanvasProps> = ({
               }`}
             >
               <div className="flex items-center justify-between gap-2 mb-1.5">
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 min-w-0">
                   {getNodeIcon(node.type)}
-                  <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">
+                  <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider truncate">
                     {node.type.replace("_", " ")}
                   </span>
                 </div>
-                {isSelected && (
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleDeleteSelected();
-                    }}
-                    className="p-1 text-slate-500 hover:text-rose-400 transition-colors"
-                    title="Delete node"
-                  >
-                    <Trash2 className="w-3 h-3" />
-                  </button>
-                )}
+                <div className="flex items-center gap-1 shrink-0">
+                  {(node.config?.replicas ?? 1) > 1 && (
+                    <span className="px-1 py-0.5 rounded bg-slate-950/80 border border-slate-700 text-[9px] font-mono text-indigo-300">
+                      x{node.config?.replicas}
+                    </span>
+                  )}
+                  {isSelected && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDeleteSelected();
+                      }}
+                      className="p-1 text-slate-500 hover:text-rose-400 transition-colors cursor-pointer"
+                      title="Delete node"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
               </div>
               <input
                 type="text"

@@ -11,6 +11,10 @@ import {
 import { ResumeService } from "@/lib/services/resumeService";
 import { generateAdaptiveOpeningQuestion } from "@/lib/services/adaptiveQuestionOrchestrator";
 import {
+  extractRecentUserInterviewHistory,
+  generatePersonalizedGreeting,
+} from "@/lib/services/questionDistributionService";
+import {
   EntitlementService,
   PaymentRequiredError,
   DeviceTrialLimitError,
@@ -184,10 +188,19 @@ export async function POST(req: NextRequest) {
       jobDescriptionId: resolvedJobDescriptionId || undefined,
     });
 
-    // Query candidate profile
-    const candidateProfile = await db.candidateProfile.findUnique({
-      where: { userId: session.userId },
-    });
+    // Query candidate profile & recent interview history for anti-repetition across 20+ runs
+    const [candidateProfile, recentInterviews] = await Promise.all([
+      db.candidateProfile.findUnique({ where: { userId: session.userId } }),
+      db.interview.findMany({
+        where: { userId: session.userId },
+        orderBy: { createdAt: "desc" },
+        take: 10,
+        select: { blueprint: true },
+      }),
+    ]);
+    const recentHistory = extractRecentUserInterviewHistory(
+      recentInterviews.map((iv) => iv.blueprint)
+    );
 
     const effectiveRole = role || candidateProfile?.targetRole || "Senior Full Stack Engineer";
     const effectiveStyle = interviewerStyle || candidateProfile?.interviewerStyle || "PROFESSIONAL";
@@ -289,31 +302,47 @@ export async function POST(req: NextRequest) {
 
     const openingAi = await generateAdaptiveOpeningQuestion(
       {
-        interviewId: "pending_create",
+        interviewId: `pending_${Date.now()}`,
         userId: session.userId,
         orgId: session.orgId || null,
         role: effectiveRole,
+        experienceLevel: (candidateMemory as any)?.experienceLevel || candidateProfile?.experienceLevel || "Senior",
         interviewType,
         difficulty: effectiveDifficulty,
         interviewerName: resolvedName,
         candidateName: session.name || undefined,
         resumeExcerpt: resumeRawText || undefined,
         technicalDomains: topTechs,
+        projectName: topProjectName || undefined,
         githubOrProjectSummary: [topProjectName, projectArch].filter(Boolean).join(" — ") || undefined,
+        recentGreetings: recentHistory.recentGreetings,
+        recentQuestionIds: recentHistory.recentQuestionIds,
+        exposureCounts: recentHistory.exposureCounts,
         currentRound: "avatar",
       },
       { env: process.env as Record<string, string | undefined> }
     );
     if (openingAi.ok && openingAi.questionText) {
       tailoredInitialQuestion = openingAi.questionText;
-      (blueprint as any).initialQuestionSource = "AI_GENERATED";
+      (blueprint as any).initialQuestionSource =
+        openingAi.provider === "veyrai_greeting_engine" ? "DYNAMIC_GREETING_ENGINE" : "AI_GENERATED";
       (blueprint as any).initialQuestionMeta = {
         provider: openingAi.provider,
         model: openingAi.model,
         traceId: openingAi.traceId,
       };
     } else {
-      (blueprint as any).initialQuestionSource = "JD_PLANNER_FALLBACK";
+      tailoredInitialQuestion = generatePersonalizedGreeting({
+        candidateName: session.name || undefined,
+        role: effectiveRole,
+        interviewType,
+        experienceLevel: (candidateMemory as any)?.experienceLevel || candidateProfile?.experienceLevel,
+        interviewerName: resolvedName,
+        skills: topTechs,
+        projectName: topProjectName || undefined,
+        recentGreetings: recentHistory.recentGreetings,
+      }).greeting;
+      (blueprint as any).initialQuestionSource = "DYNAMIC_GREETING_ENGINE";
     }
 
     blueprint.initialQuestion = tailoredInitialQuestion;
@@ -609,14 +638,7 @@ export async function POST(req: NextRequest) {
       } catch {}
     }
 
-    let initialQuestionText = blueprint.initialQuestion;
-    if (project && topSkills.length > 0) {
-      initialQuestionText = `Welcome. I've reviewed your background for this ${effectiveRole} role, including your work with ${topSkills.slice(0, 2).join(" and ")} and your project ${project.name}. Walk me through the architecture of ${project.name}—specifically what technical trade-offs you made and how you designed it for scale in production.`;
-    } else if (project) {
-      initialQuestionText = `Welcome. I've reviewed your background for this ${effectiveRole} role and noticed your project ${project.name}. Walk me through the core architectural decisions you made while building ${project.name}—what technologies you selected, what bottlenecks you anticipated, and why.`;
-    } else if (topSkills.length > 0) {
-      initialQuestionText = `Welcome. I've reviewed your background for this ${effectiveRole} role, noting your experience in ${topSkills.slice(0, 3).join(", ")}. Walk me through the most technically demanding system you've built recently—what specific architectural decisions you made and how they held up in production.`;
-    }
+    const initialQuestionText = tailoredInitialQuestion;
 
     await db.interviewQuestion.create({
       data: {
@@ -625,16 +647,21 @@ export async function POST(req: NextRequest) {
         objective: "initial_introduction_and_background",
         questionText: initialQuestionText,
         difficulty: "EASY",
-        followUpReason: "Personalized initial question anchored in candidate profile, projects, and target role",
+        followUpReason: "Personalized dynamic opening question anchored in candidate profile and target role",
         expectedEvidence: JSON.stringify(["Technical introduction", "Background overview", "Project context"]),
         order: 1,
       },
     });
 
-    // Store personalized initial question and preloaded Knowledge Bank candidates in blueprint for sub-10ms switching
+    // Store personalized initial question and stratified preloaded Knowledge Bank candidates in blueprint
     const { preloadCandidateIdsForRole } = await import("@/lib/knowledge-bank");
     const { hydrateRoundStateFromBlueprint } = await import("@/lib/services/interviewRoundService");
-    const preloadedCandidates = preloadCandidateIdsForRole(effectiveRole);
+    const preloadedCandidates = preloadCandidateIdsForRole(effectiveRole, [], {
+      recentQuestionIds: recentHistory.recentQuestionIds,
+      exposureCounts: recentHistory.exposureCounts,
+      difficultyBias: effectiveDifficulty === "ADAPTIVE" ? undefined : effectiveDifficulty,
+      seedSalt: interview.id,
+    });
     const initialRoundHydrated = hydrateRoundStateFromBlueprint(
       interviewType,
       effectiveRole,
@@ -645,6 +672,8 @@ export async function POST(req: NextRequest) {
     initialRoundHydrated.preloadedDesignIds = preloadedCandidates.systemDesignIds;
     (blueprint as any).roundState = initialRoundHydrated;
     (blueprint as any).initialQuestion = initialQuestionText;
+    (blueprint as any).recentQuestionIds = recentHistory.recentQuestionIds;
+    (blueprint as any).exposureCounts = recentHistory.exposureCounts;
     (blueprint as any).candidateContext = {
       targetRole: effectiveRole,
       experienceLevel: candidateProfile?.experienceLevel || "Senior",

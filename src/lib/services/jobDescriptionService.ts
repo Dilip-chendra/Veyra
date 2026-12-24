@@ -1,4 +1,5 @@
 import type { ParsedJobDescription, InterviewBlueprint, InterviewerStyle, InterviewDifficulty } from "../../types/index.ts";
+import { generatePersonalizedGreeting } from "./questionDistributionService.ts";
 
 export class JobDescriptionService {
   public static parseJobDescription(rawText: string, titleHint?: string, companyHint?: string): ParsedJobDescription {
@@ -153,7 +154,12 @@ export class JobDescriptionService {
       },
     ];
 
-    const initialQuestion = `Welcome. To kick off our session for the ${jd.title} role, give me a concise overview of your background and the most architecturally challenging project you've owned recently.`;
+    const initialQuestion = generatePersonalizedGreeting({
+      role: jd.title,
+      interviewType: "TECHNICAL",
+      experienceLevel: jd.seniority,
+      skills: jd.requiredSkills,
+    }).greeting;
 
     return {
       title: `${jd.title} Interview Blueprint`,

@@ -31,6 +31,7 @@ export const CameraGazeMonitor: React.FC<CameraGazeMonitorProps> = ({
   >("CENTER");
   const [anomalyWarning, setAnomalyWarning] = useState<string | null>(null);
   const [isCalibrated, setIsCalibrated] = useState<boolean>(false);
+  const [calibrationMode, setCalibrationMode] = useState<"active" | "low_light">("active");
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -38,12 +39,27 @@ export const CameraGazeMonitor: React.FC<CameraGazeMonitorProps> = ({
   const lookAwayStartTimeRef = useRef<number | null>(null);
   const downwardStartTimeRef = useRef<number | null>(null);
   const multiFaceStartTimeRef = useRef<number | null>(null);
+  const calibrationStartTimeRef = useRef<number | null>(null);
   const phoneDetectionFramesRef = useRef<number>(0);
   const lastLogTimeRef = useRef<Record<string, number>>({});
 
   // Baseline posture calibration values
   const baselineSamplesRef = useRef<{ x: number; y: number }[]>([]);
   const baselineRef = useRef<{ x: number; y: number }>({ x: 40, y: 30 });
+  const isCalibratedRef = useRef<boolean>(false);
+
+  // Keep volatile callbacks/state in refs so camera/calibration effects never reset on parent timer ticks
+  const onEventLoggedRef = useRef(onEventLogged);
+  const onDeviceDetectedRef = useRef(onDeviceDetected);
+  const onBaselineCalibratedRef = useRef(onBaselineCalibrated);
+  const phoneDetectedRef = useRef(phoneDetected);
+
+  useEffect(() => {
+    onEventLoggedRef.current = onEventLogged;
+    onDeviceDetectedRef.current = onDeviceDetected;
+    onBaselineCalibratedRef.current = onBaselineCalibrated;
+    phoneDetectedRef.current = phoneDetected;
+  }, [onEventLogged, onDeviceDetected, onBaselineCalibrated, phoneDetected]);
 
   const logIntegrityEvent = useCallback(
     async (
@@ -72,12 +88,12 @@ export const CameraGazeMonitor: React.FC<CameraGazeMonitorProps> = ({
             details,
           }),
         });
-        if (onEventLogged) onEventLogged(eventType, context, severity);
+        if (onEventLoggedRef.current) onEventLoggedRef.current(eventType, context, severity);
       } catch (e) {
         console.warn("[CameraGazeMonitor] Event logging warning:", e);
       }
     },
-    [interviewId, onEventLogged]
+    [interviewId]
   );
 
   // Initialize Camera via unified CameraController
@@ -156,14 +172,48 @@ export const CameraGazeMonitor: React.FC<CameraGazeMonitorProps> = ({
     };
   }, [isActive, logIntegrityEvent]);
 
-  // On-Device Lightweight Video Frame Analysis (Every 1.2s)
+  // On-Device Lightweight Video Frame Analysis (Every 1.1s)
   useEffect(() => {
     if (!stream || !isActive) return;
+
+    calibrationStartTimeRef.current = Date.now();
+    baselineSamplesRef.current = [];
+    isCalibratedRef.current = false;
+    setIsCalibrated(false);
+    setCalibrationMode("active");
 
     const interval = setInterval(() => {
       const video = videoRef.current;
       const canvas = canvasRef.current;
-      if (!video || !canvas || video.readyState !== 4) return;
+      const now = Date.now();
+      const elapsedSinceStart = now - (calibrationStartTimeRef.current || now);
+
+      if (!video || !canvas || video.readyState < 2 || video.videoWidth === 0) {
+        // Ensure active video element begins playing & never remains stuck on "Calibrating..."
+        if (video && stream && video.srcObject !== stream) {
+          video.srcObject = stream;
+          video.play().catch(() => {});
+        }
+        const hasLiveTrack = Boolean(
+          stream && typeof stream.getVideoTracks === "function" && stream.getVideoTracks().some((t) => t.readyState === "live")
+        );
+        if (!isCalibratedRef.current && hasLiveTrack && elapsedSinceStart >= 3500) {
+          baselineRef.current = { x: 40, y: 28 };
+          isCalibratedRef.current = true;
+          setIsCalibrated(true);
+          setCalibrationMode("low_light");
+          setFaceDetected(true);
+          setGazeStatus("CENTER");
+          logIntegrityEvent(
+            "PROCTORING_BASELINE_SET",
+            "Baseline posture calibrated (stream-ready adaptive): Center (40, 28)",
+            0,
+            "INFO"
+          );
+          onBaselineCalibratedRef.current?.(baselineRef.current);
+        }
+        return;
+      }
 
       const ctx = canvas.getContext("2d", { willReadFrequently: true });
       if (!ctx) return;
@@ -173,9 +223,13 @@ export const CameraGazeMonitor: React.FC<CameraGazeMonitorProps> = ({
       const data = frame.data;
 
       let totalLuminance = 0;
+      let totalLumSq = 0;
       let weightedX = 0;
       let weightedY = 0;
       let skinPixels = 0;
+      let centerForegroundX = 0;
+      let centerForegroundY = 0;
+      let centerForegroundCount = 0;
       let leftSkin = 0;
       let centerSkin = 0;
       let rightSkin = 0;
@@ -192,9 +246,18 @@ export const CameraGazeMonitor: React.FC<CameraGazeMonitorProps> = ({
           const b = data[idx + 2];
           const lum = (r + g + b) / 3;
           totalLuminance += lum;
+          totalLumSq += lum * lum;
 
-          // Skin tone heuristic: r > g > b with healthy human chrominance
-          const isSkin = r > 60 && g > 40 && b > 20 && r > g && r - b > 15;
+          // Inclusive human skin & indoor warm/cool tone heuristic
+          const maxCh = Math.max(r, g, b);
+          const minCh = Math.min(r, g, b);
+          const isSkin =
+            r > 42 &&
+            g > 28 &&
+            b > 16 &&
+            r >= g - 4 &&
+            r > b + 6 &&
+            maxCh - minCh > 8;
           if (isSkin) {
             skinPixels++;
             weightedX += x;
@@ -205,9 +268,14 @@ export const CameraGazeMonitor: React.FC<CameraGazeMonitorProps> = ({
             else rightSkin++;
           }
 
+          if (x >= 18 && x <= 62 && y >= 8 && y <= 50 && lum > 14) {
+            centerForegroundX += x * lum;
+            centerForegroundY += y * lum;
+            centerForegroundCount += lum;
+          }
+
           // Check lower quadrant (y > 34) for dark rectangular handheld device or bright screen
           if (y > 34 && x >= 15 && x <= 65) {
-            // Horizontal gradient check for sharp vertical edges characteristic of smartphones
             if (x < 79) {
               const nextIdx = (y * 80 + (x + 1)) * 4;
               const nextLum = (data[nextIdx] + data[nextIdx + 1] + data[nextIdx + 2]) / 3;
@@ -215,7 +283,6 @@ export const CameraGazeMonitor: React.FC<CameraGazeMonitorProps> = ({
                 lowerQuadrantEdges++;
               }
             }
-            // Dense dark matte/glass cluster contrasting against shirt/table
             if (lum < 28 && !isSkin) {
               darkRectangularCluster++;
             }
@@ -223,12 +290,15 @@ export const CameraGazeMonitor: React.FC<CameraGazeMonitorProps> = ({
         }
       }
 
-      const avgLuminance = totalLuminance / (data.length / 4);
-      const hasFace = skinPixels > 110 && avgLuminance > 22;
-      const now = Date.now();
+      const pixelCount = data.length / 4;
+      const avgLuminance = totalLuminance / pixelCount;
+      const variance = Math.max(0, totalLumSq / pixelCount - avgLuminance * avgLuminance);
+      const hasSkinFace = skinPixels >= 55 && avgLuminance > 14;
+      const hasContrastPresence = variance > 35 && avgLuminance > 10 && centerForegroundCount > 0;
+      const hasFace = hasSkinFace || hasContrastPresence;
 
-      // Dual face flank check
-      const isDualFlankSkin = leftSkin >= 70 && rightSkin >= 70 && centerSkin < 45;
+      // Dual face flank check (requires confident skin clusters)
+      const isDualFlankSkin = leftSkin >= 70 && rightSkin >= 70 && centerSkin < 40;
 
       if (isDualFlankSkin) {
         if (!multiFaceStartTimeRef.current) {
@@ -249,6 +319,31 @@ export const CameraGazeMonitor: React.FC<CameraGazeMonitorProps> = ({
 
       multiFaceStartTimeRef.current = null;
       setMultiFaceDetected(false);
+
+      // Guarantee calibration never hangs indefinitely if camera stream is active
+      if (!isCalibratedRef.current && elapsedSinceStart >= 3800) {
+        const samples = baselineSamplesRef.current;
+        if (samples.length > 0) {
+          const avgX = samples.reduce((acc, p) => acc + p.x, 0) / samples.length;
+          const avgY = samples.reduce((acc, p) => acc + p.y, 0) / samples.length;
+          baselineRef.current = { x: Math.round(avgX), y: Math.round(avgY) };
+          setCalibrationMode(hasSkinFace ? "active" : "low_light");
+        } else {
+          baselineRef.current = { x: 40, y: 28 };
+          setCalibrationMode("low_light");
+        }
+        isCalibratedRef.current = true;
+        setIsCalibrated(true);
+        setFaceDetected(true);
+        setGazeStatus("CENTER");
+        logIntegrityEvent(
+          "PROCTORING_BASELINE_SET",
+          `Baseline posture calibrated (${hasSkinFace ? "standard" : "low-light adaptive"}): Center (${baselineRef.current.x}, ${baselineRef.current.y})`,
+          0,
+          "INFO"
+        );
+        onBaselineCalibrated?.(baselineRef.current);
+      }
 
       if (!hasFace) {
         setFaceDetected(false);
@@ -273,26 +368,33 @@ export const CameraGazeMonitor: React.FC<CameraGazeMonitorProps> = ({
       setFaceDetected(true);
       absentStartTimeRef.current = null;
 
-      const centerOfMassX = weightedX / (skinPixels || 1);
-      const centerOfMassY = weightedY / (skinPixels || 1);
+      const centerOfMassX = hasSkinFace
+        ? weightedX / (skinPixels || 1)
+        : centerForegroundX / (centerForegroundCount || 1);
+      const centerOfMassY = hasSkinFace
+        ? weightedY / (skinPixels || 1)
+        : centerForegroundY / (centerForegroundCount || 1);
 
-      // Posture Baseline Calibration (first 5 stable frames)
-      if (baselineSamplesRef.current.length < 5) {
+      // Posture Baseline Calibration (first 3 stable frames -> ~3.3s)
+      if (!isCalibratedRef.current && baselineSamplesRef.current.length < 3) {
         baselineSamplesRef.current.push({ x: centerOfMassX, y: centerOfMassY });
-        if (baselineSamplesRef.current.length === 5) {
+        if (baselineSamplesRef.current.length === 3) {
           const avgX =
-            baselineSamplesRef.current.reduce((acc, p) => acc + p.x, 0) / 5;
+            baselineSamplesRef.current.reduce((acc, p) => acc + p.x, 0) / 3;
           const avgY =
-            baselineSamplesRef.current.reduce((acc, p) => acc + p.y, 0) / 5;
+            baselineSamplesRef.current.reduce((acc, p) => acc + p.y, 0) / 3;
           baselineRef.current = { x: Math.round(avgX), y: Math.round(avgY) };
+          setCalibrationMode(hasSkinFace ? "active" : "low_light");
+          isCalibratedRef.current = true;
           setIsCalibrated(true);
+          setGazeStatus("CENTER");
           logIntegrityEvent(
             "PROCTORING_BASELINE_SET",
             `Baseline posture calibrated: Center (${baselineRef.current.x}, ${baselineRef.current.y})`,
             0,
             "INFO"
           );
-          onBaselineCalibrated?.(baselineRef.current);
+          onBaselineCalibratedRef.current?.(baselineRef.current);
         }
         return;
       }
@@ -320,7 +422,7 @@ export const CameraGazeMonitor: React.FC<CameraGazeMonitorProps> = ({
               "HIGH",
               { confidence: phoneHeuristicScore, edges: lowerQuadrantEdges }
             );
-            onDeviceDetected?.("mobile_phone", phoneHeuristicScore);
+            onDeviceDetectedRef.current?.("mobile_phone", phoneHeuristicScore);
           }
         } else {
           phoneDetectionFramesRef.current = Math.max(0, phoneDetectionFramesRef.current - 1);
@@ -368,23 +470,30 @@ export const CameraGazeMonitor: React.FC<CameraGazeMonitorProps> = ({
           );
         }
       } else {
-        if (!phoneDetected) {
+        if (!phoneDetectedRef.current) {
           setGazeStatus("CENTER");
           lookAwayStartTimeRef.current = null;
           setAnomalyWarning(null);
         }
       }
-    }, 1200);
+    }, 1100);
 
     return () => clearInterval(interval);
-  }, [stream, isActive, detectPhones, logIntegrityEvent, onBaselineCalibrated, onDeviceDetected, phoneDetected]);
+  }, [stream, isActive, detectPhones, logIntegrityEvent]);
 
   if (!isActive) return null;
 
   return (
     <div className="relative inline-flex items-center">
-      {/* Hidden processing canvas & video */}
-      <video ref={videoRef} playsInline muted className="hidden" />
+      {/* Offscreen non-hidden processing canvas & video so Chromium continuously decodes frames */}
+      <video
+        ref={videoRef}
+        autoPlay
+        playsInline
+        muted
+        aria-hidden="true"
+        className="w-[2px] h-[2px] opacity-0 pointer-events-none fixed bottom-0 right-0"
+      />
       <canvas ref={canvasRef} width={80} height={60} className="hidden" />
 
       {/* Proctoring Status Pill */}
@@ -429,7 +538,9 @@ export const CameraGazeMonitor: React.FC<CameraGazeMonitorProps> = ({
           <span>
             {gazeStatus === "CENTER"
               ? isCalibrated
-                ? "Proctoring: Active"
+                ? calibrationMode === "low_light"
+                  ? "Proctoring: Low-Light Mode"
+                  : "Face & Gaze Active"
                 : "Calibrating..."
               : gazeStatus === "PHONE"
               ? "Secondary Device Alert"

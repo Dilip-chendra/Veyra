@@ -124,19 +124,19 @@ export class CodeExecutionService {
           codeToExecute += "\n\n# --- Veyrai Automated Test Harness ---\n";
           testCases.forEach((tc, idx) => {
             const callExpr = tc.input.includes("(") ? tc.input : `${fnName}(${tc.input})`;
-            codeToExecute += `try:\n    print("__TC_${idx}__:", ${callExpr})\nexcept Exception as _e:\n    print("__TC_${idx}__:", _e)\n`;
+            codeToExecute += `try:\n    import json as _veyra_json\n    _res = ${callExpr}\n    print(f"__TC_${idx}__:{_veyra_json.dumps(_res) if isinstance(_res, (list, dict, tuple, bool)) or _res is None else _res}")\nexcept Exception as _e:\n    print("__TC_${idx}__:ERROR:", _e)\n`;
           });
         }
       } else if (langKey === "javascript" || langKey === "typescript") {
         const fnMatch =
           sourceCode.match(/function\s+([a-zA-Z0-9_]+)\s*\(/) ||
-          sourceCode.match(/(?:const|let|var)\s+([a-zA-Z0-9_]+)\s*=\s*\(/);
+          sourceCode.match(/(?:const|let|var)\s+([a-zA-Z0-9_]+)\s*=\s*(?:async\s+)?(?:\(|[a-zA-Z0-9_]+\s*=>)/);
         const fnName = fnMatch ? fnMatch[1] : null;
         if (fnName) {
           codeToExecute += "\n\n// --- Veyrai Automated Test Harness ---\n";
           testCases.forEach((tc, idx) => {
             const callExpr = tc.input.includes("(") ? tc.input : `${fnName}(${tc.input})`;
-            codeToExecute += `try {\n  console.log("__TC_${idx}__:", ${callExpr});\n} catch (_e) {\n  console.log("__TC_${idx}__:", _e);\n}\n`;
+            codeToExecute += `try {\n  const _res_${idx} = ${callExpr};\n  console.log("__TC_${idx}__:" + (typeof _res_${idx} === "object" && _res_${idx} !== null ? JSON.stringify(_res_${idx}) : String(_res_${idx})));\n} catch (_e) {\n  console.log("__TC_${idx}__:ERROR:" + (_e?.message || String(_e)));\n}\n`;
           });
         }
       }
@@ -211,18 +211,33 @@ export class CodeExecutionService {
     const cleanRawStdout = rawStdout.slice(0, 65536);
     const cleanStderr = stderr.slice(0, 65536);
 
+    const normVal = (s: string) =>
+      String(s || "")
+        .replace(/\s+/g, "")
+        .replace(/^True$/, "true")
+        .replace(/^False$/, "false")
+        .replace(/^None$/, "null")
+        .toLowerCase();
+
     const testResults = testCases?.map((tc, idx) => {
       const marker = `__TC_${idx}__:`;
       let actual = "";
       let passed = false;
 
-      if (cleanRawStdout.includes(marker)) {
+      if (exitCode !== 0) {
+        actual = cleanStderr.trim() || cleanRawStdout.trim() || `Exited with status ${exitCode}`;
+        passed = false;
+      } else if (cleanRawStdout.includes(marker)) {
         const line = cleanRawStdout.split("\n").find((l: string) => l.includes(marker));
-        actual = line ? line.replace(marker, "").trim() : "";
-        passed = actual === tc.expected.trim() || actual.replace(/\s+/g, "") === tc.expected.replace(/\s+/g, "");
+        actual = line ? line.slice(line.indexOf(marker) + marker.length).trim() : "";
+        passed =
+          !actual.startsWith("ERROR:") &&
+          (actual === tc.expected.trim() ||
+            actual.replace(/\s+/g, "") === tc.expected.replace(/\s+/g, "") ||
+            normVal(actual) === normVal(tc.expected));
       } else {
         actual = cleanRawStdout.trim();
-        passed = cleanRawStdout.trim().includes(tc.expected.trim());
+        passed = Boolean(actual) && normVal(actual).includes(normVal(tc.expected));
       }
 
       const hiddenCase = Boolean(tc.hidden || tc.isHidden);

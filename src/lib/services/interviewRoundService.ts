@@ -91,6 +91,10 @@ export interface SavedCodeDraft {
   code: string;
   updatedAt: string;
   lastRunSummary?: string;
+  compilerError?: string;
+  passedCount?: number;
+  totalCount?: number;
+  exitCode?: number;
 }
 
 export interface QuestionHistoryEntry {
