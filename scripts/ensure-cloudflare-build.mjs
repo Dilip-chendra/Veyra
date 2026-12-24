@@ -7,6 +7,15 @@ if (process.env.VEYRA_SKIP_WRANGLER_PREBUILD === "1") {
 }
 
 const ROOT = process.cwd();
+const wranglerPath = path.join(ROOT, "wrangler.jsonc");
+if (fs.existsSync(wranglerPath)) {
+  const rawWrangler = fs.readFileSync(wranglerPath, "utf8");
+  const parsedWrangler = JSON.parse(rawWrangler.replace(/^\s*\/\/.*$/gm, ""));
+  if (parsedWrangler.keep_vars !== true) {
+    console.error("[ensure-cloudflare-build] SECURITY ABORT: wrangler.jsonc must have keep_vars: true so AUTH_SECRET and dashboard variables are never wiped.");
+    process.exit(1);
+  }
+}
 const workerPath = path.join(ROOT, ".open-next", "worker.js");
 const assetsDir = path.join(ROOT, ".open-next", "assets");
 

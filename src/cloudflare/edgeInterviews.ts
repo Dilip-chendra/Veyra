@@ -44,7 +44,7 @@ import {
   recordExecutionTraceSql,
   type EdgeParameterizedSql,
 } from "../lib/ai/cartesiaAIGateway.ts";
-import { executeMultiModelIntelligence } from "../lib/ai/multiModelOrchestrator.ts";
+import { executeMultiModelIntelligence, repairAndParseJson } from "../lib/ai/multiModelOrchestrator.ts";
 import {
   filterOutLegacyAutoExtractedProjects,
   sanitizeResumeParsedDataForVersion,
@@ -102,6 +102,8 @@ async function callEdgeLlmJson(
     timeoutMs?: number;
     maxTotalBudgetMs?: number;
     fastTurn?: boolean;
+    requireJson?: boolean;
+    attempt?: number;
     seed?: number;
     sql?: EdgeParameterizedSql | null;
     ctx?: EdgeExecutionContext;
@@ -163,11 +165,35 @@ async function callEdgeLlmJson(
     systemPrompt,
     userPrompt,
     temperature: opts.temperature ?? 0.2,
-    maxTokens: opts.maxTokens ?? 1400,
-    requireJson: false,
+    maxTokens: opts.maxTokens ?? 2800,
+    requireJson: opts.requireJson ?? true,
+    attempt: opts.attempt ?? 1,
+    timeoutMs: opts.timeoutMs,
     policy,
     env: env as Record<string, string | undefined>,
   });
+
+  if (opts.sql) {
+    const tr = recordExecutionTraceSql(opts.sql, {
+      traceId: authDecision.traceId,
+      taskType,
+      workflow,
+      userId: opts.userId || null,
+      orgId: opts.orgId || null,
+      entityId: opts.entityId || null,
+      requestedProvider,
+      actualProvider: mmRes.provider || requestedProvider,
+      actualModel: mmRes.model || "unknown",
+      evaluationSource: mmRes.ok ? "EXTERNAL_APPROVED" : "DETERMINISTIC_RUBRIC",
+      policyOutcome: mmRes.ok ? "ALLOWED_EXTERNAL_OVERRIDE" : "FALLBACK_DETERMINISTIC",
+      blockedReason: mmRes.ok ? undefined : String(mmRes.error || mmRes.errorCode || "LLM failure").slice(0, 300),
+      latencyMs: mmRes.latencyMs,
+      promptVersion: "v2",
+      rubricVersion: EVALUATION_VERSION,
+    });
+    if (opts.ctx?.waitUntil) opts.ctx.waitUntil(tr);
+    else await tr.catch(() => {});
+  }
 
   if (mmRes.ok && mmRes.content && mmRes.content.trim()) {
     return {
@@ -2775,6 +2801,10 @@ ${codeArtifacts.length > 0 ? `\nCode Submissions:\n${codeArtifacts.map((c) => c.
 ${hasWhiteboardTask ? `\nSystem Design Whiteboard Components (${bp.whiteboardState.nodes.length} nodes, ${bp.whiteboardState.edges?.length || 0} connections): ${JSON.stringify(bp.whiteboardState).slice(0, 1500)}` : ""}`;
 
     const tryParseEvalJson = (rawContent: string): any | null => {
+      const parsed = repairAndParseJson(rawContent);
+      if (parsed && Array.isArray(parsed.competencies) && parsed.competencies.length > 0) {
+        return parsed;
+      }
       try {
         const cleaned = rawContent
           .trim()
@@ -2786,9 +2816,9 @@ ${hasWhiteboardTask ? `\nSystem Design Whiteboard Components (${bp.whiteboardSta
           firstBrace !== -1 && lastBrace > firstBrace
             ? cleaned.slice(firstBrace, lastBrace + 1)
             : cleaned;
-        const parsed = JSON.parse(jsonSlice);
-        if (parsed && Array.isArray(parsed.competencies) && parsed.competencies.length > 0) {
-          return parsed;
+        const p2 = JSON.parse(jsonSlice);
+        if (p2 && Array.isArray(p2.competencies) && p2.competencies.length > 0) {
+          return p2;
         }
       } catch {}
       return null;
@@ -2797,7 +2827,9 @@ ${hasWhiteboardTask ? `\nSystem Design Whiteboard Components (${bp.whiteboardSta
     const llmRes = await callEdgeLlmJson(env, evalSys, evalUser, {
       temperature: 0,
       seed: 42,
-      maxTokens: 1800,
+      maxTokens: 3200,
+      requireJson: true,
+      attempt: 1,
       timeoutMs: 9500,
       maxTotalBudgetMs: 16500,
       sql,
@@ -2822,9 +2854,11 @@ ${hasWhiteboardTask ? `\nSystem Design Whiteboard Components (${bp.whiteboardSta
         {
           temperature: 0,
           seed: 42,
-          maxTokens: 1600,
-          timeoutMs: 7500,
-          maxTotalBudgetMs: 11000,
+          maxTokens: 3200,
+          requireJson: true,
+          attempt: 2,
+          timeoutMs: 8500,
+          maxTotalBudgetMs: 12000,
           sql,
           workflow: "EDGE_INTERVIEW_EVALUATION",
           userId: session.userId,

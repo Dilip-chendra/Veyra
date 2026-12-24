@@ -1593,11 +1593,13 @@ export async function orchestrateRoundTransitionWithAI(
           excludeIds
         );
 
+        const hasPreloadedCoding =
+          Array.isArray(preState.preloadedCodingIds) && preState.preloadedCodingIds.length > 0;
         const canUseInstantPreload =
           !employerTemplate &&
           !input.forceNewProblem &&
           !input.focusArea &&
-          !input.deps?.llmTransport;
+          (!input.deps?.llmTransport || hasPreloadedCoding);
 
         if (canUseInstantPreload) {
           const usedIds = new Set((preState.questionHistory || []).map((q) => q.id));
@@ -1694,12 +1696,14 @@ export async function orchestrateRoundTransitionWithAI(
           ? buildSystemDesignProblemForRole(input.role, input.focusArea, effectiveDifficulty, input.blueprint)
           : null;
 
-        // Honor employer pre-configured prompt only on initial entry unless explicit override requested
+        // Honor pre-selected role-diverse problem queue on initial entry unless explicit override/focus requested
+        const hasPreloadedSd =
+          Array.isArray(preState.preloadedDesignIds) && preState.preloadedDesignIds.length > 0;
         const canUseInstantSdPreload =
           !employerPrompt &&
           !input.forceNewProblem &&
           !input.focusArea &&
-          !input.deps?.llmTransport;
+          (!input.deps?.llmTransport || hasPreloadedSd);
 
         if (canUseInstantSdPreload) {
           const usedIds = new Set((preState.questionHistory || []).map((q) => q.id));
