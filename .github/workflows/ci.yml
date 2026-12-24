@@ -14,6 +14,7 @@ on:
       - feat/cartesia-ai-and-resume-intelligence
       - feat/universal-partner-studio
       - feat/self-service-partner-onboarding
+      - fix/live-room-critical-repair-and-ai-awareness
   pull_request:
     branches:
       - main
@@ -92,7 +93,12 @@ jobs:
             tests/ai_ecosystem_showcase.test.mjs \
             tests/technology_ecosystem_trust.test.mjs \
             tests/cartesia_first_and_resume_intelligence.test.mjs \
-            tests/partner_studio_e2e.test.mjs
+            tests/partner_studio_e2e.test.mjs \
+            tests/phase8_complete_intelligence.test.mjs \
+            tests/interview_round_switching.test.mjs \
+            tests/voice_echo_isolation_and_state_machine.test.mjs \
+            tests/veyrai_skill_card_reporting.test.mjs \
+            tests/live_room_repair_and_ai_awareness.test.mjs
 
       - name: Build OpenNext Cloudflare Worker Bundle
         env:

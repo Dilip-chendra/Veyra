@@ -4,6 +4,7 @@ import { getSessionFromRequest } from "@/lib/auth";
 import { AuthorizationService } from "@/lib/auth/authorization";
 import { InterviewStateMachine } from "@/lib/services/interviewStateMachine";
 import { InterviewerPersonaRegistry } from "@/lib/services/interviewerPersonaRegistry";
+import { generatePersonalizedGreeting } from "@/lib/services/questionDistributionService";
 
 export const runtime = "nodejs";
 
@@ -65,7 +66,17 @@ export async function POST(
 
     const defaultInitialQuestion =
       parsedBp.initialQuestion ||
-      `Welcome. I've reviewed your background for the ${interview.role} role. To kick off our session, walk me through the most technically challenging project you've led recently and what specific trade-offs you made.`;
+      generatePersonalizedGreeting({
+        candidateName: session.name || undefined,
+        role: interview.role,
+        interviewType: interview.interviewType,
+        interviewerName,
+        skills: Array.isArray(parsedBp.candidateContext?.technicalDomains)
+          ? parsedBp.candidateContext.technicalDomains
+          : undefined,
+        projectName: parsedBp.candidateContext?.projectName || undefined,
+        sessionSalt: interview.id,
+      }).greeting;
 
     // 2. Idempotency Check:
     // If the interview is already in ACTIVE_INTERVIEW or IN_PROGRESS, or if this startOperationId matches

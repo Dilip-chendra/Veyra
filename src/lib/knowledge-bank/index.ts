@@ -21,6 +21,11 @@ import qaSpecSystems from "./qaSpecSystems.json" with { type: "json" };
 import qaSystemsNet from "./qaSystemsNet.json" with { type: "json" };
 import qaProductBiz from "./qaProductBiz.json" with { type: "json" };
 import { ROLE_CATALOG, resolveCanonicalRole, type RoleSlug } from "./roleCatalog.ts";
+import {
+  fisherYatesShuffle,
+  selectStratifiedQuestions,
+  type DistributableItem,
+} from "../services/questionDistributionService.ts";
 import type {
   CodingProblemSpec,
   CodingTestCaseSpec,
@@ -258,49 +263,36 @@ function scoreMatchAndPick<T extends { id: string; title?: string; topic?: strin
     excludeIds?: string[];
     excludeFingerprints?: string[];
     excludeTitles?: string[];
+    recentQuestionIds?: string[];
+    exposureCounts?: Record<string, number>;
     seedOffset?: number;
   }
 ): T | null {
-  const excludedIds = new Set(options.excludeIds || []);
   const excludedFps = new Set(options.excludeFingerprints || []);
-  const excludedNormTitles = new Set((options.excludeTitles || []).map(normalizeText));
-  const targetDiff = normalizeDifficulty(options.difficulty);
-  const focusTokens = options.focusArea ? normalizeText(options.focusArea).split(" ").filter((w) => w.length > 2) : [];
+  const fpFiltered =
+    excludedFps.size > 0
+      ? pool.filter((item) => {
+          const titleStr = String(item.title || (item as any).q || "");
+          const fp = computeSimpleFingerprint(`${titleStr} ${item.focusArea || item.topic || ""}`);
+          return !excludedFps.has(fp);
+        })
+      : pool;
 
-  const available = pool.filter((item) => {
-    if (excludedIds.has(item.id)) return false;
-    const titleStr = String(item.title || (item as any).q || "");
-    if (excludedNormTitles.has(normalizeText(titleStr))) return false;
-    const fp = computeSimpleFingerprint(`${titleStr} ${item.focusArea || item.topic || ""}`);
-    if (excludedFps.has(fp)) return false;
-    return true;
+  const effectivePool = fpFiltered.length > 0 ? fpFiltered : pool;
+  const distResult = selectStratifiedQuestions<T & DistributableItem>({
+    pool: effectivePool as Array<T & DistributableItem>,
+    roleSlug: options.roleSlug,
+    count: 1,
+    excludeIds: options.excludeIds,
+    excludeTitles: options.excludeTitles,
+    recentQuestionIds: options.recentQuestionIds,
+    exposureCounts: options.exposureCounts,
+    difficultyBias: options.difficulty,
+    focusArea: options.focusArea,
+    seedSalt: options.seedOffset !== undefined ? String(options.seedOffset) : undefined,
   });
 
-  const candidates = available.length > 0 ? available : pool;
-  if (candidates.length === 0) return null;
-
-  const scored = candidates.map((item) => {
-    let score = 0;
-    if (item.roleSlug === options.roleSlug || (item.roleSlugs || []).includes(options.roleSlug)) {
-      score += 40;
-    }
-    if (targetDiff && normalizeDifficulty(item.difficulty) === targetDiff) {
-      score += 18;
-    }
-    if (focusTokens.length > 0) {
-      const hay = normalizeText(`${item.title || ""} ${item.focusArea || ""} ${item.topic || ""}`);
-      for (const tok of focusTokens) {
-        if (hay.includes(tok)) score += 15;
-      }
-    }
-    return { item, score };
-  });
-
-  scored.sort((a, b) => b.score - a.score);
-  const bestScore = scored[0].score;
-  const topBand = scored.filter((s) => s.score >= Math.max(0, bestScore - 10));
-  const idx = Math.abs(options.seedOffset ?? Math.floor(Date.now() / 1000)) % topBand.length;
-  return topBand[idx].item;
+  return distResult.selected[0] || null;
 }
 
 /**
@@ -345,7 +337,7 @@ export function selectGroundingTopics(params: {
   return {
     roleSlug: canonical.slug,
     roleDisplayName: canonical.displayName,
-    suggestedTopics: Array.from(topicPool).slice(0, limit),
+    suggestedTopics: fisherYatesShuffle(Array.from(topicPool)).slice(0, limit),
   };
 }
 
@@ -358,6 +350,8 @@ export function getFallbackTechnicalQuestion(params: {
   difficulty?: string;
   excludeIds?: string[];
   excludeTitles?: string[];
+  recentQuestionIds?: string[];
+  exposureCounts?: Record<string, number>;
 }): TechnicalQaItem {
   const canonical = resolveCanonicalRole(params.role);
   const rolePool = RAW_QA_BANK.filter((q) => q.roleSlug === canonical.slug);
@@ -368,6 +362,8 @@ export function getFallbackTechnicalQuestion(params: {
       difficulty: params.difficulty,
       excludeIds: params.excludeIds,
       excludeTitles: params.excludeTitles,
+      recentQuestionIds: params.recentQuestionIds,
+      exposureCounts: params.exposureCounts,
     }) || RAW_QA_BANK[0];
 
   return {
@@ -393,6 +389,8 @@ export function getFallbackCodingProblem(params: {
   excludeIds?: string[];
   excludeFingerprints?: string[];
   excludeTitles?: string[];
+  recentQuestionIds?: string[];
+  exposureCounts?: Record<string, number>;
 }): CodingProblemSpec {
   const canonical = resolveCanonicalRole(params.role);
   const picked =
@@ -403,6 +401,8 @@ export function getFallbackCodingProblem(params: {
       excludeIds: params.excludeIds,
       excludeFingerprints: params.excludeFingerprints,
       excludeTitles: params.excludeTitles,
+      recentQuestionIds: params.recentQuestionIds,
+      exposureCounts: params.exposureCounts,
     }) || RAW_CODING_BANK[0];
 
   return mapRawCodingToSpec(picked);
@@ -418,6 +418,8 @@ export function getFallbackSystemDesignProblem(params: {
   excludeIds?: string[];
   excludeFingerprints?: string[];
   excludeTitles?: string[];
+  recentQuestionIds?: string[];
+  exposureCounts?: Record<string, number>;
 }): SystemDesignProblemSpec {
   const canonical = resolveCanonicalRole(params.role);
   const picked =
@@ -428,6 +430,8 @@ export function getFallbackSystemDesignProblem(params: {
       excludeIds: params.excludeIds,
       excludeFingerprints: params.excludeFingerprints,
       excludeTitles: params.excludeTitles,
+      recentQuestionIds: params.recentQuestionIds,
+      exposureCounts: params.exposureCounts,
     }) || RAW_SD_BANK[0];
 
   return mapRawSdToSpec(picked);
@@ -456,11 +460,18 @@ export function getSystemDesignProblemById(id: string): SystemDesignProblemSpec 
  */
 export function preloadCandidateIdsForRole(
   role: string,
-  excludeIds: string[] = []
+  excludeIds: string[] = [],
+  options?: {
+    recentQuestionIds?: string[];
+    exposureCounts?: Record<string, number>;
+    difficultyBias?: string;
+    seedSalt?: string;
+  }
 ): {
   roleSlug: RoleSlug;
   codingIds: string[];
   systemDesignIds: string[];
+  technicalQaIds: string[];
 } {
   const canonical = resolveCanonicalRole(role);
   const excluded = new Set(excludeIds);
@@ -469,33 +480,55 @@ export function preloadCandidateIdsForRole(
     (c) => !excluded.has(c.id) && c.roleSlugs.includes(canonical.slug)
   );
   const codingPool = roleCoding.length > 0 ? roleCoding : RAW_CODING_BANK;
-  const pickBalanced = <T extends { id: string; difficulty?: string }>(pool: T[], limit: number): string[] => {
-    const out: string[] = [];
-    for (const diff of ["MEDIUM", "EASY", "HARD"]) {
-      for (const item of pool) {
-        if (out.length >= limit) break;
-        if (normalizeDifficulty(item.difficulty) === diff && !out.includes(item.id)) {
-          out.push(item.id);
-          break;
-        }
-      }
-    }
-    for (const item of pool) {
-      if (out.length >= limit) break;
-      if (!out.includes(item.id)) out.push(item.id);
-    }
-    return out;
-  };
 
   const roleSd = RAW_SD_BANK.filter(
     (s) => !excluded.has(s.id) && s.roleSlugs.includes(canonical.slug)
   );
   const sdPool = roleSd.length > 0 ? roleSd : RAW_SD_BANK;
 
+  const roleQa = RAW_QA_BANK.filter(
+    (q) => !excluded.has(q.id) && q.roleSlug === canonical.slug
+  );
+  const qaPool = roleQa.length > 0 ? roleQa : RAW_QA_BANK;
+
+  const codingDist = selectStratifiedQuestions({
+    pool: codingPool,
+    roleSlug: canonical.slug,
+    count: 8,
+    excludeIds,
+    recentQuestionIds: options?.recentQuestionIds,
+    exposureCounts: options?.exposureCounts,
+    difficultyBias: options?.difficultyBias,
+    seedSalt: options?.seedSalt,
+  });
+
+  const sdDist = selectStratifiedQuestions({
+    pool: sdPool,
+    roleSlug: canonical.slug,
+    count: 8,
+    excludeIds,
+    recentQuestionIds: options?.recentQuestionIds,
+    exposureCounts: options?.exposureCounts,
+    difficultyBias: options?.difficultyBias,
+    seedSalt: options?.seedSalt,
+  });
+
+  const qaDist = selectStratifiedQuestions({
+    pool: qaPool,
+    roleSlug: canonical.slug,
+    count: 10,
+    excludeIds,
+    recentQuestionIds: options?.recentQuestionIds,
+    exposureCounts: options?.exposureCounts,
+    difficultyBias: options?.difficultyBias,
+    seedSalt: options?.seedSalt,
+  });
+
   return {
     roleSlug: canonical.slug,
-    codingIds: pickBalanced(codingPool, 8),
-    systemDesignIds: pickBalanced(sdPool, 8),
+    codingIds: codingDist.selected.map((c) => c.id),
+    systemDesignIds: sdDist.selected.map((s) => s.id),
+    technicalQaIds: qaDist.selected.map((q) => q.id),
   };
 }
 

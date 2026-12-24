@@ -134,8 +134,9 @@ test("Candidate Information Ingestion: Create Route Dynamic Question Personaliza
   const createRouteCode = fs.readFileSync(createRoutePath, "utf-8").replace(/\r\n/g, "\n");
 
   assert.ok(
-    createRouteCode.includes("tailoredInitialQuestion = `Welcome. I've reviewed your background"),
-    "Create route must synthesize tailored initial questions referencing candidate background and project"
+    createRouteCode.includes("generateAdaptiveOpeningQuestion") &&
+      createRouteCode.includes("generatePersonalizedGreeting"),
+    "Create route must synthesize dynamic personalized greetings anchored in candidate background and project"
   );
   assert.ok(
     createRouteCode.includes("blueprint.initialQuestion = tailoredInitialQuestion"),

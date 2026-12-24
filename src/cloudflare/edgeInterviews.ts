@@ -49,6 +49,11 @@ import {
   filterOutLegacyAutoExtractedProjects,
   sanitizeResumeParsedDataForVersion,
 } from "../lib/services/resumeProjectCleanupService.ts";
+import {
+  extractRecentUserInterviewHistory,
+  generatePersonalizedGreeting,
+} from "../lib/services/questionDistributionService.ts";
+import { analyzeSystemDesignTopology } from "../lib/services/systemDesignTopologyService.ts";
 import type { InterviewReportData, RubricDimensionResult, RubricScoresV2 } from "../types/index.ts";
 
 const EVALUATION_VERSION = "v4.0-ai-evidence-grounded";
@@ -246,7 +251,14 @@ export async function handleInterviewLiveDataGet(
 
   const initialQuestion =
     bp.initialQuestion ||
-    `Welcome to our session for the ${interview.role} position. To start, give me a concise overview of your background and the most architecturally challenging project you've owned recently.`;
+    generatePersonalizedGreeting({
+      candidateName: session.name || undefined,
+      role: String(interview.role || "Software Engineer"),
+      interviewType: String(interview.interviewType || "TECHNICAL"),
+      skills: Array.isArray(bp.candidateContext?.technicalDomains) ? bp.candidateContext.technicalDomains : undefined,
+      projectName: bp.candidateContext?.projectName || undefined,
+      sessionSalt: interviewId,
+    }).greeting;
 
   const isEmployerReview =
     session.userId !== interview.userId &&
@@ -385,23 +397,55 @@ function buildEdgeAdaptiveContext(params: {
   currentRound?: "avatar" | "coding" | "whiteboard" | "screen";
   previousQuestions?: string[];
   recentDialogue?: Array<{ role: "interviewer" | "candidate"; text: string }>;
-  codingSubmissions?: Array<{ title?: string; language?: string; code?: string; testSummary?: string }>;
+  codingSubmissions?: Array<{
+    title?: string;
+    language?: string;
+    code?: string;
+    testSummary?: string;
+    compilerError?: string;
+    passedCount?: number;
+    totalCount?: number;
+  }>;
+  whiteboardOverride?: { nodes?: any[]; edges?: any[]; lastSimulation?: any } | null;
   claims?: string[];
+  recentGreetings?: string[];
 }) {
   const { interview, bp } = params;
   const candCtx = (bp.candidateContext && typeof bp.candidateContext === "object" ? bp.candidateContext : {}) as Record<string, any>;
   const totalSecs = Math.max(300, Number(interview.durationMinutes || 30) * 60);
   const elapsed = Math.max(0, Number(params.elapsedSeconds || 0));
-  const wb = bp.whiteboardState || bp.roundState?.whiteboardState;
-  const whiteboardSummary =
+  const wb = params.whiteboardOverride || bp.whiteboardState || bp.roundState?.whiteboardState;
+  const wbTopo =
     wb && Array.isArray(wb.nodes) && wb.nodes.length > 0
-      ? {
-          nodeLabels: wb.nodes
-            .slice(0, 12)
-            .map((n: any) => String(n?.data?.label || n?.label || n?.type || "node")),
-          edgeCount: Array.isArray(wb.edges) ? wb.edges.length : 0,
-        }
+      ? analyzeSystemDesignTopology(
+          wb.nodes.map((n: any) => ({
+            id: String(n?.id || ""),
+            type: String(n?.type || "component"),
+            label: String(n?.data?.label || n?.label || n?.type || "node"),
+            config: n?.config,
+          })),
+          Array.isArray(wb.edges)
+            ? wb.edges.map((e: any) => ({
+                id: String(e?.id || ""),
+                from: String(e?.from || e?.source || ""),
+                to: String(e?.to || e?.target || ""),
+                label: e?.label ? String(e.label) : undefined,
+              }))
+            : [],
+          wb?.lastSimulation === "10x_load" || wb?.lastSimulation === "outage_failover"
+            ? wb.lastSimulation
+            : "baseline"
+        )
       : null;
+  const whiteboardSummary = wbTopo
+    ? {
+        nodeLabels: wbTopo.aiDigest.nodeLabels,
+        edgeCount: wbTopo.aiDigest.edgeCount,
+        componentsSummary: wbTopo.aiDigest.componentsSummary,
+        connectionsSummary: wbTopo.aiDigest.connectionsSummary,
+        simulationAlerts: wbTopo.aiDigest.simulationAlerts,
+      }
+    : null;
 
   return {
     interviewId: params.interviewId,
@@ -413,6 +457,8 @@ function buildEdgeAdaptiveContext(params: {
     difficulty: String(interview.difficulty || "MEDIUM"),
     interviewerName: params.interviewerName || String(bp.interviewerName || "Elena Rostova"),
     candidateName: params.candidateName || undefined,
+    projectName: typeof candCtx.projectName === "string" && candCtx.projectName ? candCtx.projectName : undefined,
+    supervisedMode: String(bp.assessmentMode || "CONTROLLED").toUpperCase() !== "PRACTICE",
     resumeExcerpt: typeof candCtx.resumeExcerpt === "string" ? candCtx.resumeExcerpt : undefined,
     technicalDomains: Array.isArray(candCtx.technicalDomains) ? candCtx.technicalDomains : undefined,
     githubOrProjectSummary:
@@ -422,6 +468,9 @@ function buildEdgeAdaptiveContext(params: {
         ? bp.competencies.map((c: any) => c?.name || c).filter(Boolean).join(", ")
         : undefined,
     claims: params.claims,
+    recentGreetings: params.recentGreetings,
+    recentQuestionIds: Array.isArray(bp.recentQuestionIds) ? bp.recentQuestionIds : undefined,
+    exposureCounts: bp.exposureCounts && typeof bp.exposureCounts === "object" ? bp.exposureCounts : undefined,
     remainingTimeSeconds: Math.max(0, totalSecs - elapsed),
     currentRound: params.currentRound,
     previousQuestions: params.previousQuestions,
@@ -483,8 +532,8 @@ export async function handleInterviewCreatePost(
     .trim()
     .toLowerCase();
 
-  // Load user, profile, recent scheduled session, and optional resume/project/jd in parallel
-  const [userRows, profileRows, existingSchedRows, availResumes, availProjects, availJds] =
+  // Load user, profile, recent scheduled session, recent blueprints, and optional resume/project/jd in parallel
+  const [userRows, profileRows, existingSchedRows, availResumes, availProjects, availJds, recentIvRows] =
     await sql.transaction([
       sql(`SELECT "id", "email", "role", "trustState", "orgId" FROM "User" WHERE "id" = $1 LIMIT 1`, [
         session.userId,
@@ -518,7 +567,14 @@ export async function handleInterviewCreatePost(
         `SELECT "id", "rawText" FROM "JobDescription" WHERE "userId" = $1 ORDER BY "createdAt" DESC LIMIT 1`,
         [session.userId]
       ),
+      sql(
+        `SELECT "blueprint" FROM "Interview" WHERE "userId" = $1 ORDER BY "createdAt" DESC LIMIT 10`,
+        [session.userId]
+      ),
     ]);
+  const recentHistory = extractRecentUserInterviewHistory(
+    ((recentIvRows as Array<Record<string, any>>) || []).map((r) => r.blueprint)
+  );
 
   const user = userRows[0] as Record<string, any> | undefined;
   if (!user) return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
@@ -630,10 +686,13 @@ export async function handleInterviewCreatePost(
     resumeExcerpt: resumeExcerptParts.join("\n"),
   };
 
+  blueprint.recentQuestionIds = recentHistory.recentQuestionIds;
+  blueprint.exposureCounts = recentHistory.exposureCounts;
   let initialQuestionText = blueprint.initialQuestion;
+  const pendingSeed = generateId("ivseed");
   const openingAiRes = await generateAdaptiveOpeningQuestion(
     buildEdgeAdaptiveContext({
-      interviewId: "pending_create",
+      interviewId: pendingSeed,
       interview: {
         userId: session.userId,
         orgId: (user.orgId as string | null) || session.orgId || null,
@@ -646,23 +705,41 @@ export async function handleInterviewCreatePost(
       candidateName: session.name || undefined,
       interviewerName: resolvedName,
       currentRound: "avatar",
+      recentGreetings: recentHistory.recentGreetings,
     }),
     makeEdgeAdaptiveDeps(env, ctx, sql)
   );
   if (openingAiRes.ok && openingAiRes.questionText) {
     initialQuestionText = openingAiRes.questionText;
-    blueprint.initialQuestionSource = "AI_GENERATED";
+    blueprint.initialQuestionSource =
+      openingAiRes.provider === "veyrai_greeting_engine" ? "DYNAMIC_GREETING_ENGINE" : "AI_GENERATED";
     blueprint.initialQuestionMeta = {
       provider: openingAiRes.provider,
       model: openingAiRes.model,
       traceId: openingAiRes.traceId,
     };
   } else {
-    blueprint.initialQuestionSource = "JD_PLANNER_FALLBACK";
+    initialQuestionText = generatePersonalizedGreeting({
+      candidateName: session.name || undefined,
+      role: effectiveRole,
+      interviewType,
+      experienceLevel: profile.experienceLevel || "Senior",
+      interviewerName: resolvedName,
+      skills: topTechs,
+      projectName: topProjectName || undefined,
+      recentGreetings: recentHistory.recentGreetings,
+      sessionSalt: pendingSeed,
+    }).greeting;
+    blueprint.initialQuestionSource = "DYNAMIC_GREETING_ENGINE";
     blueprint.initialQuestionError = openingAiRes.error || "AI opening generation unavailable";
   }
   blueprint.initialQuestion = initialQuestionText;
-  const preloadedCandidates = preloadCandidateIdsForRole(effectiveRole);
+  const preloadedCandidates = preloadCandidateIdsForRole(effectiveRole, [], {
+    recentQuestionIds: recentHistory.recentQuestionIds,
+    exposureCounts: recentHistory.exposureCounts,
+    difficultyBias: effectiveDifficulty === "ADAPTIVE" ? undefined : effectiveDifficulty,
+    seedSalt: pendingSeed,
+  });
   const initialRoundHydrated = hydrateRoundStateFromBlueprint(
     interviewType,
     effectiveRole,
@@ -963,7 +1040,17 @@ export async function handleInterviewStartPost(
 
   const defaultInitialQuestion =
     parsedBp.initialQuestion ||
-    `Welcome. I've reviewed your background for the ${interview.role} role. To kick off our session, walk me through the most technically challenging project you've led recently and what specific trade-offs you made.`;
+    generatePersonalizedGreeting({
+      candidateName: session.name || undefined,
+      role: String(interview.role || "Software Engineer"),
+      interviewType: String(interview.interviewType || "TECHNICAL"),
+      interviewerName,
+      skills: Array.isArray(parsedBp.candidateContext?.technicalDomains)
+        ? parsedBp.candidateContext.technicalDomains
+        : undefined,
+      projectName: parsedBp.candidateContext?.projectName || undefined,
+      sessionSalt: interviewId,
+    }).greeting;
 
   const existingQuestion = qRows[0] as Record<string, any> | undefined;
   const isAlreadyActive =
@@ -1416,6 +1503,7 @@ export async function handleInterviewTurnPost(
       currentRound: currentRoundState.activeMode,
       previousQuestions,
       recentDialogue,
+      whiteboardOverride: whiteboardState,
       codingSubmissions: codeState?.code
         ? [
             {
@@ -1423,6 +1511,7 @@ export async function handleInterviewTurnPost(
               language: codeState.language,
               code: codeState.code,
               testSummary: String(codeState.testResults || ""),
+              compilerError: codeState.compilerError ? String(codeState.compilerError) : undefined,
             },
           ]
         : undefined,
@@ -3046,6 +3135,18 @@ export async function handleInterviewRoundPost(
           ...(body.currentCodeState.lastRunSummary
             ? { lastRunSummary: String(body.currentCodeState.lastRunSummary).slice(0, 400) }
             : {}),
+          ...(body.currentCodeState.compilerError
+            ? { compilerError: String(body.currentCodeState.compilerError).slice(0, 400) }
+            : {}),
+          ...(typeof body.currentCodeState.passedCount === "number"
+            ? { passedCount: body.currentCodeState.passedCount }
+            : {}),
+          ...(typeof body.currentCodeState.totalCount === "number"
+            ? { totalCount: body.currentCodeState.totalCount }
+            : {}),
+          ...(typeof body.currentCodeState.exitCode === "number"
+            ? { exitCode: body.currentCodeState.exitCode }
+            : {}),
         },
       };
     }
@@ -3412,6 +3513,52 @@ export async function handleInterviewAgentToolPost(
 
   if (toolName === "get_active_interview_context") {
     const safeRoundState = sanitizeRoundStateForClient(roundState);
+    const liveCtx = body.liveContext && typeof body.liveContext === "object" ? body.liveContext : {};
+    const activePid = safeRoundState.codingProblem?.id;
+    const storedDraft = activePid ? safeRoundState.savedCodeByProblem?.[activePid] : undefined;
+    const liveCode = liveCtx.codeState && typeof liveCtx.codeState === "object" ? liveCtx.codeState : null;
+    const mergedCode =
+      liveCode && typeof liveCode.code === "string"
+        ? liveCode
+        : storedDraft
+          ? {
+              problemId: activePid,
+              language: storedDraft.language,
+              code: storedDraft.code,
+              lastRunSummary: storedDraft.lastRunSummary,
+              compilerError: storedDraft.compilerError,
+              passedCount: storedDraft.passedCount,
+              totalCount: storedDraft.totalCount,
+              exitCode: storedDraft.exitCode,
+            }
+          : null;
+    const liveWb = (liveCtx.whiteboardState ||
+      safeRoundState.whiteboardState ||
+      bp.whiteboardState ||
+      null) as { nodes?: any[]; edges?: any[]; lastSimulation?: string } | null;
+    const wbTopo =
+      liveWb && Array.isArray(liveWb.nodes) && liveWb.nodes.length > 0
+        ? analyzeSystemDesignTopology(
+            liveWb.nodes.map((n: any) => ({
+              id: String(n?.id || ""),
+              type: String(n?.type || "component"),
+              label: String(n?.data?.label || n?.label || n?.type || "node"),
+              config: n?.config,
+            })),
+            Array.isArray(liveWb.edges)
+              ? liveWb.edges.map((e: any) => ({
+                  id: String(e?.id || ""),
+                  from: String(e?.from || e?.source || ""),
+                  to: String(e?.to || e?.target || ""),
+                  label: e?.label ? String(e.label) : undefined,
+                }))
+              : [],
+            liveWb.lastSimulation === "10x_load" || liveWb.lastSimulation === "outage_failover"
+              ? liveWb.lastSimulation
+              : "baseline"
+          )
+        : null;
+
     return jsonResponse(
       {
         ok: true,
@@ -3428,9 +3575,33 @@ export async function handleInterviewAgentToolPost(
           interviewType: interview.interviewType,
           activeMode: roundState.activeMode,
           allowedRounds: roundState.allowedRounds,
+          supervisedMode: String(bp.assessmentMode || "CONTROLLED").toUpperCase() !== "PRACTICE",
           currentStageName: currentStage?.name || getRoundDisplayName(roundState.activeMode),
           timeRemainingSeconds: Math.max(0, totalSecs - elapsedSeconds),
           claimsCount: claimRows.length,
+          codingWorkspace: mergedCode
+            ? {
+                problemTitle: safeRoundState.codingProblem?.title || null,
+                language: mergedCode.language || "python",
+                codeExcerpt: String(mergedCode.code || "").slice(0, 1400),
+                lastRunSummary: mergedCode.lastRunSummary || null,
+                compilerError: mergedCode.compilerError || null,
+                passedCount: mergedCode.passedCount ?? null,
+                totalCount: mergedCode.totalCount ?? null,
+                exitCode: mergedCode.exitCode ?? null,
+              }
+            : null,
+          systemDesignCanvas: wbTopo
+            ? {
+                problemTitle: safeRoundState.systemDesignProblem?.title || null,
+                nodeCount: wbTopo.nodeCount,
+                edgeCount: wbTopo.edgeCount,
+                nodeLabels: wbTopo.aiDigest.nodeLabels,
+                componentsSummary: wbTopo.aiDigest.componentsSummary,
+                connectionsSummary: wbTopo.aiDigest.connectionsSummary,
+                simulationAlerts: wbTopo.aiDigest.simulationAlerts,
+              }
+            : null,
         },
       },
       200,
@@ -3588,6 +3759,22 @@ export async function handleInterviewAgentToolPost(
 
     const wordsCount = candidateTranscript.split(/\s+/).filter(Boolean).length;
     const isShort = wordsCount < 14;
+    const liveCtx = body.liveContext && typeof body.liveContext === "object" ? body.liveContext : {};
+    const activePid = roundState.codingProblem?.id;
+    const storedDraft = activePid ? roundState.savedCodeByProblem?.[activePid] : undefined;
+    const liveCode = liveCtx.codeState && typeof liveCtx.codeState === "object" ? liveCtx.codeState : null;
+    const effCode =
+      liveCode && typeof liveCode.code === "string"
+        ? liveCode
+        : storedDraft
+          ? {
+              code: storedDraft.code,
+              language: storedDraft.language,
+              lastRunSummary: storedDraft.lastRunSummary,
+              compilerError: storedDraft.compilerError,
+            }
+          : null;
+    const effWb = liveCtx.whiteboardState || roundState.whiteboardState || bp.whiteboardState || null;
     const followUpRes = await generateAdaptiveFollowUpTurn({
       ctx: buildEdgeAdaptiveContext({
         interviewId,
@@ -3598,9 +3785,28 @@ export async function handleInterviewAgentToolPost(
         currentRound: roundState.activeMode,
         previousQuestions,
         recentDialogue,
+        whiteboardOverride: effWb,
+        codingSubmissions: effCode?.code
+          ? [
+              {
+                title: roundState.codingProblem?.title,
+                language: String(effCode.language || "python"),
+                code: String(effCode.code),
+                testSummary: String(effCode.lastRunSummary || ""),
+                compilerError: effCode.compilerError ? String(effCode.compilerError) : undefined,
+              },
+            ]
+          : undefined,
       }),
       currentQuestion: activeQText,
       candidateAnswer: candidateTranscript,
+      codeContext: effCode?.code
+        ? {
+            code: String(effCode.code),
+            language: String(effCode.language || "python"),
+            testResults: String(effCode.lastRunSummary || effCode.compilerError || ""),
+          }
+        : undefined,
       deps: makeEdgeAdaptiveDeps(env, ctx, sql),
     });
 

@@ -24,6 +24,7 @@ export async function POST(
   }
 
   const { id: interviewId } = await params;
+  const body: any = await req.json().catch(() => ({}));
 
   try {
     const interview = await db.interview.findUnique({
@@ -122,6 +123,22 @@ export async function POST(
       }
     } catch {}
 
+    const effectiveWhiteboardState =
+      (body?.whiteboardState && Array.isArray(body.whiteboardState.nodes) ? body.whiteboardState : null) ||
+      parsedBlueprint?.whiteboardState ||
+      parsedBlueprint?.roundState?.whiteboardState ||
+      null;
+
+    if (body?.latestCodeState?.code && codeArtifacts.length === 0) {
+      codeArtifacts.push({
+        code: String(body.latestCodeState.code),
+        language: String(body.latestCodeState.language || "python"),
+        testResults: body.latestCodeState.lastRunSummary
+          ? [{ testName: "Latest Editor Verification", passed: Number(body.latestCodeState.exitCode ?? 1) === 0, expected: "", actual: String(body.latestCodeState.lastRunSummary) }]
+          : [],
+      });
+    }
+
     // Generate AI-first evidence-backed report with strict citation verification & transparent fallback
     const reportData = await EvaluationService.evaluateInterviewWithAI({
       assessmentId: interview.id,
@@ -135,7 +152,7 @@ export async function POST(
         evidenceNotes: c.evidenceNotes,
       })),
       codeArtifacts,
-      whiteboardState: parsedBlueprint?.whiteboardState || null,
+      whiteboardState: effectiveWhiteboardState,
       projectContext: {
         project: interview.project,
         projectIntelligence: parsedProjectIntelligence,

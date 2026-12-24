@@ -59,6 +59,11 @@ export async function POST(
     args?: Record<string, unknown>;
     elapsedSeconds?: number;
     callId?: string;
+    liveContext?: {
+      activeMode?: string;
+      codeState?: Record<string, unknown> | null;
+      whiteboardState?: Record<string, unknown> | null;
+    } | null;
   };
   try {
     body = await req.json();
@@ -78,6 +83,7 @@ export async function POST(
       args: body.args && typeof body.args === "object" ? body.args : {},
       elapsedSeconds: typeof body.elapsedSeconds === "number" ? body.elapsedSeconds : 0,
       callId: typeof body.callId === "string" ? body.callId : undefined,
+      liveContext: body.liveContext && typeof body.liveContext === "object" ? body.liveContext : undefined,
     });
 
     return NextResponse.json(result, {

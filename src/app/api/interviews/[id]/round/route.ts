@@ -66,6 +66,18 @@ export async function POST(
           ...(body.currentCodeState.lastRunSummary
             ? { lastRunSummary: String(body.currentCodeState.lastRunSummary).slice(0, 400) }
             : {}),
+          ...(body.currentCodeState.compilerError
+            ? { compilerError: String(body.currentCodeState.compilerError).slice(0, 400) }
+            : {}),
+          ...(typeof body.currentCodeState.passedCount === "number"
+            ? { passedCount: body.currentCodeState.passedCount }
+            : {}),
+          ...(typeof body.currentCodeState.totalCount === "number"
+            ? { totalCount: body.currentCodeState.totalCount }
+            : {}),
+          ...(typeof body.currentCodeState.exitCode === "number"
+            ? { exitCode: body.currentCodeState.exitCode }
+            : {}),
         },
       };
     }

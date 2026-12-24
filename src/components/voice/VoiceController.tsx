@@ -66,6 +66,11 @@ interface VoiceControllerProps {
     payload?: Record<string, unknown>
   ) => void;
   onTransportModeChange?: (mode: "probing" | "managed_agent" | "standalone") => void;
+  liveContextProvider?: () => {
+    activeMode?: string;
+    codeState?: Record<string, unknown> | null;
+    whiteboardState?: Record<string, unknown> | null;
+  } | null;
 }
 
 export function playWebAudioChime() {
@@ -124,6 +129,7 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
   onManagedAgentResponse,
   onManagedAgentModeSwitch,
   onTransportModeChange,
+  liveContextProvider,
 }) => {
   const [micError, setMicError] = useState<string | null>(null);
   const [ttsError, setTtsError] = useState<string | null>(null);
@@ -389,6 +395,7 @@ export const VoiceController: React.FC<VoiceControllerProps> = ({
     isWelcomePlaying,
     interviewerReferenceTexts: recentInterviewerTextsRef.current,
     elapsedSecondsProvider,
+    liveContextProvider,
     onCandidateSpeechStart: () => {
       if (!isMicActiveRef.current) return;
       onCandidateSpeechStartRef.current?.();

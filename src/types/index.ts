@@ -523,7 +523,7 @@ export interface WhiteboardNode {
   label: string;
   x: number;
   y: number;
-  config?: Record<string, string>;
+  config?: Record<string, any>;
 }
 
 export interface WhiteboardEdge {
@@ -537,6 +537,7 @@ export interface WhiteboardEdge {
 export interface WhiteboardGraph {
   nodes: WhiteboardNode[];
   edges: WhiteboardEdge[];
+  lastSimulation?: "baseline" | "10x_load" | "outage_failover";
 }
 
 export interface QuestionBreakdownItem {

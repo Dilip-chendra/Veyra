@@ -29,6 +29,7 @@ import {
   generateAdaptiveFollowUpTurn,
   orchestrateRoundTransitionWithAI,
 } from "./adaptiveQuestionOrchestrator.ts";
+import { analyzeSystemDesignTopology } from "./systemDesignTopologyService.ts";
 
 export interface AgentToolDispatchInput {
   interviewId: string;
@@ -37,6 +38,11 @@ export interface AgentToolDispatchInput {
   args: Record<string, unknown>;
   elapsedSeconds?: number;
   callId?: string;
+  liveContext?: {
+    activeMode?: string;
+    codeState?: Record<string, unknown> | null;
+    whiteboardState?: Record<string, unknown> | null;
+  } | null;
 }
 
 export interface AgentToolDispatchResult {
@@ -127,6 +133,51 @@ export class InterviewBrainAgentBridge {
         const safeRoundState = sanitizeRoundStateForClient(hydratedRoundState);
         const totalSecs = Math.max(300, (interview.durationMinutes || 30) * 60);
         const elapsed = Math.max(0, input.elapsedSeconds || 0);
+        const activePid = safeRoundState.codingProblem?.id;
+        const storedDraft = activePid ? safeRoundState.savedCodeByProblem?.[activePid] : undefined;
+        const liveCode = (input.liveContext?.codeState || null) as Record<string, any> | null;
+        const mergedCode =
+          liveCode && typeof liveCode.code === "string"
+            ? liveCode
+            : storedDraft
+              ? {
+                  problemId: activePid,
+                  language: storedDraft.language,
+                  code: storedDraft.code,
+                  lastRunSummary: storedDraft.lastRunSummary,
+                  compilerError: (storedDraft as any).compilerError,
+                  passedCount: (storedDraft as any).passedCount,
+                  totalCount: (storedDraft as any).totalCount,
+                  exitCode: (storedDraft as any).exitCode,
+                }
+              : null;
+        const liveWb = (input.liveContext?.whiteboardState ||
+          safeRoundState.whiteboardState ||
+          (parsedBp.whiteboardState as any) ||
+          null) as { nodes?: any[]; edges?: any[]; lastSimulation?: string } | null;
+        const wbAnalysis =
+          liveWb && Array.isArray(liveWb.nodes) && liveWb.nodes.length > 0
+            ? analyzeSystemDesignTopology(
+                liveWb.nodes.map((n: any) => ({
+                  id: String(n?.id || ""),
+                  type: String(n?.type || "component"),
+                  label: String(n?.data?.label || n?.label || n?.type || "node"),
+                  config: n?.config,
+                })),
+                Array.isArray(liveWb.edges)
+                  ? liveWb.edges.map((e: any) => ({
+                      id: String(e?.id || ""),
+                      from: String(e?.from || e?.source || ""),
+                      to: String(e?.to || e?.target || ""),
+                      label: e?.label ? String(e.label) : undefined,
+                    }))
+                  : [],
+                liveWb.lastSimulation === "10x_load" || liveWb.lastSimulation === "outage_failover"
+                  ? liveWb.lastSimulation
+                  : "baseline"
+              )
+            : null;
+
         return {
           ok: true,
           toolName: input.toolName,
@@ -145,11 +196,35 @@ export class InterviewBrainAgentBridge {
             difficulty: interview.difficulty,
             activeMode: safeRoundState.activeMode,
             allowedRounds: safeRoundState.allowedRounds,
+            supervisedMode: String(parsedBp.assessmentMode || "CONTROLLED").toUpperCase() !== "PRACTICE",
             currentStageName: currentStage?.name || getRoundDisplayName(safeRoundState.activeMode),
             currentStageIndex: interview.currentStageIndex,
             totalStages: interview.stages.length,
             timeRemainingSeconds: Math.max(0, totalSecs - elapsed),
             claimsCount: interview.claims.length,
+            codingWorkspace: mergedCode
+              ? {
+                  problemTitle: safeRoundState.codingProblem?.title || null,
+                  language: mergedCode.language || "python",
+                  codeExcerpt: String(mergedCode.code || "").slice(0, 1400),
+                  lastRunSummary: mergedCode.lastRunSummary || null,
+                  compilerError: mergedCode.compilerError || null,
+                  passedCount: mergedCode.passedCount ?? null,
+                  totalCount: mergedCode.totalCount ?? null,
+                  exitCode: mergedCode.exitCode ?? null,
+                }
+              : null,
+            systemDesignCanvas: wbAnalysis
+              ? {
+                  problemTitle: safeRoundState.systemDesignProblem?.title || null,
+                  nodeCount: wbAnalysis.nodeCount,
+                  edgeCount: wbAnalysis.edgeCount,
+                  nodeLabels: wbAnalysis.aiDigest.nodeLabels,
+                  componentsSummary: wbAnalysis.aiDigest.componentsSummary,
+                  connectionsSummary: wbAnalysis.aiDigest.connectionsSummary,
+                  simulationAlerts: wbAnalysis.aiDigest.simulationAlerts,
+                }
+              : null,
           },
         };
       }
@@ -445,6 +520,47 @@ export class InterviewBrainAgentBridge {
           : "MOVE_TO_NEXT_TOPIC";
 
         const shouldAdvanceQuestion = !isGreetingOrMeta && (utteranceCheck.isTechnicalEvidence || wordsCount >= 14);
+        const activePid = hydratedRoundState.codingProblem?.id;
+        const storedDraft = activePid ? hydratedRoundState.savedCodeByProblem?.[activePid] : undefined;
+        const liveCode = (input.liveContext?.codeState || null) as Record<string, any> | null;
+        const effCode =
+          liveCode && typeof liveCode.code === "string"
+            ? liveCode
+            : storedDraft
+              ? {
+                  code: storedDraft.code,
+                  language: storedDraft.language,
+                  lastRunSummary: storedDraft.lastRunSummary,
+                  compilerError: (storedDraft as any).compilerError,
+                }
+              : null;
+        const effWb = (input.liveContext?.whiteboardState ||
+          hydratedRoundState.whiteboardState ||
+          (parsedBp.whiteboardState as any) ||
+          null) as { nodes?: any[]; edges?: any[]; lastSimulation?: string } | null;
+        const effWbTopo =
+          effWb && Array.isArray(effWb.nodes) && effWb.nodes.length > 0
+            ? analyzeSystemDesignTopology(
+                effWb.nodes.map((n: any) => ({
+                  id: String(n?.id || ""),
+                  type: String(n?.type || "component"),
+                  label: String(n?.data?.label || n?.label || n?.type || "node"),
+                  config: n?.config,
+                })),
+                Array.isArray(effWb.edges)
+                  ? effWb.edges.map((e: any) => ({
+                      id: String(e?.id || ""),
+                      from: String(e?.from || e?.source || ""),
+                      to: String(e?.to || e?.target || ""),
+                      label: e?.label ? String(e.label) : undefined,
+                    }))
+                  : [],
+                effWb.lastSimulation === "10x_load" || effWb.lastSimulation === "outage_failover"
+                  ? effWb.lastSimulation
+                  : "baseline"
+              )
+            : null;
+
         const aiFollowUp = await generateAdaptiveFollowUpTurn({
           ctx: {
             interviewId: interview.id,
@@ -454,6 +570,7 @@ export class InterviewBrainAgentBridge {
             interviewType: interview.interviewType,
             difficulty: interview.difficulty,
             interviewerName: persona.displayName,
+            supervisedMode: String(parsedBp.assessmentMode || "CONTROLLED").toUpperCase() !== "PRACTICE",
             resumeExcerpt: interview.resume?.rawText?.slice(0, 600),
             githubOrProjectSummary: interview.project?.architectureSummary || undefined,
             remainingTimeSeconds: timeRemainingSeconds,
@@ -463,10 +580,29 @@ export class InterviewBrainAgentBridge {
               ...(t.candidateTranscript ? [{ role: "candidate" as const, text: t.candidateTranscript }] : []),
               ...(t.assistantResponse ? [{ role: "interviewer" as const, text: t.assistantResponse }] : []),
             ]),
+            codingSubmissions: effCode?.code
+              ? [
+                  {
+                    title: hydratedRoundState.codingProblem?.title,
+                    language: String(effCode.language || "python"),
+                    code: String(effCode.code),
+                    testSummary: String(effCode.lastRunSummary || ""),
+                    compilerError: effCode.compilerError ? String(effCode.compilerError) : undefined,
+                  },
+                ]
+              : undefined,
+            whiteboardSummary: effWbTopo ? effWbTopo.aiDigest : null,
             questionHistory: hydratedRoundState.questionHistory,
           },
           currentQuestion: activeQuestionText,
           candidateAnswer: candidateTranscript,
+          codeContext: effCode?.code
+            ? {
+                code: String(effCode.code),
+                language: String(effCode.language || "python"),
+                testResults: String(effCode.lastRunSummary || effCode.compilerError || ""),
+              }
+            : undefined,
           deps: { env: process.env as Record<string, string | undefined> },
         });
         if (!aiFollowUp.ok || !aiFollowUp.spokenResponse) {

@@ -38,10 +38,25 @@ const MonacoEditor = dynamic(() => import("@monaco-editor/react"), {
   loading: () => null,
 });
 
+export interface CodeContextUpdatePayload {
+  problemId?: string;
+  problemTitle?: string;
+  language: string;
+  code: string;
+  action: "edit" | "run" | "submit" | "reset";
+  exitCode?: number;
+  passedCount?: number;
+  totalCount?: number;
+  stderr?: string;
+  stdout?: string;
+  executionTimeMs?: number;
+}
+
 interface CodeEditorPaneProps {
   onCodeExecuted?: (code: string, language: string, result: CodeRunResult, problemId?: string) => void;
-  onRequestCodeReview?: (code: string, language: string) => void;
+  onRequestCodeReview?: (code: string, language: string, result?: CodeRunResult | null) => void;
   onDraftChange?: (code: string, language: string, problemId?: string) => void;
+  onCodeContextUpdate?: (ctx: CodeContextUpdatePayload) => void;
   onRequestNewProblem?: () => void;
   isGenerating?: boolean;
   generationError?: string | null;
@@ -112,6 +127,57 @@ func main() {
     fmt.Println("Test 1:", twoSum([]int{2, 7, 11, 15}, 9))  // Expected: [0 1]
 }
 `,
+  java: `import java.util.*;
+
+public class Main {
+    public static int[] solve(int[] nums, int target) {
+        // TODO: Implement your solution here
+        return new int[0];
+    }
+
+    public static void main(String[] args) {
+        System.out.println(Arrays.toString(solve(new int[]{2, 7, 11, 15}, 9)));
+    }
+}
+`,
+  cpp: `#include <iostream>
+#include <vector>
+
+using namespace std;
+
+vector<int> solve(const vector<int>& nums, int target) {
+    // TODO: Implement your solution here
+    return {};
+}
+
+int main() {
+    auto res = solve({2, 7, 11, 15}, 9);
+    for (int x : res) cout << x << " ";
+    cout << endl;
+    return 0;
+}
+`,
+  c: `#include <stdio.h>
+
+int main(void) {
+    // TODO: Implement your C solution here
+    printf("Ready\\n");
+    return 0;
+}
+`,
+  rust: `fn solve(nums: &[i32], target: i32) -> Vec<usize> {
+    // TODO: Implement your Rust solution here
+    let _ = (nums, target);
+    vec![]
+}
+
+fn main() {
+    println!("{:?}", solve(&[2, 7, 11, 15], 9));
+}
+`,
+  sql: `-- Write standard SQLite / PostgreSQL compatible query
+SELECT 1 AS status;
+`,
 };
 
 const MOBILE_SYMBOLS = [
@@ -141,6 +207,7 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
   onCodeExecuted,
   onRequestCodeReview,
   onDraftChange,
+  onCodeContextUpdate,
   onRequestNewProblem,
   isGenerating = false,
   generationError = null,
@@ -157,6 +224,11 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
     (lang: string, prob: CodingProblemSpec | null): string => {
       if (prob?.starterCode && prob.starterCode[lang as keyof typeof prob.starterCode]) {
         return prob.starterCode[lang as keyof typeof prob.starterCode];
+      }
+      if (prob && !STARTER_CODE[lang]?.includes(prob.title)) {
+        const commentPrefix = lang === "python" ? "#" : lang === "sql" ? "--" : "//";
+        const base = STARTER_CODE[lang] || `${commentPrefix} Write your solution here\n`;
+        return `${commentPrefix} Problem: ${prob.title}\n${base}`;
       }
       return STARTER_CODE[lang] || "// Write your solution here\n";
     },
@@ -178,6 +250,8 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
   const [isCopied, setIsCopied] = useState<boolean>(false);
   const [mobileTab, setMobileTab] = useState<"editor" | "output">("editor");
   const [pasteAlertMessage, setPasteAlertMessage] = useState<string | null>(null);
+  const [confirmingReset, setConfirmingReset] = useState<boolean>(false);
+  const [submittedNotice, setSubmittedNotice] = useState<boolean>(false);
 
   const editorRef = useRef<any>(null);
   const monacoRef = useRef<any>(null);
@@ -226,7 +300,15 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
       lastCodeLengthRef.current = newCode.length;
       lastCodeTimeRef.current = now;
       setCode(newCode);
+      setSubmittedNotice(false);
       onDraftChange?.(newCode, language, problem?.id);
+      onCodeContextUpdate?.({
+        problemId: problem?.id,
+        problemTitle: problem?.title,
+        language,
+        code: newCode,
+        action: "edit",
+      });
 
       onEvolutionSnapshot?.({
         id: `snap_${now}`,
@@ -238,28 +320,32 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
         timeSinceStartSeconds: Math.round((now - startTimeRef.current) / 1000),
       });
     },
-    [onIntegrityEvent, onEvolutionSnapshot, onDraftChange, language, problem?.id]
+    [onIntegrityEvent, onEvolutionSnapshot, onDraftChange, onCodeContextUpdate, language, problem?.id, problem?.title]
   );
 
-  // Synchronize editor when switching to a role-generated coding problem or restoring saved code
+  // Synchronize editor ONLY when active problem ID changes (never reset on language selection)
+  const languageRef = useRef<string>(language);
+  languageRef.current = language;
   useEffect(() => {
     const nextPid = problem?.id || null;
     if (nextPid !== activeProblemIdRef.current) {
       activeProblemIdRef.current = nextPid;
+      const targetLang = savedDraft?.language || languageRef.current;
       if (savedDraft?.code) {
-        const nextLang = savedDraft.language || language;
-        setLanguage(nextLang);
+        setLanguage(targetLang);
         setCode(savedDraft.code);
         lastCodeLengthRef.current = savedDraft.code.length;
       } else {
-        const nextStarter = resolveStarter(language, problem);
+        const nextStarter = resolveStarter(targetLang, problem);
         setCode(nextStarter);
         lastCodeLengthRef.current = nextStarter.length;
       }
       setOutputResult(null);
+      setConfirmingReset(false);
+      setSubmittedNotice(false);
       setIsProblemCollapsed(false);
     }
-  }, [problem, savedDraft, language, resolveStarter]);
+  }, [problem, savedDraft, resolveStarter]);
 
   // ResizeObserver to ensure Monaco always updates its layout to match container
   useEffect(() => {
@@ -348,8 +434,8 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
     setOutputResult(null);
   };
 
-  const handleRunCode = async () => {
-    if (!code.trim()) return;
+  const executeSolution = async (actionKind: "run" | "submit"): Promise<CodeRunResult | null> => {
+    if (!code.trim()) return null;
     setIsRunning(true);
     setOutputResult(null);
     if (outputMode === "collapsed") {
@@ -381,27 +467,51 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
       if (typeof window !== "undefined" && window.innerWidth < 768) {
         setMobileTab("output");
       }
+      const passedCount = Array.isArray(data.testResults)
+        ? data.testResults.filter((t) => t.passed).length
+        : undefined;
+      const totalCount = Array.isArray(data.testResults) ? data.testResults.length : undefined;
+      onCodeContextUpdate?.({
+        problemId: problem?.id,
+        problemTitle: problem?.title,
+        language,
+        code,
+        action: actionKind,
+        exitCode: data.exitCode,
+        passedCount,
+        totalCount,
+        stderr: data.stderr,
+        stdout: data.stdout,
+        executionTimeMs: data.executionTimeMs,
+      });
       if (onCodeExecuted) {
         onCodeExecuted(code, language, data, problem?.id);
       }
+      return data;
     } catch {
-      setOutputResult({
+      const failResult: CodeRunResult = {
         stdout: "",
         stderr: "Failed to connect to execution sandbox. Please verify connection and retry.",
         exitCode: 1,
         executionTimeMs: 0,
-      });
+      };
+      setOutputResult(failResult);
       if (typeof window !== "undefined" && window.innerWidth < 768) {
         setMobileTab("output");
       }
+      return failResult;
     } finally {
       setIsRunning(false);
     }
   };
 
-  const handleReviewCode = () => {
+  const handleRunCode = () => executeSolution("run");
+
+  const handleSubmitAndReviewCode = async () => {
+    const latestRes = await executeSolution("submit");
+    setSubmittedNotice(true);
     if (onRequestCodeReview) {
-      onRequestCodeReview(code, language);
+      onRequestCodeReview(code, language, latestRes || outputResult);
     }
   };
 
@@ -572,7 +682,20 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
     language === "python" ? "python" :
     language === "typescript" ? "typescript" :
     language === "go" ? "go" :
+    language === "java" ? "java" :
+    language === "cpp" || language === "c" ? "cpp" :
+    language === "rust" ? "rust" :
+    language === "sql" ? "sql" :
     "javascript";
+
+  const publicTests = outputResult?.testResults || [];
+  const passedPublicCount = publicTests.filter((t) => t.passed).length;
+  const failedPublicCount = publicTests.length - passedPublicCount;
+  const isExecutionCleanPass = Boolean(
+    outputResult &&
+      outputResult.exitCode === 0 &&
+      (publicTests.length === 0 || failedPublicCount === 0)
+  );
 
   const lineCount = code.split("\n").length;
 
@@ -582,6 +705,7 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
       <div className="flex items-center justify-between px-2.5 sm:px-4 py-2 bg-slate-900 border-b border-slate-800 text-xs shrink-0 gap-2">
         <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
           <select
+            aria-label="Programming Language"
             value={language}
             onChange={(e) => handleLanguageChange(e.target.value)}
             className="bg-slate-800 text-slate-200 border border-slate-700 rounded-lg px-2 sm:px-2.5 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 font-medium cursor-pointer max-w-[130px] sm:max-w-none truncate"
@@ -589,7 +713,12 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
             <option value="python">Python 3.10</option>
             <option value="javascript">JavaScript (Node 18)</option>
             <option value="typescript">TypeScript 5.0</option>
-            <option value="go">Go 1.16</option>
+            <option value="java">Java 17</option>
+            <option value="cpp">C++ (GCC)</option>
+            <option value="c">C (GCC)</option>
+            <option value="go">Go 1.23</option>
+            <option value="rust">Rust</option>
+            <option value="sql">SQL (SQLite)</option>
           </select>
 
           {/* Toggle between Monaco and Fast Text mode */}
@@ -619,22 +748,53 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          <button
-            onClick={() => {
-              const resetText = resolveStarter(language, problem);
-              setCode(resetText);
-              lastCodeLengthRef.current = resetText.length;
-              onDraftChange?.(resetText, language, problem?.id);
-              setOutputResult(null);
-            }}
-            className="p-1.5 sm:px-2.5 sm:py-1 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800 transition-colors cursor-pointer"
-            title="Reset to starter problem"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline ml-1">Reset</span>
-          </button>
+          {confirmingReset ? (
+            <div className="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-950/70 border border-rose-500/40 text-[10px]">
+              <span className="text-rose-200 font-semibold hidden sm:inline">Reset code?</span>
+              <button
+                type="button"
+                onClick={() => {
+                  const resetText = resolveStarter(language, problem);
+                  setCode(resetText);
+                  lastCodeLengthRef.current = resetText.length;
+                  onDraftChange?.(resetText, language, problem?.id);
+                  onCodeContextUpdate?.({
+                    problemId: problem?.id,
+                    problemTitle: problem?.title,
+                    language,
+                    code: resetText,
+                    action: "reset",
+                  });
+                  setOutputResult(null);
+                  setSubmittedNotice(false);
+                  setConfirmingReset(false);
+                }}
+                className="px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-500 text-white font-bold cursor-pointer"
+              >
+                Confirm
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmingReset(false)}
+                className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmingReset(true)}
+              className="p-1.5 sm:px-2.5 sm:py-1 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800 transition-colors cursor-pointer flex items-center"
+              title="Reset to starter problem"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline ml-1">Reset</span>
+            </button>
+          )}
 
           <button
+            type="button"
             onClick={handleRunCode}
             disabled={isRunning || !code.trim()}
             className="flex items-center gap-1 sm:gap-1.5 px-3 sm:px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg transition-all active:scale-95 disabled:opacity-50 cursor-pointer shadow-sm shadow-emerald-600/30 text-xs"
@@ -648,11 +808,14 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
           </button>
 
           <button
-            onClick={handleReviewCode}
-            className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded-lg transition-all active:scale-95 cursor-pointer shadow-sm shadow-indigo-600/30 text-xs"
+            type="button"
+            onClick={handleSubmitAndReviewCode}
+            disabled={isRunning || !code.trim()}
+            className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded-lg transition-all active:scale-95 disabled:opacity-50 cursor-pointer shadow-sm shadow-indigo-600/30 text-xs"
+            title="Submit code, run verification, and notify the interviewer"
           >
             <Send className="w-3.5 h-3.5" />
-            <span className="hidden xs:inline">Review</span>
+            <span className="hidden xs:inline">{submittedNotice ? "Submitted" : "Submit"}</span>
           </button>
         </div>
       </div>
@@ -706,7 +869,7 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
           )}
 
           {!isProblemCollapsed && (
-            <div className="mt-2 space-y-2 max-h-40 sm:max-h-48 overflow-y-auto pr-1 select-text">
+            <div className="mt-2 space-y-2 max-h-28 sm:max-h-32 overflow-y-auto pr-1 select-text">
               <p className="text-[11px] sm:text-xs text-slate-300 leading-relaxed whitespace-pre-wrap break-words">
                 {problem.statement}
               </p>
@@ -851,7 +1014,7 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
       {/* Code Editor Body */}
       <div
         ref={containerRef}
-        className={`relative flex-1 min-h-[220px] w-full bg-[#1e1e1e] overflow-hidden ${
+        className={`relative flex-1 min-h-[120px] w-full bg-[#1e1e1e] overflow-hidden ${
           mobileTab === "editor" ? "flex" : "hidden md:flex"
         }`}
       >
@@ -930,37 +1093,47 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
         )}
       </div>
 
-      {/* Output Console / Test Results - Dedicated Tab on Mobile (< md), Resizable Drawer on Desktop (md+) */}
+      {/* Output Console / Test Results - Dedicated Tab on Mobile (< md), Flexible Drawer on Desktop (md+) */}
       <div
         className={`bg-slate-900 border-t border-slate-800 flex-col transition-all duration-200 ${
-          mobileTab === "output" ? "flex flex-1 min-h-[260px] h-full" : "hidden md:flex md:shrink-0"
+          mobileTab === "output" ? "flex flex-1 min-h-[220px] h-full" : "hidden md:flex md:shrink-0"
         } ${
           outputMode === "collapsed"
             ? "md:h-9"
             : outputMode === "expanded"
-            ? "md:h-80 lg:h-96 md:max-h-[60%]"
-            : "md:h-48 lg:h-56"
+            ? "md:h-72 md:max-h-[55%]"
+            : outputResult
+            ? "md:h-44 lg:h-48 md:max-h-[42%]"
+            : "md:h-28 lg:h-32 md:max-h-[30%]"
         }`}
       >
         <div className="flex items-center justify-between px-3 py-1.5 bg-slate-950/80 border-b border-slate-800 text-[11px] text-slate-400 shrink-0 select-none">
-          {/* Left: Title & Status */}
+          {/* Left: Title & Accurate Status */}
           <div className="flex items-center gap-2 min-w-0">
             <Terminal className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
             <span className="font-semibold text-slate-300">Execution Output</span>
             {outputResult && (
               <span
                 className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono ${
-                  outputResult.exitCode === 0
-                    ? "bg-emerald-950 text-emerald-400 border border-emerald-800"
-                    : "bg-rose-950 text-rose-400 border border-rose-800"
+                  isExecutionCleanPass
+                    ? "bg-emerald-950 text-emerald-300 border border-emerald-700/70"
+                    : outputResult.exitCode !== 0
+                    ? "bg-rose-950 text-rose-300 border border-rose-700/70"
+                    : "bg-amber-950 text-amber-300 border border-amber-700/70"
                 }`}
               >
-                {outputResult.exitCode === 0 ? (
+                {isExecutionCleanPass ? (
                   <CheckCircle2 className="w-3 h-3" />
                 ) : (
                   <XCircle className="w-3 h-3" />
                 )}
-                <span>Exit {outputResult.exitCode}</span>
+                <span>
+                  {outputResult.exitCode !== 0
+                    ? `Error (Exit ${outputResult.exitCode})`
+                    : publicTests.length > 0
+                    ? `Tests: ${passedPublicCount}/${publicTests.length} Passed`
+                    : `Exit ${outputResult.exitCode}`}
+                </span>
                 {outputResult.executionTimeMs > 0 && (
                   <span>• {outputResult.executionTimeMs}ms</span>
                 )}
@@ -1049,33 +1222,52 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
                 </div>
               )}
 
-              {/* Automated Test Cases Summary if present */}
+              {/* Automated Test Cases Summary with Input / Expected / Actual Details */}
               {outputResult.testResults && outputResult.testResults.length > 0 && (
                 <div className="space-y-1.5 pt-1">
-                  <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                    Automated Test Verification:
+                  <div className="flex items-center justify-between text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                    <span>Automated Test Verification</span>
+                    <span className={failedPublicCount === 0 ? "text-emerald-400" : "text-amber-300"}>
+                      {passedPublicCount}/{publicTests.length} Passed
+                      {failedPublicCount > 0 ? ` · ${failedPublicCount} Failed` : ""}
+                    </span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                     {outputResult.testResults.map((tc, idx) => (
                       <div
                         key={idx}
-                        className={`p-2 rounded-lg border text-xs flex items-center justify-between gap-2 ${
+                        className={`p-2 rounded-lg border text-xs flex flex-col gap-1 ${
                           tc.passed
                             ? "bg-emerald-950/30 border-emerald-800/50 text-emerald-300"
                             : "bg-rose-950/30 border-rose-800/50 text-rose-300"
                         }`}
                       >
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          {tc.passed ? (
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                          ) : (
-                            <XCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-                          )}
-                          <span className="font-semibold truncate">{tc.testName}</span>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            {tc.passed ? (
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                            ) : (
+                              <XCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                            )}
+                            <span className="font-semibold truncate">{tc.testName}</span>
+                          </div>
+                          <span className="font-mono text-[10px] shrink-0 font-bold">
+                            {tc.passed ? "PASSED" : "FAILED"}
+                          </span>
                         </div>
-                        <span className="font-mono text-[10px] shrink-0">
-                          {tc.passed ? "PASSED" : "FAILED"}
-                        </span>
+                        {!tc.isHidden && (tc.input || tc.expected !== undefined || tc.actual !== undefined) && (
+                          <div className="text-[10px] font-mono bg-slate-950/60 rounded p-1.5 space-y-0.5 text-slate-300 break-words">
+                            {tc.input && (
+                              <div><span className="text-slate-500">In:</span> {tc.input}</div>
+                            )}
+                            <div><span className="text-slate-500">Expected:</span> {tc.expected}</div>
+                            {tc.actual !== undefined && (
+                              <div className={tc.passed ? "text-emerald-300" : "text-rose-300"}>
+                                <span className="text-slate-500">Actual:</span> {tc.actual || "(empty)"}
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>

@@ -29,6 +29,11 @@ export interface UseCartesiaManagedAgentOptions {
   isWelcomePlaying?: boolean;
   interviewerReferenceTexts?: string[];
   elapsedSecondsProvider?: () => number;
+  liveContextProvider?: () => {
+    activeMode?: string;
+    codeState?: Record<string, unknown> | null;
+    whiteboardState?: Record<string, unknown> | null;
+  } | null;
   onSessionReady?: (meta: { callId: string; modelId?: string; voiceId?: string }) => void;
   onCandidateSpeechStart?: () => void;
   onCandidateTranscript?: (text: string, isFinal: boolean) => void;
@@ -496,6 +501,9 @@ export function useCartesiaManagedAgent(
         delete sanitizedArgs.interview_id;
         delete sanitizedArgs.interviewId;
 
+        const liveContext = optionsRef.current.liveContextProvider
+          ? optionsRef.current.liveContextProvider()
+          : undefined;
         for (let attempt = 0; attempt < 2; attempt++) {
           try {
             const res = await fetch(`/api/interviews/${encodeURIComponent(interviewId)}/agent-tool`, {
@@ -506,6 +514,7 @@ export function useCartesiaManagedAgent(
                 args: sanitizedArgs,
                 elapsedSeconds,
                 callId: callIdRef.current,
+                liveContext,
                 attempt,
               }),
             });
