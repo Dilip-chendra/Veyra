@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 interface InfrastructureDomain {
   domain: string;
@@ -120,6 +120,37 @@ interface InfrastructureSnapshot {
   };
   domains: InfrastructureDomain[];
   mongodb?: MongoOperationalSummary;
+  systemIntegrity?: {
+    checkedAt: string;
+    overallStatus: "HEALTHY" | "ATTENTION_REQUIRED";
+    totalMissingReferenceItems: number;
+    tables: Array<{
+      tableName: string;
+      currentCount: number;
+      expectedMinimum: number;
+      healthy: boolean;
+      missingItems: string[];
+      notes: string;
+    }>;
+    knowledgeBank: {
+      source: string;
+      totalItems: number;
+      technicalQaCount: number;
+      codingChallengeCount: number;
+      systemDesignCount: number;
+      available: boolean;
+    };
+    publishingTelemetry: {
+      totalJobs: number;
+      publishedJobs: number;
+      jobCategoriesCount: number;
+      recentValidationFailures7d: number;
+    };
+  } | null;
+  aiProviders?: {
+    cartesiaConfigured: boolean;
+    policyMode: string;
+  };
 }
 
 export function FounderInfrastructureTab() {
@@ -128,6 +159,25 @@ export function FounderInfrastructureTab() {
   const [actionMsg, setActionMsg] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+
+  async function loadSnapshot(probe = false) {
+    try {
+      const response = await fetch(
+        probe ? "/api/admin/infrastructure?probe=1" : "/api/admin/infrastructure",
+        { cache: "no-store" }
+      );
+      if (!response.ok) throw new Error("Infrastructure status unavailable.");
+      setSnapshot(await response.json());
+    } catch {
+      if (probe) {
+        setError("Infrastructure check failed. Any previously displayed results are stale.");
+      }
+    }
+  }
+
+  useEffect(() => {
+    loadSnapshot(false).catch(() => {});
+  }, []);
 
   async function probeMongoRuntime(action?: "ENSURE_SCHEMA" | "DRAIN_OUTBOX") {
     setBusy(true);
@@ -156,11 +206,7 @@ export function FounderInfrastructureTab() {
     setError("");
     setActionMsg("");
     try {
-      const response = await fetch("/api/admin/infrastructure?probe=1", { cache: "no-store" });
-      if (!response.ok) throw new Error("Infrastructure status unavailable.");
-      setSnapshot(await response.json());
-    } catch {
-      setError("Infrastructure check failed. Any previously displayed results are stale.");
+      await loadSnapshot(true);
     } finally {
       setBusy(false);
     }
@@ -224,6 +270,22 @@ export function FounderInfrastructureTab() {
           <button
             type="button"
             disabled={busy}
+            onClick={() => runAction("REPAIR_BASELINE", { dryRun: true })}
+            className="rounded-xl border border-indigo-500/40 bg-indigo-950/30 px-3 py-2 text-xs font-semibold text-indigo-200 hover:bg-indigo-900/40 disabled:opacity-50"
+          >
+            Dry-Run Baseline Check
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => runAction("REPAIR_BASELINE", { dryRun: false })}
+            className="rounded-xl border border-emerald-500/40 bg-emerald-950/40 px-3 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-900/50 disabled:opacity-50"
+          >
+            Repair Missing Reference Data
+          </button>
+          <button
+            type="button"
+            disabled={busy}
             onClick={() => runAction("CONTROLLED_FAILBACK", { confirmFailover: false })}
             className="rounded-xl border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-900/40 disabled:opacity-50"
           >
@@ -256,6 +318,63 @@ export function FounderInfrastructureTab() {
               {snapshot.backupStatus?.verifiedAt ?? "Unknown"} · Migration {snapshot.latestMigrationVersion ?? "Latest"}
             </div>
           </div>
+
+          {snapshot.systemIntegrity && (
+            <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-bold text-white text-sm">
+                    System Baseline Reference Data &amp; Job Publishing Integrity (Class A Only)
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    Knowledge Bank: {snapshot.systemIntegrity.knowledgeBank.totalItems} verified items (
+                    {snapshot.systemIntegrity.knowledgeBank.technicalQaCount} Q&amp;A ·{" "}
+                    {snapshot.systemIntegrity.knowledgeBank.codingChallengeCount} Coding ·{" "}
+                    {snapshot.systemIntegrity.knowledgeBank.systemDesignCount} System Design) · Published Jobs:{" "}
+                    {snapshot.systemIntegrity.publishingTelemetry.publishedJobs} · 7d Validation Failures:{" "}
+                    {snapshot.systemIntegrity.publishingTelemetry.recentValidationFailures7d}
+                    {snapshot.aiProviders ? ` · Voice AI: ${snapshot.aiProviders.cartesiaConfigured ? "Cartesia Ready" : "Unconfigured"}` : ""}
+                  </p>
+                </div>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                    snapshot.systemIntegrity.overallStatus === "HEALTHY"
+                      ? "bg-emerald-500/15 text-emerald-300"
+                      : "bg-amber-500/15 text-amber-300"
+                  }`}
+                >
+                  {snapshot.systemIntegrity.overallStatus} ({snapshot.systemIntegrity.totalMissingReferenceItems} missing)
+                </span>
+              </div>
+
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 text-xs">
+                {snapshot.systemIntegrity.tables.map((tbl) => (
+                  <div
+                    key={tbl.tableName}
+                    className={`rounded-lg border p-2.5 ${
+                      tbl.healthy
+                        ? "border-slate-800 bg-slate-950/60"
+                        : "border-amber-500/40 bg-amber-950/20"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono font-bold text-white">{tbl.tableName}</span>
+                      <span className={tbl.healthy ? "text-emerald-300 font-mono" : "text-amber-300 font-mono"}>
+                        {tbl.currentCount} / {tbl.expectedMinimum}+
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-400 mt-0.5">{tbl.notes}</p>
+                    {tbl.missingItems.length > 0 && (
+                      <p className="text-[10px] text-amber-300 mt-1 truncate">
+                        Missing: {tbl.missingItems.slice(0, 4).join(", ")}
+                        {tbl.missingItems.length > 4 ? ` (+${tbl.missingItems.length - 4})` : ""}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="grid gap-4 md:grid-cols-2">
             {snapshot.domains.map((domain) => (

@@ -26,6 +26,15 @@ export function formatJobDate(dateInput: Date | string | null | undefined): stri
  * Normalizes and formats the authoritative experience requirement for a job.
  * Ensures JobCard and JobDetailView display identical, verified experience eligibility.
  */
+export function formatJobWorkMode(workMode?: string | null): string {
+  const mode = String(workMode || "").trim().toUpperCase();
+  if (mode === "REMOTE") return "Remote";
+  if (mode === "HYBRID") return "Hybrid";
+  if (mode === "ONSITE" || mode === "ON_SITE" || mode === "ON-SITE") return "On-site";
+  if (!mode || mode === "NOT_SPECIFIED" || mode === "UNSPECIFIED") return "Work Mode Not Specified";
+  return mode;
+}
+
 export function formatJobExperience(job: {
   experienceRequirement?: string | null;
   experienceLevel?: string | null;
@@ -38,7 +47,7 @@ export function formatJobExperience(job: {
   const level = (job.experienceLevel || "").trim().toUpperCase();
   switch (level) {
     case "FRESHER":
-      return "Fresher / No experience required";
+      return "Students / Freshers";
     case "ZERO_TO_ONE":
       return "0–1 years";
     case "ONE_TO_THREE":
@@ -50,7 +59,7 @@ export function formatJobExperience(job: {
     case "FIVE_PLUS":
       return "5+ years";
     case "INTERNSHIP":
-      return "College Student / Intern";
+      return "Students / Intern";
     default:
       if (level && level !== "NOT_SPECIFIED") {
         return level.replace(/_/g, " ").toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
@@ -61,7 +70,7 @@ export function formatJobExperience(job: {
 
 /**
  * Formats employment classification, cleanly distinguishing position type
- * (Internship vs Full-time employment) from schedule.
+ * (Internship vs Full-time employment) without fabricating unverified schedule badges.
  */
 export function formatJobEmploymentType(employmentType?: string | null): {
   positionType: string;
@@ -74,7 +83,6 @@ export function formatJobEmploymentType(employmentType?: string | null): {
     return {
       positionType: "Internship",
       isInternship: true,
-      scheduleBadge: "Full-Time Schedule",
     };
   }
 

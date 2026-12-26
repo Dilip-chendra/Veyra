@@ -29,9 +29,14 @@ export interface MappedJobData {
   companyName: string;
   websiteUrl: string;
   location: string;
-  workMode: "ONSITE" | "REMOTE" | "HYBRID";
+  workMode: "ONSITE" | "REMOTE" | "HYBRID" | "NOT_SPECIFIED";
   employmentType: "FULL_TIME" | "PART_TIME" | "CONTRACT" | "INTERNSHIP";
-  experienceLevel: "FRESHER" | "ZERO_TO_ONE" | "ONE_TO_THREE" | "THREE_TO_FIVE" | "FIVE_PLUS";
+  experienceLevel: "FRESHER" | "ZERO_TO_ONE" | "ONE_TO_THREE" | "THREE_TO_FIVE" | "FIVE_PLUS" | "NOT_SPECIFIED";
+  experienceRequirement: string;
+  graduationYear: string;
+  duration: string;
+  applicationDeadline: string;
+  categoryText: string;
   salaryRange: string;
   applicationType: "EXTERNAL" | "EMAIL" | "REFERRAL_ONLY";
   applicationUrl: string;
@@ -45,13 +50,17 @@ export interface MappedJobData {
 }
 
 /**
- * Normalize Work Mode deterministically
+ * Normalize Work Mode deterministically — NEVER fabricate ONSITE when omitted or Not Specified
  */
-export function normalizeWorkMode(raw: string): "ONSITE" | "REMOTE" | "HYBRID" {
-  const norm = raw.toLowerCase().trim();
+export function normalizeWorkMode(raw: string): "ONSITE" | "REMOTE" | "HYBRID" | "NOT_SPECIFIED" {
+  const norm = String(raw || "").toLowerCase().trim();
+  if (!norm || /^(not specified|not disclosed|unspecified|tbd|tba|n\/?a|none)$/i.test(norm)) {
+    return "NOT_SPECIFIED";
+  }
   if (/remote|work from home|wfh|anywhere|virtual/i.test(norm)) return "REMOTE";
   if (/hybrid|flexible/i.test(norm)) return "HYBRID";
-  return "ONSITE";
+  if (/onsite|on[- ]site|in[- ]office|office[- ]based/i.test(norm)) return "ONSITE";
+  return "NOT_SPECIFIED";
 }
 
 /**
@@ -61,39 +70,43 @@ export function normalizeEmploymentType(
   raw: string,
   titleText: string = ""
 ): "FULL_TIME" | "PART_TIME" | "CONTRACT" | "INTERNSHIP" {
-  const combined = (raw + " " + titleText).toLowerCase().trim();
-  if (/intern(?:ship)?|trainee/i.test(combined)) return "INTERNSHIP";
+  const combined = (String(raw || "") + " " + String(titleText || "")).toLowerCase().trim();
+  if (/intern(?:ship)?|trainee|apprentice|co[- ]?op/i.test(combined)) return "INTERNSHIP";
   if (/contract|freelance|consultant|temporary/i.test(combined)) return "CONTRACT";
   if (/part[- ]?time/i.test(combined)) return "PART_TIME";
   return "FULL_TIME";
 }
 
 /**
- * Normalize Experience Level deterministically
+ * Normalize Experience Level deterministically without fabricating graduation batches
  */
 export function normalizeExperienceLevel(
   raw: string,
   fullText: string = ""
-): "FRESHER" | "ZERO_TO_ONE" | "ONE_TO_THREE" | "THREE_TO_FIVE" | "FIVE_PLUS" {
-  const combined = (raw + " " + fullText).toLowerCase();
+): "FRESHER" | "ZERO_TO_ONE" | "ONE_TO_THREE" | "THREE_TO_FIVE" | "FIVE_PLUS" | "NOT_SPECIFIED" {
+  const rawClean = String(raw || "").trim();
+  if (rawClean && /^(not specified|not disclosed|unspecified|tbd|n\/?a)$/i.test(rawClean)) {
+    return "NOT_SPECIFIED";
+  }
+  const combined = (rawClean + " " + String(fullText || "")).toLowerCase();
 
-  if (/5\s*\+\s*years?|6\s*\+\s*years?|7\s*\+\s*years?|senior|lead|staff|principal/i.test(raw)) {
+  if (/5\s*\+\s*years?|6\s*\+\s*years?|7\s*\+\s*years?|senior|lead|staff|principal/i.test(rawClean)) {
     return "FIVE_PLUS";
   }
-  if (/3\s*-\s*5\s*years?|4\s*years?|mid[- ]?level/i.test(raw)) {
+  if (/3\s*-\s*5\s*years?|4\s*years?|mid[- ]?level/i.test(rawClean)) {
     return "THREE_TO_FIVE";
   }
-  if (/1\s*-\s*3\s*years?|2\s*years?/i.test(raw)) {
+  if (/1\s*-\s*3\s*years?|2\s*years?/i.test(rawClean)) {
     return "ONE_TO_THREE";
   }
-  if (/0\s*-\s*1\s*years?|1\s*year/i.test(raw)) {
+  if (/0\s*-\s*1\s*years?|1\s*year/i.test(rawClean)) {
     return "ZERO_TO_ONE";
   }
-  if (/fresher|entry[- ]level|intern|2024|2025|2026\s*batch|college|graduate/i.test(combined)) {
+  if (/fresher|freshers|students?\b|entry[- ]level|intern(?:ship)?|2024|2025|2026\s*batch|college|graduate|new grad/i.test(combined)) {
     return "FRESHER";
   }
 
-  return "FRESHER";
+  return "NOT_SPECIFIED";
 }
 
 /**
@@ -173,6 +186,19 @@ export function mapParsedJobDescription(parsed: ParsedJobDescription): MappedJob
       parsed.metadata.experience = sec.lines[0] || sec.header;
     } else if (classified === "duration" && !parsed.metadata.duration) {
       parsed.metadata.duration = sec.lines[0] || sec.header;
+    } else if (classified === "employmentType" && !parsed.metadata.employmentType) {
+      parsed.metadata.employmentType = sec.lines[0] || sec.header;
+    } else if (classified === "graduationBatch" && !parsed.metadata.graduationBatch) {
+      parsed.metadata.graduationBatch = sec.lines[0] || sec.header;
+    } else if (classified === "deadline" && !parsed.metadata.deadline) {
+      parsed.metadata.deadline = sec.lines[0] || sec.header;
+    } else if (classified === "category") {
+      const extra = sec.lines.map((l) => l.trim()).filter(Boolean).join("\n");
+      if (extra && (!parsed.metadata.category || !parsed.metadata.category.includes(extra))) {
+        parsed.metadata.category = parsed.metadata.category
+          ? `${parsed.metadata.category}\n${extra}`
+          : extra;
+      }
     } else if (sectionBuckets[classified]) {
       // Clean and push lines
       const cleanLines = sec.lines.map((l) => l.trim()).filter(Boolean);
@@ -233,12 +259,15 @@ export function mapParsedJobDescription(parsed: ParsedJobDescription): MappedJob
   // 4. Location
   let location = (parsed.metadata.location || "").trim();
   location = location.replace(/^(location|job\s*location|office\s*location)\s*[:\-]\s*/i, "").trim();
+  if (/^(not specified|not disclosed|unspecified|n\/?a)$/i.test(location)) {
+    location = "";
+  }
   if (location) {
     fieldStatuses.location = { status: "SUCCESS" };
   } else {
-    // Check if whole text mentions common Indian tech hubs or Remote
-    const fullText = parsed.rawLines.join(" ");
-    const hubMatch = fullText.match(/\b(Bengaluru|Bangalore|Hyderabad|Pune|Mumbai|Delhi|Noida|Gurugram|Gurgaon|Chennai|Kolkata|Ahmedabad|Remote)\b/i);
+    // Check if whole text mentions common Indian tech hubs or explicit remote city
+    const fullTextLoc = parsed.rawLines.join(" ");
+    const hubMatch = fullTextLoc.match(/\b(Bengaluru|Bangalore|Hyderabad|Pune|Mumbai|Delhi|Noida|Gurugram|Gurgaon|Chennai|Kolkata|Ahmedabad)\b/i);
     if (hubMatch) {
       location = `${hubMatch[1]}, India`;
       fieldStatuses.location = { status: "NEEDS_REVIEW", message: `Inferred city "${hubMatch[1]}" from content` };
@@ -247,46 +276,77 @@ export function mapParsedJobDescription(parsed: ParsedJobDescription): MappedJob
     }
   }
 
-  // 5. Work Mode
-  const rawWorkMode = parsed.metadata.workMode || (parsed.rawLines.join(" ").match(/\b(remote|hybrid|onsite|on-site|in-office)\b/i)?.[1] || "");
+  // 5. Work Mode (never fabricate ONSITE if missing or Not Specified)
+  const rawWorkMode = (parsed.metadata.workMode || "").trim() || (parsed.rawLines.join(" ").match(/\b(remote|hybrid|onsite|on-site|in-office)\b/i)?.[1] || "");
   const workMode = normalizeWorkMode(rawWorkMode);
-  fieldStatuses.workMode = rawWorkMode ? { status: "SUCCESS" } : { status: "NEEDS_REVIEW", message: "Defaulted based on content inspection" };
+  fieldStatuses.workMode =
+    workMode !== "NOT_SPECIFIED"
+      ? { status: "SUCCESS" }
+      : { status: "NOT_PROVIDED", message: "Work mode not specified in job description" };
 
   // 6. Employment Type
-  const rawEmp = parsed.metadata.employmentType || parsed.rawLines.join(" ");
+  const rawEmp = [parsed.metadata.employmentType, parsed.metadata.duration, title, parsed.rawLines.join(" ")].filter(Boolean).join(" ");
   const employmentType = normalizeEmploymentType(rawEmp, title);
   fieldStatuses.employmentType = { status: "SUCCESS" };
 
-  // 7. Experience Level
-  const rawExp = parsed.metadata.experience || parsed.rawLines.join(" ");
-  const experienceLevel = normalizeExperienceLevel(rawExp, parsed.rawLines.join(" "));
-  fieldStatuses.experienceLevel = { status: "SUCCESS" };
+  // 7. Experience Level & Verbatim Requirement / Graduation Batch (never invent batch year)
+  const rawExpMeta = (parsed.metadata.experience || "").trim();
+  const experienceLevel = normalizeExperienceLevel(rawExpMeta, parsed.rawLines.join(" "));
+  const experienceRequirement =
+    rawExpMeta && !/^(not specified|not disclosed|n\/?a)$/i.test(rawExpMeta)
+      ? rawExpMeta
+      : "";
+  fieldStatuses.experienceLevel =
+    experienceLevel !== "NOT_SPECIFIED"
+      ? { status: "SUCCESS" }
+      : { status: "NOT_PROVIDED", message: "Experience requirement not specified" };
 
-  // 8. Salary / Stipend (Preserve verbatim, never invent!)
-  const rawSalaryMeta = (parsed.metadata.salary || "").trim();
-  const isExplicitlyUnspecified = /^(not specified|not disclosed|n\/?a|none|tbd|tba|undisclosed)$/i.test(
-    rawSalaryMeta.replace(/^(salary|stipend|compensation|ctc)\s*[:\-]\s*/i, "").trim()
-  );
+  const rawBatchMeta = (parsed.metadata.graduationBatch || "").trim();
+  let graduationYear = "";
+  const explicitYearMatch =
+    rawBatchMeta.match(/\b(202[4-9]|203[0-5])(?:\s*[-/–]\s*(202[4-9]|203[0-5]))?\b/) ||
+    parsed.rawLines.join(" ").match(/(?:batch|graduating|class of)\s*(?:of|:|-)?\s*(202[4-9]|203[0-5](?:\s*[-/–]\s*202[4-9]|203[0-5])?)/i);
+  if (explicitYearMatch) {
+    graduationYear = explicitYearMatch[0].replace(/^(?:batch|graduating|class of)\s*(?:of|:|-)?\s*/i, "").trim();
+  } else if (rawBatchMeta && !/^(not specified|not disclosed|n\/?a)$/i.test(rawBatchMeta) && /\b\d{4}\b/.test(rawBatchMeta)) {
+    graduationYear = rawBatchMeta;
+  }
 
-  let salaryRange = "";
-  if (!isExplicitlyUnspecified) {
-    salaryRange = rawSalaryMeta.replace(/^(salary|stipend|compensation|ctc)\s*[:\-]\s*/i, "").trim();
-    if (!salaryRange) {
-      // Look for genuine salary patterns requiring at least one digit
-      const fullText = parsed.rawLines.join("\n");
-      const salMatch = fullText.match(
-        /(?:(?:₹|\bRs\.?|\bINR|\$)\s*\d+[\d,]*(?:\.\d+)?(?:\s*-\s*(?:₹|\bRs\.?|\bINR|\$)?\s*\d+[\d,]*(?:\.\d+)?)?(?:\s*(?:LPA|per month|\/month|month|\/year|year))?|\b\d+(?:\.\d+)?\s*-\s*\d+(?:\.\d+)?\s*LPA)/i
-      );
-      if (salMatch) {
-        salaryRange = salMatch[0].trim();
-      }
+  // Optional Application Deadline (never invent!)
+  let applicationDeadline = "";
+  const rawDeadlineMeta = (parsed.metadata.deadline || "").trim();
+  if (rawDeadlineMeta && !/^(not specified|not disclosed|n\/?a|rolling|open)$/i.test(rawDeadlineMeta)) {
+    const parsedDate = new Date(rawDeadlineMeta);
+    if (!Number.isNaN(parsedDate.getTime())) {
+      applicationDeadline = parsedDate.toISOString().slice(0, 10);
     }
   }
 
-  if (salaryRange) {
+  // 8. Salary / Stipend (Preserve explicit "Not Disclosed" accurately without fabricating numbers!)
+  const rawSalaryMeta = (parsed.metadata.salary || "").replace(/^(salary|stipend|compensation|ctc)\s*[:\-]\s*/i, "").trim();
+  const isExplicitlyNotDisclosed = /^(not specified|not disclosed|undisclosed|as per (?:industry|company) norms)$/i.test(rawSalaryMeta);
+  const isBlankOrNa = /^(n\/?a|none|tbd|tba|-)?$/i.test(rawSalaryMeta);
+
+  let salaryRange = "";
+  if (isExplicitlyNotDisclosed) {
+    salaryRange = "Not Disclosed";
+  } else if (!isBlankOrNa && rawSalaryMeta) {
+    salaryRange = rawSalaryMeta;
+  } else {
+    // Look for genuine salary patterns requiring at least one digit
+    const fullTextSal = parsed.rawLines.join("\n");
+    const salMatch = fullTextSal.match(
+      /(?:(?:₹|\bRs\.?|\bINR|\$)\s*\d+[\d,]*(?:\.\d+)?(?:\s*-\s*(?:₹|\bRs\.?|\bINR|\$)?\s*\d+[\d,]*(?:\.\d+)?)?(?:\s*(?:LPA|per month|\/month|month|\/year|year))?|\b\d+(?:\.\d+)?\s*-\s*\d+(?:\.\d+)?\s*LPA)/i
+    );
+    if (salMatch) {
+      salaryRange = salMatch[0].trim();
+    }
+  }
+
+  if (salaryRange && !isExplicitlyNotDisclosed) {
     fieldStatuses.salaryRange = { status: "SUCCESS" };
   } else {
-    fieldStatuses.salaryRange = { status: "NOT_PROVIDED" };
+    fieldStatuses.salaryRange = { status: "NOT_PROVIDED", message: isExplicitlyNotDisclosed ? "Explicitly marked Not Disclosed" : "No salary details in JD" };
   }
 
   // 9. Application Method & URL / Email
@@ -479,6 +539,11 @@ export function mapParsedJobDescription(parsed: ParsedJobDescription): MappedJob
     workMode,
     employmentType,
     experienceLevel,
+    experienceRequirement,
+    graduationYear,
+    duration: (parsed.metadata.duration || parsed.metadata.employmentType || "").trim(),
+    applicationDeadline,
+    categoryText: (parsed.metadata.category || "").trim(),
     salaryRange,
     applicationType,
     applicationUrl,

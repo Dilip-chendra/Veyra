@@ -63,13 +63,45 @@ export const HEADING_SYNONYMS: Record<string, string[]> = {
   ],
   category: [
     "category",
-    "job category",
     "categories",
+    "job category",
+    "job categories",
+    "job domain",
     "domain",
     "department",
     "field",
     "job function",
     "industry",
+    "role category",
+    "tracks",
+  ],
+  employmentType: [
+    "employment type",
+    "job type",
+    "role type",
+    "position type",
+    "work schedule",
+    "engagement type",
+  ],
+  graduationBatch: [
+    "graduation batch",
+    "target batch",
+    "eligible batch",
+    "eligible batches",
+    "passout batch",
+    "passing year",
+    "graduation year",
+    "class of",
+    "batch",
+  ],
+  deadline: [
+    "application deadline",
+    "apply by",
+    "last date",
+    "closing date",
+    "deadline",
+    "valid through",
+    "expires on",
   ],
   workMode: [
     "work mode",
@@ -85,11 +117,10 @@ export const HEADING_SYNONYMS: Record<string, string[]> = {
     "experience required",
     "experience",
     "seniority",
-    "batch",
-    "target batch",
-    "eligible batch",
     "years of experience",
     "experience range",
+    "eligible candidates",
+    "eligibility level",
   ],
   location: [
     "location",
@@ -489,19 +520,46 @@ export function parseJobDescription(rawInput: string): ParsedJobDescription {
       continue;
     }
 
-    // Check if this line is an inline key-value pair, e.g. "Job Title: Software Engineer"
-    const inlineKvMatch = trimmed.match(/^([A-Za-z0-9\s/&'-]{2,45}):\s*(.+)$/);
+const METADATA_CLASSIFICATION_KEYS = new Set([
+  "title",
+  "company",
+  "website",
+  "category",
+  "workMode",
+  "experience",
+  "employmentType",
+  "graduationBatch",
+  "location",
+  "salary",
+  "applicationUrl",
+  "applicationEmail",
+  "duration",
+  "deadline",
+  "referral",
+]);
+
+    // Check if this line is an inline key-value pair, e.g. "Job Title: Software Engineer" or "Category | AI/ML Jobs"
+    const cleanKvLine = trimmed
+      .replace(/^\|+/, "")
+      .replace(/\|+$/, "")
+      .replace(/^(?:\d+[\.\)\-:]|\([a-z0-9]+\))\s*/i, "")
+      .replace(/\*\*/g, "")
+      .trim();
+    const inlineKvMatch =
+      cleanKvLine.match(/^([A-Za-z0-9\s/&'-]{2,48}):\s*(.+)$/) ||
+      cleanKvLine.match(/^([A-Za-z0-9\s/&'-]{2,40})\s*\|\s*(.+)$/);
     if (inlineKvMatch) {
       const keyCandidate = normalizeHeading(inlineKvMatch[1]);
       const valueCandidate = inlineKvMatch[2].trim();
       const classifiedKey = classifyHeading(keyCandidate);
 
-      // If it's a known single-line metadata field, record it
-      if (
-        classifiedKey !== "custom" &&
-        ["title", "company", "website", "workMode", "experience", "location", "salary", "applicationUrl", "applicationEmail", "duration"].includes(classifiedKey)
-      ) {
-        if (!metadata[classifiedKey] || metadata[classifiedKey].length < valueCandidate.length) {
+      // Record recognized single-line metadata fields (including category, employmentType, batch, deadline)
+      if (classifiedKey !== "custom" && METADATA_CLASSIFICATION_KEYS.has(classifiedKey)) {
+        if (classifiedKey === "category") {
+          metadata.category = metadata.category
+            ? `${metadata.category}, ${valueCandidate}`
+            : valueCandidate;
+        } else if (!metadata[classifiedKey] || metadata[classifiedKey].length < valueCandidate.length) {
           metadata[classifiedKey] = valueCandidate;
         }
       }
@@ -521,20 +579,22 @@ export function parseJobDescription(rawInput: string): ParsedJobDescription {
           .replace(/^[\s#*•\-_>~`]+/, "")
           .replace(/[*~`]+$/, "")
           .trim();
-        let potentialVal = trimmed
+        const potentialVal = trimmed
           .slice(colonIndex + 1)
           .replace(/^[\s*~`]+/, "")
           .replace(/[*~`]+$/, "")
           .trim();
         const classified = classifyHeading(normalizeHeading(potentialKey));
-        
+
         if (classified !== "custom") {
           headerText = potentialKey;
           inlineValue = potentialVal;
-          if (
-            ["title", "company", "website", "workMode", "experience", "location", "salary", "applicationUrl", "applicationEmail", "duration"].includes(classified)
-          ) {
-            if (potentialVal && (!metadata[classified] || metadata[classified].length < potentialVal.length)) {
+          if (METADATA_CLASSIFICATION_KEYS.has(classified) && potentialVal) {
+            if (classified === "category") {
+              if (!metadata.category || !metadata.category.includes(potentialVal)) {
+                metadata.category = metadata.category ? `${metadata.category}, ${potentialVal}` : potentialVal;
+              }
+            } else if (!metadata[classified] || metadata[classified].length < potentialVal.length) {
               metadata[classified] = potentialVal;
             }
           }
@@ -546,6 +606,13 @@ export function parseJobDescription(rawInput: string): ParsedJobDescription {
       // Save previous section if exists
       if (currentSection) {
         currentSection.rawText = currentSection.lines.join("\n").trim();
+        if (classifyHeading(currentSection.normalizedHeader) === "category" && currentSection.lines.length > 0) {
+          const combinedCats = currentSection.lines.join("\n").trim();
+          metadata.category =
+            metadata.category && !metadata.category.includes(combinedCats)
+              ? `${metadata.category}\n${combinedCats}`
+              : metadata.category || combinedCats;
+        }
         sections.push(currentSection);
       }
 
@@ -578,6 +645,13 @@ export function parseJobDescription(rawInput: string): ParsedJobDescription {
   // Push final section
   if (currentSection && currentSection.lines.length > 0) {
     currentSection.rawText = currentSection.lines.join("\n").trim();
+    if (classifyHeading(currentSection.normalizedHeader) === "category") {
+      const combinedCats = currentSection.lines.join("\n").trim();
+      metadata.category =
+        metadata.category && !metadata.category.includes(combinedCats)
+          ? `${metadata.category}\n${combinedCats}`
+          : metadata.category || combinedCats;
+    }
     sections.push(currentSection);
   }
 

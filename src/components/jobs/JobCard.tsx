@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { CompanyLogo } from "./CompanyLogo";
-import { formatJobDate, formatJobExperience, formatJobEmploymentType } from "@/lib/data/jobFormatters";
+import { formatJobDate, formatJobExperience, formatJobEmploymentType, formatJobWorkMode } from "@/lib/data/jobFormatters";
 import {
   MapPin,
   Briefcase,
@@ -119,11 +119,14 @@ export function JobCard({
     }
   };
 
+  const workModeLabel = formatJobWorkMode(job.workMode);
   const workModeBadge =
     job.workMode === "REMOTE"
       ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
       : job.workMode === "HYBRID"
       ? "bg-blue-500/10 text-blue-400 border-blue-500/20"
+      : job.workMode === "NOT_SPECIFIED"
+      ? "bg-slate-900 text-slate-400 border-white/10"
       : "bg-slate-800 text-slate-300 border-slate-700";
 
   const employmentInfo = formatJobEmploymentType(job.employmentType);
@@ -224,7 +227,7 @@ export function JobCard({
             </span>
           ))}
           <span className={`px-2.5 py-1 rounded-md border font-medium ${workModeBadge}`}>
-            {job.workMode}
+            {workModeLabel}
           </span>
           <span className={`px-2.5 py-1 rounded-md border ${
             employmentInfo.isInternship

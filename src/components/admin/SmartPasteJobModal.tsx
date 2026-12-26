@@ -26,10 +26,11 @@ import {
   Upload,
   Link2,
   Trash2,
+  Search,
 } from "lucide-react";
 import { parseJobDescription } from "@/lib/services/jobDescriptionParser";
 import { mapParsedJobDescription, MappedJobData } from "@/lib/services/jobFieldMapper";
-import { matchJobCategories } from "@/lib/services/jobCategoryMatcher";
+import { matchJobCategories, CategoryMatchResult } from "@/lib/services/jobCategoryMatcher";
 import { detectDuplicateJob, DuplicateCheckResult } from "@/lib/services/jobDuplicateDetector";
 import { JobSectionConfig, getDefaultEmptySections, syncSectionsToJobData } from "@/lib/data/jobSections";
 import { getCompanyInitials } from "@/lib/data/jobFormatters";
@@ -116,18 +117,67 @@ function SmartPasteJobModalContent({
   // Review Form States
   const [mappedData, setMappedData] = useState<MappedJobData | null>(null);
   const [duplicateWarning, setDuplicateWarning] = useState<DuplicateCheckResult | null>(null);
+  const [categoryMatchInfo, setCategoryMatchInfo] = useState<CategoryMatchResult | null>(null);
+  const [localCategories, setLocalCategories] = useState(categories);
+  const [categoriesLoading, setCategoriesLoading] = useState(false);
+  const [categoriesLoadError, setCategoriesLoadError] = useState<string | null>(null);
+  const [categorySearch, setCategorySearch] = useState("");
+  const [clientRequestId, setClientRequestId] = useState<string>(
+    () => `job_req_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+  );
 
-  // Editable Form fields
+  React.useEffect(() => {
+    if (Array.isArray(categories) && categories.length > 0) {
+      setLocalCategories(categories);
+      setCategoriesLoadError(null);
+    }
+  }, [categories]);
+
+  const reloadCategories = React.useCallback(async (): Promise<Array<{ id: string; name: string; slug: string }>> => {
+    setCategoriesLoading(true);
+    setCategoriesLoadError(null);
+    try {
+      const res = await fetch("/api/admin/jobs/metadata", { cache: "no-store" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `Failed to load categories (HTTP ${res.status})`);
+      }
+      const list = Array.isArray(data.categories) ? data.categories : [];
+      setLocalCategories(list);
+      if (list.length === 0) {
+        setCategoriesLoadError(
+          "No job categories exist in the database taxonomy. Run Baseline Integrity Repair in Founder Infrastructure."
+        );
+      }
+      return list;
+    } catch (err: any) {
+      setCategoriesLoadError(err?.message || "Failed to load categories.");
+      return [];
+    } finally {
+      setCategoriesLoading(false);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    if (isOpen && categories.length === 0 && localCategories.length === 0 && !categoriesLoading) {
+      reloadCategories().catch(() => {});
+    }
+  }, [isOpen, categories.length, localCategories.length, categoriesLoading, reloadCategories]);
+
+  // Editable Form fields (never fabricate default location, workMode, batch year, or salary)
   const [form, setForm] = useState({
     title: "",
     companyId: "",
     newCompanyName: "",
     websiteUrl: "",
     logoUrl: "",
-    location: "Bengaluru, India",
-    workMode: "HYBRID" as "ONSITE" | "REMOTE" | "HYBRID",
+    location: "",
+    workMode: "NOT_SPECIFIED" as "ONSITE" | "REMOTE" | "HYBRID" | "NOT_SPECIFIED",
     employmentType: "FULL_TIME" as "FULL_TIME" | "PART_TIME" | "CONTRACT" | "INTERNSHIP",
-    experienceLevel: "FRESHER" as "FRESHER" | "ZERO_TO_ONE" | "ONE_TO_THREE" | "THREE_TO_FIVE" | "FIVE_PLUS",
+    experienceLevel: "NOT_SPECIFIED" as "FRESHER" | "ZERO_TO_ONE" | "ONE_TO_THREE" | "THREE_TO_FIVE" | "FIVE_PLUS" | "NOT_SPECIFIED",
+    experienceRequirement: "",
+    graduationYear: "",
+    applicationDeadline: "",
     salaryRange: "",
     applicationType: "EXTERNAL" as "EXTERNAL" | "EMAIL" | "REFERRAL_ONLY",
     applicationUrl: "",
@@ -262,7 +312,7 @@ function SmartPasteJobModalContent({
   }, [mappedData]);
 
   // Handle Parse Trigger (Deterministic Zero-AI execution)
-  const handleParse = () => {
+  const handleParse = async () => {
     try {
       if (!rawText.trim()) {
         setFormError("Please paste a job description first.");
@@ -298,11 +348,17 @@ function SmartPasteJobModalContent({
       }
 
       // 4. Intelligent Deterministic Category Detection
+      let effectiveCategories = localCategories.length > 0 ? localCategories : categories;
+      if (!effectiveCategories || effectiveCategories.length === 0) {
+        effectiveCategories = await reloadCategories();
+      }
       const categoryResult = matchJobCategories(
-        parsed.metadata?.category,
+        mapped.categoryText || parsed.metadata?.category,
         rawText,
-        categories || []
+        effectiveCategories || []
       );
+      setCategoryMatchInfo(categoryResult);
+      setClientRequestId(`job_req_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
 
       // 5. Duplicate Job Detection Check
       const dupResult = detectDuplicateJob(
@@ -316,17 +372,20 @@ function SmartPasteJobModalContent({
       );
       setDuplicateWarning(dupResult.isDuplicate ? dupResult : null);
 
-      // Populate Editable Form
+      // Populate Editable Form strictly from extracted evidence (no fabricated defaults)
       setForm({
         title: mapped.title || "",
         companyId: matchedCompanyId,
         newCompanyName: matchedNewCompanyName,
         websiteUrl: matchedWebsiteUrl,
         logoUrl: matchedLogoUrl,
-        location: mapped.location || "Bengaluru, India",
+        location: mapped.location || "",
         workMode: mapped.workMode,
         employmentType: mapped.employmentType,
         experienceLevel: mapped.experienceLevel,
+        experienceRequirement: mapped.experienceRequirement || "",
+        graduationYear: mapped.graduationYear || "",
+        applicationDeadline: mapped.applicationDeadline || "",
         salaryRange: mapped.salaryRange || "",
         applicationType: mapped.applicationType,
         applicationUrl: mapped.applicationUrl || "",
@@ -372,6 +431,7 @@ function SmartPasteJobModalContent({
   // Submit and Publish Job
   const handlePublish = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setFormError(null);
 
     if (!form.title.trim()) {
@@ -429,15 +489,19 @@ function SmartPasteJobModalContent({
       const synced = syncSectionsToJobData(sections);
 
       const payload = {
+        clientRequestId,
         title: form.title.trim(),
         companyId: finalCompanyId,
         logoUrl: form.logoUrl || undefined,
         categoryId: categoryIds[0],
         categoryIds: categoryIds,
-        location: form.location.trim(),
+        location: form.location.trim() || "Not Specified",
         workMode: form.workMode,
         employmentType: form.employmentType,
         experienceLevel: form.experienceLevel,
+        experienceRequirement: form.experienceRequirement.trim() || undefined,
+        graduationYear: form.graduationYear.trim() || undefined,
+        applicationDeadline: form.applicationDeadline.trim() || undefined,
         salaryRange: form.salaryRange.trim() || undefined,
         applicationType: form.applicationType,
         applicationUrl: form.applicationType === "EXTERNAL" ? form.applicationUrl.trim() : undefined,
@@ -457,7 +521,10 @@ function SmartPasteJobModalContent({
 
       const res = await fetch("/api/admin/jobs", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "X-Idempotency-Key": clientRequestId,
+        },
         body: JSON.stringify(payload),
       });
 
@@ -482,7 +549,7 @@ function SmartPasteJobModalContent({
     <div className="fixed inset-0 z-[100] overflow-y-auto bg-black/90 backdrop-blur-md flex justify-center p-3 sm:p-6 pt-16 sm:pt-20 pb-12">
       <div className="max-w-4xl w-full my-auto max-h-[calc(100vh-6rem)] bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
         {/* Sticky Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-800 bg-slate-900 shrink-0">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-4 border-b border-slate-800 bg-slate-900 shrink-0">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-indigo-500/20 to-violet-500/20 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
               <ClipboardPaste className="w-5 h-5" />
@@ -585,7 +652,7 @@ function SmartPasteJobModalContent({
 3. Company Website: https://acme.com
 4. Category: Internships, Software Engineering Jobs
 5. Work Mode: Hybrid / Remote
-6. Experience Level: Fresher / 2025-2026
+6. Experience Level: Students / Freshers
 7. Location: Bengaluru, India
 8. Salary: ₹40,000 / month
 9. Application Link: https://acme.com/careers/sde
@@ -781,14 +848,13 @@ function SmartPasteJobModalContent({
                 <div className="space-y-1.5">
                   <label className="text-slate-300 font-semibold flex items-center gap-1.5">
                     <MapPin className="w-3.5 h-3.5 text-slate-400" />
-                    <span>Location *</span>
+                    <span>Location (leave blank if unspecified)</span>
                   </label>
                   <input
                     type="text"
-                    required
                     value={form.location}
                     onChange={(e) => setForm({ ...form, location: e.target.value })}
-                    placeholder="e.g. Bengaluru, India / Remote"
+                    placeholder="Not Specified — enter city/region if stated"
                     className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white text-xs focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
@@ -803,6 +869,7 @@ function SmartPasteJobModalContent({
                     onChange={(e) => setForm({ ...form, workMode: e.target.value as any })}
                     className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white text-xs"
                   >
+                    <option value="NOT_SPECIFIED">Work Mode Not Specified</option>
                     <option value="ONSITE">On-Site</option>
                     <option value="REMOTE">Remote</option>
                     <option value="HYBRID">Hybrid</option>
@@ -830,7 +897,8 @@ function SmartPasteJobModalContent({
                     onChange={(e) => setForm({ ...form, experienceLevel: e.target.value as any })}
                     className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white text-xs"
                   >
-                    <option value="FRESHER">Fresher / 2025-2026</option>
+                    <option value="NOT_SPECIFIED">Experience Not Specified</option>
+                    <option value="FRESHER">Students / Freshers</option>
                     <option value="ZERO_TO_ONE">0 – 1 Years</option>
                     <option value="ONE_TO_THREE">1 – 3 Years</option>
                     <option value="THREE_TO_FIVE">3 – 5 Years</option>
@@ -839,41 +907,154 @@ function SmartPasteJobModalContent({
                 </div>
               </div>
 
-              {/* Multi-Category Selector */}
-              <div className="p-3.5 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="text-slate-200 font-bold text-xs flex items-center gap-1.5">
-                    <Layers className="w-3.5 h-3.5 text-indigo-400" />
+              {/* Optional Verified Metadata: Exact Eligibility, Graduation Batch, Deadline */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="space-y-1.5">
+                  <label className="text-slate-300 font-semibold">Experience / Eligibility Label</label>
+                  <input
+                    type="text"
+                    value={form.experienceRequirement}
+                    onChange={(e) => setForm({ ...form, experienceRequirement: e.target.value })}
+                    placeholder="e.g. Students / Freshers"
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white text-xs focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-slate-300 font-semibold">Graduation Batch (Only if Stated)</label>
+                  <input
+                    type="text"
+                    value={form.graduationYear}
+                    onChange={(e) => setForm({ ...form, graduationYear: e.target.value })}
+                    placeholder="Leave blank if not stated"
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white text-xs focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-slate-300 font-semibold">Application Deadline (Optional)</label>
+                  <input
+                    type="date"
+                    value={form.applicationDeadline}
+                    onChange={(e) => setForm({ ...form, applicationDeadline: e.target.value })}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white text-xs focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* Multi-Category Selector (Searchable, Primary-Ordered & Empty/Retry Safe) */}
+              <div className="p-3.5 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-slate-200 font-bold text-xs flex flex-wrap items-center gap-1.5">
+                    <Layers className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
                     <span>Categories *</span>
                     <span className="text-[11px] text-slate-400 font-normal">
-                      (Auto-matched {categoryIds.length} categories from job content)
+                      (Matched {categoryIds.length} category tags • first selected is Primary)
                     </span>
                   </label>
-                  <span className="text-[10px] text-slate-400 font-mono">
-                    {categoryIds.length} selected
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => reloadCategories()}
+                      disabled={categoriesLoading}
+                      className="text-[10px] text-indigo-400 hover:text-indigo-300 flex items-center gap-1 font-semibold cursor-pointer disabled:opacity-50"
+                    >
+                      <RefreshCw className={`w-2.5 h-2.5 ${categoriesLoading ? "animate-spin" : ""}`} />
+                      <span>{categoriesLoading ? "Loading..." : "Refresh"}</span>
+                    </button>
+                    <span className="text-[10px] text-slate-400 font-mono">
+                      {categoryIds.length} selected
+                    </span>
+                  </div>
                 </div>
 
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  {categories.map((c) => {
-                    const isSelected = categoryIds.includes(c.id);
-                    return (
-                      <button
-                        type="button"
-                        key={c.id}
-                        onClick={() => handleToggleCategory(c.id)}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all ${
-                          isSelected
-                            ? "bg-indigo-600 text-white border-indigo-500 shadow-sm"
-                            : "bg-slate-900 text-slate-300 border-slate-700 hover:border-slate-500"
-                        }`}
-                      >
-                        {isSelected && <span className="mr-1">✓</span>}
-                        <span>{c.name}</span>
-                      </button>
-                    );
-                  })}
-                </div>
+                {localCategories.length > 0 && (
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-2.5" />
+                    <input
+                      type="text"
+                      value={categorySearch}
+                      onChange={(e) => setCategorySearch(e.target.value)}
+                      placeholder="Filter categories (e.g. AI/ML, Generative AI, Internship)..."
+                      className="w-full bg-slate-900 border border-slate-700 rounded-xl pl-8 pr-3 py-1.5 text-white text-xs focus:border-indigo-500 focus:outline-none"
+                    />
+                  </div>
+                )}
+
+                {categoriesLoadError && (
+                  <div className="p-2.5 rounded-xl bg-rose-950/50 border border-rose-800/70 text-rose-200 text-[11px] flex flex-wrap items-center justify-between gap-2">
+                    <span>{categoriesLoadError}</span>
+                    <button
+                      type="button"
+                      onClick={() => reloadCategories()}
+                      className="px-2.5 py-1 rounded-lg bg-rose-900 hover:bg-rose-800 text-white font-semibold text-[10px] cursor-pointer"
+                    >
+                      Retry Loading Categories
+                    </button>
+                  </div>
+                )}
+
+                {categoryMatchInfo && categoryMatchInfo.unmatchedCategories.length > 0 && (
+                  <div className="p-2.5 rounded-xl bg-amber-950/40 border border-amber-700/50 text-amber-200 text-[11px] space-y-1">
+                    <div className="font-semibold">
+                      Unmatched Explicit Category Labels: {categoryMatchInfo.unmatchedCategories.join(", ")}
+                    </div>
+                    <div className="text-amber-300/80 text-[10px]">
+                      Recognized labels were auto-selected below. Map any remaining specialty tags manually if applicable.
+                    </div>
+                  </div>
+                )}
+
+                {categoriesLoading && localCategories.length === 0 ? (
+                  <div className="py-4 text-center text-slate-400 text-xs">
+                    Loading canonical job categories...
+                  </div>
+                ) : localCategories.length === 0 ? (
+                  <div className="py-4 px-3 rounded-xl bg-slate-900 border border-slate-800 text-center space-y-2">
+                    <p className="text-slate-300 text-xs">
+                      No job categories available to select yet.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => reloadCategories()}
+                      className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      Retry Loading Categories
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5 pt-1 max-h-48 overflow-y-auto">
+                    {localCategories
+                      .filter((c) => {
+                        const q = categorySearch.trim().toLowerCase();
+                        return !q || c.name.toLowerCase().includes(q) || c.slug.toLowerCase().includes(q);
+                      })
+                      .map((c) => {
+                        const isSelected = categoryIds.includes(c.id);
+                        const isPrimary = categoryIds[0] === c.id;
+                        return (
+                          <button
+                            type="button"
+                            key={c.id}
+                            onClick={() => handleToggleCategory(c.id)}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer flex items-center gap-1.5 ${
+                              isSelected
+                                ? isPrimary
+                                  ? "bg-amber-500/20 text-amber-200 border-amber-500/50 shadow-sm"
+                                  : "bg-indigo-600 text-white border-indigo-500 shadow-sm"
+                                : "bg-slate-900 text-slate-300 border-slate-700 hover:border-slate-500"
+                            }`}
+                          >
+                            {isSelected && <span>✓</span>}
+                            <span>{c.name}</span>
+                            {isPrimary && (
+                              <span className="text-[9px] uppercase tracking-wider px-1 py-0.5 rounded bg-amber-500/30 text-amber-100 font-bold">
+                                Primary
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                  </div>
+                )}
               </div>
 
               {/* Row 4: Salary & Logo Background */}
@@ -1178,7 +1359,7 @@ function SmartPasteJobModalContent({
             </div>
 
             {/* Sticky Action Footer */}
-            <div className="px-6 py-4 border-t border-slate-800 bg-slate-900 shrink-0 flex items-center justify-between">
+            <div className="px-4 sm:px-6 py-4 border-t border-slate-800 bg-slate-900 shrink-0 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -1223,7 +1404,7 @@ function SmartPasteJobModalContent({
           jobData={{
             title: form.title,
             companyName: selectedCompany?.name || form.newCompanyName || "Company",
-            location: form.location,
+            location: form.location.trim() || "Location Not Specified",
             workMode: form.workMode,
             employmentType: form.employmentType,
             experienceLevel: form.experienceLevel,

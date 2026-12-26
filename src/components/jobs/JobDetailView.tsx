@@ -44,6 +44,7 @@ import {
   formatJobDate,
   formatJobExperience,
   formatJobEmploymentType,
+  formatJobWorkMode,
   isValidExternalUrl,
 } from "@/lib/data/jobFormatters";
 import {
@@ -501,7 +502,7 @@ export function JobDetailView({ initialData, isAuthenticated = false }: JobDetai
             </Link>
           ))}
           <div className="px-3 py-1.5 rounded-lg bg-slate-900 border border-white/10 text-slate-300">
-            Work Mode: <strong className="text-white font-semibold">{job.workMode}</strong>
+            Work Mode: <strong className="text-white font-semibold">{formatJobWorkMode(job.workMode)}</strong>
           </div>
           <div className="px-3 py-1.5 rounded-lg bg-slate-900 border border-white/10 text-slate-300">
             Position: <strong className={`font-semibold ${employmentInfo.isInternship ? "text-emerald-300" : "text-white"}`}>{employmentInfo.positionType}</strong>

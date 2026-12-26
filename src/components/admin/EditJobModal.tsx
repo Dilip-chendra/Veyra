@@ -485,9 +485,10 @@ function EditJobModalContent({
                 onChange={(e) => setForm({ ...form, workMode: e.target.value })}
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white"
               >
-                <option value="ONSITE">Onsite</option>
+                <option value="ONSITE">On-site</option>
                 <option value="HYBRID">Hybrid</option>
                 <option value="REMOTE">Remote</option>
+                <option value="NOT_SPECIFIED">Work Mode Not Specified</option>
               </select>
             </div>
 
@@ -512,7 +513,12 @@ function EditJobModalContent({
                 onChange={(e) => setForm({ ...form, experienceLevel: e.target.value })}
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white"
               >
-                <option value="FRESHER">Fresher (0-1 yrs)</option>
+                <option value="FRESHER">Students / Freshers</option>
+                <option value="ZERO_TO_ONE">0–1 Years</option>
+                <option value="ONE_TO_THREE">1–3 Years</option>
+                <option value="THREE_TO_FIVE">3–5 Years</option>
+                <option value="FIVE_PLUS">5+ Years</option>
+                <option value="NOT_SPECIFIED">Experience Not Specified</option>
                 <option value="ENTRY">Entry (1-3 yrs)</option>
                 <option value="MID">Mid (3-5 yrs)</option>
                 <option value="SENIOR">Senior (5+ yrs)</option>
