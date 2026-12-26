@@ -99,7 +99,8 @@ jobs:
             tests/interview_round_switching.test.mjs \
             tests/voice_echo_isolation_and_state_machine.test.mjs \
             tests/veyrai_skill_card_reporting.test.mjs \
-            tests/live_room_repair_and_ai_awareness.test.mjs
+            tests/live_room_repair_and_ai_awareness.test.mjs \
+            tests/p0_system_integrity_and_job_publishing.test.mjs
 
       - name: Build OpenNext Cloudflare Worker Bundle
         env:

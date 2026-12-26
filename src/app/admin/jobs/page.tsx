@@ -267,17 +267,17 @@ export default function FounderJobsDashboard() {
     companyId: "",
     newCompanyName: "",
     categoryId: "",
-    location: "Bengaluru, India",
-    workMode: "HYBRID",
+    location: "",
+    workMode: "NOT_SPECIFIED",
     streetAddress: "",
-    addressLocality: "Bengaluru",
-    addressRegion: "Karnataka",
+    addressLocality: "",
+    addressRegion: "",
     postalCode: "",
     addressCountry: "IN",
     applicantLocationRequirements: "India",
     employmentType: "FULL_TIME",
-    experienceLevel: "FRESHER",
-    salaryRange: "₹8,00,000 - ₹14,00,000 / year",
+    experienceLevel: "NOT_SPECIFIED",
+    salaryRange: "",
     applicationType: "EXTERNAL", // EXTERNAL, EMAIL, REFERRAL_ONLY
     applicationUrl: "",
     applicationEmail: "",
@@ -2245,6 +2245,7 @@ export default function FounderJobsDashboard() {
                     onChange={(e) => setCreateForm({ ...createForm, workMode: e.target.value })}
                     className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white"
                   >
+                    <option value="NOT_SPECIFIED">Work Mode Not Specified</option>
                     <option value="ONSITE">On-Site</option>
                     <option value="HYBRID">Hybrid</option>
                     <option value="REMOTE">Remote</option>
@@ -2258,10 +2259,13 @@ export default function FounderJobsDashboard() {
                     onChange={(e) => setCreateForm({ ...createForm, experienceLevel: e.target.value })}
                     className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white"
                   >
-                    <option value="INTERNSHIP">Internship</option>
-                    <option value="FRESHER">Fresher (0-1 yrs)</option>
-                    <option value="MID">Mid-Level (1-3 yrs)</option>
-                    <option value="SENIOR">Senior (3+ yrs)</option>
+                    <option value="NOT_SPECIFIED">Experience Not Specified</option>
+                    <option value="INTERNSHIP">Internship / Students</option>
+                    <option value="FRESHER">Students / Freshers</option>
+                    <option value="ZERO_TO_ONE">0 – 1 Years</option>
+                    <option value="ONE_TO_THREE">1 – 3 Years</option>
+                    <option value="THREE_TO_FIVE">3 – 5 Years</option>
+                    <option value="FIVE_PLUS">5+ Years</option>
                   </select>
                 </div>
               </div>

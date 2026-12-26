@@ -20,6 +20,7 @@ import { JobSectionConfig, getJobSectionIcon } from "@/lib/data/jobSections";
 import {
   formatJobEmploymentType,
   formatJobExperience,
+  formatJobWorkMode,
 } from "@/lib/data/jobFormatters";
 
 export interface JobDetailLivePreviewModalProps {
@@ -168,7 +169,7 @@ export function JobDetailLivePreviewModal({
                       {formatJobEmploymentType(jobData.employmentType).positionType}
                     </span>
                     <span className="px-3 py-1 rounded-full bg-slate-800 text-slate-300 text-xs font-medium">
-                      {jobData.workMode}
+                      {formatJobWorkMode(jobData.workMode)}
                     </span>
                   </div>
 
@@ -179,7 +180,7 @@ export function JobDetailLivePreviewModal({
                   <div className="flex flex-wrap items-center gap-4 text-xs text-slate-400 pt-1">
                     <span className="flex items-center gap-1.5">
                       <MapPin className="w-3.5 h-3.5 text-indigo-400" />
-                      <span>{jobData.location || "Bengaluru, India"}</span>
+                      <span>{jobData.location || "Location Not Specified"}</span>
                     </span>
                     <span className="flex items-center gap-1.5">
                       <Briefcase className="w-3.5 h-3.5 text-emerald-400" />

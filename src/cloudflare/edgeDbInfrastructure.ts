@@ -32,6 +32,11 @@ import {
   getEdgeMongoStatusSummary,
   readEdgeMongoOutboxCounts,
 } from "./edgeMongoOutbox.ts";
+import {
+  inspectSystemBaselineIntegrity,
+  repairSystemBaselineIntegrity,
+  type SystemBaselineIntegrityReport,
+} from "../lib/services/systemBaselineIntegrity.ts";
 
 async function probeDbLatency(
   sql: ReturnType<typeof getCoreSql>,
@@ -145,7 +150,7 @@ export async function handleAdminInfrastructureGet(
   const assSql = safeProjectionSql("assessments");
   const anaSql = safeProjectionSql("analytics");
 
-  const [authority, coreProbe, secProbe, assProbe, anaProbe, migRow, analyticsProjection, assessmentProjection, dbIncidents, mongoOutboxCounts] =
+  const [authority, coreProbe, secProbe, assProbe, anaProbe, migRow, analyticsProjection, assessmentProjection, dbIncidents, mongoOutboxCounts, systemIntegrity] =
     await Promise.all([
       syncDistributedAuthority(env, anaSql),
       activeProbe ? probeDbLatency(coreSql, "core_primary") : Promise.resolve(null),
@@ -166,6 +171,9 @@ export async function handleAdminInfrastructureGet(
           ).catch(() => []) as Promise<Array<Record<string, any>>>)
         : Promise.resolve([]),
       readEdgeMongoOutboxCounts(anaSql || activeAuthoritativeSql),
+      activeAuthoritativeSql
+        ? inspectSystemBaselineIntegrity(async (q, p = []) => (await activeAuthoritativeSql(q, p)) as any[]).catch(() => null)
+        : Promise.resolve<SystemBaselineIntegrityReport | null>(null),
     ]);
 
   const officialMetricsByProject = new Map<string, Awaited<ReturnType<typeof fetchNeonOfficialMetrics>>>();
@@ -351,6 +359,11 @@ export async function handleAdminInfrastructureGet(
       incidents,
       domains,
       mongodb,
+      systemIntegrity,
+      aiProviders: {
+        cartesiaConfigured: Boolean(getEnvVar(env, "CARTESIA_API_KEY")),
+        policyMode: "CARTESIA_FIRST_STRICT",
+      },
       backupStatus: observed.get("green-firefly-25912106")?.metrics?.backupStatus || {
         status: env.DR_VERIFIED_AT ? "VERIFIED_POINT_IN_TIME" : "UNVERIFIED_IN_RUNTIME",
         backupAt: env.DR_BACKUP_AT || null,
@@ -379,6 +392,8 @@ export async function handleAdminInfrastructurePost(
     action?: string;
     confirmFailover?: boolean;
     reconciliationVerified?: boolean;
+    dryRun?: boolean;
+    targets?: string[];
   };
   const anaSql = (() => {
     try {
@@ -387,6 +402,26 @@ export async function handleAdminInfrastructurePost(
       return null;
     }
   })();
+
+  if (body.action === "INSPECT_BASELINE" || body.action === "REPAIR_BASELINE") {
+    const activeSql = getFailoverCoreSql(env);
+    if (!activeSql) {
+      return jsonResponse({ error: "Authoritative database writer unavailable." }, 503, PRIVATE_NO_STORE_HEADERS);
+    }
+    const runner = async (q: string, p: any[] = []) => (await activeSql(q, p)) as any[];
+    const dryRun = body.action === "INSPECT_BASELINE" ? true : body.dryRun !== false;
+    try {
+      const result = await repairSystemBaselineIntegrity(runner, {
+        dryRun,
+        actorUserId: session.userId,
+        actorEmail: session.email,
+        targets: Array.isArray(body.targets) ? (body.targets as any) : undefined,
+      });
+      return jsonResponse({ action: body.action, ...result }, 200, PRIVATE_NO_STORE_HEADERS);
+    } catch (err: any) {
+      return jsonResponse({ error: err?.message || "Baseline check failed" }, 400, PRIVATE_NO_STORE_HEADERS);
+    }
+  }
 
   if (body.action === "REFRESH_PROJECTIONS") {
     const projections = await runDomainProjectionSchedule(env);

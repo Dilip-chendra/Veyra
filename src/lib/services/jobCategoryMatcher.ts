@@ -1,9 +1,15 @@
 /**
- * VEYRAI INTELLIGENT CATEGORY MATCHER
+ * VEYRAI DETERMINISTIC CATEGORY MATCHER
  *
- * 100% Deterministic, Rule-Based, Zero AI.
- * Maps explicit and contextual job content to verified existing database category IDs.
+ * 100% Rule-Based, Zero AI.
+ * Maps explicit JD categories (comma/semicolon/pipe/bullet/newline separated) AND content cues
+ * to canonical database category IDs without ever inventing non-existent DB IDs.
  */
+
+import {
+  CANONICAL_JOB_CATEGORIES,
+  normalizeCategoryLabel,
+} from "../jobs/canonicalCategories.ts";
 
 export interface DatabaseCategory {
   id: string;
@@ -15,160 +21,164 @@ export interface CategoryMatchResult {
   matchedCategoryIds: string[];
   matchedCategories: DatabaseCategory[];
   primaryCategoryId: string | null;
-  matchReasons: Record<string, string>; // categoryId -> reason
+  matchReasons: Record<string, string>;
+  explicitCategoriesDetected: string[];
+  unmatchedCategories: string[];
+  explicitMatchCount: number;
+  inferredMatchCount: number;
+  confidence: "HIGH" | "MEDIUM" | "LOW";
+}
+
+interface AliasEntry {
+  slug: string;
+  aliasNorm: string;
+}
+
+const CANONICAL_ALIAS_ENTRIES: AliasEntry[] = (() => {
+  const entries: AliasEntry[] = [];
+  for (const spec of CANONICAL_JOB_CATEGORIES) {
+    entries.push({ slug: spec.slug, aliasNorm: normalizeCategoryLabel(spec.name) });
+    entries.push({ slug: spec.slug, aliasNorm: normalizeCategoryLabel(spec.slug.replace(/-/g, " ")) });
+    for (const alias of spec.aliases) {
+      entries.push({ slug: spec.slug, aliasNorm: normalizeCategoryLabel(alias) });
+    }
+  }
+  return entries;
+})();
+
+const EXTRA_CROSS_ALIASES: Record<string, string[]> = {
+  "llm engineer": ["generative-ai-jobs", "ai-ml-jobs"],
+  "ai engineer": ["ai-ml-jobs", "generative-ai-jobs"],
+  "ai/ml intern": ["ai-ml-jobs", "internships"],
+  "ai ml intern": ["ai-ml-jobs", "internships"],
+  "software engineer intern": ["software-engineering", "internships"],
+  "sde intern": ["software-engineering", "internships"],
+  "ml intern": ["ai-ml-jobs", "internships"],
+  "data science intern": ["data-science-jobs", "internships"],
+};
+
+const CATEGORY_CONTENT_RULES: Array<{
+  slugs: string[];
+  strong: RegExp[];
+  keywords: string[];
+  minKeywordMatches: number;
+}> = CANONICAL_JOB_CATEGORIES.map((spec) => ({
+  slugs: [spec.slug],
+  strong: [new RegExp(spec.contentRegex, "i")],
+  keywords: spec.aliases.slice(0, 6),
+  minKeywordMatches: spec.slug === "software-engineering" || spec.slug === "remote-jobs" ? 1 : 2,
+}));
+
+function compactToken(s: string): string {
+  return normalizeCategoryLabel(s)
+    .replace(/\b(jobs?|positions?|roles?|tracks?|openings?|opportunities?)\b/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 /**
- * Deterministic keyword dictionary mapped to normalized category slugs.
- * Requires genuine technical evidence before triggering a match.
+ * Split explicit category string on delimiters while keeping hyphenated terms
+ * (`AI-ML`, `Front-End`, `Full-Stack`) and `Cloud & DevOps` intact.
  */
-const CATEGORY_KEYWORD_RULES: Record<string, { strong: RegExp[]; keywords: string[]; minKeywordMatches: number }> = {
-  // Internships
-  "internships": {
-    strong: [
-      /\bintern(?:ship)?\b/i,
-      /\bgrad(?:uate)?\s+intern(?:ship)?\b/i,
-      /\bsummer\s+intern(?:ship)?\b/i,
-      /\bwinter\s+intern(?:ship)?\b/i,
-      /\bstipend\b/i,
-      /\bmonths?\s+internship\b/i,
-    ],
-    keywords: ["intern", "internship", "trainee", "stipend"],
-    minKeywordMatches: 1,
-  },
+export function splitExplicitCategoryList(rawInput: string | string[] | undefined): string[] {
+  if (!rawInput) return [];
+  const rawList = Array.isArray(rawInput) ? rawInput : [rawInput];
+  const out: string[] = [];
 
-  // Frontend Developer Jobs
-  "frontend-developer-jobs": {
-    strong: [
-      /\bfront[- ]?end\b/i,
-      /\bui\s+developer\b/i,
-      /\breact(?:\.js)?\b/i,
-      /\bnext(?:\.js)?\b/i,
-      /\bvue(?:\.js)?\b/i,
-      /\bangular\b/i,
-      /\btailwind(?:css)?\b/i,
-      /\bweb\s+developer\b/i,
-    ],
-    keywords: ["javascript", "typescript", "html5", "css3", "sass", "redux", "ui/ux", "dom"],
-    minKeywordMatches: 2,
-  },
+  for (const item of rawList) {
+    const text = String(item || "").trim();
+    if (!text) continue;
 
-  // Backend Developer Jobs
-  "backend-developer-jobs": {
-    strong: [
-      /\bback[- ]?end\b/i,
-      /\bnode(?:\.js)?\b/i,
-      /\bexpress(?:\.js)?\b/i,
-      /\bspring\s+boot\b/i,
-      /\bdjango\b/i,
-      /\bfastapi\b/i,
-      /\bgolang\b/i,
-      /\bmicroservices\b/i,
-    ],
-    keywords: ["rest api", "graphql", "sql", "postgresql", "mongodb", "redis", "kafka", "grpc"],
-    minKeywordMatches: 2,
-  },
+    // Split by newlines, commas, semicolons, pipes, or bullet symbols (NOT internal hyphens!)
+    const parts = text
+      .split(/[\n\r,;|•·✔➤▸▹►]+|\s+[-–—]\s+/g)
+      .map((part) =>
+        part
+          .replace(/^[\s\-*•·✔➤▸▹►\d.)]+/, "")
+          .replace(/&amp;/g, "&")
+          .trim()
+      )
+      .filter((part) => part.length > 0 && part.length <= 80);
 
-  // Full Stack Developer Jobs
-  "full-stack-developer-jobs": {
-    strong: [
-      /\bfull[- ]?stack\b/i,
-      /\bmern\b/i,
-      /\bmean\s+stack\b/i,
-    ],
-    keywords: ["react", "node", "frontend and backend", "apis", "full stack"],
-    minKeywordMatches: 2,
-  },
+    for (const part of parts) {
+      if (!out.includes(part)) out.push(part);
+    }
+  }
+  return out;
+}
 
-  // Software Engineering Jobs
-  "software-engineering": {
-    strong: [
-      /\bsoftware\s+engineer(?:ing)?\b/i,
-      /\bsde\b/i,
-      /\bsoftware\s+development\b/i,
-      /\bswe\b/i,
-      /\bsystems?\s+engineer\b/i,
-    ],
-    keywords: ["c++", "java", "python", "data structures", "algorithms", "oop", "git"],
-    minKeywordMatches: 2,
-  },
+function findMatchingDbCategories(
+  candidateRaw: string,
+  availableCategories: DatabaseCategory[]
+): DatabaseCategory[] {
+  const norm = normalizeCategoryLabel(candidateRaw);
+  const compacted = compactToken(candidateRaw);
+  if (!norm) return [];
 
-  // AI/ML Jobs
-  "ai-ml-jobs": {
-    strong: [
-      /\bmachine\s+learning\b/i,
-      /\bdeep\s+learning\b/i,
-      /\bartificial\s+intelligence\b/i,
-      /\bnlp\b/i,
-      /\bllm[s]?\b/i,
-      /\bcomputer\s+vision\b/i,
-      /\bai(?:\/|\s+)ml\b/i,
-      /\bgenerative\s+ai\b/i,
-      /\bgenai\b/i,
-      /\bpytorch\b/i,
-      /\btensorflow\b/i,
-    ],
-    keywords: ["neural networks", "scikit-learn", "transformers", "langchain", "huggingface"],
-    minKeywordMatches: 1,
-  },
+  const matched: DatabaseCategory[] = [];
+  const pushIfNew = (cat: DatabaseCategory | undefined) => {
+    if (cat && !matched.some((m) => m.id === cat.id)) {
+      matched.push(cat);
+    }
+  };
 
-  // Data Science Jobs
-  "data-science-jobs": {
-    strong: [
-      /\bdata\s+scien(?:ce|tist)\b/i,
-      /\bdata\s+analyst\b/i,
-      /\bdata\s+analytics\b/i,
-      /\bbig\s+data\b/i,
-      /\bbi\s+developer\b/i,
-    ],
-    keywords: ["pandas", "numpy", "power bi", "tableau", "statistics", "data modeling"],
-    minKeywordMatches: 2,
-  },
+  // 1. Cross-category exact aliases (e.g. "LLM Engineer" -> GenAI + AI/ML)
+  const crossSlugs = EXTRA_CROSS_ALIASES[norm] || EXTRA_CROSS_ALIASES[compacted];
+  if (crossSlugs) {
+    for (const s of crossSlugs) {
+      pushIfNew(availableCategories.find((c) => c.slug.toLowerCase() === s));
+    }
+    if (matched.length > 0) return matched;
+  }
 
-  // Remote Jobs
-  "remote-jobs": {
-    strong: [
-      /\bremote\b/i,
-      /\bwork\s+from\s+home\b/i,
-      /\bwfh\b/i,
-      /\bwork\s+from\s+anywhere\b/i,
-      /\bvirtual\s+office\b/i,
-    ],
-    keywords: ["remote-first", "anywhere in india", "remote work"],
-    minKeywordMatches: 1,
-  },
+  // 2. Direct DB slug or exact/compact name match
+  for (const cat of availableCategories) {
+    const dbSlug = (cat.slug || "").toLowerCase().trim();
+    const dbName = normalizeCategoryLabel(cat.name || "");
+    const dbNameCompact = compactToken(cat.name || "");
+    const dbSlugCompact = compactToken(dbSlug.replace(/-/g, " "));
 
-  // Fresher Jobs
-  "fresher-jobs": {
-    strong: [
-      /\bfresher[s]?\b/i,
-      /\bentry[- ]level\b/i,
-      /\b0(?:\s*-\s*1|\+)?\s+years?(?:\s+of)?\s+exp/i,
-      /\bno\s+experience\s+required\b/i,
-      /\b2025\s+batch\b/i,
-      /\b2026\s+batch\b/i,
-      /\b2024\s+batch\b/i,
-      /\bcampus\s+hiring\b/i,
-    ],
-    keywords: ["new graduate", "recent graduate", "college passout", "early career"],
-    minKeywordMatches: 1,
-  },
+    if (
+      dbSlug === norm ||
+      dbSlug === norm.replace(/\s+/g, "-") ||
+      dbName === norm ||
+      (compacted && (dbNameCompact === compacted || dbSlugCompact === compacted))
+    ) {
+      pushIfNew(cat);
+    }
+  }
+  if (matched.length > 0) return matched;
 
-  // Graduate Trainee Jobs
-  "graduate-trainee-jobs": {
-    strong: [
-      /\bgraduate\s+(?:engineer\s+)?trainee\b/i,
-      /\bget\b/i,
-      /\bmanagement\s+trainee\b/i,
-      /\btrainee\s+engineer\b/i,
-    ],
-    keywords: ["trainee", "apprenticeship", "graduate program"],
-    minKeywordMatches: 1,
-  },
-};
+  // 3. Canonical alias dictionary lookup
+  for (const entry of CANONICAL_ALIAS_ENTRIES) {
+    if (
+      entry.aliasNorm === norm ||
+      (compacted && compactToken(entry.aliasNorm) === compacted)
+    ) {
+      const dbCat = availableCategories.find((c) => c.slug.toLowerCase() === entry.slug);
+      pushIfNew(dbCat);
+    }
+  }
+  if (matched.length > 0) return matched;
+
+  // 4. Careful normalized boundary substring lookup against DB category names/aliases
+  // Only match multi-word canonical names inside longer explicit labels like "AI/ML Software Engineer"
+  for (const entry of CANONICAL_ALIAS_ENTRIES) {
+    if (entry.aliasNorm.length < 4) continue;
+    const escaped = entry.aliasNorm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const boundaryRe = new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, "i");
+    if (boundaryRe.test(norm)) {
+      const dbCat = availableCategories.find((c) => c.slug.toLowerCase() === entry.slug);
+      pushIfNew(dbCat);
+    }
+  }
+
+  return matched;
+}
 
 /**
- * Match categories from explicit category text or whole job content
+ * Match categories from explicit category text and job description content
  */
 export function matchJobCategories(
   explicitCategoriesText: string | string[] | undefined,
@@ -179,101 +189,107 @@ export function matchJobCategories(
   const matchReasons: Record<string, string> = {};
   let primaryId: string | null = null;
 
+  const explicitCandidates = splitExplicitCategoryList(explicitCategoriesText);
+  const unmatchedCategories: string[] = [];
+  let explicitMatchCount = 0;
+  let inferredMatchCount = 0;
+
   if (!availableCategories || availableCategories.length === 0) {
     return {
       matchedCategoryIds: [],
       matchedCategories: [],
       primaryCategoryId: null,
       matchReasons: {},
+      explicitCategoriesDetected: explicitCandidates,
+      unmatchedCategories: explicitCandidates,
+      explicitMatchCount: 0,
+      inferredMatchCount: 0,
+      confidence: "LOW",
     };
   }
 
-  // 1. Process explicit categories if provided
-  const explicitCandidates: string[] = [];
-  if (Array.isArray(explicitCategoriesText)) {
-    explicitCandidates.push(...explicitCategoriesText);
-  } else if (typeof explicitCategoriesText === "string" && explicitCategoriesText.trim()) {
-    // Split by comma, newlines, or bullets
-    const rawParts = explicitCategoriesText
-      .split(/[\n,;•\-*|]+/)
-      .map((p) => p.replace(/^[\s-*•·]+/, "").trim())
-      .filter(Boolean);
-    explicitCandidates.push(...rawParts);
-  }
-
+  // 1. Explicit header/category token mapping
   for (const cand of explicitCandidates) {
-    const norm = cand.toLowerCase().trim();
-    if (!norm) continue;
-
-    // Direct match by slug or exact name
-    const found = availableCategories.find(
-      (c) =>
-        (c?.slug && c.slug.toLowerCase() === norm) ||
-        (c?.name && c.name.toLowerCase() === norm) ||
-        (c?.name && c.name.toLowerCase().replace(/\s+jobs$/i, "") === norm.replace(/\s+jobs$/i, "")) ||
-        (c?.slug && norm.includes(c.slug.toLowerCase())) ||
-        (c?.name && norm.includes(c.name.toLowerCase()))
-    );
-
-    if (found && !matchedCategoriesMap.has(found.id)) {
-      matchedCategoriesMap.set(found.id, found);
-      matchReasons[found.id] = `Explicitly provided in job description: "${cand}"`;
-      if (!primaryId) primaryId = found.id;
-    }
-  }
-
-  // 2. Keyword & Rule-Based Detection from Full Content
-  const textLower = fullTextContent.toLowerCase();
-
-  for (const cat of availableCategories) {
-    if (matchedCategoriesMap.has(cat.id)) continue;
-
-    const rule = CATEGORY_KEYWORD_RULES[cat.slug];
-    if (!rule) continue;
-
-    let matched = false;
-    let reason = "";
-
-    // Check strong regex
-    for (const regex of rule.strong) {
-      const match = textLower.match(regex);
-      if (match) {
-        matched = true;
-        reason = `Matched keyword pattern: "${match[0]}"`;
-        break;
-      }
-    }
-
-    // Check keyword count
-    if (!matched && rule.keywords.length > 0) {
-      let hits = 0;
-      const matchedWords: string[] = [];
-      for (const kw of rule.keywords) {
-        if (textLower.includes(kw.toLowerCase())) {
-          hits++;
-          matchedWords.push(kw);
+    const dbMatches = findMatchingDbCategories(cand, availableCategories);
+    if (dbMatches.length > 0) {
+      for (const found of dbMatches) {
+        if (!matchedCategoriesMap.has(found.id)) {
+          matchedCategoriesMap.set(found.id, found);
+          matchReasons[found.id] = `Matched explicit category: "${cand}"`;
+          if (!primaryId) primaryId = found.id;
+          explicitMatchCount++;
         }
       }
-      if (hits >= rule.minKeywordMatches) {
-        matched = true;
-        reason = `Matched ${hits} technical keywords: ${matchedWords.slice(0, 3).join(", ")}`;
-      }
+    } else {
+      unmatchedCategories.push(cand);
     }
+  }
 
-    if (matched) {
-      matchedCategoriesMap.set(cat.id, cat);
-      matchReasons[cat.id] = reason;
-      if (!primaryId) primaryId = cat.id;
+  // 2. Content-based rule inference when explicit header categories did not match any DB taxonomy
+  if (explicitMatchCount === 0) {
+    const textLower = String(fullTextContent || "").toLowerCase();
+    for (const cat of availableCategories) {
+      if (matchedCategoriesMap.has(cat.id)) continue;
+
+      // Look up matching content rule (support alias slug variants like ai-ml vs ai-ml-jobs)
+      const rule = CATEGORY_CONTENT_RULES.find(
+        (r) => r.slugs.includes(cat.slug) || r.slugs.some((s) => compactToken(s) === compactToken(cat.slug))
+      );
+      if (!rule) continue;
+
+      let matched = false;
+      let reason = "";
+
+      for (const regex of rule.strong) {
+        const m = textLower.match(regex);
+        if (m) {
+          matched = true;
+          reason = `Detected role signal in content: "${m[0]}"`;
+          break;
+        }
+      }
+
+      if (!matched && rule.keywords.length > 0) {
+        let hits = 0;
+        const matchedWords: string[] = [];
+        for (const kw of rule.keywords) {
+          if (kw.length >= 3 && textLower.includes(kw.toLowerCase())) {
+            hits++;
+            matchedWords.push(kw);
+          }
+        }
+        if (hits >= rule.minKeywordMatches) {
+          matched = true;
+          reason = `Matched ${hits} domain keywords: ${matchedWords.slice(0, 3).join(", ")}`;
+        }
+      }
+
+      if (matched) {
+        matchedCategoriesMap.set(cat.id, cat);
+        matchReasons[cat.id] = reason;
+        if (!primaryId) primaryId = cat.id;
+        inferredMatchCount++;
+      }
     }
   }
 
   const matchedCategories = Array.from(matchedCategoriesMap.values());
-  const matchedCategoryIds = matchedCategories.map((c) => c.id);
+  const confidence: CategoryMatchResult["confidence"] =
+    explicitMatchCount > 0 && unmatchedCategories.length === 0
+      ? "HIGH"
+      : matchedCategories.length > 0
+      ? "MEDIUM"
+      : "LOW";
 
   return {
-    matchedCategoryIds,
+    matchedCategoryIds: matchedCategories.map((c) => c.id),
     matchedCategories,
-    primaryCategoryId: primaryId || (matchedCategoryIds.length > 0 ? matchedCategoryIds[0] : null),
+    primaryCategoryId: primaryId,
     matchReasons,
+    explicitCategoriesDetected: explicitCandidates,
+    unmatchedCategories,
+    explicitMatchCount,
+    inferredMatchCount,
+    confidence,
   };
 }

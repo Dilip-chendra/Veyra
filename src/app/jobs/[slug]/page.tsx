@@ -64,7 +64,15 @@ export async function generateMetadata(props: { params: Promise<{ slug: string }
   const title = {
     absolute: `${job.title} at ${companyName} | Veyrai Jobs`,
   };
-  const description = `${job.title} opening at ${companyName} in ${job.location} (${job.workMode || "ONSITE"}). ${job.experienceRequirement || job.experienceLevel}. View requirements, skills, and prepare with Veyrai AI.`;
+  const workModeLabel =
+    job.workMode === "REMOTE"
+      ? "Remote"
+      : job.workMode === "HYBRID"
+      ? "Hybrid"
+      : job.workMode === "ONSITE"
+      ? "On-site"
+      : "Work Mode Not Specified";
+  const description = `${job.title} opening at ${companyName} in ${job.location} (${workModeLabel}). ${job.experienceRequirement || job.experienceLevel}. View requirements, skills, and prepare with Veyrai AI.`;
 
   return {
     title,
