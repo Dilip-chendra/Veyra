@@ -333,11 +333,11 @@ test("Database Reset Policy & Baseline Integrity Manager: protects Class A table
   assert.equal(secondRun.auditLogged, false);
 });
 
-test("Contract Check: API route, SmartPaste modal, and Founder Infrastructure expose integrity safeguards", () => {
+test("Contract Check: API route, SmartPaste modal, Founder Infrastructure, and Build Dispatch anti-recursion guard", () => {
   const apiRoute = fs.readFileSync(path.resolve("src/app/api/admin/jobs/route.ts"), "utf8");
   const modal = fs.readFileSync(path.resolve("src/components/admin/SmartPasteJobModal.tsx"), "utf8");
   const infraTab = fs.readFileSync(path.resolve("src/components/admin/FounderInfrastructureTab.tsx"), "utf8");
-  const formatters = fs.readFileSync(path.resolve("src/lib/data/jobFormatters.ts"), "utf8");
+  const buildDispatch = fs.readFileSync(path.resolve("scripts/build-dispatch.mjs"), "utf8");
 
   assert.match(apiRoute, /SYSTEM_TAXONOMY_EMPTY/);
   assert.match(apiRoute, /x-idempotency-key/);
@@ -346,5 +346,7 @@ test("Contract Check: API route, SmartPaste modal, and Founder Infrastructure ex
   assert.match(modal, /Work Mode Not Specified/);
   assert.match(modal, /Retry Loading Categories/);
   assert.match(infraTab, /REPAIR_BASELINE/);
+  assert.match(buildDispatch, /VEYRA_OPENNEXT_INNER/);
+  assert.match(buildDispatch, /NEXT_PRIVATE_STANDALONE/);
   assert.equal(formatJobEmploymentType("INTERNSHIP").scheduleBadge, undefined);
 });
