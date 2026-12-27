@@ -322,8 +322,13 @@ export default function ResumeIntelligenceWorkspace() {
       const { ok, status, data } = await safeFetchJson("/api/resume-intelligence", {
         cache: "no-store",
       });
-      if (status === 401 || !ok) {
+      if (status === 401) {
         setIsAuthenticated(false);
+        return;
+      }
+      if (!ok) {
+        const sessRes = await safeFetchJson("/api/auth/session", { cache: "no-store" }).catch(() => null);
+        setIsAuthenticated(Boolean(sessRes?.ok && sessRes.data?.user));
         return;
       }
       setIsAuthenticated(true);
@@ -2146,19 +2151,21 @@ export default function ResumeIntelligenceWorkspace() {
               </>
             )}
 
-            {/* Ecosystem Preservation Bar */}
-            <div className="pt-2">
-              <AIModelToolbar
-                title="Veyrai AI Ecosystem"
-                includePlanned={true}
-                showCaption={true}
-              />
-            </div>
+            {/* Ecosystem Preservation Bar (shown once inside authenticated workspace; public view uses Footer) */}
+            {isAuthenticated !== false && (
+              <div className="pt-2">
+                <AIModelToolbar
+                  title="Veyrai AI Ecosystem"
+                  includePlanned={true}
+                  showCaption={true}
+                />
+              </div>
+            )}
           </div>
         </div>
       </section>
 
-      <Footer />
+      {isAuthenticated === false && <Footer />}
     </main>
   );
 }

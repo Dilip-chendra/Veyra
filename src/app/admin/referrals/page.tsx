@@ -124,18 +124,33 @@ export default function FounderReferralsDashboard() {
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
   const fetchOverview = useCallback(async () => {
-    try {
-      const res = await fetch("/api/admin/referrals/overview");
-      if (!res.ok) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await fetch("/api/admin/referrals/overview", { cache: "no-store" });
+        if (res.ok) {
+          const data = await res.json();
+          setOverview(data.metrics);
+          setAuthError(null);
+          return;
+        }
         const body = await res.json().catch(() => ({}));
-        setAuthError({ status: res.status, message: body.error || "Access Denied" });
+        if (res.status === 401 || res.status === 403) {
+          setAuthError({ status: res.status, message: body.error || "Access Denied" });
+          return;
+        }
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 450));
+          continue;
+        }
+        setAuthError({ status: res.status, message: body.error || `Temporary server error (HTTP ${res.status})` });
         return;
+      } catch (e: any) {
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 450));
+          continue;
+        }
+        setAuthError({ status: 503, message: e.message || "Failed to load overview" });
       }
-      const data = await res.json();
-      setOverview(data.metrics);
-      setAuthError(null);
-    } catch (e: any) {
-      setAuthError({ status: 500, message: e.message || "Failed to load overview" });
     }
   }, []);
 
@@ -286,12 +301,18 @@ export default function FounderReferralsDashboard() {
           </div>
           <div className="space-y-2">
             <h1 className="text-2xl font-bold text-white">
-              {authError.status === 401 ? "Authentication Required" : "Access Restricted"}
+              {authError.status === 401
+                ? "Authentication Required"
+                : authError.status === 403
+                ? "Access Restricted"
+                : "Temporary Connection Issue"}
             </h1>
             <p className="text-sm text-slate-400 leading-relaxed">
               {authError.status === 401
                 ? "You must be signed in to access this console."
-                : "You don't have permission to access this section."}
+                : authError.status === 403
+                ? "You don't have permission to access this section."
+                : `${authError.message}. Click below or refresh to retry loading the console.`}
             </p>
           </div>
           <div className="pt-2 flex flex-col gap-2">

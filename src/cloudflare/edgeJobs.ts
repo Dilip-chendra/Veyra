@@ -6,12 +6,14 @@ import {
 } from "../lib/jobs/jobVisibility.ts";
 import { parseJobSections } from "../lib/data/jobSectionsParser.ts";
 import { buildJobPostingLocationSchema } from "../lib/data/jobPostalAddress.ts";
+import { isFounderEmail } from "../lib/auth/rbac.ts";
 import { verifyEdgeSession } from "./edgeAuth.ts";
 import {
   type EdgeEnv,
   type EdgeExecutionContext,
   PRIVATE_NO_STORE_HEADERS,
   getSql,
+  getEnvVar,
   getClientIp,
   jsonResponse,
   escapeHtml,
@@ -1391,4 +1393,288 @@ export async function handleJobDetailHtmlGet(
     status: 200,
     headers: { "Content-Type": "text/html; charset=utf-8", ...NO_STORE_CACHE_HEADERS },
   });
+}
+
+async function assertEdgeJobsAdmin(
+  req: Request,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext
+): Promise<
+  | { ok: true; sql: NonNullable<ReturnType<typeof getSql>>; session: NonNullable<Awaited<ReturnType<typeof verifyEdgeSession>>> }
+  | { ok: false; response: Response }
+> {
+  const session = await verifyEdgeSession(req, env, ctx);
+  if (!session || !session.userId) {
+    return {
+      ok: false,
+      response: jsonResponse(
+        { error: "Unauthorized: Authentication required." },
+        401,
+        PRIVATE_NO_STORE_HEADERS
+      ),
+    };
+  }
+  const configuredFounder = (getEnvVar(env, "FOUNDER_ADMIN_EMAIL") || "").trim().toLowerCase();
+  const normalizedEmail = String(session.email || "").trim().toLowerCase();
+  const isFounder = isFounderEmail(normalizedEmail) || (Boolean(configuredFounder) && normalizedEmail === configuredFounder);
+  if (!isFounder) {
+    return {
+      ok: false,
+      response: jsonResponse(
+        { error: "Forbidden: You don't have permission to access this section." },
+        403,
+        PRIVATE_NO_STORE_HEADERS
+      ),
+    };
+  }
+  const sql = getSql(env);
+  if (!sql) {
+    return {
+      ok: false,
+      response: jsonResponse(
+        { error: "Database temporarily unavailable." },
+        503,
+        PRIVATE_NO_STORE_HEADERS
+      ),
+    };
+  }
+  return { ok: true, sql, session };
+}
+
+export async function handleAdminJobsListGet(
+  url: URL,
+  req: Request,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext
+): Promise<Response> {
+  const auth = await assertEdgeJobsAdmin(req, env, ctx);
+  if (!auth.ok) return auth.response;
+
+  const { sql } = auth;
+  const status = (url.searchParams.get("status") || "ALL").toUpperCase();
+  const search = (url.searchParams.get("search") || "").trim();
+  const page = Math.max(1, Number(url.searchParams.get("page")) || 1);
+  const limit = Math.min(50, Math.max(1, Number(url.searchParams.get("limit")) || 20));
+  const offset = (page - 1) * limit;
+
+  const params: any[] = [];
+  const clauses: string[] = [];
+
+  if (status === "TRASH" || status === "DELETED") {
+    clauses.push(`(j."status" IN ('DELETED', 'TRASH') OR j."deletedAt" IS NOT NULL)`);
+  } else if (status && status !== "ALL") {
+    params.push(status);
+    clauses.push(`j."status" = $${params.length} AND j."deletedAt" IS NULL`);
+  } else {
+    clauses.push(`j."status" NOT IN ('DELETED', 'TRASH') AND j."deletedAt" IS NULL`);
+  }
+
+  if (search) {
+    params.push(`%${search}%`);
+    const pIdx = params.length;
+    clauses.push(`(j."title" ILIKE $${pIdx} OR c."name" ILIKE $${pIdx})`);
+  }
+
+  const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
+  const listParams = [...params, limit, offset];
+  const limitParam = `$${listParams.length - 1}`;
+  const offsetParam = `$${listParams.length}`;
+
+  const [countRows, jobRows, metricsRows, subRows, repRows] = await sql.transaction([
+    sql(`SELECT COUNT(*)::int AS "total" FROM "Job" j INNER JOIN "Company" c ON c."id" = j."companyId" ${whereSql}`, params),
+    sql(
+      `SELECT j.*,
+              json_build_object('id', c."id", 'name', c."name", 'slug', c."slug", 'logoUrl', ${companyLogoExpression}) AS "company",
+              json_build_object('id', cat."id", 'name', cat."name", 'slug', cat."slug") AS "category",
+              json_build_object(
+                'applications', (SELECT COUNT(*)::int FROM "JobApplication" ja WHERE ja."jobId" = j."id"),
+                'savedBy', (SELECT COUNT(*)::int FROM "SavedJob" sj WHERE sj."jobId" = j."id"),
+                'views', (SELECT COUNT(*)::int FROM "JobView" jv WHERE jv."jobId" = j."id"),
+                'reports', (SELECT COUNT(*)::int FROM "JobReport" jr WHERE jr."jobId" = j."id")
+              ) AS "_count"
+       FROM "Job" j
+       INNER JOIN "Company" c ON c."id" = j."companyId"
+       INNER JOIN "JobCategory" cat ON cat."id" = j."categoryId"
+       ${whereSql}
+       ORDER BY j."createdAt" DESC
+       LIMIT ${limitParam} OFFSET ${offsetParam}`,
+      listParams
+    ),
+    sql(
+      `SELECT
+         COUNT(*) FILTER (WHERE "deletedAt" IS NULL AND "status" NOT IN ('DELETED', 'TRASH'))::int AS "totalJobs",
+         COUNT(*) FILTER (WHERE "deletedAt" IS NULL AND "status" = 'PUBLISHED')::int AS "publishedJobs",
+         COUNT(*) FILTER (WHERE "deletedAt" IS NULL AND "status" = 'DRAFT')::int AS "draftJobs",
+         COUNT(*) FILTER (WHERE "deletedAt" IS NULL AND "status" IN ('CLOSED', 'EXPIRED'))::int AS "expiredJobs",
+         COUNT(*) FILTER (WHERE "deletedAt" IS NULL AND "status" = 'ARCHIVED')::int AS "archivedJobs",
+         COUNT(*) FILTER (WHERE "deletedAt" IS NOT NULL OR "status" IN ('DELETED', 'TRASH'))::int AS "trashJobs",
+         COUNT(*) FILTER (WHERE "deletedAt" IS NULL AND "status" = 'PAUSED')::int AS "pausedJobs"
+       FROM "Job"`
+    ),
+    sql(`SELECT COUNT(*)::int AS "pending" FROM "JobSubmission" WHERE "status" = 'PENDING'`),
+    sql(`SELECT COUNT(*)::int AS "pending" FROM "JobReport" WHERE "status" = 'PENDING'`),
+  ]);
+
+  const total = Number(countRows[0]?.total || 0);
+  const m = metricsRows[0] || {};
+  return jsonResponse(
+    {
+      jobs: jobRows,
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit) || 1,
+      metrics: {
+        totalJobs: Number(m.totalJobs || 0),
+        publishedJobs: Number(m.publishedJobs || 0),
+        draftJobs: Number(m.draftJobs || 0),
+        expiredJobs: Number(m.expiredJobs || 0),
+        closedJobs: Number(m.expiredJobs || 0),
+        archivedJobs: Number(m.archivedJobs || 0),
+        trashJobs: Number(m.trashJobs || 0),
+        pendingSubmissions: Number(subRows[0]?.pending || 0),
+        pendingReports: Number(repRows[0]?.pending || 0),
+        pausedJobs: Number(m.pausedJobs || 0),
+      },
+    },
+    200,
+    { ...PRIVATE_NO_STORE_HEADERS, "X-Veyra-Edge": "1" }
+  );
+}
+
+export async function handleAdminJobsMetadataGet(
+  req: Request,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext
+): Promise<Response> {
+  const auth = await assertEdgeJobsAdmin(req, env, ctx);
+  if (!auth.ok) return auth.response;
+
+  const [companies, categories] = await auth.sql.transaction([
+    auth.sql(
+      `SELECT "id", "name", "slug", "logoUrl", "logoSourceType", "logoStatus", "logoIsManuallyManaged",
+              "websiteUrl", "domain", "description", "industry", "headquarters", "linkedinUrl"
+       FROM "Company"
+       ORDER BY "name" ASC`
+    ),
+    auth.sql(`SELECT "id", "name", "slug" FROM "JobCategory" ORDER BY "order" ASC`),
+  ]);
+
+  return jsonResponse({ companies, categories }, 200, { ...PRIVATE_NO_STORE_HEADERS, "X-Veyra-Edge": "1" });
+}
+
+export async function handleAdminJobsAnalyticsGet(
+  req: Request,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext
+): Promise<Response> {
+  const auth = await assertEdgeJobsAdmin(req, env, ctx);
+  if (!auth.ok) return auth.response;
+
+  const [jobAgg, viewsRows, savedRows, appRows, subRows, repRows, topRows, catRows] = await auth.sql.transaction([
+    auth.sql(
+      `SELECT
+         COUNT(*) FILTER (WHERE "deletedAt" IS NULL AND "status" NOT IN ('DELETED', 'TRASH'))::int AS "totalJobs",
+         COUNT(*) FILTER (WHERE "deletedAt" IS NULL AND "status" = 'PUBLISHED')::int AS "activeJobs",
+         COUNT(*) FILTER (WHERE "deletedAt" IS NULL AND "status" IN ('CLOSED', 'EXPIRED'))::int AS "expiredJobs",
+         COALESCE(SUM("applyClickCount") FILTER (WHERE "deletedAt" IS NULL AND "status" NOT IN ('DELETED', 'TRASH')), 0)::int AS "totalApplyClicks"
+       FROM "Job"`
+    ),
+    auth.sql(`SELECT COUNT(*)::int AS "c" FROM "JobView"`),
+    auth.sql(`SELECT COUNT(*)::int AS "c" FROM "SavedJob"`),
+    auth.sql(`SELECT COUNT(*)::int AS "c" FROM "JobApplication"`),
+    auth.sql(`SELECT COUNT(*)::int AS "c" FROM "JobSubmission" WHERE "status" = 'PENDING'`),
+    auth.sql(`SELECT COUNT(*)::int AS "c" FROM "JobReport" WHERE "status" = 'PENDING'`),
+    auth.sql(
+      `SELECT j."id", j."title", j."slug", j."viewCount", j."applyClickCount",
+              json_build_object('name', c."name") AS "company"
+       FROM "Job" j
+       INNER JOIN "Company" c ON c."id" = j."companyId"
+       WHERE j."deletedAt" IS NULL AND j."status" = 'PUBLISHED'
+       ORDER BY j."viewCount" DESC
+       LIMIT 5`
+    ),
+    auth.sql(
+      `SELECT cat."name", cat."slug",
+              COUNT(j."id") FILTER (WHERE j."deletedAt" IS NULL AND j."status" = 'PUBLISHED')::int AS "jobCount"
+       FROM "JobCategory" cat
+       LEFT JOIN "Job" j ON j."categoryId" = cat."id"
+       GROUP BY cat."id", cat."name", cat."slug", cat."order"
+       ORDER BY cat."order" ASC`
+    ),
+  ]);
+
+  const agg = jobAgg[0] || {};
+  return jsonResponse(
+    {
+      totalJobs: Number(agg.totalJobs || 0),
+      activeJobs: Number(agg.activeJobs || 0),
+      expiredJobs: Number(agg.expiredJobs || 0),
+      totalViews: Number(viewsRows[0]?.c || 0),
+      totalApplyClicks: Number(agg.totalApplyClicks || 0),
+      totalSaved: Number(savedRows[0]?.c || 0),
+      totalApplications: Number(appRows[0]?.c || 0),
+      pendingSubmissions: Number(subRows[0]?.c || 0),
+      pendingReports: Number(repRows[0]?.c || 0),
+      topJobs: topRows,
+      categories: catRows.map((c: any) => ({
+        name: c.name,
+        slug: c.slug,
+        jobCount: Number(c.jobCount || 0),
+      })),
+    },
+    200,
+    { ...PRIVATE_NO_STORE_HEADERS, "X-Veyra-Edge": "1" }
+  );
+}
+
+export async function handleAdminJobsSubmissionsGet(
+  req: Request,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext
+): Promise<Response> {
+  const auth = await assertEdgeJobsAdmin(req, env, ctx);
+  if (!auth.ok) return auth.response;
+
+  const submissions = await auth.sql(
+    `SELECT * FROM "JobSubmission" ORDER BY "createdAt" DESC LIMIT 200`
+  );
+  return jsonResponse({ submissions }, 200, { ...PRIVATE_NO_STORE_HEADERS, "X-Veyra-Edge": "1" });
+}
+
+export async function handleAdminJobsReportsGet(
+  url: URL,
+  req: Request,
+  env: EdgeEnv,
+  ctx: EdgeExecutionContext
+): Promise<Response> {
+  const auth = await assertEdgeJobsAdmin(req, env, ctx);
+  if (!auth.ok) return auth.response;
+
+  const status = url.searchParams.get("status") || "ALL";
+  const whereSql = status !== "ALL" ? `WHERE jr."status" = $1` : "";
+  const params = status !== "ALL" ? [status] : [];
+
+  const reports = await auth.sql(
+    `SELECT jr.*,
+            CASE WHEN j."id" IS NOT NULL THEN
+              json_build_object(
+                'id', j."id",
+                'title', j."title",
+                'slug', j."slug",
+                'status', j."status",
+                'applicationUrl', j."applicationUrl",
+                'company', json_build_object('name', c."name", 'logoUrl', ${companyLogoExpression})
+              )
+            ELSE NULL END AS "job"
+     FROM "JobReport" jr
+     LEFT JOIN "Job" j ON j."id" = jr."jobId"
+     LEFT JOIN "Company" c ON c."id" = j."companyId"
+     ${whereSql}
+     ORDER BY jr."createdAt" DESC
+     LIMIT 200`,
+    params
+  );
+
+  return jsonResponse({ reports }, 200, { ...PRIVATE_NO_STORE_HEADERS, "X-Veyra-Edge": "1" });
 }

@@ -350,3 +350,21 @@ test("Contract Check: API route, SmartPaste modal, Founder Infrastructure, and B
   assert.match(buildDispatch, /NEXT_PRIVATE_STANDALONE/);
   assert.equal(formatJobEmploymentType("INTERNSHIP").scheduleBadge, undefined);
 });
+
+test("Contract Check: Admin Jobs Edge Fast-Path, Degraded JWT Auth Resilience & UI Error Classification", () => {
+  const edgeRouter = fs.readFileSync(path.resolve("src/cloudflare/edgeApiRouter.ts"), "utf8");
+  const edgeJobs = fs.readFileSync(path.resolve("src/cloudflare/edgeJobs.ts"), "utf8");
+  const authTs = fs.readFileSync(path.resolve("src/lib/auth.ts"), "utf8");
+  const adminJobsPage = fs.readFileSync(path.resolve("src/app/admin/jobs/page.tsx"), "utf8");
+
+  assert.match(edgeRouter, /handleAdminJobsListGet/);
+  assert.match(edgeRouter, /handleAdminJobsMetadataGet/);
+  assert.match(edgeRouter, /handleAdminJobsAnalyticsGet/);
+  assert.match(edgeRouter, /handleAdminJobsSubmissionsGet/);
+  assert.match(edgeRouter, /handleAdminJobsReportsGet/);
+  assert.match(edgeJobs, /assertEdgeJobsAdmin/);
+  assert.match(authTs, /ALLOW_DEGRADED_JWT_FALLBACK/);
+  assert.match(authTs, /extractCookieValue/);
+  assert.match(adminJobsPage, /res\.status === 401 \|\| res\.status === 403/);
+  assert.match(adminJobsPage, /Retry Console/);
+});

@@ -5,8 +5,6 @@ import { Sparkles, Shield, Cpu, Brain, CheckCircle2, ArrowRight } from "lucide-r
 import { Footer } from "@/components/layout/Footer";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { CONTACT_CONFIG } from "@/lib/config/contactConfig";
-import { CompactTechnologyTrust } from "@/components/trust/CompactTechnologyTrust";
-import { StartupProgramSupporters } from "@/components/trust/StartupProgramSupporters";
 
 export const dynamic = "force-static";
 
@@ -130,12 +128,6 @@ export default function AboutPage() {
               No dummy metrics or arbitrary scores. Every evaluation cites verbatim transcript evidence with timestamps.
             </p>
           </div>
-        </div>
-
-        {/* Technology Ecosystem Trust & Support Recognition */}
-        <div className="space-y-4">
-          <CompactTechnologyTrust variant="card" showStartupBadge={false} />
-          <StartupProgramSupporters variant="card" theme="dark" />
         </div>
 
         {/* Organization / Contact Link */}

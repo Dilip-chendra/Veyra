@@ -74,16 +74,41 @@ export class FounderAuthorizationService {
       throw new FounderAuthorizationError("Unauthorized: Authentication required.", 401);
     }
 
-    const user = await db.user.findUnique({
-      where: { id: session.userId },
-      select: {
-        id: true,
-        email: true,
-        name: true,
-        emailVerified: true,
-        role: true,
-      },
-    });
+    let user: {
+      id: string;
+      email: string;
+      name: string | null;
+      emailVerified: Date | null;
+      role: string;
+    } | null = null;
+
+    try {
+      user = await db.user.findUnique({
+        where: { id: session.userId },
+        select: {
+          id: true,
+          email: true,
+          name: true,
+          emailVerified: true,
+          role: true,
+        },
+      });
+    } catch (dbErr: any) {
+      const allowDegraded = process.env.ALLOW_DEGRADED_JWT_FALLBACK !== "false";
+      if (allowDegraded && isFounderEmail(session.email)) {
+        return {
+          id: session.userId,
+          email: session.email,
+          name: session.name || "Founder",
+          emailVerified: new Date(),
+          role: "ADMIN",
+        };
+      }
+      throw new FounderAuthorizationError(
+        "Database temporarily unavailable while verifying your account session.",
+        503
+      );
+    }
 
     if (!user) {
       throw new FounderAuthorizationError("Unauthorized: Account does not exist.", 401);

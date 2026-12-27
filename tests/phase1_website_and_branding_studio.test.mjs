@@ -108,7 +108,8 @@ test("Homepage Hero & Commercial Sections: preserve existing SEO/OAuth contracts
 
   assert.ok(heroSrc.includes("Veyrai — The Human AI Interviewer"), "Hero H1 contract must remain intact");
   assert.ok(heroSrc.includes('window.location.replace("/dashboard")'), "Candidate redirect must remain intact");
-  assert.ok(heroSrc.includes("StartupProgramSupporters"), "Startup supporters showcase must remain intact");
+  assert.ok(heroSrc.includes("AIProviderOrbit"), "Hero 9-logo AI ecosystem orbit must remain intact");
+  assert.equal(heroSrc.includes("StartupProgramSupporters"), false, "Hero must not duplicate Footer StartupProgramSupporters");
   assert.ok(heroSrc.includes('href="/business"'), "Hero must expose business pathway CTA");
   assert.ok(heroSrc.includes('href="/white-label/demo"'), "Hero must expose interactive branding studio CTA");
 

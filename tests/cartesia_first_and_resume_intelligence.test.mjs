@@ -599,8 +599,9 @@ test("11. Cross-generator jsPDF binary extraction & Cloudflare security locks", 
   assert.ok(twoColText.indexOf("EDUCATION") < twoColText.indexOf("SUMMARY"), `Columns must not interleave:\n${twoColText}`);
   assert.equal(twoColText.includes("Dilip Chendra SUMMARY"), false);
 
-  // Single Supported-by layout lock in ResumeIntelligenceWorkspace.tsx
+  // Single Supported-by & authenticated Footer suppression lock in ResumeIntelligenceWorkspace.tsx
   const wsSrc = fs.readFileSync(path.join(ROOT, "src/components/resume/ResumeIntelligenceWorkspace.tsx"), "utf8");
   assert.equal(wsSrc.includes("StartupProgramSupporters"), false, "Footer already renders StartupProgramSupporters; workspace must not duplicate it");
+  assert.ok(wsSrc.includes("isAuthenticated === false && <Footer />"), "Marketing Footer must remain hidden when signed into Resume Intelligence");
   assert.ok(wsSrc.includes("includePlanned={true}"), "AIModelToolbar must render all 9 ecosystem models cleanly");
 });

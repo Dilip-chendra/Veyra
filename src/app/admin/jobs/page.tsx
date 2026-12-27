@@ -292,30 +292,55 @@ export default function FounderJobsDashboard() {
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  // Load jobs list
+  // Load jobs list (with automatic retry on transient 5xx/network hiccups; only 401/403 triggers auth gate)
   const loadJobs = useCallback(async () => {
-    try {
-      const q = new URLSearchParams({
-        page: page.toString(),
-        limit: "20",
-        status: statusFilter,
-        ...(search.trim() ? { search: search.trim() } : {}),
-      });
+    const q = new URLSearchParams({
+      page: page.toString(),
+      limit: "20",
+      status: statusFilter,
+      ...(search.trim() ? { search: search.trim() } : {}),
+    });
 
-      const res = await fetch(`/api/admin/jobs?${q.toString()}`);
-      if (!res.ok) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await fetch(`/api/admin/jobs?${q.toString()}`, { cache: "no-store" });
+        if (res.ok) {
+          const data = await res.json();
+          setJobs(data.jobs || []);
+          setTotalPages(data.totalPages || 1);
+          setTotalJobsCount(data.total || 0);
+          setAuthError(null);
+          return;
+        }
+
         const body = await res.json().catch(() => ({}));
-        setAuthError({ status: res.status, message: body.error || "Access Denied" });
-        return;
-      }
+        if (res.status === 401 || res.status === 403) {
+          setAuthError({
+            status: res.status,
+            message: body.error || (res.status === 401 ? "Please sign in with the Founder account to continue." : "Access Denied"),
+          });
+          return;
+        }
 
-      const data = await res.json();
-      setJobs(data.jobs || []);
-      setTotalPages(data.totalPages || 1);
-      setTotalJobsCount(data.total || 0);
-      setAuthError(null);
-    } catch (err: any) {
-      setAuthError({ status: 500, message: err.message || "Failed to load jobs" });
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 450));
+          continue;
+        }
+        setAuthError({
+          status: res.status,
+          message: body.error || `Temporary server error loading Jobs Console (HTTP ${res.status}).`,
+        });
+        return;
+      } catch (err: any) {
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 450));
+          continue;
+        }
+        setAuthError({
+          status: 503,
+          message: err?.message || "Temporary network error while loading Jobs Console.",
+        });
+      }
     }
   }, [page, statusFilter, search]);
 
@@ -1009,22 +1034,53 @@ export default function FounderJobsDashboard() {
     } catch (e) {}
   };
 
-  // Unauthorized screen
+  // Unauthorized or transient connection recovery screen
   if (authError) {
+    const isPermissionError = authError.status === 401 || authError.status === 403;
     return (
       <div className="flex-1 flex items-center justify-center p-6 min-h-[70vh]">
         <div className="max-w-md w-full p-8 rounded-3xl bg-slate-900 border border-rose-900/60 text-center space-y-4 shadow-2xl">
           <div className="w-14 h-14 mx-auto rounded-2xl bg-rose-950/80 border border-rose-800 flex items-center justify-center">
-            <ShieldAlert className="w-7 h-7 text-rose-400" />
+            {isPermissionError ? (
+              <ShieldAlert className="w-7 h-7 text-rose-400" />
+            ) : (
+              <RefreshCw className="w-7 h-7 text-amber-400" />
+            )}
           </div>
-          <h1 className="text-xl font-bold text-white">Leadership Authentication Required</h1>
+          <h1 className="text-xl font-bold text-white">
+            {isPermissionError ? "Leadership Authentication Required" : "Unable to Load Jobs Console"}
+          </h1>
           <p className="text-xs text-slate-400 leading-relaxed">
-            {authError.message}. Access to Veyrai Jobs moderation and publishing is restricted to platform leadership (Founder &amp; Co-Founder).
+            {isPermissionError
+              ? `${authError.message} Access to Veyrai Jobs moderation and publishing is restricted to the platform Founder account.`
+              : `${authError.message} Your permissions were not revoked — click Retry to reconnect cleanly.`}
           </p>
-          <div className="pt-2">
+          <div className="pt-2 flex flex-wrap items-center justify-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                setAuthError(null);
+                setLoading(true);
+                Promise.all([loadJobs(), loadOverviewAndMeta(), loadSubmissions(), loadReports()]).finally(() => {
+                  setLoading(false);
+                });
+              }}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white transition cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Retry Console</span>
+            </button>
+            {authError.status === 401 && (
+              <Link
+                href="/login?returnUrl=/admin/jobs"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 text-xs font-semibold text-white transition"
+              >
+                <span>Sign In Again</span>
+              </Link>
+            )}
             <Link
               href="/dashboard"
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 transition"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 transition"
             >
               <ArrowRight className="w-4 h-4 rotate-180" />
               <span>Return to Workspace</span>
