@@ -43,24 +43,54 @@ export async function createSessionToken(payload: UserSession): Promise<string> 
 
 import { SessionSecurityService } from "./services/sessionSecurityService.ts";
 
+import { isFounderEmail, normalizeEmail as normalizeRbacEmail } from "./auth/rbac.ts";
+
 export async function verifySessionToken(token: string): Promise<UserSession | null> {
   try {
     const { payload } = await jwtVerify(token, getJwtSecret());
-    
-    // Check if session record exists and has been revoked
-    const isDbValid = await SessionSecurityService.validateSession(token);
-    if (!isDbValid) return null;
 
-    return {
+    const baseSession: UserSession = {
       userId: payload.userId as string,
       email: payload.email as string,
-      name: payload.name as string,
-      role: payload.role as UserRole,
+      name: (payload.name as string) || "",
+      role: (isFounderEmail(String(payload.email || "")) ? "ADMIN" : payload.role) as UserRole,
       orgId: (payload.orgId as string) || null,
     };
+
+    try {
+      // Check if session record exists and has been revoked
+      const isDbValid = await SessionSecurityService.validateSession(token);
+      if (!isDbValid) return null;
+      return baseSession;
+    } catch (dbErr: any) {
+      // Allow verified JWT continuation during transient Neon/Prisma WASM outages unless explicitly disabled
+      const allowDegraded = process.env.ALLOW_DEGRADED_JWT_FALLBACK !== "false";
+      if (allowDegraded && baseSession.userId && baseSession.email) {
+        console.warn("[auth] Transient session DB check error; using verified JWT fallback:", dbErr?.message || dbErr);
+        return baseSession;
+      }
+      return null;
+    }
   } catch {
     return null;
   }
+}
+
+function extractCookieValue(cookieHeader: string, targetName: string): string | null {
+  for (const part of cookieHeader.split(";")) {
+    const eq = part.indexOf("=");
+    if (eq === -1) continue;
+    const key = part.slice(0, eq).trim();
+    if (key === targetName) {
+      const raw = part.slice(eq + 1).trim();
+      try {
+        return decodeURIComponent(raw);
+      } catch {
+        return raw;
+      }
+    }
+  }
+  return null;
 }
 
 export const getSession = cache(async (): Promise<UserSession | null> => {
@@ -80,12 +110,13 @@ export async function getSessionFromRequest(req: any): Promise<UserSession | nul
     let token = req.cookies?.get?.(SESSION_COOKIE)?.value;
     if (!token && req.headers) {
       const cookieHeader = typeof req.headers.get === "function" ? req.headers.get("cookie") : req.headers["cookie"];
-      if (cookieHeader) {
-        const match = cookieHeader.match(new RegExp(`${SESSION_COOKIE}=([^;]+)`));
-        if (match) token = match[1];
+      if (typeof cookieHeader === "string" && cookieHeader.length > 0) {
+        token = extractCookieValue(cookieHeader, SESSION_COOKIE) || undefined;
       }
     }
-    if (!token) return null;
+    if (!token) {
+      return await getSession();
+    }
     return await verifySessionToken(token);
   } catch {
     return null;

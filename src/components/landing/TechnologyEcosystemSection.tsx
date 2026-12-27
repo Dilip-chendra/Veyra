@@ -5,7 +5,6 @@ import Image from "next/image";
 import { CheckCircle2 } from "lucide-react";
 import { AIModelToolbar } from "@/components/ai/AIModelToolbar";
 import { AIProviderInformationPanel } from "@/components/ai/AIProviderInformationPanel";
-import { StartupProgramSupporters } from "@/components/trust/StartupProgramSupporters";
 
 export function TechnologyEcosystemSection() {
   return (
@@ -107,12 +106,7 @@ export function TechnologyEcosystemSection() {
               defaultExpanded={false}
               includePlanned={true}
             />
-          </div>
-
-          {/* Supported-by Recognition & Status Bar */}
-          <div className="relative z-10 mt-6 pt-5 border-t border-white/[0.06] space-y-3">
-            <StartupProgramSupporters variant="horizontal" theme="dark" />
-            <div className="flex items-center justify-end gap-1.5 text-slate-400 text-[11px] font-mono">
+            <div className="flex items-center justify-end gap-1.5 pt-2 text-slate-400 text-[11px] font-mono">
               <CheckCircle2 className="w-3.5 h-3.5 text-indigo-400" />
               <span>Core Technology Integrations</span>
             </div>

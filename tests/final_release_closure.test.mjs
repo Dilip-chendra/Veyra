@@ -100,6 +100,8 @@ test("Ecosystem Credibility & Sign-In UI: 9 auth circular AI logos + Supported b
   for (const s of [infoPanelSrc, studioSrc, commSrc]) {
     assert.equal(s.toLowerCase().includes("supported through global startup programs"), false);
   }
-  assert.ok(studioSrc.includes("StartupProgramSupporters"), "YourStudio must include StartupProgramSupporters");
-  assert.ok(commSrc.includes("StartupProgramSupporters"), "CommercialPageLayout (/business) must include StartupProgramSupporters");
+  const footerSrc = fs.readFileSync(path.join(ROOT, "src/components/layout/Footer.tsx"), "utf8");
+  assert.ok(footerSrc.includes("StartupProgramSupporters"), "Footer must include StartupProgramSupporters");
+  assert.equal(studioSrc.includes("StartupProgramSupporters"), false, "YourStudio must not duplicate Footer StartupProgramSupporters");
+  assert.equal(commSrc.includes("StartupProgramSupporters"), false, "CommercialPageLayout must not duplicate Footer StartupProgramSupporters");
 });

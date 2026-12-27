@@ -13,7 +13,6 @@ import {
 } from "lucide-react";
 import { AIProviderOrbit } from "@/components/ai/AIProviderOrbit";
 import { FoundingAccessHero } from "@/components/promotions/FoundingAccessHero";
-import { StartupProgramSupporters } from "@/components/trust/StartupProgramSupporters";
 
 const TYPEWRITER_PHRASES = ["LOUDER THAN RÉSUMÉS."];
 
@@ -372,15 +371,6 @@ export function HeroExperience() {
 
           </div>
 
-        </div>
-
-        {/* Centered Supported By Ecosystem Strip */}
-        <div className="mt-8 sm:mt-10 flex justify-center w-full">
-          <StartupProgramSupporters
-            variant="compact"
-            theme="dark"
-            className="w-fit max-w-full px-5 sm:px-7 py-3 mx-auto"
-          />
         </div>
       </div>
     </section>

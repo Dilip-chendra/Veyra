@@ -58,6 +58,11 @@ import {
   handleStudentJobsGet,
   handleJobsPortalHtmlGet,
   handleJobDetailHtmlGet,
+  handleAdminJobsListGet,
+  handleAdminJobsMetadataGet,
+  handleAdminJobsAnalyticsGet,
+  handleAdminJobsSubmissionsGet,
+  handleAdminJobsReportsGet,
 } from "./edgeJobs.ts";
 import {
   handleInterviewReportShareGet,
@@ -1171,6 +1176,11 @@ async function handleEdgeApiInner(
     }
 
     // Jobs APIs
+    if (pathname === "/api/admin/jobs") return handleAdminJobsListGet(url, request, env, ctx);
+    if (pathname === "/api/admin/jobs/metadata") return handleAdminJobsMetadataGet(request, env, ctx);
+    if (pathname === "/api/admin/jobs/analytics") return handleAdminJobsAnalyticsGet(request, env, ctx);
+    if (pathname === "/api/admin/jobs/submissions") return handleAdminJobsSubmissionsGet(request, env, ctx);
+    if (pathname === "/api/admin/jobs/reports") return handleAdminJobsReportsGet(url, request, env, ctx);
     const companyLogoMatch = pathname.match(/^\/api\/companies\/([^/]+)\/logo$/);
     if (companyLogoMatch) return handleCompanyLogoGet(companyLogoMatch[1], env, url.searchParams.get("v"));
     if (pathname === "/api/jobs") return handleJobsListApiGet(url, env);

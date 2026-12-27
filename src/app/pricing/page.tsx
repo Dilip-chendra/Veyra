@@ -5,7 +5,6 @@ import { Footer } from "@/components/layout/Footer";
 import { RazorpayPricingCards } from "@/components/checkout/RazorpayPricingCards";
 import { OneTimeInterviewCards } from "@/components/checkout/OneTimeInterviewCards";
 import { FoundingAccessBanner } from "@/components/promotions/FoundingAccessBanner";
-import { StartupProgramSupporters } from "@/components/trust/StartupProgramSupporters";
 import { PaymentMethodsVisibilitySection } from "@/components/checkout/PaymentMethodsVisibilitySection";
 import { GlobalMonetisationPreviewSection } from "@/components/checkout/GlobalMonetisationPreviewSection";
 import { resolveFeatureControls } from "@/lib/config/featureControls";
@@ -191,9 +190,6 @@ export default function PricingPage() {
             </a>
           </div>
         </div>
-
-        {/* Technology & Startup Support Ecosystem */}
-        <StartupProgramSupporters variant="horizontal" theme="dark" />
 
         {/* Pricing FAQ Section */}
         <div className="max-w-4xl mx-auto pt-8 border-t border-slate-800/80 space-y-8 w-full">

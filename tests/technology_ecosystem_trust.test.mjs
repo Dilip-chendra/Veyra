@@ -73,10 +73,10 @@ test("ECOSYSTEM SECTION: Component content hierarchy & provider specifications",
     /Voice\s+AI\s+infrastructure\s+supporting\s+Veyrai(?:'|&apos;)s\s+conversational\s+voice\s+experiences\./i,
     "Must feature exact required Cartesia description"
   );
-  assert.match(
-    content,
-    /StartupProgramSupporters/,
-    "TechnologyEcosystemSection must render StartupProgramSupporters for Cartesia & Backblaze startup program recognition"
+  assert.equal(
+    /StartupProgramSupporters/.test(content),
+    false,
+    "TechnologyEcosystemSection must not duplicate StartupProgramSupporters already rendered in Footer"
   );
 
   // Sarvam AI Provider Card
@@ -204,8 +204,8 @@ test("BOUNDARY CHECK: Infrastructure/supporter brands must not appear in AI Voic
   }
 });
 
-test("PLACEMENT INTEGRITY: Landing Hero, Ecosystem, Footer, About, Dashboard, and Auth integration", () => {
-  // 1. Landing page & Hero
+test("PLACEMENT INTEGRITY: Single Supported-by occurrence per page (Footer on marketing/home, no duplicates in Hero/Body, single card on Dashboard/Auth, suppressed Footer when logged in on Resume Intelligence)", () => {
+  // 1. Landing page & Hero — zero duplicate Supported by in Hero or middle Ecosystem section
   const landingPath = path.join(ROOT, "src", "app", "page.tsx");
   const landingContent = fs.readFileSync(landingPath, "utf-8");
   assert.ok(
@@ -218,25 +218,36 @@ test("PLACEMENT INTEGRITY: Landing Hero, Ecosystem, Footer, About, Dashboard, an
   );
 
   const heroContent = fs.readFileSync(path.join(ROOT, "src", "components", "landing", "HeroExperience.tsx"), "utf-8");
-  assert.ok(heroContent.includes("StartupProgramSupporters"), "HeroExperience must render StartupProgramSupporters");
+  assert.equal(heroContent.includes("StartupProgramSupporters"), false, "HeroExperience must not duplicate Footer's StartupProgramSupporters strip");
 
-  // 2. Footer
+  // 2. Footer renders Supported by once + AI Technology Ecosystem (all 9 logos) once
   const footerPath = path.join(ROOT, "src", "components", "layout", "Footer.tsx");
   const footerContent = fs.readFileSync(footerPath, "utf-8");
   assert.ok(
-    footerContent.includes("CompactTechnologyTrust") && footerContent.includes("StartupProgramSupporters"),
-    "Footer must import and render CompactTechnologyTrust and StartupProgramSupporters"
+    footerContent.includes("StartupProgramSupporters") && footerContent.includes("AIModelToolbar"),
+    "Footer must render single StartupProgramSupporters and AIModelToolbar"
   );
+  assert.equal(footerContent.includes("CompactTechnologyTrust"), false, "Footer must not duplicate Cartesia/Sarvam via CompactTechnologyTrust");
 
-  // 3. About page
-  const aboutPath = path.join(ROOT, "src", "app", "about", "page.tsx");
-  const aboutContent = fs.readFileSync(aboutPath, "utf-8");
+  // 3. Public pages that end with Footer must not inline-duplicate StartupProgramSupporters
+  for (const rel of [
+    "src/app/about/page.tsx",
+    "src/app/pricing/page.tsx",
+    "src/components/marketing/CommercialPageLayout.tsx",
+    "src/components/studio/YourStudioExperience.tsx",
+  ]) {
+    const src = fs.readFileSync(path.join(ROOT, rel), "utf-8");
+    assert.equal(src.includes("StartupProgramSupporters"), false, `${rel} must not duplicate StartupProgramSupporters above Footer`);
+  }
+
+  // 4. Resume Intelligence must suppress marketing Footer when authenticated
+  const resumeWs = fs.readFileSync(path.join(ROOT, "src", "components", "resume", "ResumeIntelligenceWorkspace.tsx"), "utf-8");
   assert.ok(
-    aboutContent.includes("CompactTechnologyTrust") && aboutContent.includes("StartupProgramSupporters"),
-    "About page must import and render CompactTechnologyTrust and StartupProgramSupporters"
+    resumeWs.includes("isAuthenticated === false && <Footer />"),
+    "ResumeIntelligenceWorkspace must hide public Footer when logged in"
   );
 
-  // 4. Dashboard page
+  // 5. Dashboard page (no Footer) keeps single StartupProgramSupporters card
   const dashboardPath = path.join(ROOT, "src", "app", "dashboard", "page.tsx");
   const dashboardContent = fs.readFileSync(dashboardPath, "utf-8");
   assert.ok(
@@ -244,7 +255,7 @@ test("PLACEMENT INTEGRITY: Landing Hero, Ecosystem, Footer, About, Dashboard, an
     "Dashboard page must import and render CompactTechnologyTrust and StartupProgramSupporters"
   );
 
-  // 5. Auth pages
+  // 6. Auth pages (no Footer) keep single compact StartupProgramSupporters bar
   for (const authFile of ["src/app/login/page.tsx", "src/app/signup/page.tsx"]) {
     const authContent = fs.readFileSync(path.join(ROOT, authFile), "utf-8");
     assert.ok(authContent.includes("StartupProgramSupporters"), `${authFile} must render StartupProgramSupporters`);
@@ -301,7 +312,7 @@ test("SUPPORTED BY CENTERING & LANDING MILESTONE PROTECTION: Immutable traction 
   assert.equal(landingSrc.includes("SocialProofSection"), false, "Landing page must remove numerical social-proof section");
 
   const heroSrc = fs.readFileSync(path.join(ROOT, "src/components/landing/HeroExperience.tsx"), "utf-8");
-  assert.ok(heroSrc.includes('flex justify-center w-full') && heroSrc.includes("StartupProgramSupporters"), "HeroExperience Supported by section must be centered");
+  assert.equal(heroSrc.includes("StartupProgramSupporters"), false, "HeroExperience must not duplicate Footer Supported by bar");
 
   const suppSrc = fs.readFileSync(path.join(ROOT, "src/components/trust/StartupProgramSupporters.tsx"), "utf-8");
   assert.ok(suppSrc.includes("flex-col items-center justify-center text-center"), "Horizontal Supported by bar must be centered");
