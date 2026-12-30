@@ -39,7 +39,7 @@ export function TechnologyEcosystemSection() {
           </div>
 
           {/* Unified Logos & Integrations Dock */}
-          <div className="relative z-10 grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6 items-stretch max-w-3xl mx-auto pt-2 pb-4">
+          <div data-nosnippet className="relative z-10 grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6 items-stretch max-w-3xl mx-auto pt-2 pb-4">
             {/* Cartesia Integration */}
             <div className="flex items-center gap-4 sm:gap-5 p-4 sm:p-5 rounded-2xl bg-white/[0.02] border border-white/[0.06] hover:border-emerald-500/30 transition-all duration-300 group">
               <div className="relative shrink-0">
@@ -50,7 +50,7 @@ export function TechnologyEcosystemSection() {
                   width={200}
                   height={200}
                   className="relative w-12 h-12 sm:w-14 sm:h-14 rounded-2xl shadow-md border border-emerald-400/30 object-cover select-none pointer-events-none"
-                  priority
+                  loading="lazy"
                 />
               </div>
 
@@ -76,7 +76,7 @@ export function TechnologyEcosystemSection() {
                   width={202}
                   height={32}
                   className="h-6 sm:h-7 w-auto object-contain brightness-100 select-none pointer-events-none"
-                  priority
+                  loading="lazy"
                 />
               </div>
 
@@ -95,7 +95,7 @@ export function TechnologyEcosystemSection() {
           </div>
 
           {/* Multi-Provider Ecosystem Toolbar & Expandable Transparency Panel */}
-          <div className="relative z-10 mt-6 space-y-4 max-w-4xl mx-auto">
+          <div data-nosnippet className="relative z-10 mt-6 space-y-4 max-w-4xl mx-auto">
             <AIModelToolbar
               title="AI Technology Ecosystem"
               brandingOnly

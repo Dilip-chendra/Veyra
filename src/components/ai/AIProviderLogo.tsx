@@ -46,8 +46,7 @@ export function AIProviderLogo({
           alt={provider.displayName}
           width={provider.logoWidth}
           height={provider.logoHeight}
-          priority={priority}
-          loading="eager"
+          loading={priority ? "eager" : "lazy"}
           unoptimized
           className="h-3.5 sm:h-4 w-auto object-contain"
         />
@@ -69,8 +68,7 @@ export function AIProviderLogo({
         alt={provider.displayName}
         width={provider.logoWidth}
         height={provider.logoHeight}
-        priority={priority}
-        loading="eager"
+        loading={priority ? "eager" : "lazy"}
         unoptimized
         className={`w-full h-full object-contain ${
           provider.providerId === "cartesia" || provider.providerId === "moonshot"

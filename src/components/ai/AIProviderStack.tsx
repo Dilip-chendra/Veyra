@@ -21,7 +21,7 @@ export function AIProviderStack({
 
   return (
     <div className={`inline-flex items-center justify-center gap-2.5 flex-wrap ${className}`}>
-      <div className="flex flex-wrap justify-center items-center">
+      <div data-nosnippet className="flex flex-wrap justify-center items-center">
         {providers.map((p, idx) => (
           <div
             key={p.providerId}
@@ -29,7 +29,7 @@ export function AIProviderStack({
             style={{ zIndex: providers.length - idx }}
             className="relative -ml-1.5 first:ml-0 rounded-full ring-2 ring-[#070b14] bg-slate-950 shrink-0"
           >
-            <AIProviderLogo provider={p} size={size} shape="circle" priority />
+            <AIProviderLogo provider={p} size={size} shape="circle" />
           </div>
         ))}
       </div>

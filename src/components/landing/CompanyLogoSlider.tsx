@@ -51,7 +51,7 @@ export function CompanyLogoSlider() {
       </div>
 
       {/* Infinite Scrolling Marquee Track Container with Full Vivid Colors */}
-      <div className="relative w-full group overflow-hidden">
+      <div data-nosnippet className="relative w-full group overflow-hidden">
         {/* Left & Right Edge Gradient Fade Masks */}
         <div
           aria-hidden="true"
@@ -78,7 +78,7 @@ export function CompanyLogoSlider() {
                   alt={`${company.name} logo`}
                   width={company.width}
                   height={company.height}
-                  loading="eager"
+                  loading="lazy"
                   unoptimized
                   className={`w-auto max-w-[130px] sm:max-w-[160px] object-contain drop-shadow-[0_2px_14px_rgba(0,0,0,0.6)] opacity-95 hover:opacity-100 transition-opacity ${
                     company.customClass || "h-7 sm:h-8"
@@ -103,7 +103,7 @@ export function CompanyLogoSlider() {
                   alt=""
                   width={company.width}
                   height={company.height}
-                  loading="eager"
+                  loading="lazy"
                   unoptimized
                   className={`w-auto max-w-[130px] sm:max-w-[160px] object-contain drop-shadow-[0_2px_14px_rgba(0,0,0,0.6)] opacity-95 hover:opacity-100 transition-opacity ${
                     company.customClass || "h-7 sm:h-8"

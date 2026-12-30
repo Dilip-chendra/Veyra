@@ -126,7 +126,13 @@ const jsonLdData = [
     ],
     "url": "https://veyrai.world",
     "mainEntityOfPage": "https://veyrai.world",
-    "logo": "https://veyrai.world/logo.png",
+    "logo": {
+      "@type": "ImageObject",
+      "url": "https://veyrai.world/logo.png",
+      "width": 512,
+      "height": 512
+    },
+    "image": "https://veyrai.world/hero/veyrai-skill-assessment-hero.webp",
     "description":
       "Veyrai is the official AI technical interview, ATS resume intelligence, coding assessment, and verified hiring platform for engineers, universities, and companies.",
     "email": "founder@veyrai.world",
@@ -329,6 +335,8 @@ const jsonLdData = [
     "@type": "SoftwareApplication",
     "@id": "https://veyrai.world/#software",
     "name": "Veyrai",
+    "image": "https://veyrai.world/hero/veyrai-skill-assessment-hero.webp",
+    "screenshot": "https://veyrai.world/hero/veyrai-skill-assessment-hero.webp",
     "applicationCategory": "EducationalApplication",
     "applicationSubCategory": "AI Interview Platform",
     "operatingSystem": "Web",

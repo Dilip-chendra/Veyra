@@ -172,3 +172,16 @@ test("SEO & Discovery: Homepage uniquely holds priority 1.0 and Navbar renders c
   assert.ok(!navbarSrc.includes('{publicMenuOpen === "solutions" &&'), "Navbar solutions dropdown links must stay mounted in SSR HTML for crawlers");
   assert.ok(!navbarSrc.includes('{publicMenuOpen === "careers" &&'), "Navbar careers dropdown links must stay mounted in SSR HTML for crawlers");
 });
+
+test("SEO & Discovery: Homepage promotes Veyrai hero thumbnail and excludes third-party partner icons from snippets", () => {
+  const homeSrc = fs.readFileSync(path.join(ROOT, "src/app/page.tsx"), "utf-8");
+  assert.ok(
+    homeSrc.includes('thumbnail: "https://veyrai.world/hero/veyrai-skill-assessment-hero.webp"'),
+    "Homepage must declare Veyrai hero visual as SERP thumbnail meta"
+  );
+  assert.ok(homeSrc.includes("primaryImageOfPage"), "Homepage WebPage schema must declare primaryImageOfPage");
+
+  const orbitSrc = fs.readFileSync(path.join(ROOT, "src/components/ai/AIProviderOrbit.tsx"), "utf-8");
+  assert.ok(orbitSrc.includes("data-nosnippet"), "AIProviderOrbit logo strip must use data-nosnippet so third-party icons never become SERP thumbnails");
+  assert.equal(/\bpriority\b/.test(orbitSrc), false, "AIProviderOrbit must not preload third-party ecosystem icons above the Veyrai hero");
+});
