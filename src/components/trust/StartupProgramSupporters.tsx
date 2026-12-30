@@ -152,7 +152,7 @@ function LogoMark({
           width={supporter.logoWidth}
           height={supporter.logoHeight}
           unoptimized
-          loading="eager"
+          loading="lazy"
           onError={onError}
           className={`${wideClass} w-auto max-w-full object-contain pointer-events-none`}
         />
@@ -177,7 +177,7 @@ function LogoMark({
         width={supporter.logoWidth}
         height={supporter.logoHeight}
         unoptimized
-        loading="eager"
+        loading="lazy"
         onError={onError}
         className="w-full h-full object-contain pointer-events-none"
       />
@@ -328,6 +328,7 @@ export function StartupProgramSupporters({
     return (
       <section
         aria-label="Supported by"
+        data-nosnippet
         data-testid="startup-program-supporters"
         data-variant="card"
         className={`supporter-card-shell p-4 sm:p-5 rounded-3xl border shadow-lg space-y-3.5 ${t.container} ${className}`}
@@ -360,6 +361,7 @@ export function StartupProgramSupporters({
   return (
     <section
       aria-label="Supported by"
+      data-nosnippet
       data-testid="startup-program-supporters"
       data-variant="horizontal"
       className={`w-full rounded-2xl border px-4 py-4 sm:px-6 sm:py-5 flex flex-col items-center justify-center text-center gap-3.5 ${t.container} ${className}`}

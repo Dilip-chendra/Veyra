@@ -35,6 +35,9 @@ export const metadata: Metadata = {
     images: ["https://veyrai.world/veyrai-og-2026.png"],
     creator: "@Dilipchendra369",
   },
+  other: {
+    thumbnail: "https://veyrai.world/hero/veyrai-skill-assessment-hero.webp",
+  },
 };
 import { HeroExperience } from "@/components/landing/HeroExperience";
 import { AudiencePathwaysSection } from "@/components/landing/AudiencePathwaysSection";
@@ -60,6 +63,33 @@ import { LandingFaqSection } from "@/components/landing/LandingFaqSection";
 import { FinalCTA } from "@/components/landing/FinalCTA";
 import { Footer } from "@/components/layout/Footer";
 import { JsonLd } from "@/components/seo/JsonLd";
+
+const homeWebPageSchema = {
+  "@context": "https://schema.org",
+  "@type": "WebPage",
+  "@id": "https://veyrai.world/#webpage",
+  url: "https://veyrai.world",
+  name: "Veyrai — Official AI Interview, Jobs & Internships Hub",
+  description:
+    "Veyrai is the official AI interview and talent platform: voice AI mock interviews, ATS resume intelligence, coding prep, and verified jobs.",
+  isPartOf: {
+    "@id": "https://veyrai.world/#website",
+  },
+  about: {
+    "@id": "https://veyrai.world/#organization",
+  },
+  primaryImageOfPage: {
+    "@type": "ImageObject",
+    "@id": "https://veyrai.world/#primaryimage",
+    url: "https://veyrai.world/hero/veyrai-skill-assessment-hero.webp",
+    width: 819,
+    height: 1024,
+    caption: "Veyrai — Skill Assessment, AI Interview & Verified Jobs",
+  },
+  thumbnailUrl: "https://veyrai.world/hero/veyrai-skill-assessment-hero.webp",
+  image: "https://veyrai.world/hero/veyrai-skill-assessment-hero.webp",
+  inLanguage: "en-US",
+};
 
 const homeFaqSchema = {
   "@context": "https://schema.org",
@@ -183,6 +213,7 @@ export default function LandingPage() {
       <FoundingAccessLandingSection />
 
       {/* 14c. High-Quality AEO FAQ Section with FAQPage Structured Data */}
+      <JsonLd data={homeWebPageSchema} />
       <JsonLd data={homeFaqSchema} />
       <LandingFaqSection />
 

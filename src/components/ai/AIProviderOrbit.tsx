@@ -104,7 +104,10 @@ export function AIProviderOrbit({
       </div>
 
       {/* Horizontal Overlapping Circular Glass Ecosystem Cluster (~25% horizontal overlap) */}
-      <div className="relative z-10 flex items-center justify-start sm:justify-start py-1.5 overflow-x-auto no-scrollbar">
+      <div
+        data-nosnippet
+        className="relative z-10 flex items-center justify-start sm:justify-start py-1.5 overflow-x-auto no-scrollbar"
+      >
         <div className="flex items-center pl-1 pr-3">
           {providers.map((provider, idx) => {
             const isHovered = hoveredId === provider.providerId;
@@ -134,7 +137,6 @@ export function AIProviderOrbit({
                   provider={provider}
                   size={compact ? "md" : "lg"}
                   shape="circle"
-                  priority
                   className="relative"
                 />
               </button>
