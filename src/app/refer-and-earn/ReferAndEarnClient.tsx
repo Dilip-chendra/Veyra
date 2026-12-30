@@ -196,9 +196,9 @@ export function ReferAndEarnClient({ session: initialSession = null }: ReferAndE
               {/* Referral Activity History */}
               {data?.history && data.history.length > 0 && (
                 <div className="pt-4 border-t border-white/10 space-y-3">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300">
                     Recent Referral Activity
-                  </h4>
+                  </h3>
                   <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
                     {data.history.map((item: any) => (
                       <div
@@ -301,7 +301,7 @@ export function ReferAndEarnClient({ session: initialSession = null }: ReferAndE
                 )}
               </div>
 
-              <h4 className="font-bold text-white text-sm mb-1">{m.rewardTitle}</h4>
+              <h3 className="font-bold text-white text-sm mb-1">{m.rewardTitle}</h3>
               <p className="text-xs text-slate-400 leading-relaxed mb-3">{m.description}</p>
 
               <div className="pt-2 border-t border-white/5 flex items-center justify-between text-xs">
@@ -315,13 +315,13 @@ export function ReferAndEarnClient({ session: initialSession = null }: ReferAndE
 
       {/* 4. How It Works Steps */}
       <section className="rounded-3xl bg-[#090b14]/90 border border-white/10 p-8 space-y-6">
-        <h3 className="text-lg font-bold text-white text-center">How the Referral Program Works</h3>
+        <h2 className="text-lg font-bold text-white text-center">How the Referral Program Works</h2>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 text-xs text-slate-300">
           <div className="p-4 rounded-2xl bg-slate-900 border border-white/5 space-y-2">
             <div className="w-8 h-8 rounded-xl bg-indigo-600/10 border border-indigo-500/20 text-indigo-400 font-bold flex items-center justify-center">
               1
             </div>
-            <h4 className="font-bold text-white text-sm">Share Your Referral Link</h4>
+            <h3 className="font-bold text-white text-sm">Share Your Referral Link</h3>
             <p className="text-slate-400 leading-relaxed">
               Send your link to classmates, engineering friends, or college groups via WhatsApp or LinkedIn.
             </p>
@@ -331,7 +331,7 @@ export function ReferAndEarnClient({ session: initialSession = null }: ReferAndE
             <div className="w-8 h-8 rounded-xl bg-indigo-600/10 border border-indigo-500/20 text-indigo-400 font-bold flex items-center justify-center">
               2
             </div>
-            <h4 className="font-bold text-white text-sm">Friend Joins Veyrai</h4>
+            <h3 className="font-bold text-white text-sm">Friend Joins Veyrai</h3>
             <p className="text-slate-400 leading-relaxed">
               Your friend signs up, browses jobs, and practices their technical rounds using Veyrai AI.
             </p>
@@ -341,7 +341,7 @@ export function ReferAndEarnClient({ session: initialSession = null }: ReferAndE
             <div className="w-8 h-8 rounded-xl bg-indigo-600/10 border border-indigo-500/20 text-indigo-400 font-bold flex items-center justify-center">
               3
             </div>
-            <h4 className="font-bold text-white text-sm">Both Get Free Interviews</h4>
+            <h3 className="font-bold text-white text-sm">Both Get Free Interviews</h3>
             <p className="text-slate-400 leading-relaxed">
               Both accounts automatically receive 1 free full-length interview session credited to your balances.
             </p>
