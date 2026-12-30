@@ -4,7 +4,7 @@ import { CommercialPageLayout } from "@/components/marketing/CommercialPageLayou
 export const dynamic = "force-static";
 
 export const metadata: Metadata = {
-  title: "Veyrai for Individuals — AI Voice Interviews, Coding & Verified Jobs",
+  title: { absolute: "Veyrai for Individuals — Voice AI Interviews & Verified Jobs" },
   description:
     "Prepare for software engineering, AI/ML, and system design interviews with adaptive voice interviews, five live compilers, and verified hiring listings.",
   alternates: { canonical: "https://veyrai.world/students" },
@@ -13,6 +13,10 @@ export const metadata: Metadata = {
 export default function StudentsPage() {
   return (
     <CommercialPageLayout
+      breadcrumbs={[
+        { name: "Veyrai", path: "/" },
+        { name: "Veyrai for Individuals", path: "/students" },
+      ]}
       eyebrow="VEYRAI FOR INDIVIDUALS"
       headline="Master Technical Interviews Under Realistic Engineering Probing"
       subheadline="Practice spoken technical, coding, behavioral, and system design rounds with sub-200ms conversational AI directors. Verify your problem solving inside five browser compilers and receive structured, transcript-cited scorecards."

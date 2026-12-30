@@ -287,7 +287,7 @@ export function MarkdownRenderer({
           );
         }
 
-        // 4. Headings
+        // 4. Headings (blog articles use ### for top-level sections and #### for subsections)
         if (trimmed.startsWith("### ")) {
           const headingText = trimmed.replace("### ", "").trim();
           // Find matching TOC ID
@@ -305,25 +305,25 @@ export function MarkdownRenderer({
               .replace(/(^-|-$)/g, "");
 
           return (
-            <h3
-              key={`h3-${blockIdx}`}
+            <h2
+              key={`h2-${blockIdx}`}
               id={id}
               className="text-2xl sm:text-3xl font-black text-white pt-8 pb-2 tracking-tight flex items-center gap-2 group scroll-mt-28"
             >
               <span>{renderInlineContent(headingText)}</span>
-            </h3>
+            </h2>
           );
         }
 
         if (trimmed.startsWith("#### ")) {
           const headingText = trimmed.replace("#### ", "").trim();
           return (
-            <h4
-              key={`h4-${blockIdx}`}
+            <h3
+              key={`h3-${blockIdx}`}
               className="text-lg sm:text-xl font-bold text-indigo-200 pt-5 pb-1 tracking-tight"
             >
               {renderInlineContent(headingText)}
-            </h4>
+            </h3>
           );
         }
 

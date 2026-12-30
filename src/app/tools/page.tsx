@@ -20,7 +20,7 @@ import { MarketingHeroVisual } from "@/components/marketing/MarketingHeroVisual"
 export const dynamic = "force-static";
 
 export const metadata: Metadata = {
-  title: "Online Compilers & Developer Tools | Veyrai",
+  title: { absolute: "Online Compilers & Developer Tools | Veyrai" },
   description:
     "Free online compilers and developer tools for Java, Python, C, C++, and JavaScript. Write, compile, and run code in isolated cloud environments.",
   keywords: [

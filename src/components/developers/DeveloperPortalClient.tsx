@@ -267,9 +267,9 @@ export function DeveloperPortalClient() {
             {/* Code Generator & Integration Package Customizer */}
             <div className="p-6 rounded-2xl border border-white/10 bg-[#0b0d17] space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <h3 className="text-sm font-semibold flex items-center gap-2">
+                <h2 className="text-sm font-semibold flex items-center gap-2">
                   <Terminal className="w-4 h-4 text-[#FFE57F]" /> Ready-to-Paste Snippets &amp; Integration Guide
-                </h3>
+                </h2>
                 <div className="flex gap-1.5">
                   {(["typescript", "curl", "python", "ai_prompt"] as const).map((t) => (
                     <button

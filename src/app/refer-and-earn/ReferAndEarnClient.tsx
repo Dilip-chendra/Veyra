@@ -86,6 +86,11 @@ export function ReferAndEarnClient({ session: initialSession = null }: ReferAndE
       </section>
 
       {/* Founder's Launch Offer Promotional Spotlight */}
+      <div className="space-y-2">
+        <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight text-center">
+          How Veyrai Referral Credits Work
+        </h2>
+      </div>
       <FoundersLaunchOfferBanner />
 
       {/* 2. Referral Action Box */}

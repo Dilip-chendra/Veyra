@@ -9,7 +9,7 @@ import { Footer } from "@/components/layout/Footer";
 export const dynamic = "force-static";
 
 export const metadata: Metadata = {
-  title: "Veyrai Blog — Engineering & AI Interview Guides",
+  title: { absolute: "Veyrai Blog — Engineering & AI Interview Guides" },
   description:
     "Authoritative guides, architectural breakdowns, and deliberate practice strategies for voice AI interviews, coding evaluations, and system design screenings.",
   alternates: {

@@ -12,12 +12,14 @@ interface ScrollWordRevealProps {
   text: string;
   accentText?: string;
   className?: string;
+  as?: "div" | "h2" | "span";
 }
 
 export const ScrollWordReveal: React.FC<ScrollWordRevealProps> = ({
   text,
   accentText,
   className = "",
+  as = "div",
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -61,8 +63,9 @@ export const ScrollWordReveal: React.FC<ScrollWordRevealProps> = ({
   const primaryWords = text.split(/\s+/).filter(Boolean);
   const accentWords = accentText ? accentText.split(/\s+/).filter(Boolean) : [];
 
+  const Tag = as as any;
   return (
-    <div ref={containerRef} className={className}>
+    <Tag ref={containerRef} className={className}>
       {primaryWords.map((w, idx) => (
         <span
           key={`p-${idx}`}
@@ -81,7 +84,7 @@ export const ScrollWordReveal: React.FC<ScrollWordRevealProps> = ({
           {w}
         </span>
       ))}
-    </div>
+    </Tag>
   );
 };
 

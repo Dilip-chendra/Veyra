@@ -36,6 +36,7 @@ export interface CommercialPageProps {
   workflowsTitle: string;
   workflows: Array<{ step: string; title: string; detail: string }>;
   faqs?: Array<{ q: string; a: string }>;
+  breadcrumbs?: Array<{ name: string; path: string }>;
   jsonLdSchema?: Record<string, unknown>;
   children?: React.ReactNode;
 }
@@ -56,9 +57,23 @@ export const CommercialPageLayout: React.FC<CommercialPageProps> = ({
   workflowsTitle,
   workflows,
   faqs,
+  breadcrumbs,
   jsonLdSchema,
   children,
 }) => {
+  const breadcrumbJsonLd =
+    breadcrumbs && breadcrumbs.length > 0
+      ? {
+          "@context": "https://schema.org",
+          "@type": "BreadcrumbList",
+          itemListElement: breadcrumbs.map((b, idx) => ({
+            "@type": "ListItem",
+            position: idx + 1,
+            name: b.name,
+            item: b.path === "/" || b.path === "" ? "https://veyrai.world" : `https://veyrai.world${b.path}`,
+          })),
+        }
+      : null;
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const activeCap = capabilities[selectedIdx] || capabilities[0];
@@ -72,6 +87,7 @@ export const CommercialPageLayout: React.FC<CommercialPageProps> = ({
   return (
     <main className="veyra-grain relative flex flex-col w-full min-h-screen overflow-x-hidden bg-[#06070d] text-white">
       {jsonLdSchema && <JsonLd data={jsonLdSchema} />}
+      {breadcrumbJsonLd && <JsonLd data={breadcrumbJsonLd} />}
 
       {/* Clean Architectural Ambient Glow (NO noisy crossing wireframe text occlusion) */}
       <div
@@ -300,6 +316,7 @@ export const CommercialPageLayout: React.FC<CommercialPageProps> = ({
               CAPABILITIES IN DEPTH
             </div>
             <ScrollWordReveal
+              as="h2"
               text={capabilitiesTitle.toUpperCase()}
               className="text-3xl sm:text-5xl font-black uppercase tracking-[-0.03em] leading-[1.02]"
             />

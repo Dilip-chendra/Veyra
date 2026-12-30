@@ -4,7 +4,7 @@ import { CommercialPageLayout } from "@/components/marketing/CommercialPageLayou
 export const dynamic = "force-static";
 
 export const metadata: Metadata = {
-  title: "Veyrai for Business — AI Candidate Screening & Technical Evaluation",
+  title: { absolute: "Veyrai for Business — AI Candidate Screening & Evaluation" },
   description:
     "Deploy autonomous AI voice screening, live coding assessments, and evidence-grounded candidate scorecards for engineering hiring teams, universities, and academies.",
   alternates: { canonical: "https://veyrai.world/business" },
@@ -13,6 +13,10 @@ export const metadata: Metadata = {
 export default function BusinessPage() {
   return (
     <CommercialPageLayout
+      breadcrumbs={[
+        { name: "Veyrai", path: "/" },
+        { name: "Veyrai for Business", path: "/business" },
+      ]}
       eyebrow="VEYRAI FOR BUSINESS"
       headline="SCALE ENGINEERING SCREENING WITHOUT LOWERING"
       italicWord="YOUR TECHNICAL BAR."

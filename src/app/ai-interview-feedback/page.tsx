@@ -213,7 +213,7 @@ export default function AiInterviewFeedbackPage() {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 text-sm">
             <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/5 space-y-3">
               <Code2 className="w-6 h-6 text-indigo-400" />
-              <h4 className="text-base font-bold text-white">Code &amp; Complexity Audit</h4>
+              <h3 className="text-base font-bold text-white">Code &amp; Complexity Audit</h3>
               <p className="text-xs text-slate-400 leading-relaxed">
                 Analysis of execution time, auxiliary memory footprint, edge-case handling, and algorithmic optimization opportunities.
               </p>
@@ -221,7 +221,7 @@ export default function AiInterviewFeedbackPage() {
 
             <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/5 space-y-3">
               <BarChart3 className="w-6 h-6 text-indigo-400" />
-              <h4 className="text-base font-bold text-white">Speech &amp; Delivery Metrics</h4>
+              <h3 className="text-base font-bold text-white">Speech &amp; Delivery Metrics</h3>
               <p className="text-xs text-slate-400 leading-relaxed">
                 Detailed breakdowns of your words per minute, pause patterns, filler word count, and confidence articulation.
               </p>
@@ -229,7 +229,7 @@ export default function AiInterviewFeedbackPage() {
 
             <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/5 space-y-3">
               <Target className="w-6 h-6 text-indigo-400" />
-              <h4 className="text-base font-bold text-white">Targeted Next-Step Plan</h4>
+              <h3 className="text-base font-bold text-white">Targeted Next-Step Plan</h3>
               <p className="text-xs text-slate-400 leading-relaxed">
                 Prioritized algorithmic drills, system design topics, and behavioral frameworks to study before your next mock.
               </p>

@@ -291,10 +291,10 @@ export function InterviewReadinessTool() {
               className="p-6 sm:p-8 rounded-3xl bg-white/[0.02] border border-white/10 space-y-5"
             >
               <div className="flex items-center justify-between">
-                <h3 className="text-lg font-bold text-white flex items-center gap-2.5">
+                <h2 className="text-lg font-bold text-white flex items-center gap-2.5">
                   <span className="w-2 h-2 rounded-full bg-indigo-400" />
                   <span>{catTitle}</span>
-                </h3>
+                </h2>
                 <span className="text-xs font-mono text-slate-400">
                   {checkedCount}/{items.length} Completed
                 </span>

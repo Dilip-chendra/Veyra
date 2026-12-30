@@ -9,7 +9,7 @@ export const dynamic = "force-static";
 const config = COMPILER_LANGUAGES.c;
 
 export const metadata: Metadata = {
-  title: config.metaTitle,
+  title: { absolute: config.metaTitle },
   description: config.metaDescription,
   keywords: config.primaryKeywords,
   alternates: {

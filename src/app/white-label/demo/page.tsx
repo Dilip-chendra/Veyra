@@ -3,6 +3,8 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { Footer } from "@/components/layout/Footer";
 import { InteractiveBrandingStudio } from "@/components/whitelabel/InteractiveBrandingStudio";
+import { JsonLd } from "@/components/seo/JsonLd";
+import { buildBreadcrumbSchema } from "@/lib/seo/breadcrumbs";
 
 export const dynamic = "force-static";
 
@@ -16,6 +18,13 @@ export const metadata: Metadata = {
 export default function WhiteLabelDemoPage() {
   return (
     <main className="veyra-grain relative flex flex-col w-full min-h-screen overflow-x-hidden bg-[#06070d] text-white">
+      <JsonLd
+        data={buildBreadcrumbSchema([
+          { name: "Veyrai", path: "/" },
+          { name: "Veyrai Studio", path: "/white-label" },
+          { name: "Brand Studio", path: "/white-label/demo" },
+        ])}
+      />
       <div
         className="pointer-events-none fixed inset-0 z-0 opacity-60"
         aria-hidden="true"

@@ -4,7 +4,7 @@ import { CommercialPageLayout } from "@/components/marketing/CommercialPageLayou
 export const dynamic = "force-static";
 
 export const metadata: Metadata = {
-  title: "Veyrai for Universities & Colleges — Campus Placement AI Readiness",
+  title: { absolute: "Veyrai for Universities — Campus Placement AI Readiness" },
   description:
     "Prepare graduating cohorts for technical, coding, and behavioral placements with structured AI voice interviews and departmental analytics.",
   alternates: { canonical: "https://veyrai.world/solutions/education" },
@@ -13,6 +13,11 @@ export const metadata: Metadata = {
 export default function EducationSolutionPage() {
   return (
     <CommercialPageLayout
+      breadcrumbs={[
+        { name: "Veyrai", path: "/" },
+        { name: "Solutions", path: "/business" },
+        { name: "Universities & Colleges", path: "/solutions/education" },
+      ]}
       eyebrow="SOLUTIONS · HIGHER EDUCATION"
       headline="Scale Placement Cell Readiness Across Every Graduating Batch"
       subheadline="Give computer science, engineering, and MCA students unlimited realistic interview conditioning—combining spoken technical probing, compiler evaluation, and campus readiness tracking."

@@ -2,6 +2,8 @@ import React from "react";
 import type { Metadata } from "next";
 import { FileText, CheckCircle2 } from "lucide-react";
 import { Footer } from "@/components/layout/Footer";
+import { JsonLd } from "@/components/seo/JsonLd";
+import { buildBreadcrumbSchema } from "@/lib/seo/breadcrumbs";
 
 export const dynamic = "force-static";
 
@@ -24,6 +26,12 @@ export const metadata: Metadata = {
 export default function TermsPage() {
   return (
     <div className="flex flex-col min-h-screen bg-[#06070d] text-white">
+      <JsonLd
+        data={buildBreadcrumbSchema([
+          { name: "Veyrai", path: "/" },
+          { name: "Terms of Service", path: "/terms" },
+        ])}
+      />
       <main className="flex-1 max-w-4xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-32 pb-20 space-y-8 text-xs sm:text-sm text-slate-300 leading-relaxed">
         <div className="space-y-2">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-950 border border-indigo-800/80 text-xs font-semibold text-indigo-300">

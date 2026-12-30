@@ -139,6 +139,28 @@ export default function robots(): MetadataRoute.Robots {
         allow: commonAllows,
         disallow: commonDisallows,
       },
+      // 8. Anthropic Search & User Fetch Crawlers
+      {
+        userAgent: "Claude-SearchBot",
+        allow: commonAllows,
+        disallow: commonDisallows,
+      },
+      {
+        userAgent: "Claude-User",
+        allow: commonAllows,
+        disallow: commonDisallows,
+      },
+      // 9. Model-Training Crawlers (explicitly separated from search discovery)
+      {
+        userAgent: "GPTBot",
+        allow: commonAllows,
+        disallow: commonDisallows,
+      },
+      {
+        userAgent: "ClaudeBot",
+        allow: commonAllows,
+        disallow: commonDisallows,
+      },
     ],
     sitemap: "https://veyrai.world/sitemap.xml",
     host: "https://veyrai.world",

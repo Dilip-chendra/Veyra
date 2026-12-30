@@ -26,11 +26,13 @@ import {
   OBSERVATION_COMPARISONS,
   SELECTION_STAGES,
 } from "@/lib/config/careerConfig";
+import { JsonLd } from "@/components/seo/JsonLd";
+import { buildBreadcrumbSchema } from "@/lib/seo/breadcrumbs";
 
 export const dynamic = "force-static";
 
 export const metadata: Metadata = {
-  title: "Agentic AI Engineer Intern | Careers at Veyrai",
+  title: { absolute: "Agentic AI Engineer Intern | Careers at Veyrai" },
   description:
     "Join Veyrai as an Agentic AI Engineer Intern: analyze product metrics, evaluate conversational AI models, and engineer autonomous interview systems.",
   alternates: {
@@ -48,6 +50,13 @@ export const metadata: Metadata = {
 export default function InternshipDetailPage() {
   return (
     <div className="min-h-screen bg-[#06070d] text-slate-100 selection:bg-indigo-500/30 selection:text-indigo-200">
+      <JsonLd
+        data={buildBreadcrumbSchema([
+          { name: "Veyrai", path: "/" },
+          { name: "Careers", path: "/careers" },
+          { name: "Agentic AI Engineer Intern", path: "/careers/agentic-ai-engineer-intern" },
+        ])}
+      />
       {/* Background accents */}
       <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
         <div className="absolute -top-40 left-1/2 -translate-x-1/2 w-[1100px] h-[550px] bg-gradient-to-b from-indigo-600/15 via-violet-600/5 to-transparent blur-[120px]" />

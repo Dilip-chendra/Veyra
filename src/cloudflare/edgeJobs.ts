@@ -12,6 +12,8 @@ import {
   type EdgeEnv,
   type EdgeExecutionContext,
   PRIVATE_NO_STORE_HEADERS,
+  SESSION_COOKIE,
+  getCookie,
   getSql,
   getEnvVar,
   getClientIp,
@@ -42,6 +44,8 @@ let cachedJobsFacets: {
 } | null = null;
 const defaultJobsListCache = new Map<string, { expiresAt: number; json: string }>();
 const defaultJobsListInflight = new Map<string, Promise<any>>();
+const PUBLIC_JOBS_HTML_TTL_MS = 30_000;
+const publicJobsHtmlCache = new Map<string, { expiresAt: number; html: string }>();
 
 const shellHtmlCache = new Map<string, string>();
 
@@ -49,7 +53,14 @@ export function clearJobsEdgeCaches(): void {
   cachedJobsFacets = null;
   logoCache.clear();
   defaultJobsListCache.clear();
+  publicJobsHtmlCache.clear();
 }
+
+const PUBLIC_JOBS_HTML_HEADERS = {
+  "Content-Type": "text/html; charset=utf-8",
+  "Cache-Control": "public, max-age=0, s-maxage=30, stale-while-revalidate=120",
+  Vary: "Cookie",
+};
 
 export async function handleCompanyLogoGet(identifier: string, env: EdgeEnv, version: string | null): Promise<Response> {
   let slug: string;
@@ -908,7 +919,8 @@ export async function handleStudentJobsGet(
 function renderJobsListSsrSection(
   heading: string,
   subtitle: string,
-  jobs: Array<Record<string, any>>
+  jobs: Array<Record<string, any>>,
+  prepGuidance?: { title: string; summary: string }
 ): string {
   const cards = jobs
     .map(
@@ -920,10 +932,24 @@ function renderJobsListSsrSection(
     )
     .join("\n");
 
+  const guidanceHtml = prepGuidance
+    ? `<section style="margin-top:28px;padding:20px;border-radius:16px;border:1px solid #1e293b;background:#0b1120;">
+        <h2 style="margin:0 0 8px;font-size:18px;color:#fff;">${escapeHtml(prepGuidance.title)}</h2>
+        <p style="margin:0 0 12px;font-size:14px;color:#cbd5e1;line-height:1.6;">${escapeHtml(prepGuidance.summary)}</p>
+        <div style="display:flex;flex-wrap:wrap;gap:12px;font-size:13px;">
+          <a href="/jobs" style="color:#818cf8;text-decoration:underline;">All Verified Jobs</a>
+          <a href="/ai-mock-interview" style="color:#818cf8;text-decoration:underline;">Practice AI Mock Interview</a>
+          <a href="/coding-interview" style="color:#818cf8;text-decoration:underline;">Live Coding Sandbox</a>
+          <a href="/resume-intelligence" style="color:#818cf8;text-decoration:underline;">Check Resume ATS Score</a>
+        </div>
+      </section>`
+    : "";
+
   return `<main id="veyrai-edge-ssr-content" style="max-width:1120px;margin:0 auto;padding:96px 16px 64px;color:#f1f5f9;">
     <h1 style="font-size:32px;font-weight:800;margin:0 0 10px;color:#fff;">${escapeHtml(heading)}</h1>
     <p style="font-size:15px;color:#94a3b8;margin:0 0 28px;">${escapeHtml(subtitle)}</p>
     <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px;">${cards || "<p>Loading live verified positions...</p>"}</div>
+    ${guidanceHtml}
   </main>`;
 }
 
@@ -957,6 +983,15 @@ export async function handleJobsPortalHtmlGet(
   ctx: EdgeExecutionContext,
   routeContext: { type: "all" } | { type: "category"; slug: string } | { type: "company"; slug: string }
 ): Promise<Response | null> {
+  const hasSessionCookie = Boolean(getCookie(req, SESSION_COOKIE));
+  const publicHtmlCacheKey = `list:${url.pathname}${url.search}`;
+  if (!hasSessionCookie) {
+    const cachedHtml = publicJobsHtmlCache.get(publicHtmlCacheKey);
+    if (cachedHtml && cachedHtml.expiresAt > Date.now()) {
+      return new Response(cachedHtml.html, { status: 200, headers: PUBLIC_JOBS_HTML_HEADERS });
+    }
+  }
+
   const shellHtml = await loadShellHtml(env, req.url, "/_edge_shells/jobs-list.html");
   if (!shellHtml) return null; // Graceful fallback if edge shell asset is absent
 
@@ -1051,17 +1086,29 @@ export async function handleJobsPortalHtmlGet(
 
   if (categoryInfo) {
     title = `${categoryInfo.name} in India & Remote | Veyrai Jobs`;
-    description = `${categoryInfo.description || `Browse verified ${categoryInfo.name} openings at top companies.`} Compare experience levels, locations, and prepare with AI.`;
+    description = `${categoryInfo.description || `Browse verified ${categoryInfo.name} openings at top companies.`} Compare requirements and practice live technical rounds on Veyrai.`;
     canonical = `https://veyrai.world/jobs/category/${categoryInfo.slug}`;
     robots = initialData.total > 0 ? "index, follow" : "noindex, follow";
     heading = `${categoryInfo.name}`;
   } else if (companyInfo) {
     title = `${companyInfo.name} Jobs & Internships | Veyrai Jobs`;
-    description = `Explore ${initialData.total} verified open position${initialData.total === 1 ? "" : "s"} at ${companyInfo.name} on Veyrai Jobs.`;
+    description = `Explore ${initialData.total} verified open position${initialData.total === 1 ? "" : "s"} at ${companyInfo.name} on Veyrai Jobs. Review skills, eligibility, and practice AI mock interviews.`;
     canonical = `https://veyrai.world/jobs/company/${companyInfo.slug}`;
     robots = initialData.total > 0 ? "index, follow" : "noindex, follow";
     heading = `${companyInfo.name} Open Positions`;
   }
+
+  const prepGuidance = companyInfo
+    ? {
+        title: `Preparing for Technical Interviews at ${companyInfo.name}`,
+        summary: `Candidates applying to ${companyInfo.name} can review role-specific eligibility, compare technical stack expectations, check ATS resume alignment on Veyrai Resume Intelligence, and rehearse live voice coding and architecture trade-offs before screening.`,
+      }
+    : categoryInfo
+    ? {
+        title: `${categoryInfo.name} — Role Preparation & Evaluation Scope`,
+        summary: `Compare verified ${categoryInfo.name} opportunities across startups and enterprise engineering teams. Pair each listing with targeted coding practice, resume diagnostic scoring, and adaptive voice mock interviews on Veyrai.`,
+      }
+    : undefined;
 
   const collectionJsonLd = {
     "@context": "https://schema.org",
@@ -1118,8 +1165,17 @@ export async function handleJobsPortalHtmlGet(
       },
       isAuthenticated: Boolean(session?.userId),
     },
-    ssrHtml: renderJobsListSsrSection(heading, description, initialData.jobs),
+    ssrHtml: renderJobsListSsrSection(heading, description, initialData.jobs, prepGuidance),
   });
+
+  if (!hasSessionCookie && !session?.userId && robots === "index, follow") {
+    if (publicJobsHtmlCache.size >= 150) {
+      const oldestKey = publicJobsHtmlCache.keys().next().value;
+      if (oldestKey) publicJobsHtmlCache.delete(oldestKey);
+    }
+    publicJobsHtmlCache.set(publicHtmlCacheKey, { expiresAt: Date.now() + PUBLIC_JOBS_HTML_TTL_MS, html });
+    return new Response(html, { status: 200, headers: PUBLIC_JOBS_HTML_HEADERS });
+  }
 
   return new Response(html, {
     status: 200,
@@ -1135,6 +1191,15 @@ export async function handleJobDetailHtmlGet(
 ): Promise<Response | null> {
   const identifier = decodeURIComponent(slugOrId || "").trim();
   if (!identifier) return null;
+
+  const hasSessionCookie = Boolean(getCookie(req, SESSION_COOKIE));
+  const detailCacheKey = `detail:${identifier}`;
+  if (!hasSessionCookie) {
+    const cachedHtml = publicJobsHtmlCache.get(detailCacheKey);
+    if (cachedHtml && cachedHtml.expiresAt > Date.now()) {
+      return new Response(cachedHtml.html, { status: 200, headers: PUBLIC_JOBS_HTML_HEADERS });
+    }
+  }
 
   const sql = getSql(env);
   if (!sql) return null;
@@ -1388,6 +1453,15 @@ export async function handleJobDetailHtmlGet(
     },
     ssrHtml,
   });
+
+  if (!hasSessionCookie && !session?.userId && !isExpired) {
+    if (publicJobsHtmlCache.size >= 150) {
+      const oldestKey = publicJobsHtmlCache.keys().next().value;
+      if (oldestKey) publicJobsHtmlCache.delete(oldestKey);
+    }
+    publicJobsHtmlCache.set(detailCacheKey, { expiresAt: Date.now() + PUBLIC_JOBS_HTML_TTL_MS, html });
+    return new Response(html, { status: 200, headers: PUBLIC_JOBS_HTML_HEADERS });
+  }
 
   return new Response(html, {
     status: 200,

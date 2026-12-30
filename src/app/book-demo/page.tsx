@@ -3,19 +3,27 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Footer } from "@/components/layout/Footer";
 import { BusinessEnquiryForm } from "@/components/contact/BusinessEnquiryForm";
+import { JsonLd } from "@/components/seo/JsonLd";
+import { buildBreadcrumbSchema } from "@/lib/seo/breadcrumbs";
 
 export const dynamic = "force-static";
 
 export const metadata: Metadata = {
-  title: "Talk to Our Team — Veyrai Studio",
+  title: { absolute: "Talk to Our Team — Veyrai Studio" },
   description:
     "Tell us about your organisation and what you want to achieve. Our team will help you plan your own branded AI interview and assessment platform.",
   alternates: { canonical: "https://veyrai.world/book-demo" },
 };
 
 export default function BookDemoPage() {
+  const breadcrumbs = buildBreadcrumbSchema([
+    { name: "Veyrai", path: "/" },
+    { name: "Veyrai Studio", path: "/white-label" },
+    { name: "Request Demo", path: "/book-demo" },
+  ]);
   return (
     <main className="veyra-grain relative flex flex-col w-full min-h-screen overflow-x-hidden bg-[#06070d] text-white">
+      <JsonLd data={breadcrumbs} />
       <div
         className="pointer-events-none fixed inset-0 z-0 opacity-60"
         aria-hidden="true"
