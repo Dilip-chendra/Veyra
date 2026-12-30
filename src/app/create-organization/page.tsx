@@ -5,7 +5,7 @@ import { CreateOrganizationClient } from "@/components/org/CreateOrganizationCli
 export const dynamic = "force-static";
 
 export const metadata: Metadata = {
-  title: "Create Organization — Instant Self-Service Onboarding | Veyrai",
+  title: "Create Organization — Instant Self-Service Onboarding",
   description:
     "Register your university, coaching academy, recruitment agency, or engineering company on Veyrai and provision an isolated AI workspace and Sandbox API key immediately.",
   alternates: { canonical: "https://veyrai.world/create-organization" },

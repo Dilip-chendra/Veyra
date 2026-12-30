@@ -5,9 +5,9 @@ import { GlobalSpatialBackground } from "@/components/landing/GlobalSpatialBackg
 export const dynamic = "force-static";
 
 export const metadata: Metadata = {
-  title: "Veyrai — AI Technical Interview Preparation & Jobs",
+  title: "Veyrai — Official AI Interview, Jobs & Internships Hub",
   description:
-    "Veyrai voice AI prepares engineers for technical coding and system design interviews. Access verified jobs, internships, and company referral passes.",
+    "Veyrai is the official AI interview and talent platform: voice AI mock interviews, ATS resume intelligence, coding prep, and verified jobs.",
   alternates: {
     canonical: "https://veyrai.world",
   },

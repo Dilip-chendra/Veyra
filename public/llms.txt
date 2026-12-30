@@ -13,6 +13,7 @@
 Veyrai conducts natural verbal mock interviews with adaptive follow-up questioning, multi-turn conversational memory, live in-browser code execution (Piston sandbox), and evidence-backed evaluation scorecards citing verbatim transcript quotes.
 
 ## Core Interview Hubs
+- [Veyrai Official Home](https://veyrai.world): Main Veyrai platform for AI technical interviews, coding assessments, ATS resume scoring, white-label Studio, and verified jobs.
 - [AI Mock Interview](https://veyrai.world/ai-mock-interview): Full-length 45-minute technical and behavioral mock interview simulation.
 - [AI Interview Practice](https://veyrai.world/ai-interview-practice): Spoken out-loud interview practice across frontend, backend, and full-stack engineering.
 - [Technical AI Interview](https://veyrai.world/technical-ai-interview): Algorithmic problem solving, complexity analysis, and architecture defense.
@@ -20,6 +21,12 @@ Veyrai conducts natural verbal mock interviews with adaptive follow-up questioni
 - [System Design Interview](https://veyrai.world/system-design-interview): Interactive Whiteboard canvas, capacity planning, distributed systems, and real-time failure simulation (10x Load, Failover).
 - [Behavioral AI Interview](https://veyrai.world/behavioral-ai-interview): STAR method evaluation, leadership principles, conflict resolution, and executive presence.
 - [Resume-Based Practice](https://veyrai.world/resume-based-interview-practice): Tailored interviews cross-examining candidate project claims and architecture trade-offs.
+
+## Resume Intelligence, Enterprise & Partner APIs
+- [Veyrai Resume Intelligence](https://veyrai.world/resume-intelligence): Deterministic 6-dimension ATS analysis, non-fabricating bullet coach, and Voice Resume Advisor.
+- [Veyrai for Business](https://veyrai.world/business): Autonomous AI candidate screening, live sandboxes, and evidence-backed hiring scorecards.
+- [Veyrai Studio (White-Label)](https://veyrai.world/white-label): Launch custom-branded AI interview and assessment portals for universities, academies, and employers.
+- [Veyrai Developer Portal](https://veyrai.world/developers): Scoped Partner REST API (`/api/partner/v1/*`), OpenAPI 3.1 specification, and signed webhooks.
 
 ## Jobs & Career Discovery
 - [Jobs & Internships Hub](https://veyrai.world/jobs): Public search and filtering for verified software engineering jobs and fresher internships with zero login required.

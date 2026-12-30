@@ -157,3 +157,18 @@ test("SEO & Discovery: Zero stale references to old domains or ports in src/", (
 
   scanDir(path.join(ROOT, "src"));
 });
+
+test("SEO & Discovery: Homepage uniquely holds priority 1.0 and Navbar renders crawlable dropdown links", () => {
+  const sitemapCore = fs.readFileSync(path.join(ROOT, "src/lib/seo/sitemapCore.ts"), "utf-8");
+  const sitemapTs = fs.readFileSync(path.join(ROOT, "src/app/sitemap.ts"), "utf-8");
+
+  const coreTopPriority = [...sitemapCore.matchAll(/priority:\s*1\.0/g)];
+  const appTopPriority = [...sitemapTs.matchAll(/priority:\s*1\.0/g)];
+  assert.equal(coreTopPriority.length, 1, "Only homepage should have priority 1.0 in sitemapCore.ts");
+  assert.equal(appTopPriority.length, 1, "Only homepage should have priority 1.0 in sitemap.ts");
+
+  const navbarSrc = fs.readFileSync(path.join(ROOT, "src/components/layout/Navbar.tsx"), "utf-8");
+  assert.ok(!navbarSrc.includes('{publicMenuOpen === "platform" &&'), "Navbar platform dropdown links must stay mounted in SSR HTML for crawlers");
+  assert.ok(!navbarSrc.includes('{publicMenuOpen === "solutions" &&'), "Navbar solutions dropdown links must stay mounted in SSR HTML for crawlers");
+  assert.ok(!navbarSrc.includes('{publicMenuOpen === "careers" &&'), "Navbar careers dropdown links must stay mounted in SSR HTML for crawlers");
+});

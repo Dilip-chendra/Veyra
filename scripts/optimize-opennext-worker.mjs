@@ -52,6 +52,7 @@ const PUBLIC_STATIC_HTML_ALLOWLIST = new Set([
   "product.html",
   "refer-and-earn.html",
   "resume-based-interview-practice.html",
+  "resume-intelligence.html",
   "signup.html",
   "skills.html",
   "solutions/education.html",

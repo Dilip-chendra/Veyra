@@ -19,7 +19,7 @@ export const STATIC_CORE_PAGES: Array<{
   priority: number;
 }> = [
   { path: "", changeFrequency: "daily", priority: 1.0 },
-  { path: "/ai-interview", changeFrequency: "daily", priority: 1.0 },
+  { path: "/ai-interview", changeFrequency: "weekly", priority: 0.9 },
   { path: "/ai-interviewer", changeFrequency: "weekly", priority: 0.9 },
   { path: "/ai-mock-interview", changeFrequency: "weekly", priority: 0.9 },
   { path: "/ai-interview-practice", changeFrequency: "weekly", priority: 0.9 },
@@ -44,15 +44,18 @@ export const STATIC_CORE_PAGES: Array<{
   { path: "/privacy", changeFrequency: "yearly", priority: 0.3 },
   { path: "/terms", changeFrequency: "yearly", priority: 0.3 },
   { path: "/resume-based-interview-practice", changeFrequency: "weekly", priority: 0.9 },
+  { path: "/resume-intelligence", changeFrequency: "weekly", priority: 0.9 },
+  { path: "/developers", changeFrequency: "weekly", priority: 0.9 },
   { path: "/behavioral-ai-interview", changeFrequency: "weekly", priority: 0.9 },
   { path: "/ai-interview-feedback", changeFrequency: "weekly", priority: 0.8 },
   { path: "/interview-readiness-checklist", changeFrequency: "weekly", priority: 0.9 },
-  { path: "/jobs", changeFrequency: "daily", priority: 1.0 },
+  { path: "/jobs", changeFrequency: "daily", priority: 0.9 },
   { path: "/refer-and-earn", changeFrequency: "weekly", priority: 0.9 },
   { path: "/students", changeFrequency: "weekly", priority: 0.9 },
   { path: "/business", changeFrequency: "weekly", priority: 0.9 },
   { path: "/white-label", changeFrequency: "weekly", priority: 0.9 },
   { path: "/white-label/demo", changeFrequency: "weekly", priority: 0.8 },
+  { path: "/create-organization", changeFrequency: "weekly", priority: 0.8 },
   { path: "/solutions/education", changeFrequency: "weekly", priority: 0.8 },
   { path: "/solutions/training", changeFrequency: "weekly", priority: 0.8 },
   { path: "/solutions/recruitment", changeFrequency: "weekly", priority: 0.8 },
@@ -67,7 +70,7 @@ export const STATIC_TOOL_PAGES: Array<{
   priority: number;
 }> = [
   { path: "/blog", changeFrequency: "daily", priority: 0.9 },
-  { path: "/tools", changeFrequency: "daily", priority: 1.0 },
+  { path: "/tools", changeFrequency: "daily", priority: 0.9 },
   { path: "/tools/online-java-compiler", changeFrequency: "daily", priority: 0.9 },
   { path: "/tools/online-c-compiler", changeFrequency: "daily", priority: 0.9 },
   { path: "/tools/online-python-compiler", changeFrequency: "daily", priority: 0.9 },

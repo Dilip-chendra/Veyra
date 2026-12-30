@@ -69,7 +69,10 @@ async function interface_check() {
   // 8. Audit next.config.mjs
   const nextConfigSrc = fs.readFileSync(path.resolve("next.config.mjs"), "utf-8");
   check(nextConfigSrc.includes("www.veyrai.world") && nextConfigSrc.includes("https://veyrai.world"), "NextConfig: 301 permanent redirect from www to root domain", "Missing www canonical redirect");
-  check(!nextConfigSrc.includes("noindex"), "NextConfig: no rogue noindex response headers", "Found noindex header in next.config.mjs");
+  const strippedScopedNoindex = nextConfigSrc
+    .replace(/source:\s*"\/demo\/:path\*"[\s\S]*?\],/g, "")
+    .replace(/source:\s*"\/p\/:path\*"[\s\S]*?\],/g, "");
+  check(!strippedScopedNoindex.includes("noindex"), "NextConfig: no rogue noindex response headers", "Found unexpected noindex header in next.config.mjs");
 
   const passedCount = results.filter(r => r.passed).length;
   console.log(`\n=== RESULTS: ${passedCount}/${results.length} PASSED (${Math.round((passedCount / results.length) * 100)}%) ===`);
