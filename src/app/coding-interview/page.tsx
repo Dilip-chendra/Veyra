@@ -4,6 +4,8 @@ import Link from "next/link";
 import { MarketingHeroVisual } from "@/components/marketing/MarketingHeroVisual";
 import { Sparkles, ArrowRight, Code, Terminal, CheckCircle2, Zap, Shield, Play } from "lucide-react";
 import { Footer } from "@/components/layout/Footer";
+import { JsonLd } from "@/components/seo/JsonLd";
+import { buildBreadcrumbSchema } from "@/lib/seo/breadcrumbs";
 
 export const dynamic = "force-static";
 
@@ -25,9 +27,15 @@ export const metadata: Metadata = {
 
 export default function CodingInterviewPage() {
   const languages = ["Python 3", "TypeScript / JS", "Go", "Java", "C++", "Rust"];
+  const breadcrumbs = buildBreadcrumbSchema([
+    { name: "Veyrai", path: "/" },
+    { name: "AI Interview", path: "/ai-interview" },
+    { name: "AI Coding Interview", path: "/coding-interview" },
+  ]);
 
   return (
     <div className="flex flex-col min-h-screen bg-[#06070d] text-white">
+      <JsonLd data={breadcrumbs} />
       <main className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-32 pb-20 space-y-16">
         
         {/* Header */}
@@ -70,7 +78,11 @@ export default function CodingInterviewPage() {
         </div>
 
         {/* Capabilities Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <section className="space-y-6">
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-white">
+            Live Coding Interview Capabilities
+          </h2>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           <div className="p-8 rounded-3xl bg-white/[0.02] border border-white/10 space-y-3">
             <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
               <Terminal className="w-5 h-5" />
@@ -100,7 +112,8 @@ export default function CodingInterviewPage() {
               Veyrai analyzes your algorithmic loops, recursion depth, and memory allocations, challenging you on O(n log n) vs O(n) improvements.
             </p>
           </div>
-        </div>
+          </div>
+        </section>
 
         {/* Supported Languages */}
         <div className="p-8 rounded-3xl bg-white/[0.02] border border-white/10 space-y-4">

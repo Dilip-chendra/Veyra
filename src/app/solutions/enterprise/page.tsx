@@ -4,7 +4,7 @@ import { CommercialPageLayout } from "@/components/marketing/CommercialPageLayou
 export const dynamic = "force-static";
 
 export const metadata: Metadata = {
-  title: "Veyrai Enterprise — Custom AI Assessment & Talent Architecture",
+  title: { absolute: "Veyrai Enterprise — AI Assessment & Talent Architecture" },
   description:
     "Deploy custom AI interview rubrics, dedicated organisation workflows, and technical evaluation pipelines with Veyrai Enterprise.",
   alternates: { canonical: "https://veyrai.world/solutions/enterprise" },
@@ -13,6 +13,11 @@ export const metadata: Metadata = {
 export default function EnterpriseSolutionPage() {
   return (
     <CommercialPageLayout
+      breadcrumbs={[
+        { name: "Veyrai", path: "/" },
+        { name: "Solutions", path: "/business" },
+        { name: "Enterprise Engineering", path: "/solutions/enterprise" },
+      ]}
       eyebrow="SOLUTIONS · ENTERPRISE"
       headline="Dedicated AI Assessment Infrastructure Built for Scale"
       subheadline="Align Veyrai's conversational voice AI, code inspection, and structured scoring rubrics with your internal hiring bar, skill leveling, and organizational governance standards."

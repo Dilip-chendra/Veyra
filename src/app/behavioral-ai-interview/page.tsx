@@ -193,25 +193,25 @@ export default function BehavioralAiInterviewPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-sm">
             <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/5 space-y-2">
               <span className="text-xs font-mono font-bold text-indigo-400">01. Situation</span>
-              <h4 className="text-base font-bold text-white">Set Context Briefly</h4>
+              <h3 className="text-base font-bold text-white">Set Context Briefly</h3>
               <p className="text-xs text-slate-400">Keep it under 30 seconds. State company scale, initial constraints, and the urgent problem.</p>
             </div>
 
             <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/5 space-y-2">
               <span className="text-xs font-mono font-bold text-indigo-400">02. Task</span>
-              <h4 className="text-base font-bold text-white">Define Your Mandate</h4>
+              <h3 className="text-base font-bold text-white">Define Your Mandate</h3>
               <p className="text-xs text-slate-400">Clarify your explicit personal ownership versus what the broader team was tasked with.</p>
             </div>
 
             <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/5 space-y-2">
               <span className="text-xs font-mono font-bold text-indigo-400">03. Action</span>
-              <h4 className="text-base font-bold text-white">Deep-Dive on Choices</h4>
+              <h3 className="text-base font-bold text-white">Deep-Dive on Choices</h3>
               <p className="text-xs text-slate-400">Spend 60% of your time here. Explain the trade-offs, debugging, and negotiations you led.</p>
             </div>
 
             <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/5 space-y-2">
               <span className="text-xs font-mono font-bold text-indigo-400">04. Result</span>
-              <h4 className="text-base font-bold text-white">Measure Business Impact</h4>
+              <h3 className="text-base font-bold text-white">Measure Business Impact</h3>
               <p className="text-xs text-slate-400">Cite concrete numbers: latency drop, cost saved, team velocity boost, or key lessons learned.</p>
             </div>
           </div>

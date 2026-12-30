@@ -5,7 +5,7 @@ import { ReferAndEarnClient } from "./ReferAndEarnClient";
 export const dynamic = "force-static";
 
 export const metadata: Metadata = {
-  title: "Refer & Earn Free AI Interviews | Veyrai",
+  title: { absolute: "Refer & Earn Free AI Interviews | Veyrai" },
   description:
     "Invite engineering peers to Veyrai: both receive a free full-length AI mock interview with low-latency voice dialogue and live code execution.",
   alternates: {
@@ -22,6 +22,18 @@ export const metadata: Metadata = {
   },
 };
 
+import { JsonLd } from "@/components/seo/JsonLd";
+import { buildBreadcrumbSchema } from "@/lib/seo/breadcrumbs";
+
 export default function ReferAndEarnPage() {
-  return <ReferAndEarnClient />;
+  const breadcrumbs = buildBreadcrumbSchema([
+    { name: "Veyrai", path: "/" },
+    { name: "Refer & Earn", path: "/refer-and-earn" },
+  ]);
+  return (
+    <>
+      <JsonLd data={breadcrumbs} />
+      <ReferAndEarnClient />
+    </>
+  );
 }

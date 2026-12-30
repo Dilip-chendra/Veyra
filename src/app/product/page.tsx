@@ -3,6 +3,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Sparkles, ArrowRight, Mic, Code, Layers, Shield, Brain, CheckCircle2 } from "lucide-react";
 import { Footer } from "@/components/layout/Footer";
+import { JsonLd } from "@/components/seo/JsonLd";
+import { buildBreadcrumbSchema } from "@/lib/seo/breadcrumbs";
 
 export const dynamic = "force-static";
 
@@ -25,6 +27,12 @@ export const metadata: Metadata = {
 export default function ProductPage() {
   return (
     <div className="flex flex-col min-h-screen bg-[#06070d] text-white">
+      <JsonLd
+        data={buildBreadcrumbSchema([
+          { name: "Veyrai", path: "/" },
+          { name: "Product", path: "/product" },
+        ])}
+      />
       <main className="flex-1 max-w-6xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-32 pb-20 space-y-20">
         
         {/* Hero Section */}

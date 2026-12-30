@@ -24,7 +24,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   if (!post) return {};
 
   return {
-    title: post.metaTitle.replace(/\s*\|\s*Veyrai$/i, ""),
+    title: { absolute: post.metaTitle },
     description: post.description,
     keywords: post.keywords,
     alternates: {
@@ -40,7 +40,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       tags: post.keywords,
       images: [
         {
-          url: "https://veyrai.world/veyrai-preview.png",
+          url: "https://veyrai.world/veyrai-og-2026.png",
           width: 1200,
           height: 630,
           alt: post.title,
@@ -51,7 +51,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       card: "summary_large_image",
       title: post.title,
       description: post.description,
-      images: ["https://veyrai.world/veyrai-preview.png"],
+      images: ["https://veyrai.world/veyrai-og-2026.png"],
     },
   };
 }

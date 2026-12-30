@@ -8,7 +8,7 @@ import { Footer } from "@/components/layout/Footer";
 export const dynamic = "force-static";
 
 export const metadata: Metadata = {
-  title: "Veyrai Human Interviewer — Autonomous Voice AI",
+  title: { absolute: "Veyrai Human Interviewer — Autonomous Voice AI" },
   description:
     "Veyrai is the autonomous AI interviewer that listens, probes, and challenges you like a senior engineer with sub-200ms voice response times.",
   alternates: {

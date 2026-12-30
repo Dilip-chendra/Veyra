@@ -211,9 +211,9 @@ export function HeroExperience() {
 
                   {/* Identity Details */}
                   <div className="space-y-0.5">
-                    <h4 className="text-sm sm:text-base font-extrabold text-white tracking-tight leading-tight">
+                    <h3 className="text-sm sm:text-base font-extrabold text-white tracking-tight leading-tight">
                       Marcus Vance
-                    </h4>
+                    </h3>
                     <p className="text-[11px] sm:text-xs font-semibold text-indigo-300 line-clamp-1">
                       AI interviewer
                     </p>
@@ -252,9 +252,9 @@ export function HeroExperience() {
 
                   {/* Identity Details */}
                   <div className="space-y-0.5">
-                    <h4 className="text-sm sm:text-base font-extrabold text-white tracking-tight leading-tight">
+                    <h3 className="text-sm sm:text-base font-extrabold text-white tracking-tight leading-tight">
                       Elena Rostova
-                    </h4>
+                    </h3>
                     <p className="text-[11px] sm:text-xs font-semibold text-purple-300 line-clamp-1">
                       AI interviewer
                     </p>

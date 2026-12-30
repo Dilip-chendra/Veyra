@@ -4,7 +4,7 @@ import { CommercialPageLayout } from "@/components/marketing/CommercialPageLayou
 export const dynamic = "force-static";
 
 export const metadata: Metadata = {
-  title: "Veyrai for Coding Academies & Training Institutes",
+  title: { absolute: "Veyrai for Coding Academies & Training Institutes" },
   description:
     "Deliver realistic AI mock interviews, compiler drills, and verified scorecards for bootcamps, coaching centers, and placement training institutes.",
   alternates: { canonical: "https://veyrai.world/solutions/training" },
@@ -13,6 +13,11 @@ export const metadata: Metadata = {
 export default function TrainingSolutionPage() {
   return (
     <CommercialPageLayout
+      breadcrumbs={[
+        { name: "Veyrai", path: "/" },
+        { name: "Solutions", path: "/business" },
+        { name: "Coding Academies & Training", path: "/solutions/training" },
+      ]}
       eyebrow="SOLUTIONS · TRAINING & COACHING"
       headline="Turn Course Completion Into Verified Interview Confidence"
       subheadline="Move beyond static quizzes. Give learners hands-on technical interviews with voice follow-ups, code execution inspection, and clear readiness evidence under your training methodology."

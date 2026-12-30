@@ -291,10 +291,10 @@ export function InterviewReadinessTool() {
               className="p-6 sm:p-8 rounded-3xl bg-white/[0.02] border border-white/10 space-y-5"
             >
               <div className="flex items-center justify-between">
-                <h3 className="text-lg font-bold text-white flex items-center gap-2.5">
+                <h2 className="text-lg font-bold text-white flex items-center gap-2.5">
                   <span className="w-2 h-2 rounded-full bg-indigo-400" />
                   <span>{catTitle}</span>
-                </h3>
+                </h2>
                 <span className="text-xs font-mono text-slate-400">
                   {checkedCount}/{items.length} Completed
                 </span>
@@ -343,9 +343,9 @@ export function InterviewReadinessTool() {
       {/* Action Recommendation Banner */}
       <div className="p-8 sm:p-10 rounded-3xl bg-gradient-to-r from-indigo-950/50 via-slate-900 to-indigo-950/50 border border-indigo-500/30 flex flex-col sm:flex-row items-center justify-between gap-6">
         <div className="space-y-2 text-center sm:text-left">
-          <h4 className="text-xl font-bold text-white">
+          <h3 className="text-xl font-bold text-white">
             Put Your Readiness to a Realistic Spoken Test
-          </h4>
+          </h3>
           <p className="text-xs sm:text-sm text-slate-300 max-w-xl leading-relaxed">
             Self-assessment is only step one. Test your actual verbal composure, code execution, and system defense against Veyrai&apos;s autonomous voice AI interviewer.
           </p>

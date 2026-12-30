@@ -78,9 +78,9 @@ export function FoundingAccessBanner({ compact = false, className = "" }: Foundi
             </span>
           </div>
 
-          <h3 className="text-lg sm:text-2xl font-extrabold text-white tracking-tight">
+          <h2 className="text-lg sm:text-2xl font-extrabold text-white tracking-tight">
             {offer.freeMonthsDuration} Months of Full Platform Access — ₹0 / $0 During Founding Access
-          </h3>
+          </h2>
 
           <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
             Activate <strong>{offer.freeMonthsDuration} full calendar months</strong> of AI interview training from your personal activation date. No payment card required, no automatic renewal, and no surprise invoices. Fair-use capacity: <strong>{offer.candidateFairUseMonthlyCap} adaptive interviews per 30-day cycle</strong> ({offer.employerPilotCap} pilot assessments for employers).

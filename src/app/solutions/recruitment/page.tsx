@@ -4,7 +4,7 @@ import { CommercialPageLayout } from "@/components/marketing/CommercialPageLayou
 export const dynamic = "force-static";
 
 export const metadata: Metadata = {
-  title: "Veyrai for Recruitment Teams & Staffing Agencies",
+  title: { absolute: "Veyrai for Recruitment Teams & Staffing Agencies" },
   description:
     "Pre-vet engineering candidates with autonomous AI voice screening, code execution checks, and transcript-cited hiring scorecards.",
   alternates: { canonical: "https://veyrai.world/solutions/recruitment" },
@@ -13,6 +13,11 @@ export const metadata: Metadata = {
 export default function RecruitmentSolutionPage() {
   return (
     <CommercialPageLayout
+      breadcrumbs={[
+        { name: "Veyrai", path: "/" },
+        { name: "Solutions", path: "/business" },
+        { name: "Recruitment & Staffing", path: "/solutions/recruitment" },
+      ]}
       eyebrow="SOLUTIONS · RECRUITMENT & STAFFING"
       headline="Evaluate Real Engineering Depth Before Scheduling Senior Panels"
       subheadline="Screen applicants systematically with spoken technical probing and verified coding sandboxes—delivering comparable shortlists without exhausting core engineering interviewers."

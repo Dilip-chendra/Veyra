@@ -185,3 +185,23 @@ test("SEO & Discovery: Homepage promotes Veyrai hero thumbnail and excludes thir
   assert.ok(orbitSrc.includes("data-nosnippet"), "AIProviderOrbit logo strip must use data-nosnippet so third-party icons never become SERP thumbnails");
   assert.equal(/\bpriority\b/.test(orbitSrc), false, "AIProviderOrbit must not preload third-party ecosystem icons above the Veyrai hero");
 });
+
+test("SEO & Discovery: No heading hierarchy skips, custom 404 exists, and no broken blog preview image", () => {
+  const heroSrc = fs.readFileSync(path.join(ROOT, "src/components/landing/HeroExperience.tsx"), "utf-8");
+  assert.equal(/<h4\b/.test(heroSrc), false, "HeroExperience must not skip h2 -> h4");
+
+  const mdSrc = fs.readFileSync(path.join(ROOT, "src/components/ui/MarkdownRenderer.tsx"), "utf-8");
+  assert.ok(mdSrc.includes('trimmed.startsWith("### ")') && mdSrc.includes("<h2"), "MarkdownRenderer must render top-level blog sections as h2");
+
+  const bannerSrc = fs.readFileSync(path.join(ROOT, "src/components/promotions/FoundingAccessBanner.tsx"), "utf-8");
+  assert.equal(/<h3\b/.test(bannerSrc), false, "FoundingAccessBanner must not skip h1 -> h3 on pricing page");
+
+  const blogSlugSrc = fs.readFileSync(path.join(ROOT, "src/app/blog/[slug]/page.tsx"), "utf-8");
+  assert.equal(blogSlugSrc.includes("veyrai-preview.png"), false, "Blog posts must not reference legacy veyrai-preview.png");
+
+  const notFoundSrc = fs.readFileSync(path.join(ROOT, "src/app/not-found.tsx"), "utf-8");
+  assert.ok(notFoundSrc.includes("index: false"), "Custom 404 page must declare noindex");
+
+  const llmsSrc = fs.readFileSync(path.join(ROOT, "public/llms.txt"), "utf-8");
+  assert.ok(llmsSrc.includes("/api/system/public-metrics"), "llms.txt must cite live telemetry endpoint");
+});
