@@ -22,11 +22,11 @@ export const viewport: Viewport = {
 export const metadata: Metadata = {
   metadataBase: new URL("https://veyrai.world"),
   title: {
-    default: "Veyrai — AI Mock Interview & Technical Practice Hub",
+    default: "Veyrai — Official AI Interview, Jobs & Internships Hub",
     template: "%s | Veyrai",
   },
   description:
-    "Master technical and coding interviews with Veyrai — the voice AI interviewer with sub-200ms spoken dialogue, live code execution, and adaptive follow-ups.",
+    "Veyrai is the official AI interview and talent platform: voice AI mock interviews, ATS resume intelligence, coding prep, and verified jobs.",
   keywords: [
     "Veyrai",
     "veyrai",
@@ -58,9 +58,9 @@ export const metadata: Metadata = {
     locale: "en_US",
     url: "https://veyrai.world",
     siteName: "Veyrai",
-    title: "Veyrai — AI Interviewer",
+    title: "Veyrai — Official AI Interview & Career Platform",
     description:
-      "Practice realistic interviews with an intelligent voice-based AI interviewer.",
+      "Official Veyrai platform for voice AI mock interviews, live coding & system design prep, ATS resume scoring, and verified tech jobs.",
     images: [
       {
         url: "https://veyrai.world/veyrai-og-landing-2026.png",
@@ -72,9 +72,9 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "Veyrai — AI Mock Interview & Technical Practice Hub",
+    title: "Veyrai — Official AI Interview, Jobs & Internships Hub",
     description:
-      "Master technical and coding interviews with Veyrai — the voice AI interviewer with sub-200ms spoken dialogue, live code execution, and adaptive follow-ups.",
+      "Veyrai is the official AI interview and talent platform: voice AI mock interviews, ATS resume intelligence, coding prep, and verified jobs.",
     images: ["https://veyrai.world/veyrai-og-landing-2026.png"],
     creator: "@Dilipchendra369",
   },
@@ -112,6 +112,7 @@ const jsonLdData = [
   {
     "@context": "https://schema.org",
     "@type": "Organization",
+    "@id": "https://veyrai.world/#organization",
     "name": "Veyrai",
     "alternateName": [
       "veyrai",
@@ -124,9 +125,10 @@ const jsonLdData = [
       "Veyrai Interview"
     ],
     "url": "https://veyrai.world",
+    "mainEntityOfPage": "https://veyrai.world",
     "logo": "https://veyrai.world/logo.png",
     "description":
-      "Veyrai is an intelligent voice-based AI interviewer for realistic interview practice, adaptive follow-up questions, and AI-powered interview evaluation.",
+      "Veyrai is the official AI technical interview, ATS resume intelligence, coding assessment, and verified hiring platform for engineers, universities, and companies.",
     "email": "founder@veyrai.world",
     "telephone": "+91-7075464029",
     "foundingDate": "2026",
@@ -169,6 +171,7 @@ const jsonLdData = [
   {
     "@context": "https://schema.org",
     "@type": "LocalBusiness",
+    "@id": "https://veyrai.world/#localbusiness",
     "name": "Veyrai Technologies",
     "image": "https://veyrai.world/veyrai-og-2026.png",
     "url": "https://veyrai.world",
@@ -190,11 +193,16 @@ const jsonLdData = [
   {
     "@context": "https://schema.org",
     "@type": "WebSite",
+    "@id": "https://veyrai.world/#website",
     "name": "Veyrai",
     "alternateName": ["veyrai", "Veyra", "Veyra AI", "veyrai.world", "Veyrai AI"],
     "url": "https://veyrai.world",
+    "inLanguage": "en-US",
+    "publisher": {
+      "@id": "https://veyrai.world/#organization"
+    },
     "description":
-      "Official website of Veyrai — Intelligent voice-based AI interviewer and interview practice platform.",
+      "Official website of Veyrai — AI voice interviews, live coding & system design prep, ATS resume intelligence, white-label Studio, and verified jobs.",
     "potentialAction": {
       "@type": "SearchAction",
       "target": {
@@ -206,50 +214,50 @@ const jsonLdData = [
     "hasPart": [
       {
         "@type": "WebPage",
-        "name": "Jobs & Internships Hub",
-        "description": "Browse verified tech jobs, internships, and fresher engineering opportunities.",
-        "url": "https://veyrai.world/jobs"
-      },
-      {
-        "@type": "WebPage",
-        "name": "Refer & Earn",
-        "description": "Invite friends to Veyrai and earn complimentary AI mock interview credits.",
-        "url": "https://veyrai.world/refer-and-earn"
-      },
-      {
-        "@type": "WebPage",
-        "name": "AI Mock Interview",
-        "description": "Simulate full 45-minute technical and behavioral mock interviews with live voice AI.",
+        "name": "AI Mock Interviews",
+        "description": "Simulate full 45-minute technical, coding, and behavioral mock interviews with sub-200ms voice AI.",
         "url": "https://veyrai.world/ai-mock-interview"
       },
       {
         "@type": "WebPage",
-        "name": "Interview Practice",
-        "description": "Practice coding, system design, and behavioral interviews out loud with active voice AI.",
-        "url": "https://veyrai.world/ai-interview-practice"
+        "name": "Resume Intelligence",
+        "description": "Deterministic 6-dimension ATS analysis, non-fabricating bullet coach, and Voice Resume Advisor.",
+        "url": "https://veyrai.world/resume-intelligence"
       },
       {
         "@type": "WebPage",
-        "name": "Technical AI Interview",
-        "description": "Practice technical coding, complexity analysis, and architecture defense.",
-        "url": "https://veyrai.world/technical-ai-interview"
+        "name": "Jobs & Internships",
+        "description": "Browse verified tech jobs, internships, and company referral passes with zero login required.",
+        "url": "https://veyrai.world/jobs"
       },
       {
         "@type": "WebPage",
-        "name": "AI Coding Interview",
-        "description": "Live code editor, multi-language sandbox execution, and algorithmic trade-off defense.",
-        "url": "https://veyrai.world/coding-interview"
+        "name": "Veyrai for Individuals",
+        "description": "Voice interview preparation, five live browser compilers, and project defense for engineers.",
+        "url": "https://veyrai.world/students"
       },
       {
         "@type": "WebPage",
-        "name": "AI System Design Interview",
-        "description": "Interactive architecture canvas, capacity planning, and distributed systems defense.",
-        "url": "https://veyrai.world/system-design-interview"
+        "name": "Veyrai for Business",
+        "description": "Automated technical candidate screening, live sandboxes, and evidence-backed scorecards.",
+        "url": "https://veyrai.world/business"
+      },
+      {
+        "@type": "WebPage",
+        "name": "Veyrai Studio (White-Label)",
+        "description": "Launch your own custom-branded AI interview and technical assessment portal.",
+        "url": "https://veyrai.world/white-label"
+      },
+      {
+        "@type": "WebPage",
+        "name": "Developer API Portal",
+        "description": "Integrate Veyrai voice interviews and Resume Intelligence via OpenAPI 3.1 REST APIs and webhooks.",
+        "url": "https://veyrai.world/developers"
       },
       {
         "@type": "WebPage",
         "name": "Pricing Plans",
-        "description": "1 free lifetime interview session and affordable subscription plans.",
+        "description": "Start with Founding Access or free interview credits and scale across teams.",
         "url": "https://veyrai.world/pricing"
       }
     ]
@@ -261,57 +269,57 @@ const jsonLdData = [
       {
         "@type": "SiteNavigationElement",
         "position": 1,
-        "name": "Jobs & Internships Hub",
-        "description": "Browse verified tech jobs, internships, and fresher engineering opportunities.",
-        "url": "https://veyrai.world/jobs"
-      },
-      {
-        "@type": "SiteNavigationElement",
-        "position": 2,
-        "name": "Refer & Earn",
-        "description": "Invite friends to Veyrai and earn complimentary AI mock interview credits.",
-        "url": "https://veyrai.world/refer-and-earn"
-      },
-      {
-        "@type": "SiteNavigationElement",
-        "position": 3,
-        "name": "AI Mock Interview",
-        "description": "Simulate full 45-minute technical and behavioral mock interviews with live voice AI.",
+        "name": "AI Mock Interviews",
+        "description": "Simulate full 45-minute technical, coding, and behavioral mock interviews with sub-200ms voice AI.",
         "url": "https://veyrai.world/ai-mock-interview"
       },
       {
         "@type": "SiteNavigationElement",
+        "position": 2,
+        "name": "Resume Intelligence",
+        "description": "Deterministic 6-dimension ATS analysis, non-fabricating bullet coach, and Voice Resume Advisor.",
+        "url": "https://veyrai.world/resume-intelligence"
+      },
+      {
+        "@type": "SiteNavigationElement",
+        "position": 3,
+        "name": "Jobs & Internships",
+        "description": "Browse verified tech jobs, internships, and company referral passes with zero login required.",
+        "url": "https://veyrai.world/jobs"
+      },
+      {
+        "@type": "SiteNavigationElement",
         "position": 4,
-        "name": "Interview Practice",
-        "description": "Practice coding, system design, and behavioral interviews out loud with active voice AI.",
-        "url": "https://veyrai.world/ai-interview-practice"
+        "name": "Veyrai for Individuals",
+        "description": "Voice interview preparation, five live browser compilers, and project defense for engineers.",
+        "url": "https://veyrai.world/students"
       },
       {
         "@type": "SiteNavigationElement",
         "position": 5,
-        "name": "Technical AI Interview",
-        "description": "Practice technical coding, complexity analysis, and architecture defense.",
-        "url": "https://veyrai.world/technical-ai-interview"
+        "name": "Veyrai for Business",
+        "description": "Automated technical candidate screening, live sandboxes, and evidence-backed scorecards.",
+        "url": "https://veyrai.world/business"
       },
       {
         "@type": "SiteNavigationElement",
         "position": 6,
-        "name": "AI Coding Interview",
-        "description": "Live code editor, multi-language sandbox execution, and algorithmic trade-off defense.",
-        "url": "https://veyrai.world/coding-interview"
+        "name": "Veyrai Studio (White-Label)",
+        "description": "Launch your own custom-branded AI interview and technical assessment portal.",
+        "url": "https://veyrai.world/white-label"
       },
       {
         "@type": "SiteNavigationElement",
         "position": 7,
-        "name": "AI System Design Interview",
-        "description": "Interactive architecture canvas, capacity planning, and distributed systems defense.",
-        "url": "https://veyrai.world/system-design-interview"
+        "name": "Developer API Portal",
+        "description": "Integrate Veyrai voice interviews and Resume Intelligence via OpenAPI 3.1 REST APIs and webhooks.",
+        "url": "https://veyrai.world/developers"
       },
       {
         "@type": "SiteNavigationElement",
         "position": 8,
         "name": "Pricing Plans",
-        "description": "1 free lifetime interview session and affordable subscription plans.",
+        "description": "Start with Founding Access or free interview credits and scale across teams.",
         "url": "https://veyrai.world/pricing"
       }
     ]
@@ -319,6 +327,7 @@ const jsonLdData = [
   {
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
+    "@id": "https://veyrai.world/#software",
     "name": "Veyrai",
     "applicationCategory": "EducationalApplication",
     "applicationSubCategory": "AI Interview Platform",

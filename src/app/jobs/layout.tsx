@@ -4,6 +4,16 @@ export const metadata: Metadata = {
   title: "Veyrai Jobs — Tech Internships & Openings",
   description:
     "Explore verified tech jobs, internships, and fresher engineering openings at top companies. Search with zero login required and prepare with voice AI.",
+  alternates: {
+    canonical: "https://veyrai.world/jobs",
+  },
+  openGraph: {
+    title: "Veyrai Jobs — Tech Internships & Openings",
+    description:
+      "Explore verified tech jobs, internships, and fresher engineering openings at top companies. Search with zero login required and prepare with voice AI.",
+    url: "https://veyrai.world/jobs",
+    type: "website",
+  },
   robots: {
     index: true,
     follow: true,

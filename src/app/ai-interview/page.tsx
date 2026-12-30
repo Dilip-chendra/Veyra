@@ -23,16 +23,16 @@ import { Footer } from "@/components/layout/Footer";
 export const dynamic = "force-static";
 
 export const metadata: Metadata = {
-  title: "AI Interview: Complete Guide to AI Mock Interviews",
+  title: "AI Interview Guide — Voice Mock Interviews & Rubrics",
   description:
-    "Master the modern AI interview: explore voice AI interviewers, adaptive follow-ups, real-time code sandboxes, and evidence-backed evaluation rubrics.",
+    "Learn how Veyrai's autonomous AI mock interviews, adaptive follow-ups, live code sandboxes, and evidence-backed evaluation rubrics work.",
   alternates: {
     canonical: "https://veyrai.world/ai-interview",
   },
   openGraph: {
-    title: "AI Interview: Complete Guide to AI Mock Interviews",
+    title: "AI Interview Guide — Voice Mock Interviews & Rubrics | Veyrai",
     description:
-      "Master the modern AI interview: explore voice AI interviewers, adaptive follow-ups, real-time code sandboxes, and evidence-backed evaluation rubrics.",
+      "Learn how Veyrai's autonomous AI mock interviews, adaptive follow-ups, live code sandboxes, and evidence-backed evaluation rubrics work.",
     url: "https://veyrai.world/ai-interview",
     type: "website",
   },
@@ -46,13 +46,13 @@ export default function AiInterviewPillarPage() {
       {
         "@type": "ListItem",
         "position": 1,
-        "name": "Home",
+        "name": "Veyrai",
         "item": "https://veyrai.world",
       },
       {
         "@type": "ListItem",
         "position": 2,
-        "name": "AI Interview Hub",
+        "name": "AI Interview Guide",
         "item": "https://veyrai.world/ai-interview",
       },
     ],
@@ -112,9 +112,9 @@ export default function AiInterviewPillarPage() {
       <main className="flex-1 max-w-5xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-32 pb-24 space-y-20">
         {/* Navigation Breadcrumb */}
         <nav className="flex items-center gap-2 text-xs font-mono text-slate-400">
-          <Link href="/" className="hover:text-white transition-colors">Home</Link>
+          <Link href="/" className="hover:text-white transition-colors">Veyrai Home</Link>
           <span>/</span>
-          <span className="text-indigo-400">AI Interview Cornerstone Hub</span>
+          <span className="text-indigo-400">AI Interview Guide</span>
         </nav>
 
         {/* Hero Section */}

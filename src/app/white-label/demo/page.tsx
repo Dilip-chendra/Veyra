@@ -7,7 +7,7 @@ import { InteractiveBrandingStudio } from "@/components/whitelabel/InteractiveBr
 export const dynamic = "force-static";
 
 export const metadata: Metadata = {
-  title: "Brand Studio — See Your Brand Come to Life | Veyrai",
+  title: "Brand Studio — See Your Brand Come to Life",
   description:
     "Add your organisation's name, upload your logo and choose your colours to preview how your own AI interview platform could look.",
   alternates: { canonical: "https://veyrai.world/white-label/demo" },

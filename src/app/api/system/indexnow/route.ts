@@ -14,12 +14,18 @@ export async function POST(req: NextRequest) {
       ? body.urls
       : [
           "https://veyrai.world",
+          "https://veyrai.world/ai-mock-interview",
+          "https://veyrai.world/resume-intelligence",
           "https://veyrai.world/jobs",
+          "https://veyrai.world/students",
+          "https://veyrai.world/business",
+          "https://veyrai.world/white-label",
+          "https://veyrai.world/developers",
           "https://veyrai.world/pricing",
+          "https://veyrai.world/tools",
           "https://veyrai.world/faq",
           "https://veyrai.world/about",
           "https://veyrai.world/contact",
-          "https://veyrai.world/tools",
           "https://veyrai.world/ai-interview",
         ];
 

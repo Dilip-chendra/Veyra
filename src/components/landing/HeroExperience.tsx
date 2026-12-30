@@ -148,7 +148,7 @@ export function HeroExperience() {
               Practice. Assess. Hire. Build.
             </p>
             <p className="mt-2.5 text-sm sm:text-base text-slate-300 font-light leading-relaxed max-w-2xl">
-              AI interviews, assessments and skill verification. Use Veyrai or integrate our technology into your platform.
+              Veyrai is the official AI interview, ATS resume intelligence, live coding assessment, and verified hiring platform for engineers, universities, and companies.
             </p>
 
             {/* Primary Ecosystem Showcase: Above the Fold */}

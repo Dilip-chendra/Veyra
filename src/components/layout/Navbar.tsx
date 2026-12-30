@@ -488,8 +488,14 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
                   <span>Platform</span>
                   <ChevronDown className="w-3.5 h-3.5 opacity-70" />
                 </button>
-                {publicMenuOpen === "platform" && (
-                  <div className="absolute top-full left-0 mt-2 w-[500px] bg-[#070910]/95 backdrop-blur-2xl border border-white/15 rounded-2xl shadow-2xl shadow-black/80 p-6 z-50 grid grid-cols-12 gap-6">
+                <div
+                  aria-hidden={publicMenuOpen !== "platform"}
+                  className={`absolute top-full left-0 mt-2 w-[500px] bg-[#070910]/95 backdrop-blur-2xl border border-white/15 rounded-2xl shadow-2xl shadow-black/80 p-6 z-50 grid grid-cols-12 gap-6 transition-all duration-150 ${
+                    publicMenuOpen === "platform"
+                      ? "opacity-100 visible pointer-events-auto translate-y-0"
+                      : "opacity-0 invisible pointer-events-none -translate-y-1"
+                  }`}
+                >
                     <div className="col-span-5 border-r border-white/10 pr-4 flex flex-col justify-between">
                       <div className="space-y-2">
                         <div className="text-[10px] font-mono uppercase tracking-[0.22em] text-indigo-400">
@@ -533,7 +539,6 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
                       </Link>
                     </div>
                   </div>
-                )}
               </div>
 
               {/* Solutions Dropdown */}
@@ -552,8 +557,14 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
                   <span>Solutions</span>
                   <ChevronDown className="w-3.5 h-3.5 opacity-70" />
                 </button>
-                {publicMenuOpen === "solutions" && (
-                  <div className="absolute top-full left-0 mt-2 w-[560px] bg-[#070910]/95 backdrop-blur-2xl border border-white/15 rounded-2xl shadow-2xl shadow-black/80 p-6 z-50 grid grid-cols-12 gap-6">
+                <div
+                  aria-hidden={publicMenuOpen !== "solutions"}
+                  className={`absolute top-full left-0 mt-2 w-[560px] bg-[#070910]/95 backdrop-blur-2xl border border-white/15 rounded-2xl shadow-2xl shadow-black/80 p-6 z-50 grid grid-cols-12 gap-6 transition-all duration-150 ${
+                    publicMenuOpen === "solutions"
+                      ? "opacity-100 visible pointer-events-auto translate-y-0"
+                      : "opacity-0 invisible pointer-events-none -translate-y-1"
+                  }`}
+                >
                     <div className="col-span-5 border-r border-white/10 pr-4 flex flex-col justify-between">
                       <div className="space-y-2">
                         <div className="text-[10px] font-mono uppercase tracking-[0.22em] text-emerald-300">
@@ -594,9 +605,11 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
                       <Link href="/partners" onClick={() => setPublicMenuOpen(null)} className="group block pt-2 border-t border-white/10">
                         <div className="text-xs font-bold text-indigo-300 group-hover:text-[#FFE57F] transition-colors">05 · Partners &amp; Resellers →</div>
                       </Link>
+                      <Link href="/developers" onClick={() => setPublicMenuOpen(null)} className="group block pt-1">
+                        <div className="text-xs font-bold text-cyan-300 group-hover:text-[#FFE57F] transition-colors">06 · Developer API Portal →</div>
+                      </Link>
                     </div>
                   </div>
-                )}
               </div>
 
               {/* Own Brand / Custom Platform Link */}
@@ -627,11 +640,21 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
                   <span>Jobs &amp; Prep</span>
                   <ChevronDown className="w-3.5 h-3.5 opacity-70" />
                 </button>
-                {publicMenuOpen === "careers" && (
-                  <div className="absolute top-full left-0 mt-1.5 w-64 bg-[#0b101d] border border-white/15 rounded-2xl shadow-2xl p-2 z-50">
+                <div
+                  aria-hidden={publicMenuOpen !== "careers"}
+                  className={`absolute top-full left-0 mt-1.5 w-64 bg-[#0b101d] border border-white/15 rounded-2xl shadow-2xl p-2 z-50 transition-all duration-150 ${
+                    publicMenuOpen === "careers"
+                      ? "opacity-100 visible pointer-events-auto translate-y-0"
+                      : "opacity-0 invisible pointer-events-none -translate-y-1"
+                  }`}
+                >
                     <Link href="/jobs" onClick={() => setPublicMenuOpen(null)} className="block px-3 py-2 rounded-xl hover:bg-white/5 transition-colors">
                       <div className="text-xs font-bold text-emerald-300">Jobs &amp; Internships</div>
                       <div className="text-[11px] text-slate-400">Verified hiring opportunities</div>
+                    </Link>
+                    <Link href="/ai-interview" onClick={() => setPublicMenuOpen(null)} className="block px-3 py-2 rounded-xl hover:bg-white/5 transition-colors">
+                      <div className="text-xs font-semibold text-white">AI Interview Guide</div>
+                      <div className="text-[11px] text-slate-400">How adaptive evaluations work</div>
                     </Link>
                     <Link href="/refer-and-earn" onClick={() => setPublicMenuOpen(null)} className="block px-3 py-2 rounded-xl hover:bg-white/5 transition-colors">
                       <div className="text-xs font-semibold text-indigo-300">Refer &amp; Earn</div>
@@ -642,7 +665,6 @@ export const Navbar: React.FC<NavbarProps> = ({ initialSession = null }) => {
                       <div className="text-[11px] text-slate-400">Guides &amp; readiness checklists</div>
                     </Link>
                   </div>
-                )}
               </div>
 
               <Link href="/pricing" className="px-2 py-1.5 hover:text-white transition-colors whitespace-nowrap">
