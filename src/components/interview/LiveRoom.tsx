@@ -980,30 +980,42 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
     setIsStartingAssessment(true);
     setStartError(null);
 
-    // 1. Synchronously request fullscreen from candidate click gesture (Zero async delay prior to requestFullscreen)
+    // 1. Synchronously request fullscreen from candidate click gesture (bounded timeout so headless/webview/OS blockers never hang entry)
     const root = fullscreenRootRef.current || document.documentElement;
+    let fullscreenBlockedReason: string | null = null;
     try {
       if (typeof document !== "undefined" && !document.fullscreenElement) {
-        if (root && root.requestFullscreen) {
-          await root.requestFullscreen();
-        } else if (document.documentElement.requestFullscreen) {
-          await document.documentElement.requestFullscreen();
+        const fsTarget =
+          typeof root?.requestFullscreen === "function"
+            ? root
+            : typeof document.documentElement?.requestFullscreen === "function"
+            ? document.documentElement
+            : null;
+        if (fsTarget) {
+          const fsResult = await Promise.race([
+            fsTarget.requestFullscreen().then(() => "GRANTED" as const),
+            new Promise<"TIMEOUT">((resolve) => setTimeout(() => resolve("TIMEOUT"), 1500)),
+          ]);
+          if (fsResult === "TIMEOUT") {
+            fullscreenBlockedReason = "Fullscreen request did not settle within 1.5s";
+          }
+        } else {
+          fullscreenBlockedReason = "Fullscreen API unavailable in browser context";
         }
       }
     } catch (fsErr: any) {
-      console.warn("[LiveRoom] Fullscreen request rejected or unavailable:", fsErr.message);
-      startLockRef.current = false;
-      setIsStartingAssessment(false);
-      setStartError("Fullscreen mode could not be established. Please click Enter Secure Examination again, or check that your browser window allows fullscreen.");
-      return;
+      fullscreenBlockedReason = fsErr?.message || "Fullscreen request rejected";
     }
 
-    // Verify fullscreen is confirmed
+    // Record fullscreen confirmation or graceful accommodation fallback
     if (document.fullscreenElement) {
       fullscreenConfirmedRef.current = true;
       wasFullscreenRef.current = true;
       setIsFullscreenActive(true);
       logIntegrityEvent("FULLSCREEN_ENTER", "Candidate initiated fullscreen secure assessment mode");
+    } else if (fullscreenBlockedReason) {
+      console.warn("[LiveRoom] Proceeding with browser-fallback integrity telemetry:", fullscreenBlockedReason);
+      logIntegrityEvent("FULLSCREEN_UNAVAILABLE", fullscreenBlockedReason);
     }
 
     try {

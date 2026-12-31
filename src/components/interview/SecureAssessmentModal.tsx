@@ -511,7 +511,10 @@ export const SecureAssessmentModal: React.FC<SecureAssessmentModalProps> = ({
           <Info className="w-4 h-4 text-indigo-400 shrink-0 mt-0.5" />
           <div className="space-y-1.5 leading-relaxed">
             <p>
-              <strong className="text-indigo-300 font-semibold">{modeConfig.label}:</strong> {modeConfig.studentDisclosure}
+              <strong className="text-indigo-300 font-semibold">{modeConfig.label}:</strong>{" "}
+              {modeConfig.studentDisclosure.startsWith(`${modeConfig.label}:`)
+                ? modeConfig.studentDisclosure.slice(modeConfig.label.length + 1).trimStart()
+                : modeConfig.studentDisclosure}
             </p>
             <p>
               <strong className="text-slate-300 font-medium">Privacy, Accessibility & Verification Limits (DPDP Act 2023):</strong> Video and attention estimation are processed locally in temporary memory—zero raw video is uploaded. Authorized accessibility tools (screen readers, assistive dictation, keyboard navigation) are permitted and never classified as cheating. {modeConfig.limitationsDisclosure}
