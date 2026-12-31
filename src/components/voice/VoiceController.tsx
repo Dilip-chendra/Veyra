@@ -68,6 +68,7 @@ interface VoiceControllerProps {
   onTransportModeChange?: (mode: "probing" | "managed_agent" | "standalone") => void;
   liveContextProvider?: () => {
     activeMode?: string;
+    workspaceVersion?: number;
     codeState?: Record<string, unknown> | null;
     whiteboardState?: Record<string, unknown> | null;
   } | null;

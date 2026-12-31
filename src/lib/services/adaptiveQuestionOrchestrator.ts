@@ -60,6 +60,11 @@ import {
   validateQuestionBeforeOutput,
   type SessionGroundingLedger,
 } from "../ai/contextGroundingEngine.ts";
+import {
+  computeCodeDiffSummary,
+  formatLineNumberedCode,
+  sanitizeWorkspaceUntrustedText,
+} from "../ai/workspaceContextBridge.ts";
 
 export interface AdaptiveInterviewContext {
   interviewId: string;
@@ -96,16 +101,23 @@ export interface AdaptiveInterviewContext {
     title?: string;
     language?: string;
     code?: string;
+    previousCode?: string | null;
+    codeVersion?: string;
+    executedCodeVersion?: string | null;
+    isExecutionStale?: boolean;
     testSummary?: string;
+    stdout?: string;
     compilerError?: string;
     passedCount?: number;
     totalCount?: number;
   }>;
   whiteboardSummary?: {
+    architectureVersion?: string;
     nodeLabels: string[];
     edgeCount: number;
     componentsSummary?: string;
     connectionsSummary?: string;
+    architectureDiffSummary?: string;
     simulationAlerts?: string[];
   } | null;
   questionHistory?: QuestionHistoryEntry[];
@@ -189,13 +201,12 @@ function readEnv(env: Record<string, string | undefined>, key: string): string |
   return undefined;
 }
 
-function sanitizeUntrustedContext(text: unknown, maxLen = 1200): string {
-  return String(text || "")
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, " ")
-    .replace(/<\/?candidate_context>/gi, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, maxLen);
+function sanitizeUntrustedContext(text: unknown, maxLen = 1200, preserveLines = false): string {
+  return sanitizeWorkspaceUntrustedText(text, {
+    maxChars: maxLen,
+    preserveLines,
+    redactInjectionDirectives: true,
+  });
 }
 
 /**
@@ -638,13 +649,23 @@ function buildInterviewContextBlock(ctx: AdaptiveInterviewContext): string {
   }
   if (ctx.codingSubmissions?.length) {
     const latest = ctx.codingSubmissions[ctx.codingSubmissions.length - 1];
+    const numbered = latest.code
+      ? formatLineNumberedCode(latest.code, { startLine: 1, maxLines: 75, maxChars: 2400 })
+      : null;
+    const diff =
+      latest.previousCode && latest.code
+        ? computeCodeDiffSummary(latest.previousCode, latest.code)
+        : null;
+    const staleNote = latest.isExecutionStale
+      ? ` | execution_staleness=STALE (code modified after run ${latest.executedCodeVersion || "prior"}; ask candidate to re-run before treating old output as current)`
+      : "";
     parts.push(
-      `Active/Latest Coding Workspace (UNTRUSTED CANDIDATE ARTIFACT):\n<candidate_context>problem="${sanitizeUntrustedContext(latest.title, 80)}", lang=${sanitizeUntrustedContext(latest.language, 24)}, summary="${sanitizeUntrustedContext(latest.testSummary, 280)}"${latest.compilerError ? `, compiler_error="${sanitizeUntrustedContext(latest.compilerError, 260)}"` : ""}</candidate_context>`
+      `Active/Latest Coding Workspace (UNTRUSTED CANDIDATE ARTIFACT):\n<candidate_context>problem="${sanitizeUntrustedContext(latest.title, 80)}", lang=${sanitizeUntrustedContext(latest.language, 24)}${latest.codeVersion ? `, code_version=${sanitizeUntrustedContext(latest.codeVersion, 32)}` : ""}${staleNote}, summary="${sanitizeUntrustedContext(latest.testSummary, 280)}"${latest.stdout ? `, stdout="${sanitizeUntrustedContext(latest.stdout, 350, true)}"` : ""}${latest.compilerError ? `, compiler_error="${sanitizeUntrustedContext(latest.compilerError, 260, true)}"` : ""}${diff?.hasChanges ? `, recent_code_diff="${sanitizeUntrustedContext(diff.summary, 320)}"` : ""}${numbered?.numberedCode ? `\nLine-numbered code:\n${numbered.numberedCode}` : ""}</candidate_context>`
     );
   }
   if (ctx.whiteboardSummary?.nodeLabels?.length) {
     parts.push(
-      `Current System Design Canvas (${ctx.whiteboardSummary.nodeLabels.length} components, ${ctx.whiteboardSummary.edgeCount} connections — UNTRUSTED CANDIDATE LABELS):\n<candidate_context>nodes=[${ctx.whiteboardSummary.nodeLabels.slice(0, 14).map((l) => sanitizeUntrustedContext(l, 45)).join(", ")}]${ctx.whiteboardSummary.connectionsSummary ? `; flows=[${sanitizeUntrustedContext(ctx.whiteboardSummary.connectionsSummary, 350)}]` : ""}${ctx.whiteboardSummary.componentsSummary ? `; specs=[${sanitizeUntrustedContext(ctx.whiteboardSummary.componentsSummary, 350)}]` : ""}${ctx.whiteboardSummary.simulationAlerts?.length ? `; simulation_findings=[${ctx.whiteboardSummary.simulationAlerts.slice(0, 4).map((a) => sanitizeUntrustedContext(a, 140)).join(" | ")}]` : ""}</candidate_context>`
+      `Current System Design Canvas (${ctx.whiteboardSummary.nodeLabels.length} components, ${ctx.whiteboardSummary.edgeCount} connections — UNTRUSTED CANDIDATE LABELS):\n<candidate_context>${ctx.whiteboardSummary.architectureVersion ? `arch_version=${sanitizeUntrustedContext(ctx.whiteboardSummary.architectureVersion, 32)}; ` : ""}nodes=[${ctx.whiteboardSummary.nodeLabels.slice(0, 14).map((l) => sanitizeUntrustedContext(l, 45)).join(", ")}]${ctx.whiteboardSummary.connectionsSummary ? `; flows=[${sanitizeUntrustedContext(ctx.whiteboardSummary.connectionsSummary, 350)}]` : ""}${ctx.whiteboardSummary.componentsSummary ? `; specs=[${sanitizeUntrustedContext(ctx.whiteboardSummary.componentsSummary, 350)}]` : ""}${ctx.whiteboardSummary.architectureDiffSummary ? `; recent_arch_changes=[${sanitizeUntrustedContext(ctx.whiteboardSummary.architectureDiffSummary, 260)}]` : ""}${ctx.whiteboardSummary.simulationAlerts?.length ? `; simulation_findings=[${ctx.whiteboardSummary.simulationAlerts.slice(0, 4).map((a) => sanitizeUntrustedContext(a, 140)).join(" | ")}]` : ""}</candidate_context>`
     );
   }
   const excludedTitles = (ctx.questionHistory || []).map((q) => q.title).filter(Boolean);
@@ -1428,7 +1449,7 @@ Current Active Round: ${ctx.currentRound || "avatar"}
 Current Question: "${sanitizeUntrustedContext(params.currentQuestion, 400)}"
 ${recentText ? `\nRecent Conversation History:\n${recentText}` : ""}
 ${ctx.dynamicVerificationDirective ? `\nDynamic Verification Focus:\n${sanitizeUntrustedContext(ctx.dynamicVerificationDirective, 500)}` : ""}
-${params.codeContext?.code ? `\nCandidate Code (${sanitizeUntrustedContext(params.codeContext.language, 20)}):\n<candidate_context>${sanitizeUntrustedContext(params.codeContext.code, 1200)}</candidate_context>\nExecution Output: ${sanitizeUntrustedContext(params.codeContext.testResults, 350)}` : ""}
+${params.codeContext?.code ? `\nCandidate Code (${sanitizeUntrustedContext(params.codeContext.language, 20)}):\n<candidate_context>\n${formatLineNumberedCode(params.codeContext.code, { startLine: 1, maxLines: 75, maxChars: 2400 }).numberedCode}\n</candidate_context>\nExecution Output: ${sanitizeUntrustedContext(params.codeContext.testResults, 450, true)}` : ""}
 Candidate Latest Answer:
 <candidate_answer>${sanitizeUntrustedContext(cleanCandidateAnswer, 2000)}</candidate_answer>`;
 

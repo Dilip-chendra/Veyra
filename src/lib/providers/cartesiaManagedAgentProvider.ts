@@ -212,7 +212,7 @@ export class CartesiaManagedAgentProvider {
     const warnings: string[] = [];
 
     try {
-      const listRes = await fetchImpl(`${CARTESIA_BASE_URL}/v1/agents/tools`, {
+      const listRes = await fetchImpl(`${CARTESIA_BASE_URL}/v1/agents/tools?limit=100`, {
         method: "GET",
         headers,
         signal: AbortSignal.timeout(8000),
@@ -233,17 +233,16 @@ export class CartesiaManagedAgentProvider {
     for (const spec of INTERVIEW_BRAIN_CLIENT_TOOLS) {
       const existing = existingToolByName.get(spec.name);
       if (existing) {
-        if (existing.pre_tool_speech && existing.pre_tool_speech !== spec.pre_tool_speech) {
-          try {
-            await fetchImpl(`${CARTESIA_BASE_URL}/v1/agents/tools/${existing.id}`, {
-              method: "PATCH",
-              headers,
-              body: JSON.stringify(spec),
-              signal: AbortSignal.timeout(6000),
-            });
-          } catch {
-            // Non-blocking schema sync
-          }
+        try {
+          const { type: _t, name: _n, ...patchBody } = spec;
+          await fetchImpl(`${CARTESIA_BASE_URL}/v1/agents/tools/${existing.id}`, {
+            method: "PATCH",
+            headers,
+            body: JSON.stringify(patchBody),
+            signal: AbortSignal.timeout(6000),
+          });
+        } catch {
+          // Non-blocking schema sync
         }
         toolIds.push(existing.id);
         toolNames.push(spec.name);

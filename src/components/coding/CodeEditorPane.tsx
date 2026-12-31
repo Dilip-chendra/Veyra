@@ -43,13 +43,16 @@ export interface CodeContextUpdatePayload {
   problemTitle?: string;
   language: string;
   code: string;
-  action: "edit" | "run" | "submit" | "reset";
+  action: "init" | "edit" | "run" | "submit" | "reset";
   exitCode?: number;
   passedCount?: number;
   totalCount?: number;
   stderr?: string;
   stdout?: string;
   executionTimeMs?: number;
+  timedOut?: boolean;
+  visibleTestResults?: Array<{ name: string; passed: boolean; actual?: string; expected?: string; error?: string }>;
+  hiddenTestsSummary?: { total: number; passed: number; failed: number; allPassed: boolean };
 }
 
 interface CodeEditorPaneProps {
@@ -338,10 +341,26 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
         setLanguage(targetLang);
         setCode(savedDraft.code);
         lastCodeLengthRef.current = savedDraft.code.length;
+        onCodeContextUpdate?.({
+          problemId: problem?.id,
+          problemTitle: problem?.title,
+          language: targetLang,
+          code: savedDraft.code,
+          action: "init",
+        });
       } else {
         const nextStarter = resolveStarter(targetLang, problem);
         setCode(nextStarter);
         lastCodeLengthRef.current = nextStarter.length;
+        if (nextStarter) {
+          onCodeContextUpdate?.({
+            problemId: problem?.id,
+            problemTitle: problem?.title,
+            language: targetLang,
+            code: nextStarter,
+            action: "init",
+          });
+        }
       }
       setOutputResult(null);
       setConfirmingReset(false);
@@ -462,6 +481,7 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           interviewId: assessmentId,
+          problemId: problem?.id,
           verifyHiddenTests: Boolean(assessmentId && problem?.id),
           language,
           code,
@@ -492,6 +512,20 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
         stderr: data.stderr,
         stdout: data.stdout,
         executionTimeMs: data.executionTimeMs,
+        timedOut: Boolean((data as any).timedOut),
+        visibleTestResults: Array.isArray(data.testResults)
+          ? data.testResults
+              .filter((t: any) => !t?.isHidden)
+              .slice(0, 8)
+              .map((t: any) => ({
+                name: String(t?.testName || t?.name || "Test"),
+                passed: Boolean(t?.passed),
+                actual: t?.actual !== undefined ? String(t.actual) : undefined,
+                expected: t?.expected !== undefined ? String(t.expected) : undefined,
+                error: t?.error !== undefined ? String(t.error) : undefined,
+              }))
+          : undefined,
+        hiddenTestsSummary: (data as any).hiddenTestsSummary,
       });
       if (onCodeExecuted) {
         onCodeExecuted(code, language, data, problem?.id);
@@ -774,7 +808,7 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
                     code: resetText,
                     action: "reset",
                   });
-                  setOutputResult(null);
+      setOutputResult(null);
                   setSubmittedNotice(false);
                   setConfirmingReset(false);
                 }}

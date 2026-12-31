@@ -471,13 +471,14 @@ export function useCartesiaManagedAgent(
           if (ws && ws.readyState === WebSocket.OPEN && toolCallId) {
             ws.send(
               JSON.stringify({
-                event: "client_tool_response",
+                type: "client_tool_result",
                 tool_call_id: toolCallId,
-                response: JSON.stringify({
+                result: JSON.stringify({
                   ok: true,
                   deduplicated: true,
                   message: "Round transition already in progress or completed. Do not repeat the switch announcement.",
                 }),
+                is_error: false,
               })
             );
           }

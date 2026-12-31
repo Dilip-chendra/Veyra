@@ -28,6 +28,12 @@ import {
 } from "../lib/services/interviewRoundService.ts";
 import { CodeExecutionService } from "../lib/services/codeExecutionService.ts";
 import {
+  classifyExecutionStatus,
+  computeStableHash,
+  sanitizeWorkspaceUntrustedText,
+  type WorkspaceExecutionRecord,
+} from "../lib/ai/workspaceContextBridge.ts";
+import {
   CARTESIA_API_VERSION as POLICY_CARTESIA_API_VERSION,
   createTraceId,
   loadEdgeAIPolicyConfig,
@@ -45,6 +51,7 @@ const DEFAULT_MARCUS_VOICE_ID = "c0f43c66-9f21-4034-b485-8f1d3340d759";
 const DEFAULT_ELENA_VOICE_ID = "0ee8beaa-db49-4024-940d-c7ea09b590b3";
 
 const syncedEdgeAgentTools = new Set<string>();
+const CLIENT_TOOL_SPEC_VERSION = "2026-12-31-ws-bridge-v1";
 
 async function ensureEdgeManagedAgentToolsAttached(
   apiKey: string,
@@ -52,37 +59,60 @@ async function ensureEdgeManagedAgentToolsAttached(
   selectedModelId: string,
   voiceId: string
 ): Promise<void> {
-  if (!apiKey || !agentId || syncedEdgeAgentTools.has(agentId)) return;
+  const syncCacheKey = `${agentId}:${CLIENT_TOOL_SPEC_VERSION}`;
+  if (!apiKey || !agentId || syncedEdgeAgentTools.has(syncCacheKey)) return;
   try {
     const headers = {
       Authorization: `Bearer ${apiKey}`,
       "Cartesia-Version": CARTESIA_API_VERSION,
       "Content-Type": "application/json",
     };
-    const agentCheckRes = await fetch(`${CARTESIA_BASE_URL}/v1/agents/${encodeURIComponent(agentId)}`, {
-      headers,
-      signal: AbortSignal.timeout(3500),
-    }).catch(() => null);
-    if (agentCheckRes?.ok) {
-      const aJson: any = await agentCheckRes.json().catch(() => null);
-      const attachedTools = Array.isArray(aJson?.config?.tools) ? aJson.config.tools : [];
-      if (attachedTools.length >= INTERVIEW_BRAIN_CLIENT_TOOLS.length) {
-        syncedEdgeAgentTools.add(agentId);
-        return;
-      }
-    }
-    const listRes = await fetch(`${CARTESIA_BASE_URL}/v1/agents/tools`, {
-      headers,
-      signal: AbortSignal.timeout(4500),
-    });
-    const byName = new Map<string, { id: string; parameters?: any }>();
-    if (listRes.ok) {
+    const [agentCheckRes, listRes] = await Promise.all([
+      fetch(`${CARTESIA_BASE_URL}/v1/agents/${encodeURIComponent(agentId)}`, {
+        headers,
+        signal: AbortSignal.timeout(3500),
+      }).catch(() => null),
+      fetch(`${CARTESIA_BASE_URL}/v1/agents/tools?limit=100`, {
+        headers,
+        signal: AbortSignal.timeout(4500),
+      }).catch(() => null),
+    ]);
+
+    const byName = new Map<string, { id: string; description?: string; parameters?: any }>();
+    const byId = new Map<string, string>();
+    if (listRes?.ok) {
       const lj: any = await listRes.json().catch(() => ({}));
       const items = Array.isArray(lj) ? lj : lj?.data || [];
       for (const item of items) {
         if (item?.name && item?.id) {
-          byName.set(String(item.name), { id: String(item.id), parameters: item.parameters });
+          const id = String(item.id);
+          const name = String(item.name);
+          byId.set(id, name);
+          if (!byName.has(name)) {
+            byName.set(name, {
+              id,
+              description: typeof item.description === "string" ? item.description : undefined,
+              parameters: item.parameters,
+            });
+          }
         }
+      }
+    }
+
+    if (agentCheckRes?.ok) {
+      const aJson: any = await agentCheckRes.json().catch(() => null);
+      const attachedTools = Array.isArray(aJson?.config?.tools) ? aJson.config.tools : [];
+      const attachedNames = new Set(
+        attachedTools
+          .map((t: any) => String(t?.name || byId.get(String(t?.id || "")) || "").trim())
+          .filter(Boolean)
+      );
+      const allExpectedAttachedByName =
+        attachedNames.size >= INTERVIEW_BRAIN_CLIENT_TOOLS.length &&
+        INTERVIEW_BRAIN_CLIENT_TOOLS.every((spec) => attachedNames.has(spec.name));
+      if (allExpectedAttachedByName) {
+        syncedEdgeAgentTools.add(syncCacheKey);
+        return;
       }
     }
 
@@ -90,13 +120,12 @@ async function ensureEdgeManagedAgentToolsAttached(
     for (const spec of INTERVIEW_BRAIN_CLIENT_TOOLS) {
       const existing = byName.get(spec.name);
       if (existing) {
-        // Ensure legacy tool definitions or missing new adaptive parameters are updated cleanly
+        const expectedPropKeys = Object.keys(spec.parameters?.properties || {});
+        const existingPropKeys = Object.keys(existing.parameters?.properties || {});
         const needsToolSchemaPatch =
-          (spec.name === "get_active_interview_context" && Boolean(existing.parameters?.properties?.interview_id)) ||
-          (["switch_interview_round", "request_coding_task", "request_system_design_task", "request_mode_change"].includes(
-            spec.name
-          ) &&
-            !existing.parameters?.properties?.difficulty_preference);
+          Boolean(existing.parameters?.properties?.interview_id) ||
+          existing.description !== spec.description ||
+          expectedPropKeys.some((k) => !existingPropKeys.includes(k));
         if (needsToolSchemaPatch) {
           const { type: _t, name: _n, ...patchBody } = spec;
           await fetch(`${CARTESIA_BASE_URL}/v1/agents/tools/${encodeURIComponent(existing.id)}`, {
@@ -135,7 +164,7 @@ async function ensureEdgeManagedAgentToolsAttached(
         signal: AbortSignal.timeout(4500),
       }).catch(() => null);
       if (patchRes?.ok) {
-        syncedEdgeAgentTools.add(agentId);
+        syncedEdgeAgentTools.add(syncCacheKey);
       }
     }
   } catch {
@@ -1351,6 +1380,75 @@ export async function handleCodeExecutePost(
       } catch {}
     }
 
+    if (verifiedInterviewRow) {
+      let existingBp: Record<string, any> = {};
+      try {
+        existingBp = JSON.parse(String(verifiedInterviewRow.blueprint || "{}"));
+      } catch {}
+      const codeHash = computeStableHash(code);
+      const codeVersion =
+        typeof body.codeVersion === "string" && body.codeVersion.trim()
+          ? body.codeVersion.trim()
+          : existingBp?.workspaceSnapshot?.code?.codeHash === codeHash && existingBp?.workspaceSnapshot?.code?.codeVersion
+            ? existingBp.workspaceSnapshot.code.codeVersion
+            : `cv_${codeHash.slice(0, 6)}`;
+      const executedAtIso = new Date().toISOString();
+      const timedOut = Boolean((executionResult as any).timedOut);
+      const stderrClean = sanitizeWorkspaceUntrustedText(executionResult.stderr || "", { maxChars: 1400, preserveLines: true });
+      const stdoutClean = sanitizeWorkspaceUntrustedText(executionResult.stdout || "", { maxChars: 1400, preserveLines: true });
+      const rawTests = Array.isArray(executionResult.testResults) ? executionResult.testResults : [];
+      const problemId =
+        typeof body.problemId === "string" && body.problemId.trim()
+          ? body.problemId.trim()
+          : existingBp?.roundState?.codingProblem?.id || null;
+      const executionVersion = `ev_${codeHash.slice(0, 6)}_${Date.now().toString(36)}`;
+      const execRecord: WorkspaceExecutionRecord = {
+        executionVersion,
+        executedAtIso,
+        problemId,
+        language,
+        executedCodeVersion: codeVersion,
+        executedCodeHash: codeHash,
+        compilationStatus: classifyExecutionStatus({
+          exitCode: executionResult.exitCode,
+          stderr: stderrClean,
+          timedOut,
+        }),
+        exitCode: typeof executionResult.exitCode === "number" ? executionResult.exitCode : null,
+        timedOut,
+        durationMs: Number(executionResult.executionTimeMs || 0),
+        stdout: stdoutClean,
+        stderr: stderrClean,
+        visibleTestResults: rawTests
+          .filter((t: any) => !t?.isHidden)
+          .slice(0, 8)
+          .map((t: any) => ({
+            name: String(t?.name || "Test Case"),
+            passed: Boolean(t?.passed),
+            ...(t?.input !== undefined ? { input: String(t.input).slice(0, 180) } : {}),
+            ...(t?.expected !== undefined ? { expected: String(t.expected).slice(0, 180) } : {}),
+            ...(t?.actual !== undefined ? { actual: String(t.actual).slice(0, 180) } : {}),
+            ...(t?.error ? { error: sanitizeWorkspaceUntrustedText(t.error, { maxChars: 240 }) } : {}),
+          })),
+        ...(hiddenTestsSummary ? { hiddenTestsSummary } : {}),
+      };
+      const prevSnap = (existingBp.workspaceSnapshot && typeof existingBp.workspaceSnapshot === "object"
+        ? existingBp.workspaceSnapshot
+        : {}) as Record<string, any>;
+      existingBp.workspaceSnapshot = {
+        ...prevSnap,
+        workspaceVersion: Number(prevSnap.workspaceVersion || 0) + 1,
+        updatedAtIso: executedAtIso,
+        latestExecution: execRecord,
+      };
+      if (sql) {
+        await sql(`UPDATE "Interview" SET "blueprint" = $1 WHERE "id" = $2`, [
+          JSON.stringify(existingBp),
+          verifiedInterviewRow.id,
+        ]).catch(() => {});
+      }
+    }
+
     if (session && ctx?.waitUntil) {
       if (sql) {
         const queries: any[] = [
@@ -1379,9 +1477,17 @@ export async function handleCodeExecutePost(
                 verifiedInterviewRow.id,
                 JSON.stringify({
                   language,
+                  problemId: typeof body.problemId === "string" ? body.problemId : null,
                   code: code.slice(0, 10000),
+                  codeHash: computeStableHash(code),
+                  codeVersion: typeof body.codeVersion === "string" ? body.codeVersion : undefined,
+                  executionVersion: `ev_${computeStableHash(code).slice(0, 6)}`,
+                  executedAtIso: new Date().toISOString(),
                   exitCode: executionResult.exitCode,
+                  timedOut: Boolean((executionResult as any).timedOut),
                   executionTimeMs: executionResult.executionTimeMs,
+                  stdout: sanitizeWorkspaceUntrustedText(executionResult.stdout || "", { maxChars: 1400, preserveLines: true }),
+                  stderr: sanitizeWorkspaceUntrustedText(executionResult.stderr || "", { maxChars: 1400, preserveLines: true }),
                   testResults: executionResult.testResults || [],
                   ...(hiddenTestsSummary ? { hiddenTestsSummary } : {}),
                 }),

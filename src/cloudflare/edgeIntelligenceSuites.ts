@@ -91,6 +91,7 @@ export async function syncRecallFromCompletedInterview(
     gaps?: Array<{ area?: string; reason?: string; impact?: string }>;
     competenciesDetailed?: Array<{ name?: string; id?: string; rating?: number | null; knowledgeGaps?: string[]; reasoning?: string }>;
     transcriptTexts?: string[];
+    codingFailures?: Array<{ title?: string; error?: string }>;
   }
 ): Promise<number> {
   const flags = resolveVeyraiModuleFlags(env as Record<string, string | undefined>);
@@ -101,6 +102,7 @@ export async function syncRecallFromCompletedInterview(
     gaps: params.gaps,
     competenciesDetailed: params.competenciesDetailed,
     transcriptTexts: params.transcriptTexts,
+    codingFailures: params.codingFailures,
   });
   if (observations.length === 0) return 0;
 

@@ -15,6 +15,8 @@
  * - Respects employer-configured allowedRounds, mandatoryRounds, and lockedMode policies.
  */
 
+import { computeStableHash } from "../ai/workspaceContextBridge.ts";
+
 export type InterviewRoundMode = "avatar" | "coding" | "whiteboard" | "screen";
 export type SwitchableRoundMode = "avatar" | "coding" | "whiteboard";
 
@@ -1057,6 +1059,47 @@ export function applyRoundTransitionToBlueprint(
   if (state.questionHistory) {
     bp.questionHistory = state.questionHistory;
   }
+
+  // Synchronize bp.workspaceSnapshot so problem switches / Change Problem invalidate stale code references
+  const prevWs = (bp.workspaceSnapshot && typeof bp.workspaceSnapshot === "object"
+    ? bp.workspaceSnapshot
+    : {}) as Record<string, any>;
+  const activeCodingId = state.codingProblem?.id || null;
+  const prevSnapProblemId = prevWs.code?.problemId || null;
+  const problemSwitched = Boolean(
+    activeCodingId && (input.forceNewProblem || (prevSnapProblemId && prevSnapProblemId !== activeCodingId))
+  );
+  let nextWsCode = prevWs.code || null;
+  if (activeCodingId && (problemSwitched || !nextWsCode)) {
+    const savedForNew = state.savedCodeByProblem?.[activeCodingId];
+    const starterMap = (state.codingProblem?.starterCode || {}) as Record<string, string>;
+    const defaultLang =
+      savedForNew?.language ||
+      (starterMap.python ? "python" : Object.keys(starterMap)[0] || "python");
+    const nextCodeText =
+      savedForNew?.code !== undefined
+        ? String(savedForNew.code)
+        : String(starterMap[defaultLang] || "");
+    const nextHash = computeStableHash(`${defaultLang}:${nextCodeText}`);
+    nextWsCode = {
+      problemId: activeCodingId,
+      problemTitle: state.codingProblem?.title || null,
+      language: defaultLang,
+      code: nextCodeText,
+      codeVersion: `code_${activeCodingId}_${nextHash.slice(0, 8)}`,
+      codeHash: nextHash,
+      updatedAt: savedForNew?.updatedAt || nowIso,
+      previousCode: undefined,
+      previousCodeVersion: undefined,
+    };
+  }
+  bp.workspaceSnapshot = {
+    ...prevWs,
+    workspaceVersion: Number(prevWs.workspaceVersion || 0) + 1,
+    activeRound: state.activeMode,
+    updatedAt: nowIso,
+    code: nextWsCode,
+  };
 
   return {
     ok: true,

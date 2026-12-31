@@ -31,6 +31,10 @@ import {
 } from "./adaptiveQuestionOrchestrator.ts";
 import { analyzeSystemDesignTopology } from "./systemDesignTopologyService.ts";
 import {
+  formatLineNumberedCode,
+  resolveAuthoritativeWorkspaceState,
+} from "../ai/workspaceContextBridge.ts";
+import {
   buildGroundedCorrectionRecoveryPrompt,
   buildSessionGroundingLedger,
   detectCandidateCorrection,
@@ -137,106 +141,217 @@ export class InterviewBrainAgentBridge {
       parsedBp
     );
 
-    switch (input.toolName) {
-      case "get_active_interview_context": {
-        const safeRoundState = sanitizeRoundStateForClient(hydratedRoundState);
-        const totalSecs = Math.max(300, (interview.durationMinutes || 30) * 60);
-        const elapsed = Math.max(0, input.elapsedSeconds || 0);
-        const activePid = safeRoundState.codingProblem?.id;
-        const storedDraft = activePid ? safeRoundState.savedCodeByProblem?.[activePid] : undefined;
-        const liveCode = (input.liveContext?.codeState || null) as Record<string, any> | null;
-        const mergedCode =
-          liveCode && typeof liveCode.code === "string"
-            ? liveCode
-            : storedDraft
-              ? {
-                  problemId: activePid,
-                  language: storedDraft.language,
-                  code: storedDraft.code,
-                  lastRunSummary: storedDraft.lastRunSummary,
-                  compilerError: (storedDraft as any).compilerError,
-                  passedCount: (storedDraft as any).passedCount,
-                  totalCount: (storedDraft as any).totalCount,
-                  exitCode: (storedDraft as any).exitCode,
-                }
-              : null;
-        const liveWb = (input.liveContext?.whiteboardState ||
-          safeRoundState.whiteboardState ||
-          (parsedBp.whiteboardState as any) ||
-          null) as { nodes?: any[]; edges?: any[]; lastSimulation?: string } | null;
-        const wbAnalysis =
-          liveWb && Array.isArray(liveWb.nodes) && liveWb.nodes.length > 0
-            ? analyzeSystemDesignTopology(
-                liveWb.nodes.map((n: any) => ({
-                  id: String(n?.id || ""),
-                  type: String(n?.type || "component"),
-                  label: String(n?.data?.label || n?.label || n?.type || "node"),
-                  config: n?.config,
-                })),
-                Array.isArray(liveWb.edges)
-                  ? liveWb.edges.map((e: any) => ({
-                      id: String(e?.id || ""),
-                      from: String(e?.from || e?.source || ""),
-                      to: String(e?.to || e?.target || ""),
-                      label: e?.label ? String(e.label) : undefined,
-                    }))
-                  : [],
-                liveWb.lastSimulation === "10x_load" || liveWb.lastSimulation === "outage_failover"
-                  ? liveWb.lastSimulation
-                  : "baseline"
-              )
-            : null;
+    const isWorkspaceReadTool = [
+      "get_active_interview_context",
+      "get_current_editor_code",
+      "get_code_changes",
+      "get_latest_execution_result",
+      "get_allowed_test_results",
+      "get_current_coding_problem",
+      "get_system_design_graph",
+      "get_architecture_changes",
+      "get_interview_round",
+    ].includes(input.toolName);
 
+    if (isWorkspaceReadTool) {
+      const safeRoundState = sanitizeRoundStateForClient(hydratedRoundState);
+      const totalSecs = Math.max(300, (interview.durationMinutes || 30) * 60);
+      const elapsed = Math.max(0, input.elapsedSeconds || 0);
+      const latestExecEv = await db.interviewEvent
+        .findFirst({
+          where: { interviewId: interview.id, eventType: "CODE_EXECUTED" },
+          orderBy: { timestamp: "desc" },
+        })
+        .catch(() => null);
+      const latestCodeExecPayload = (() => {
+        try {
+          return latestExecEv?.payload ? JSON.parse(String(latestExecEv.payload)) : null;
+        } catch {
+          return null;
+        }
+      })();
+      const ws = resolveAuthoritativeWorkspaceState({
+        blueprint: parsedBp as Record<string, any>,
+        roundState: safeRoundState,
+        liveContext: input.liveContext || null,
+        latestCodeExecPayload,
+      });
+
+      if (input.toolName === "get_interview_round") {
         return {
           ok: true,
           toolName: input.toolName,
-          activeQuestionId: currentQuestion?.id || null,
-          activeQuestionText: currentQuestion?.questionText || "",
-          stageName: currentStage?.name || getRoundDisplayName(safeRoundState.activeMode),
-          stageIndex: interview.currentStageIndex,
-          activeMode: safeRoundState.activeMode,
-          roundState: safeRoundState,
-          codingProblem: safeRoundState.codingProblem,
-          systemDesignProblem: safeRoundState.systemDesignProblem,
+          activeMode: ws.activeMode,
           data: {
-            role: interview.role,
-            interviewType: interview.interviewType,
-            interviewerName: persona.displayName,
-            difficulty: interview.difficulty,
-            activeMode: safeRoundState.activeMode,
+            workspaceVersion: ws.workspaceVersion,
+            activeRound: ws.activeMode,
+            activeRoundLabel: getRoundDisplayName(ws.activeMode),
             allowedRounds: safeRoundState.allowedRounds,
-            supervisedMode: String(parsedBp.assessmentMode || "CONTROLLED").toUpperCase() !== "PRACTICE",
-            currentStageName: currentStage?.name || getRoundDisplayName(safeRoundState.activeMode),
-            currentStageIndex: interview.currentStageIndex,
-            totalStages: interview.stages.length,
+            role: interview.role,
+            difficulty: interview.difficulty,
+            interviewType: interview.interviewType,
+            codingProblemTitle: ws.codingProblem?.title || null,
+            systemDesignProblemTitle: ws.systemDesignProblem?.title || null,
             timeRemainingSeconds: Math.max(0, totalSecs - elapsed),
-            claimsCount: interview.claims.length,
-            codingWorkspace: mergedCode
-              ? {
-                  problemTitle: safeRoundState.codingProblem?.title || null,
-                  language: mergedCode.language || "python",
-                  codeExcerpt: String(mergedCode.code || "").slice(0, 1400),
-                  lastRunSummary: mergedCode.lastRunSummary || null,
-                  compilerError: mergedCode.compilerError || null,
-                  passedCount: mergedCode.passedCount ?? null,
-                  totalCount: mergedCode.totalCount ?? null,
-                  exitCode: mergedCode.exitCode ?? null,
-                }
-              : null,
-            systemDesignCanvas: wbAnalysis
-              ? {
-                  problemTitle: safeRoundState.systemDesignProblem?.title || null,
-                  nodeCount: wbAnalysis.nodeCount,
-                  edgeCount: wbAnalysis.edgeCount,
-                  nodeLabels: wbAnalysis.aiDigest.nodeLabels,
-                  componentsSummary: wbAnalysis.aiDigest.componentsSummary,
-                  connectionsSummary: wbAnalysis.aiDigest.connectionsSummary,
-                  simulationAlerts: wbAnalysis.aiDigest.simulationAlerts,
-                }
-              : null,
           },
         };
       }
+      if (input.toolName === "get_current_coding_problem") {
+        return {
+          ok: true,
+          toolName: input.toolName,
+          data: { workspaceVersion: ws.workspaceVersion, problem: ws.codingProblem },
+        };
+      }
+      if (input.toolName === "get_current_editor_code") {
+        const paginated = ws.codeSnapshot?.code
+          ? formatLineNumberedCode(ws.codeSnapshot.code, {
+              startLine: Number(input.args?.start_line || 1),
+              maxLines: Number(input.args?.max_lines || 80),
+              maxChars: 3400,
+            })
+          : { numberedCode: "", startLine: 1, endLine: 0, totalLines: 0, truncated: false, hasMore: false };
+        return {
+          ok: true,
+          toolName: input.toolName,
+          data: {
+            workspaceVersion: ws.workspaceVersion,
+            problemTitle: ws.codeSnapshot?.problemTitle || ws.codingProblem?.title || null,
+            language: ws.codeSnapshot?.language || "python",
+            codeVersion: ws.codeSnapshot?.codeVersion || null,
+            editedSinceLastRun: Boolean(ws.codeSnapshot?.editedSinceLastRun),
+            isExecutionStale: ws.isExecutionStale,
+            stalenessNotice: ws.stalenessNotice,
+            lineRange: {
+              startLine: paginated.startLine,
+              endLine: paginated.endLine,
+              totalLines: paginated.totalLines,
+              hasMore: paginated.hasMore,
+            },
+            lineNumberedCode: paginated.numberedCode || "(Editor is currently empty.)",
+          },
+        };
+      }
+      if (input.toolName === "get_code_changes") {
+        return {
+          ok: true,
+          toolName: input.toolName,
+          data: {
+            workspaceVersion: ws.workspaceVersion,
+            previousCodeVersion: ws.codeSnapshot?.previousCodeVersion || null,
+            currentCodeVersion: ws.codeSnapshot?.codeVersion || null,
+            ...ws.codeDiff,
+          },
+        };
+      }
+      if (input.toolName === "get_latest_execution_result") {
+        return {
+          ok: true,
+          toolName: input.toolName,
+          data: {
+            workspaceVersion: ws.workspaceVersion,
+            hasExecution: Boolean(ws.executionRecord),
+            isExecutionStale: ws.isExecutionStale,
+            stalenessNotice: ws.stalenessNotice,
+            execution: ws.executionRecord || null,
+          },
+        };
+      }
+      if (input.toolName === "get_allowed_test_results") {
+        return {
+          ok: true,
+          toolName: input.toolName,
+          data: {
+            workspaceVersion: ws.workspaceVersion,
+            isExecutionStale: ws.isExecutionStale,
+            visibleTestResults: ws.executionRecord?.visibleTestResults || [],
+            hiddenTestsSummary: ws.executionRecord?.hiddenTestsSummary || {
+              total: ws.codingProblem?.hiddenTestCount || 0,
+              passed: 0,
+              failed: 0,
+              allPassed: false,
+            },
+          },
+        };
+      }
+      if (input.toolName === "get_system_design_graph") {
+        return {
+          ok: true,
+          toolName: input.toolName,
+          data: {
+            workspaceVersion: ws.workspaceVersion,
+            problemTitle: ws.systemDesignProblem?.title || null,
+            architecture: ws.systemDesignView,
+          },
+        };
+      }
+      if (input.toolName === "get_architecture_changes") {
+        return {
+          ok: true,
+          toolName: input.toolName,
+          data: {
+            workspaceVersion: ws.workspaceVersion,
+            ...(ws.systemDesignView?.architectureDiff || { hasChanges: false, summary: "No architectural changes yet." }),
+          },
+        };
+      }
+
+      const numberedPreview = ws.codeSnapshot?.code
+        ? formatLineNumberedCode(ws.codeSnapshot.code, { startLine: 1, maxLines: 55, maxChars: 1800 })
+        : null;
+      return {
+        ok: true,
+        toolName: input.toolName,
+        activeQuestionId: currentQuestion?.id || null,
+        activeQuestionText: currentQuestion?.questionText || "",
+        stageName: currentStage?.name || getRoundDisplayName(safeRoundState.activeMode),
+        stageIndex: interview.currentStageIndex,
+        activeMode: ws.activeMode,
+        roundState: safeRoundState,
+        codingProblem: safeRoundState.codingProblem,
+        systemDesignProblem: safeRoundState.systemDesignProblem,
+        data: {
+          workspaceVersion: ws.workspaceVersion,
+          role: interview.role,
+          interviewType: interview.interviewType,
+          interviewerName: persona.displayName,
+          difficulty: interview.difficulty,
+          activeMode: ws.activeMode,
+          allowedRounds: safeRoundState.allowedRounds,
+          supervisedMode: String(parsedBp.assessmentMode || "CONTROLLED").toUpperCase() !== "PRACTICE",
+          currentStageName: currentStage?.name || getRoundDisplayName(safeRoundState.activeMode),
+          currentStageIndex: interview.currentStageIndex,
+          totalStages: interview.stages.length,
+          timeRemainingSeconds: Math.max(0, totalSecs - elapsed),
+          claimsCount: interview.claims.length,
+          codingWorkspace: ws.codeSnapshot
+            ? {
+                problemTitle: ws.codeSnapshot.problemTitle,
+                language: ws.codeSnapshot.language,
+                codeVersion: ws.codeSnapshot.codeVersion,
+                editedSinceLastRun: ws.codeSnapshot.editedSinceLastRun,
+                isExecutionStale: ws.isExecutionStale,
+                lineNumberedCode: numberedPreview?.numberedCode || "",
+                latestExecution: ws.executionRecord || null,
+              }
+            : null,
+          systemDesignCanvas: ws.systemDesignView
+            ? {
+                problemTitle: ws.systemDesignProblem?.title || null,
+                nodeCount: ws.systemDesignView.nodeCount,
+                edgeCount: ws.systemDesignView.edgeCount,
+                nodeLabels: ws.systemDesignView.nodes.map((n) => n.name),
+                componentsSummary: ws.systemDesignView.componentsSummary,
+                connectionsSummary: ws.systemDesignView.connectionsSummary,
+                architectureDiffSummary: ws.systemDesignView.architectureDiff.summary,
+                simulationAlerts: ws.systemDesignView.bottleneckAlerts,
+              }
+            : null,
+        },
+      };
+    }
+
+    switch (input.toolName) {
 
       case "get_current_question": {
         return {

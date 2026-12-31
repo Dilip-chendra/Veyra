@@ -101,6 +101,7 @@ import {
   MicrophoneRecordingState,
 } from "@/types";
 import { resolveIntegrityModeConfig } from "@/lib/integrity/assessmentIntegrityModes";
+import { computeStableHash } from "@/lib/ai/workspaceContextBridge";
 
 interface LiveRoomProps {
   interviewId: string;
@@ -253,14 +254,30 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   }, []);
   const latestCodeDraftRef = useRef<{
     problemId?: string;
+    problemTitle?: string;
     language: string;
     code: string;
+    codeVersion?: string;
+    codeHash?: string;
+    updatedAtIso?: string;
+    updatedAtMs?: number;
     lastRunSummary?: string;
     compilerError?: string;
+    stdout?: string;
     passedCount?: number;
     totalCount?: number;
     exitCode?: number;
+    timedOut?: boolean;
+    executionVersion?: string;
+    executedCodeVersion?: string;
+    executedCodeHash?: string;
+    executedAtIso?: string;
+    executionTimeMs?: number;
+    isExecutionStale?: boolean;
+    visibleTestResults?: Array<Record<string, unknown>>;
+    hiddenTestsSummary?: { total: number; passed: number; failed: number; allPassed: boolean };
   } | null>(null);
+  const workspaceVersionRef = useRef<number>(1);
   const latestWhiteboardRef = useRef<WhiteboardGraph | null>(whiteboardGraph);
   const draftSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const consecutiveCodeFailRef = useRef<number>(0);
@@ -294,7 +311,31 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
       }
     }
     if (payload.codingProblem) {
-      setCodingProblem(payload.codingProblem as CodingProblemSpec);
+      const nextProb = payload.codingProblem as CodingProblemSpec;
+      setCodingProblem(nextProb);
+      if (latestCodeDraftRef.current?.problemId && latestCodeDraftRef.current.problemId !== nextProb.id) {
+        const storedForNext = nextRs?.savedCodeByProblem?.[nextProb.id];
+        if (storedForNext?.code) {
+          const h = computeStableHash(storedForNext.code);
+          latestCodeDraftRef.current = {
+            problemId: nextProb.id,
+            problemTitle: nextProb.title,
+            language: storedForNext.language || "python",
+            code: storedForNext.code,
+            codeHash: h,
+            codeVersion: `cv_${++workspaceVersionRef.current}_${h.slice(0, 6)}`,
+            updatedAtIso: storedForNext.updatedAt,
+            updatedAtMs: Date.parse(storedForNext.updatedAt || "") || Date.now(),
+            lastRunSummary: storedForNext.lastRunSummary,
+            compilerError: storedForNext.compilerError,
+            passedCount: storedForNext.passedCount,
+            totalCount: storedForNext.totalCount,
+            exitCode: storedForNext.exitCode,
+          };
+        } else {
+          latestCodeDraftRef.current = null;
+        }
+      }
     } else if (nextRs?.codingProblem) {
       setCodingProblem(nextRs.codingProblem);
     }
@@ -380,7 +421,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
       if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
       draftSaveTimerRef.current = setTimeout(() => {
         persistDraftNow(codeDraft, wbDraft);
-      }, 900);
+      }, 550);
     },
     [persistDraftNow, writeLocalDraftSnapshot]
   );
@@ -2573,24 +2614,46 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                     onDraftChange={(nextCode, nextLang, pid) => {
                       const resolvedPid = pid || codingProblem?.id || "default_coding_problem";
                       const prev = latestCodeDraftRef.current;
+                      const sameProblem = prev?.problemId === resolvedPid;
+                      const nextHash = computeStableHash(nextCode);
+                      const ver = `cv_${++workspaceVersionRef.current}_${nextHash.slice(0, 6)}`;
+                      const nowIso = new Date().toISOString();
+                      const nowMs = Date.now();
+                      const isStale = Boolean(sameProblem && prev?.executionVersion && prev.executedCodeHash !== nextHash);
                       const draft: SavedCodeDraft = {
                         code: nextCode,
                         language: nextLang,
-                        updatedAt: new Date().toISOString(),
-                        lastRunSummary: prev?.problemId === resolvedPid ? prev.lastRunSummary : undefined,
+                        updatedAt: nowIso,
+                        lastRunSummary: sameProblem ? prev?.lastRunSummary : undefined,
+                        compilerError: sameProblem ? prev?.compilerError : undefined,
+                        passedCount: sameProblem ? prev?.passedCount : undefined,
+                        totalCount: sameProblem ? prev?.totalCount : undefined,
+                        exitCode: sameProblem ? prev?.exitCode : undefined,
                       };
                       latestCodeDraftRef.current = {
+                        ...(sameProblem ? prev : {}),
                         problemId: resolvedPid,
+                        problemTitle: codingProblem?.title,
                         language: nextLang,
                         code: nextCode,
-                        lastRunSummary: prev?.problemId === resolvedPid ? prev.lastRunSummary : undefined,
-                        compilerError: prev?.problemId === resolvedPid ? prev.compilerError : undefined,
+                        codeVersion: ver,
+                        codeHash: nextHash,
+                        updatedAtIso: nowIso,
+                        updatedAtMs: nowMs,
+                        isExecutionStale: isStale,
                       };
                       setSavedCodeByProblem((p) => ({ ...p, [resolvedPid]: draft }));
                       scheduleDraftPersist(latestCodeDraftRef.current, undefined);
                     }}
                     onCodeContextUpdate={(ctx) => {
                       const resolvedPid = ctx.problemId || codingProblem?.id || "default_coding_problem";
+                      const prev = latestCodeDraftRef.current;
+                      const sameProblem = prev?.problemId === resolvedPid;
+                      const nextHash = computeStableHash(ctx.code);
+                      const ver = `cv_${++workspaceVersionRef.current}_${nextHash.slice(0, 6)}`;
+                      const nowIso = new Date().toISOString();
+                      const nowMs = Date.now();
+                      const isExecAction = ctx.action === "run" || ctx.action === "submit";
                       const summaryParts: string[] = [];
                       if (typeof ctx.passedCount === "number" && typeof ctx.totalCount === "number") {
                         summaryParts.push(`${ctx.passedCount}/${ctx.totalCount} tests passed`);
@@ -2599,17 +2662,50 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                         summaryParts.push(`Exit ${ctx.exitCode}`);
                       }
                       if (ctx.stdout) summaryParts.push(`stdout=${ctx.stdout.slice(0, 120)}`);
-                      latestCodeDraftRef.current = {
-                        problemId: resolvedPid,
-                        language: ctx.language,
-                        code: ctx.code,
-                        lastRunSummary: summaryParts.join(" | ") || latestCodeDraftRef.current?.lastRunSummary,
-                        compilerError: ctx.stderr ? ctx.stderr.slice(0, 240) : undefined,
-                        passedCount: ctx.passedCount,
-                        totalCount: ctx.totalCount,
-                        exitCode: ctx.exitCode,
-                      };
-                      if (ctx.action === "run" || ctx.action === "submit" || ctx.action === "reset") {
+
+                      if (isExecAction) {
+                        const execVer = `ev_${workspaceVersionRef.current}_${nextHash.slice(0, 6)}`;
+                        latestCodeDraftRef.current = {
+                          problemId: resolvedPid,
+                          problemTitle: ctx.problemTitle || codingProblem?.title,
+                          language: ctx.language,
+                          code: ctx.code,
+                          codeVersion: ver,
+                          codeHash: nextHash,
+                          updatedAtIso: nowIso,
+                          updatedAtMs: nowMs,
+                          lastRunSummary: summaryParts.join(" | ") || prev?.lastRunSummary,
+                          compilerError: ctx.stderr ? ctx.stderr.slice(0, 400) : undefined,
+                          stdout: ctx.stdout ? ctx.stdout.slice(0, 800) : undefined,
+                          passedCount: ctx.passedCount,
+                          totalCount: ctx.totalCount,
+                          exitCode: ctx.exitCode,
+                          timedOut: ctx.timedOut,
+                          executionVersion: execVer,
+                          executedCodeVersion: ver,
+                          executedCodeHash: nextHash,
+                          executedAtIso: nowIso,
+                          executionTimeMs: ctx.executionTimeMs,
+                          isExecutionStale: false,
+                          visibleTestResults: ctx.visibleTestResults,
+                          hiddenTestsSummary: ctx.hiddenTestsSummary,
+                        };
+                      } else {
+                        const isStale = Boolean(sameProblem && prev?.executionVersion && prev.executedCodeHash !== nextHash);
+                        latestCodeDraftRef.current = {
+                          ...(sameProblem ? prev : {}),
+                          problemId: resolvedPid,
+                          problemTitle: ctx.problemTitle || codingProblem?.title,
+                          language: ctx.language,
+                          code: ctx.code,
+                          codeVersion: ver,
+                          codeHash: nextHash,
+                          updatedAtIso: nowIso,
+                          updatedAtMs: nowMs,
+                          isExecutionStale: isStale,
+                        };
+                      }
+                      if (isExecAction || ctx.action === "reset") {
                         persistDraftNow(latestCodeDraftRef.current, undefined);
                       } else {
                         scheduleDraftPersist(latestCodeDraftRef.current, undefined);
@@ -2677,15 +2773,37 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                         .filter(Boolean)
                         .join(" | ")
                         .slice(0, 320);
+                      const resHash = computeStableHash(_code);
+                      const prev = latestCodeDraftRef.current;
+                      const sameProb = prev?.problemId === resolvedPid;
+                      const codeVer = sameProb && prev?.codeHash === resHash && prev?.codeVersion
+                        ? prev.codeVersion
+                        : `cv_${++workspaceVersionRef.current}_${resHash.slice(0, 6)}`;
+                      const execVer = `ev_${workspaceVersionRef.current}_${resHash.slice(0, 6)}`;
+                      const nowIso = new Date().toISOString();
                       latestCodeDraftRef.current = {
                         problemId: resolvedPid,
+                        problemTitle: codingProblem?.title,
                         language: _lang,
                         code: _code,
+                        codeVersion: codeVer,
+                        codeHash: resHash,
+                        updatedAtIso: nowIso,
+                        updatedAtMs: Date.now(),
                         lastRunSummary: runSummary,
-                        compilerError: res.stderr ? res.stderr.slice(0, 240) : undefined,
+                        compilerError: res.stderr ? res.stderr.slice(0, 400) : undefined,
+                        stdout: res.stdout ? res.stdout.slice(0, 800) : undefined,
                         passedCount: tests.length ? passedCnt : undefined,
                         totalCount: tests.length ? tests.length : undefined,
                         exitCode: res.exitCode,
+                        timedOut: Boolean((res as any).timedOut),
+                        executionVersion: execVer,
+                        executedCodeVersion: codeVer,
+                        executedCodeHash: resHash,
+                        executedAtIso: nowIso,
+                        executionTimeMs: res.executionTimeMs,
+                        isExecutionStale: false,
+                        visibleTestResults: tests.filter((t: any) => !t?.isHidden).slice(0, 8),
                       };
                       setSavedCodeByProblem((prev) => ({
                         ...prev,
@@ -2806,14 +2924,24 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                     storageScopeId={interviewId}
                     supervisedMode={isSecureMode && (policyRules.pastePolicy === "STRICT" || policyRules.pastePolicy === "SUPERVISED")}
                     onGraphChange={(nextGraph: WhiteboardGraph) => {
-                      latestWhiteboardRef.current = nextGraph;
-                      setWhiteboardGraph(nextGraph);
-                      scheduleDraftPersist(undefined, nextGraph);
+                      const nextVer = ++workspaceVersionRef.current;
+                      const stamped = {
+                        ...nextGraph,
+                        architectureVersion: `av_${nextVer}_${computeStableHash(JSON.stringify({ n: nextGraph.nodes?.length || 0, e: nextGraph.edges?.length || 0, labels: (nextGraph.nodes || []).map((x: any) => x?.label) })).slice(0, 6)}`,
+                      };
+                      latestWhiteboardRef.current = stamped;
+                      setWhiteboardGraph(stamped);
+                      scheduleDraftPersist(undefined, stamped);
                     }}
                     onCanvasContextUpdate={(ctx) => {
-                      latestWhiteboardRef.current = ctx.graph;
+                      const nextVer = ++workspaceVersionRef.current;
+                      const stamped = {
+                        ...ctx.graph,
+                        architectureVersion: `av_${nextVer}_${computeStableHash(JSON.stringify({ n: ctx.graph.nodes?.length || 0, e: ctx.graph.edges?.length || 0, labels: (ctx.graph.nodes || []).map((x: any) => x?.label) })).slice(0, 6)}`,
+                      };
+                      latestWhiteboardRef.current = stamped;
                       if (ctx.action === "simulate_10x" || ctx.action === "simulate_outage" || ctx.action === "submit") {
-                        persistDraftNow(undefined, ctx.graph);
+                        persistDraftNow(undefined, stamped);
                       }
                     }}
                     onArchitectureSubmitted={(_graph: WhiteboardGraph) => {
@@ -3328,11 +3456,12 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
             onTransportModeChange={setVoiceTransportMode}
             liveContextProvider={() => ({
               activeMode: activeModeRef.current,
+              workspaceVersion: workspaceVersionRef.current,
               codeState: latestCodeDraftRef.current
                 ? { ...latestCodeDraftRef.current }
                 : null,
               whiteboardState: latestWhiteboardRef.current
-                ? { ...latestWhiteboardRef.current }
+                ? { ...latestWhiteboardRef.current, updatedAtIso: new Date().toISOString() }
                 : null,
             })}
           />
