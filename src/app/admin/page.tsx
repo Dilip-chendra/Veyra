@@ -35,6 +35,7 @@ import {
 import FounderAiControlPanel from "@/components/admin/FounderAiControlPanel";
 import { FounderInfrastructureTab } from "@/components/admin/FounderInfrastructureTab";
 import { FounderDeltaAnalyticsTab } from "@/components/admin/FounderDeltaAnalyticsTab";
+import { VeyraiIntelligenceSuitesPanel } from "@/components/intelligence/VeyraiIntelligenceSuitesPanel";
 
 type DashboardTab = "overview" | "customers" | "interviews" | "ai_revenue" | "founding" | "delta" | "integrity" | "infrastructure";
 
@@ -1108,6 +1109,8 @@ export default function AdminDashboardPage() {
               )}
 
               <FounderAiControlPanel />
+
+              <VeyraiIntelligenceSuitesPanel contextLabel="Founder Capability Hub" />
 
               {/* Founder Evaluation Quality & Repeated Score Anomaly Analytics (Part 11) */}
               {intelligence?.evaluationAnalytics && (

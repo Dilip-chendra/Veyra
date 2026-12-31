@@ -61,7 +61,8 @@
     "CARTESIA_AGENT_MODEL_ID": "gpt-5.4-mini",
     "NEXT_PUBLIC_GA_MEASUREMENT_ID": "G-Y385FZNN4X",
     "DODO_PAYMENTS_TEST_MODE": "true",
-    "ALLOW_LIVE_DODO_PAYMENTS": "false"
+    "ALLOW_LIVE_DODO_PAYMENTS": "false",
+    "VEYRAI_MODULE_FLAGS": "{\"integrityV2\":true,\"recall\":false,\"shift\":false,\"fork\":false}"
   },
   "env": {
     "staging-isolated": {
@@ -135,7 +136,8 @@
         "MONGODB_PROCTORING_ENABLED": "false",
         "MONGODB_REPORT_PROJECTIONS_ENABLED": "false",
         "MONGODB_TRANSCRIPTS_ENABLED": "false",
-        "MONGODB_SIMULATION_ENABLED": "false"
+        "MONGODB_SIMULATION_ENABLED": "false",
+        "VEYRAI_MODULE_FLAGS": "{\"integrityV2\":true,\"recall\":true,\"shift\":true,\"fork\":true}"
       }
     }
   }

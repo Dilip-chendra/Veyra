@@ -2,6 +2,7 @@ import { consumeRateLimit, verifyEdgeSession } from "./edgeAuth.ts";
 import { loadShellHtml } from "./edgeJobs.ts";
 import { canAccessEdgeInterviewStrict, enforceEdgeOrgExecutionPolicy } from "./edgeTenant.ts";
 import { ingestDeltaEvidenceFromInterview } from "./edgeDelta.ts";
+import { syncRecallFromCompletedInterview } from "./edgeIntelligenceSuites.ts";
 import { getCurrentMonthKey, isFounderActor } from "../lib/services/tenantAccessService.ts";
 import {
   resolveIntegrityModeConfig,
@@ -3612,6 +3613,15 @@ ${hasWhiteboardTask ? `\nSystem Design Whiteboard Components (${bp.whiteboardSta
     rubricVersion: String(reportData.rubricVersion || "veyrai-eval-v1"),
     modelAttribution: String(reportData.evaluationProvider || "Veyrai Evaluator"),
   });
+
+  await syncRecallFromCompletedInterview(sql, env, {
+    userId: String(interview.userId),
+    orgId: interview.orgId || null,
+    interviewId,
+    gaps: Array.isArray(reportData.gaps) ? reportData.gaps : [],
+    competenciesDetailed: Array.isArray(reportData.competenciesDetailed) ? reportData.competenciesDetailed : [],
+    transcriptTexts: history.filter((h) => h.role === "candidate").map((h) => h.text),
+  }).catch(() => 0);
 
   return {
     success: true,
