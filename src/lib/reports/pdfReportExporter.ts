@@ -461,7 +461,7 @@ export async function generateVeyraiAssessmentPdfDocument(
   // Methodology & Integrity Governance Block (Keep compact on current page whenever feasible)
   writeSectionHeading("Integrity Governance, Limitations & Methodology", 22);
   writeWrapped(
-    `Integrity Observations (Separate from Competency Score): Status=${viewModel.integrityAndLimitations.overallFlag || "NORMAL"} | Adherence=${viewModel.integrityAndLimitations.adherenceScore ?? 100}% | Tab Switches=${viewModel.integrityAndLimitations.tabSwitches} | Fullscreen Exits=${viewModel.integrityAndLimitations.fullscreenExits}`,
+    `Integrity Evidence Report (Independent from Competency Score): Classification=${viewModel.integrityAndLimitations.integrityClassificationLabel || "No material anomalies observed"} | Mode=${viewModel.integrityAndLimitations.integrityMode || "VERIFIED_ASSESSMENT"} | Adherence=${viewModel.integrityAndLimitations.adherenceScore ?? 100}% | Tab Switches=${viewModel.integrityAndLimitations.tabSwitches} | Fullscreen Exits=${viewModel.integrityAndLimitations.fullscreenExits} | External Device Assistance=Not observable from standard browser`,
     { size: 8.2, color: [51, 65, 85], gapAfter: 1.2 }
   );
   writeWrapped(`Methodology: ${viewModel.methodology}`, { size: 8.1, color: [71, 85, 105], gapAfter: 1.2 });

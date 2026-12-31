@@ -174,6 +174,9 @@ export function SharedReportVerificationClient({ token }: { token: string }) {
     trainingExercises: [],
     projectEvaluation: null,
     integrityAndLimitations: {
+      integrityMode: "VERIFIED_ASSESSMENT",
+      integrityClassificationLabel: "Verification status summary",
+      evidenceChecks: [],
       overallFlag: null,
       riskTier: null,
       adherenceScore: null,

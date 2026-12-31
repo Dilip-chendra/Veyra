@@ -93,6 +93,7 @@ import {
   GestureType,
   InterviewTurnResponse,
   CodeRunResult,
+  CodeEvolutionSnapshot,
   WhiteboardGraph,
   AssessmentPolicyTier,
   AssessmentIntegrityMode,
@@ -336,7 +337,11 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   );
 
   const persistDraftNow = useCallback(
-    (codeDraft?: typeof latestCodeDraftRef.current, wbDraft?: WhiteboardGraph | null) => {
+    (
+      codeDraft?: typeof latestCodeDraftRef.current,
+      wbDraft?: WhiteboardGraph | null,
+      codeSnapshot?: CodeEvolutionSnapshot
+    ) => {
       if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
       const effectiveCode = codeDraft || latestCodeDraftRef.current || undefined;
       const effectiveWb = wbDraft || latestWhiteboardRef.current || undefined;
@@ -352,6 +357,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
           action: "save_draft",
           currentCodeState: effectiveCode,
           currentWhiteboardState: effectiveWb,
+          ...(codeSnapshot ? { codeEvolutionSnapshot: codeSnapshot } : {}),
         }),
       })
         .then((res) => {
@@ -1213,9 +1219,18 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
         }
         setIsScreenSharing(true);
         setActiveMode("screen");
+        logIntegrityEvent("SCREEN_SHARE_STARTED", "Consented screen-share started cleanly.", 0, "LOW");
         stream.getVideoTracks()[0].onended = () => {
           setIsScreenSharing(false);
           setActiveMode("avatar");
+          if (hasStartedSession && !isSessionTerminated && !isEnding) {
+            logIntegrityEvent(
+              "SCREEN_SHARE_INTERRUPTED",
+              "Consented screen-share ended during an active assessment session.",
+              0,
+              "MEDIUM"
+            );
+          }
         };
       } catch {
         setIsScreenSharing(false);
@@ -2589,6 +2604,11 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                         evt.severity || "LOW",
                         evt.details
                       );
+                    }}
+                    onEvolutionSnapshot={(snapshot) => {
+                      if (snapshot?.source === "paste_logged" || snapshot?.source === "run" || Math.abs(snapshot?.deltaCharacters || 0) >= 80) {
+                        persistDraftNow(latestCodeDraftRef.current, undefined, snapshot);
+                      }
                     }}
                     onRequestCodeReview={(_code, _lang, res) => {
                       const resolvedPid = codingProblem?.id || "default_coding_problem";

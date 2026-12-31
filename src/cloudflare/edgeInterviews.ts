@@ -14,6 +14,13 @@ import {
   validateActiveInterviewState,
   validateTurnSequenceAndReplay,
 } from "../lib/integrity/textTurnValidator.ts";
+import {
+  analyzeVoiceEvidenceSignals,
+  appendBoundedCodeSnapshot,
+  appendWhiteboardHistory,
+  auditWhiteboardVsExplanation,
+  buildCodeModificationProbe,
+} from "../lib/integrity/sharedIntegrityEngine.ts";
 import { PromptProtectionService } from "../lib/services/promptProtectionService.ts";
 import { UniversalAssessmentGuard } from "../lib/services/universalAssessmentGuard.ts";
 import {
@@ -1855,6 +1862,61 @@ export async function handleInterviewTurnPost(
     .map((c) => String(c.claimText || "").trim())
     .filter(Boolean);
 
+  const wbNodes = Array.isArray(whiteboardState?.nodes)
+    ? whiteboardState.nodes
+    : Array.isArray(bp?.whiteboardState?.nodes)
+      ? bp.whiteboardState.nodes
+      : [];
+  const wbEdges = Array.isArray(whiteboardState?.edges)
+    ? whiteboardState.edges
+    : Array.isArray(bp?.whiteboardState?.edges)
+      ? bp.whiteboardState.edges
+      : [];
+  const wbTopologyForTurn =
+    wbNodes.length > 0
+      ? analyzeSystemDesignTopology(
+          wbNodes.map((n: any) => ({
+            id: String(n?.id || ""),
+            type: String(n?.type || "component"),
+            label: String(n?.data?.label || n?.label || n?.type || "node"),
+            config: n?.config,
+          })),
+          wbEdges.map((e: any) => ({
+            id: String(e?.id || ""),
+            from: String(e?.from || e?.source || ""),
+            to: String(e?.to || e?.target || ""),
+            label: e?.label ? String(e.label) : undefined,
+          })),
+          whiteboardState?.lastSimulation === "10x_load" || whiteboardState?.lastSimulation === "outage_failover"
+            ? whiteboardState.lastSimulation
+            : "baseline"
+        )
+      : null;
+
+  const wbAudit = auditWhiteboardVsExplanation(candidateAnswer, wbTopologyForTurn, turnRows.length + 1);
+  const codeProbe = verifiedCodeState?.code
+    ? buildCodeModificationProbe({
+        code: String(verifiedCodeState.code),
+        language: String(verifiedCodeState.language || "python"),
+        problemTitle: currentRoundState.codingProblem?.title,
+        compilerError: verifiedCodeState.compilerError ? String(verifiedCodeState.compilerError) : null,
+      })
+    : null;
+  const voiceSignals = analyzeVoiceEvidenceSignals({
+    integrityMode: modeCfg.mode,
+    inputMethod: body.integritySignals?.inputMethod,
+    micVerified: typeof body.integritySignals?.micVerified === "boolean" ? body.integritySignals.micVerified : undefined,
+    turnCount: turnRows.length + 1,
+  });
+
+  const combinedVerificationDirective = [
+    dynamicVerif.probeDirective,
+    wbAudit.freshScenarioPrompt || "",
+    codeProbe?.prompt || "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   const followUpRes = await generateAdaptiveFollowUpTurn({
     ctx: buildEdgeAdaptiveContext({
       interviewId,
@@ -1867,7 +1929,7 @@ export async function handleInterviewTurnPost(
       previousQuestions,
       recentDialogue,
       claims: candidateClaimsText,
-      dynamicVerificationDirective: dynamicVerif.probeDirective,
+      dynamicVerificationDirective: combinedVerificationDirective || dynamicVerif.probeDirective,
       whiteboardOverride: whiteboardState,
       codingSubmissions: verifiedCodeState?.code
         ? [
@@ -2019,6 +2081,27 @@ export async function handleInterviewTurnPost(
     );
   }
 
+  for (const vsig of voiceSignals.emittedSignals) {
+    tx.push(
+      sql(
+        `INSERT INTO "InterviewEvent" ("id", "interviewId", "eventType", "payload")
+         VALUES ($1, $2, $3, $4)`,
+        [
+          generateId("evt"),
+          interviewId,
+          `INTEGRITY_${vsig.eventType}`,
+          JSON.stringify({
+            eventType: vsig.eventType,
+            severity: vsig.severity,
+            context: vsig.description,
+            timestamp: nowMs,
+            ...vsig.metadata,
+          }),
+        ]
+      )
+    );
+  }
+
   bp.sessionIntegrityState = {
     ...intState,
     activeQuestionId: newQuestionId,
@@ -2052,6 +2135,7 @@ export async function handleInterviewTurnPost(
 
   if (whiteboardState?.nodes) {
     bp.whiteboardState = whiteboardState;
+    bp.whiteboardHistory = appendWhiteboardHistory(bp.whiteboardHistory, whiteboardState);
   }
   tx.push(
     sql(`UPDATE "Interview" SET "status" = 'WAITING_FOR_INPUT', "blueprint" = $1 WHERE "id" = $2`, [
@@ -3619,6 +3703,15 @@ export async function handleInterviewRoundPost(
     if (body.currentWhiteboardState && Array.isArray(body.currentWhiteboardState.nodes)) {
       state.whiteboardState = body.currentWhiteboardState;
       bp.whiteboardState = body.currentWhiteboardState;
+      bp.whiteboardHistory = appendWhiteboardHistory(bp.whiteboardHistory, body.currentWhiteboardState);
+    }
+    if (body.codeEvolutionSnapshot && typeof body.codeEvolutionSnapshot === "object") {
+      const existingSummary = (bp.integritySummary && typeof bp.integritySummary === "object" ? bp.integritySummary : {}) as Record<string, any>;
+      existingSummary.codeEvolutionTimeline = appendBoundedCodeSnapshot(
+        existingSummary.codeEvolutionTimeline,
+        body.codeEvolutionSnapshot
+      );
+      bp.integritySummary = existingSummary;
     }
     state.updatedAt = nowIso;
     bp.roundState = state;

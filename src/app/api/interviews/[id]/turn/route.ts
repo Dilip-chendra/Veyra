@@ -28,6 +28,12 @@ import {
   validateActiveInterviewState,
   validateTurnSequenceAndReplay,
 } from "@/lib/integrity/textTurnValidator";
+import {
+  analyzeVoiceEvidenceSignals,
+  appendWhiteboardHistory,
+  auditWhiteboardVsExplanation,
+  buildCodeModificationProbe,
+} from "@/lib/integrity/sharedIntegrityEngine";
 
 export const runtime = "nodejs";
 
@@ -640,14 +646,37 @@ export async function POST(
         ).sanitized
       : undefined;
 
+    const wbAuditNode = auditWhiteboardVsExplanation(candidateAnswer, wbTopology, existingTurns.length + 1);
+    const codeProbeNode = codeState?.code
+      ? buildCodeModificationProbe({
+          code: String(codeState.code),
+          language: String(codeState.language || "python"),
+          problemTitle: nodeRoundState.codingProblem?.title,
+          compilerError: codeState.compilerError ? String(codeState.compilerError) : null,
+        })
+      : null;
+    const voiceSignalsNode = analyzeVoiceEvidenceSignals({
+      integrityMode: modeCfg.mode,
+      inputMethod: body.integritySignals?.inputMethod || body.inputMethod,
+      micVerified: typeof body.integritySignals?.micVerified === "boolean" ? body.integritySignals.micVerified : undefined,
+      turnCount: existingTurns.length + 1,
+    });
+    const combinedDirectiveNode = [
+      dynamicVerif.probeDirective,
+      wbAuditNode.freshScenarioPrompt || "",
+      codeProbeNode?.prompt || "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+
     // ── STEP 3: CONVERSATIONAL RESPONSE GENERATION ─────────────────────────
     const genResult = await ConversationalResponseGenerator.generateResponse({
       candidateTranscript: candidateAnswer,
       understandingResult: understanding,
-      strategyDecision: dynamicVerif.probeDirective
+      strategyDecision: combinedDirectiveNode
         ? {
             ...strategyDecision,
-            directive: `${strategyDecision.directive || ""}\nDynamic Verification Focus (${dynamicVerif.detectedConcepts.join(", ") || "concept check"}): ${dynamicVerif.probeDirective}`.trim(),
+            directive: `${strategyDecision.directive || ""}\nDynamic Verification Focus (${dynamicVerif.detectedConcepts.join(", ") || "concept check"}): ${combinedDirectiveNode}`.trim(),
           }
         : strategyDecision,
       currentQuestion: activeQuestionText,
@@ -855,7 +884,7 @@ export async function POST(
           }))?.id || lastQuestionObj?.id || null
         : lastQuestionObj?.id || null;
 
-    for (const sig of serverSignals.emittedSignals) {
+    for (const sig of [...serverSignals.emittedSignals, ...voiceSignalsNode.emittedSignals]) {
       await db.interviewEvent.create({
         data: {
           interviewId: interview.id,
@@ -906,6 +935,7 @@ export async function POST(
     };
     if (whiteboardState?.nodes) {
       parsedBpObj.whiteboardState = whiteboardState;
+      parsedBpObj.whiteboardHistory = appendWhiteboardHistory(parsedBpObj.whiteboardHistory, whiteboardState);
     }
     await db.interview.update({
       where: { id: interview.id },
