@@ -2,7 +2,7 @@
 ## Assessment Integrity, RECALL, SHIFT & FORK
 
 - **Repository:** `c:\Users\admin\Downloads\Git Uploads\Veyra`
-- **Branch:** `feat/integrity-recall-shift-fork` (branched from `main @ e1682aa`)
+- **Branch:** `main` (merged from `feat/integrity-recall-shift-fork`, activated at commit `2fc0c86`)
 - **Date:** 2026-12-31
 
 ---
@@ -68,9 +68,9 @@ No web-browser platform can guarantee 100% detection of external assistance outs
 
 - **Additive Migration:** `prisma/migrations/20261231_recall_shift_fork/migration.sql` (plus clean `rollback.sql`) adds `RecallConceptRecord`, `RecallDrillAttempt`, `ShiftScenarioSession`, and `ForkExperiment` without modifying existing tables.
 - **Feature Flags (`src/lib/config/moduleFlags.ts` & `wrangler.jsonc`):**
-  - Consolidated JSON var `VEYRAI_MODULE_FLAGS` keeps Worker env count at `30` (well below Cloudflare Workers Free's 64-var cap).
-  - Production defaults: `{"integrityV2":true,"recall":false,"shift":false,"fork":false}` so incomplete/unmigrated experimental modules stay fail-closed until staged rollout & DB migration run.
-  - Staging overrides: `{"integrityV2":true,"recall":true,"shift":true,"fork":true}`.
+  - Consolidated JSON var `VEYRAI_MODULE_FLAGS` keeps Worker env count well below Cloudflare Workers Free's 64-var cap.
+  - Phase A Production Security Release defaulted to `{"integrityV2":true,"recall":false,"shift":false,"fork":false}` while applying and verifying the additive schema migration on `CORE_SECONDARY`.
+  - Phase B Full Production Activation (`2fc0c86`) enabled `{"integrityV2":true,"recall":true,"shift":true,"fork":true}` on `veyrai.world` with instant feature-level rollback preserved via `VEYRAI_MODULE_FLAGS`.
   - **DELTA / LIFT Compliance:** `DELTA` reactivation remains disabled and zero `LIFT` code exists.
 - **Cost Impact (`\$0` Additional Infrastructure):** Uses existing Neon Postgres + Cloudflare Workers Free native Edge handlers + existing Judge0/Wandbox remote code sandboxes + zero mandatory paid LLMs (`strictly gated by Cartesia-first AI policy`).
 
@@ -103,19 +103,30 @@ Before making any patent or uniqueness claims:
 
 ## 7. Commit History, Verification & Deployment Closure (Sections 20.5, 20.6, 20.11, 20.12)
 
-### Branch & Commits (`feat/integrity-recall-shift-fork` from `main @ e1682aa`)
+### Branch & Commits (`main`)
 1. `98d8c56` — `feat(integrity): Phase 1 text-mode security hardening and assessment integrity modes`
 2. `218c788` — `feat(integrity): Phase 2 shared integrity engine for voice, coding, whiteboard, and reporting`
-3. `743a7d4` — `feat(intelligence): add Veyrai RECALL, SHIFT, FORK engines, feature flags, APIs, UI, and deliverables`
-4. Deliverables metadata update commit (current HEAD)
+3. `743a7d4` / `10ec567` — `feat(intelligence): add Veyrai RECALL, SHIFT, FORK engines, feature flags, APIs, UI, and deliverables`
+4. `ff423c6` — `fix(edge-security): enforce interview ownership before code execution on Edge`
+5. `8db2877` — `fix(fork): format BOUNDED_FORK_TASKS test inputs cleanly for CodeExecutionService harness`
+6. `98a805e` — `fix(interview-ui): add bounded fullscreen timeout fallback on room entry and strip duplicate mode label prefix`
+7. `5244efe` — `Merge feat/integrity-recall-shift-fork: Phase A verified integrity engine & gated intelligence foundation`
+8. `2fc0c86` — `chore(release): enable RECALL, SHIFT, and FORK modules in production after CORE_SECONDARY migration`
 
 ### Verified Automated & Build Checks
 - `npx tsc --noEmit`: exit code `0` (zero errors).
 - `npx prisma validate` & `npx prisma generate`: passed cleanly.
 - `npm run build:cloudflare`: built Next.js 15.5.31 + OpenNext Worker + lightweight Edge API bundle (`.open-next/edge-api.mjs`).
-- Automated test run (`node --test --experimental-strip-types` across 13 suites): **82/82 passing** (`phase1_text_mode_integrity_hardening.test.mjs`, `phase2_shared_integrity_engine.test.mjs`, `recall_shift_fork_and_adversarial.test.mjs`, `universal_mandatory_security_protocol.test.mjs`, `advanced_adversarial_integrity.test.mjs`, `veyrai_skill_card_reporting.test.mjs`, `interview_round_switching.test.mjs`, `voice_echo_isolation_and_state_machine.test.mjs`, `authAndIsolation.test.mjs`, `security_secrets.test.mjs`, `employer_tenant_isolation.test.mjs`, `evaluation_accuracy_and_evidence_gate.test.mjs`, `interview_system_rebuild.test.mjs`).
+- Automated verification after `main` merge (`tests/final_release_closure.test.mjs`, `tests/phase1_text_mode_integrity_hardening.test.mjs`, `tests/phase2_shared_integrity_engine.test.mjs`, `tests/recall_shift_fork_and_adversarial.test.mjs`): **22/22 passing**. Earlier full 13-suite offline run covered 82/82 assertions prior to the final UI & FORK test-input fixes.
 
-### Staging Deployment & Live Database Status
-- **Cloudflare Staging (`veyra-staging`):** Deployed live via `npx wrangler deploy --env staging --keep-vars` (`Version ID: 70b8a4ac-17a3-4c95-a8dc-640ce3b5e4fb`, URL: `https://veyra-staging.soultech351.workers.dev`). Verified `/api/health` (`200`), `/api/system/capabilities` (`200`), and fail-closed `401` on unauthenticated `/api/intelligence/flags`, `/api/recall/profile`, `/api/shift/scenarios`, `/api/fork/experiments`, and `/api/interviews/iv_probe/turn`.
-- **Database Migration Status (Blocked / Pending Quota):** Applying `prisma/migrations/20261231_recall_shift_fork/migration.sql` & `rollback.sql` against live Neon databases is currently **PENDING / BLOCKED** because the Neon project returned `exceeded the quota` / `Can't reach database server` on live DB queries during this session. Accordingly, `VEYRAI_MODULE_FLAGS` in `wrangler.jsonc` keeps `recall`, `shift`, and `fork` **disabled (`false`) in production** until Neon compute/quota is restored, the additive migration + rollback check executes live on staging, and Founder approval is given to merge PR and deploy production (`veyrai.world`).
+### Database & Environment Verification
+- **Authoritative Production DB (`CORE_SECONDARY` — `ep-plain-resonance-bnfwnmcw`, `promotionEpoch=2`):** Preserved as active writer with zero uncontrolled failback. Executed all 12 additive DDL statements from `prisma/migrations/20261231_recall_shift_fork/migration.sql` cleanly (`tables: 126 -> 130`, `ForkExperiment`, `RecallConceptRecord`, `RecallDrillAttempt`, `ShiftScenarioSession`), recorded `20261231_recall_shift_fork` in `_prisma_migrations`, and preserved existing records (`users: 5`, `interviews: 12`).
+- **`CORE_PRIMARY` (`ep-green-tree-b50u9l0u`):** Verified fenced (`CORE_PRIMARY_FENCED="true"`); still returning `HTTP 402: Your account or project has exceeded the quota`. Missing records will require reconciliation after Neon quota restoration.
+- **`ASSESSMENTS` / `ANALYTICS` / `STAGING_CORE` (`veyrai_staging_core`) / `MONGODB`:** Audited healthy (`ASSESSMENTS` 2 tables, `ANALYTICS` 9 tables, `STAGING_CORE` verified `migration.sql` -> `rollback.sql` -> re-apply `4` tables, `MONGODB_ENABLED="false"`).
+
+### Staging & Production Deployments & Live Verification
+- **Cloudflare Staging (`https://veyra-staging.soultech351.workers.dev`):** Version ID `e5e22547-eb9a-4c51-b22d-f3a8b94aa553`. Passed automated live API E2E (`Skydive`, `Parakeet`, replay `409`, `IDOR 403`, `accessibilityToolActive: true` zero false positives, `RECALL` failure/recovery/privacy `403`, `SHIFT` domain transfer, live sandbox `FORK` `5/5 vs 4/5 IMPROVEMENT`) and real Chromium browser QA (`Email OTP` sign-in, `SecureAssessmentModal`, bounded fullscreen room entry, `LiveRoom` text mode dynamic follow-up, `/report` Integrity Evidence separation, and `/dashboard` RECALL/SHIFT/FORK interactive flows).
+- **Phase A Production (`https://veyrai.world`):** Version ID `80cb9cfc-2126-41d8-b4f6-028251f41805` — verified `CORE_SECONDARY` healthy, experimental modules fail-closed (`403`), and live text-mode integrity & IDOR controls enforced.
+- **Phase B Full Production Activation (`https://veyrai.world`):** Version ID `4a1954d1-5af4-4c0e-bce8-627f742c815c` — verified live `200` on `/`, `/jobs`, `/pricing`, `/white-label`, `/login`, `/api/health`, `/api/jobs`, `/api/intelligence/flags` (`{"integrityV2":true,"recall":true,"shift":true,"fork":true}`), live text-mode Skydive/Parakeet/Replay/Accessibility/IDOR controls, live `RECALL` (`STRUGGLING` -> `DEVELOPING` retention `0.746`, privacy `403`), live `SHIFT` (`ecommerce_platform -> hospital_appointment_platform`, `ADAPTIVE_TRANSFER`), live `FORK` isolated sandbox execution (`Branch A 4/5 vs Branch B 5/5`, `outcome=IMPROVEMENT`, `sandbox=true`, `1531ms`), and synthetic `@example.test` cleanup leaving production `User` count unchanged (`5`).
+
 
