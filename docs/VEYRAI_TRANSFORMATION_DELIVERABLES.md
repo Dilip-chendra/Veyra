@@ -98,3 +98,24 @@ Before making any patent or uniqueness claims:
    - *Caution:* Automated paired code-execution A/B testing (`Branch A` baseline vs `Branch B` human-guided patch) against deterministic regression suites should be treated as proprietary engineering workflow unless patent counsel identifies a specific novel claimable apparatus.
 
 **Legal Governance:** Neither RECALL, SHIFT, nor FORK is claimed as patented or patent-pending without formal legal clearance.
+
+---
+
+## 7. Commit History, Verification & Deployment Closure (Sections 20.5, 20.6, 20.11, 20.12)
+
+### Branch & Commits (`feat/integrity-recall-shift-fork` from `main @ e1682aa`)
+1. `98d8c56` — `feat(integrity): Phase 1 text-mode security hardening and assessment integrity modes`
+2. `218c788` — `feat(integrity): Phase 2 shared integrity engine for voice, coding, whiteboard, and reporting`
+3. `743a7d4` — `feat(intelligence): add Veyrai RECALL, SHIFT, FORK engines, feature flags, APIs, UI, and deliverables`
+4. Deliverables metadata update commit (current HEAD)
+
+### Verified Automated & Build Checks
+- `npx tsc --noEmit`: exit code `0` (zero errors).
+- `npx prisma validate` & `npx prisma generate`: passed cleanly.
+- `npm run build:cloudflare`: built Next.js 15.5.31 + OpenNext Worker + lightweight Edge API bundle (`.open-next/edge-api.mjs`).
+- Automated test run (`node --test --experimental-strip-types` across 13 suites): **82/82 passing** (`phase1_text_mode_integrity_hardening.test.mjs`, `phase2_shared_integrity_engine.test.mjs`, `recall_shift_fork_and_adversarial.test.mjs`, `universal_mandatory_security_protocol.test.mjs`, `advanced_adversarial_integrity.test.mjs`, `veyrai_skill_card_reporting.test.mjs`, `interview_round_switching.test.mjs`, `voice_echo_isolation_and_state_machine.test.mjs`, `authAndIsolation.test.mjs`, `security_secrets.test.mjs`, `employer_tenant_isolation.test.mjs`, `evaluation_accuracy_and_evidence_gate.test.mjs`, `interview_system_rebuild.test.mjs`).
+
+### Staging Deployment & Live Database Status
+- **Cloudflare Staging (`veyra-staging`):** Deployed live via `npx wrangler deploy --env staging --keep-vars` (`Version ID: 70b8a4ac-17a3-4c95-a8dc-640ce3b5e4fb`, URL: `https://veyra-staging.soultech351.workers.dev`). Verified `/api/health` (`200`), `/api/system/capabilities` (`200`), and fail-closed `401` on unauthenticated `/api/intelligence/flags`, `/api/recall/profile`, `/api/shift/scenarios`, `/api/fork/experiments`, and `/api/interviews/iv_probe/turn`.
+- **Database Migration Status (Blocked / Pending Quota):** Applying `prisma/migrations/20261231_recall_shift_fork/migration.sql` & `rollback.sql` against live Neon databases is currently **PENDING / BLOCKED** because the Neon project returned `exceeded the quota` / `Can't reach database server` on live DB queries during this session. Accordingly, `VEYRAI_MODULE_FLAGS` in `wrangler.jsonc` keeps `recall`, `shift`, and `fork` **disabled (`false`) in production** until Neon compute/quota is restored, the additive migration + rollback check executes live on staging, and Founder approval is given to merge PR and deploy production (`veyrai.world`).
+
