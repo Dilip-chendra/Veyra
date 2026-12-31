@@ -62,7 +62,7 @@
     "NEXT_PUBLIC_GA_MEASUREMENT_ID": "G-Y385FZNN4X",
     "DODO_PAYMENTS_TEST_MODE": "true",
     "ALLOW_LIVE_DODO_PAYMENTS": "false",
-    "VEYRAI_MODULE_FLAGS": "{\"integrityV2\":true,\"recall\":false,\"shift\":false,\"fork\":false}"
+    "VEYRAI_MODULE_FLAGS": "{\"integrityV2\":true,\"recall\":true,\"shift\":true,\"fork\":true}"
   },
   "env": {
     "staging-isolated": {
