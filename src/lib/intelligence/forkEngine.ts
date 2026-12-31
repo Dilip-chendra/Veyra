@@ -110,11 +110,11 @@ export const BOUNDED_FORK_TASKS: Record<string, ForkTaskSpec> = {
       "Implement `allowRequest(requests, nowMs, windowMs, limit)` returning boolean. Must reject invalid limits (<= 0), filter stale timestamps outside `(nowMs - windowMs, nowMs]`, and enforce exact boundary counts.",
     starterCode: `function allowRequest(requests, nowMs, windowMs, limit) {\n  const recent = (requests || []).filter((ts) => nowMs - ts < windowMs);\n  return recent.length < limit;\n}\n`,
     validationTests: [
-      { name: "Standard allow below limit", input: "([100, 200], 250, 500, 3)", expected: "true" },
-      { name: "Reject when limit reached", input: "([100, 200, 300], 350, 500, 3)", expected: "false" },
-      { name: "Boundary expiry exact window edge", input: "([100, 200, 300], 600, 500, 3)", expected: "true", isEdgeCase: true },
-      { name: "Zero or negative limit must fail closed", input: "([100], 200, 500, 0)", expected: "false", isEdgeCase: true },
-      { name: "Future clock skew timestamps ignored safely", input: "([100, 999999], 200, 500, 2)", expected: "true", isEdgeCase: true },
+      { name: "Standard allow below limit", input: "[100, 200], 250, 500, 3", expected: "true" },
+      { name: "Reject when limit reached", input: "[100, 200, 300], 350, 500, 3", expected: "false" },
+      { name: "Boundary expiry exact window edge", input: "[100, 200, 300], 600, 500, 3", expected: "true", isEdgeCase: true },
+      { name: "Zero or negative limit must fail closed", input: "[100], 200, 500, 0", expected: "false", isEdgeCase: true },
+      { name: "Future clock skew timestamps ignored safely", input: "[100, 999999], 200, 500, 2", expected: "true", isEdgeCase: true },
     ],
   },
   idempotent_ledger_dedup: {
@@ -125,10 +125,10 @@ export const BOUNDED_FORK_TASKS: Record<string, ForkTaskSpec> = {
       "Implement `apply_unique_events(events)` where each event has `(id, amount)`. Ignore null/empty IDs and duplicate IDs while preserving arrival order of valid totals.",
     starterCode: `def apply_unique_events(events):\n    seen = set()\n    total = 0\n    for ev in events:\n        if ev["id"] not in seen:\n            seen.add(ev["id"])\n            total += ev["amount"]\n    return total\n`,
     validationTests: [
-      { name: "Distinct events sum", input: "([{'id':'a','amount':10},{'id':'b','amount':5}])", expected: "15" },
-      { name: "Duplicate retry ignored", input: "([{'id':'a','amount':10},{'id':'a','amount':10}])", expected: "10" },
-      { name: "Empty or missing event ID must not crash or apply", input: "([{'id':'','amount':50},{'id':None,'amount':20},{'id':'c','amount':7}])", expected: "7", isEdgeCase: true },
-      { name: "Negative reversal allowed once per unique ID", input: "([{'id':'a','amount':10},{'id':'r1','amount':-4},{'id':'r1','amount':-4}])", expected: "6", isEdgeCase: true },
+      { name: "Distinct events sum", input: "[{'id':'a','amount':10},{'id':'b','amount':5}]", expected: "15" },
+      { name: "Duplicate retry ignored", input: "[{'id':'a','amount':10},{'id':'a','amount':10}]", expected: "10" },
+      { name: "Empty or missing event ID must not crash or apply", input: "[{'id':'','amount':50},{'id':None,'amount':20},{'id':'c','amount':7}]", expected: "7", isEdgeCase: true },
+      { name: "Negative reversal allowed once per unique ID", input: "[{'id':'a','amount':10},{'id':'r1','amount':-4},{'id':'r1','amount':-4}]", expected: "6", isEdgeCase: true },
     ],
   },
 };
