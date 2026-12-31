@@ -28,6 +28,7 @@ import { OrgDeltaWorkspaceTab } from "./OrgDeltaWorkspaceTab";
 import { PaymentMethodsVisibilitySection } from "../checkout/PaymentMethodsVisibilitySection";
 import { GlobalMonetisationPreviewSection } from "../checkout/GlobalMonetisationPreviewSection";
 import { resolveFeatureControls } from "@/lib/config/featureControls";
+import { VeyraiIntelligenceSuitesPanel } from "@/components/intelligence/VeyraiIntelligenceSuitesPanel";
 
 type WorkspaceTab =
   | "overview"
@@ -1291,6 +1292,14 @@ export function OrganisationWorkspaceClient() {
                 orgName={workspace.organization.displayName || workspace.organization.name}
                 orgType={workspace.organization.organizationType}
               />
+            )}
+
+            {tab === "overview" && workspace.organization && (
+              <div className="mt-6">
+                <VeyraiIntelligenceSuitesPanel
+                  contextLabel={`${workspace.organization.displayName || workspace.organization.name} Intelligence`}
+                />
+              </div>
             )}
           </>
         )}

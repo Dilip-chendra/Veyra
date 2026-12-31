@@ -40,6 +40,7 @@ import { StartupProgramSupporters } from "@/components/trust/StartupProgramSuppo
 import { AIProviderStack } from "@/components/ai/AIProviderStack";
 import { AIModelToolbar } from "@/components/ai/AIModelToolbar";
 import { AIProviderInformationPanel } from "@/components/ai/AIProviderInformationPanel";
+import { VeyraiIntelligenceSuitesPanel } from "@/components/intelligence/VeyraiIntelligenceSuitesPanel";
 
 export default function DashboardPage() {
   const [profileData, setProfileData] = useState<any>(null);
@@ -1149,6 +1150,10 @@ export default function DashboardPage() {
             <StartupProgramSupporters variant="card" theme="dark" />
           </WidgetErrorBoundary>
         </div>
+      </div>
+
+      <div className="mt-6">
+        <VeyraiIntelligenceSuitesPanel contextLabel="Student Capability Studio" compact />
       </div>
 
       <InterviewPaywallModal

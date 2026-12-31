@@ -19,8 +19,9 @@ import {
   HelpCircle,
   Mic,
 } from "lucide-react";
-import type { AssessmentPolicyTier } from "@/types";
+import type { AssessmentIntegrityMode, AssessmentPolicyTier } from "@/types";
 import { AIModelToolbar } from "@/components/ai/AIModelToolbar";
+import { resolveIntegrityModeConfig } from "@/lib/integrity/assessmentIntegrityModes";
 
 export interface AssessmentConsentState {
   identityCertified: boolean;
@@ -44,6 +45,7 @@ interface SecureAssessmentModalProps {
   assessmentId?: string;
   targetRole?: string;
   policyTier?: AssessmentPolicyTier;
+  integrityMode?: AssessmentIntegrityMode;
 }
 
 export const SecureAssessmentModal: React.FC<SecureAssessmentModalProps> = ({
@@ -57,7 +59,9 @@ export const SecureAssessmentModal: React.FC<SecureAssessmentModalProps> = ({
   assessmentId,
   targetRole,
   policyTier = "PROCTORED",
+  integrityMode,
 }) => {
+  const modeConfig = resolveIntegrityModeConfig({ integrityMode, policyTier });
   const [agreedToPolicy, setAgreedToPolicy] = useState(false);
   const [cameraState, setCameraState] = useState<"PROMPT" | "GRANTED" | "DENIED" | "ACCOMMODATED">("PROMPT");
   const [cameraDeviceLabel, setCameraDeviceLabel] = useState<string>("");
@@ -502,12 +506,20 @@ export const SecureAssessmentModal: React.FC<SecureAssessmentModalProps> = ({
           showCaption={false}
         />
 
-        {/* Privacy & Compliance Notice (DPDP Act 2023) */}
+        {/* Privacy & Compliance Notice + Honest Mode Policy Disclosure */}
         <div className="flex items-start gap-2.5 p-3 rounded-2xl bg-slate-950/50 border border-slate-800/80 text-[11px] text-slate-400">
           <Info className="w-4 h-4 text-indigo-400 shrink-0 mt-0.5" />
-          <p className="leading-relaxed">
-            <strong className="text-slate-300 font-medium">Privacy & Compliance (DPDP Act 2023):</strong> Video and attention estimation are processed 100% locally on your device in temporary memory—zero raw video is uploaded. Real-time voice dialogue is streamed via Cartesia voice infrastructure for speech recognition and synthesis; temporary external voice call logs are automatically redacted after Veyrai saves your authoritative transcript. Gaze shifts do not prove cheating, and you maintain the right to human review.
-          </p>
+          <div className="space-y-1.5 leading-relaxed">
+            <p>
+              <strong className="text-indigo-300 font-semibold">{modeConfig.label}:</strong>{" "}
+              {modeConfig.studentDisclosure.startsWith(`${modeConfig.label}:`)
+                ? modeConfig.studentDisclosure.slice(modeConfig.label.length + 1).trimStart()
+                : modeConfig.studentDisclosure}
+            </p>
+            <p>
+              <strong className="text-slate-300 font-medium">Privacy, Accessibility & Verification Limits (DPDP Act 2023):</strong> Video and attention estimation are processed locally in temporary memory—zero raw video is uploaded. Authorized accessibility tools (screen readers, assistive dictation, keyboard navigation) are permitted and never classified as cheating. {modeConfig.limitationsDisclosure}
+            </p>
+          </div>
         </div>
 
         {/* Mandatory Policy Acknowledgment */}

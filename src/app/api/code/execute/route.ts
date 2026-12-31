@@ -4,8 +4,9 @@ import { db } from "@/lib/db";
 import { CodeExecutionService } from "@/lib/services/codeExecutionService";
 import { RateLimitService } from "@/lib/services/rateLimitService";
 import { InfraMonitor } from "@/lib/observability/infraMonitor";
-import { AuthorizationError } from "@/lib/auth/authorization";
+import { AuthorizationError, AuthorizationService } from "@/lib/auth/authorization";
 import { enforceOrganizationExecutionAllowance } from "@/lib/services/organizationProvisioningService";
+import { generateEquivalentCodingInputs } from "@/lib/integrity/sharedIntegrityEngine";
 
 export async function POST(req: NextRequest) {
   const startedAt = Date.now();
@@ -116,6 +117,47 @@ export async function POST(req: NextRequest) {
     const executionResult = await CodeExecutionService.executeCode(language, code, stdin, testCases);
     const complexityAnalysis = CodeExecutionService.analyzeComplexity(code);
 
+    let hiddenTestsSummary: { total: number; passed: number; failed: number; allPassed: boolean } | undefined;
+    let verifiedInterviewIdForEvent: string | null = null;
+    if (session && body.interviewId && typeof body.interviewId === "string") {
+      const ownedIv = await db.interview.findUnique({
+        where: { id: body.interviewId },
+        select: { id: true, userId: true, orgId: true, status: true, blueprint: true },
+      });
+      if (!ownedIv) {
+        return NextResponse.json({ error: "Interview not found" }, { status: 404 });
+      }
+      if (!AuthorizationService.canAccessInterview(session, ownedIv)) {
+        return NextResponse.json({ error: "Forbidden: Cannot attach code execution to another candidate's interview" }, { status: 403 });
+      }
+      if (ownedIv.status === "COMPLETED") {
+        return NextResponse.json({ error: "Cannot mutate completed interview session" }, { status: 400 });
+      }
+      verifiedInterviewIdForEvent = ownedIv.id;
+
+      if (body.verifyHiddenTests === true && ownedIv.blueprint) {
+        try {
+          const ivBp = JSON.parse(String(ownedIv.blueprint));
+          const hiddenCases = Array.isArray(ivBp?.roundState?.codingProblem?.hiddenTestCases)
+            ? ivBp.roundState.codingProblem.hiddenTestCases
+            : [];
+          if (hiddenCases.length > 0) {
+            const hiddenExec = await CodeExecutionService.executeCode(language, code, "", hiddenCases);
+            const resultsArr = Array.isArray(hiddenExec.testResults) ? hiddenExec.testResults : [];
+            const passedCount = resultsArr.filter((r: any) => Boolean(r?.passed)).length;
+            hiddenTestsSummary = {
+              total: hiddenCases.length,
+              passed: passedCount,
+              failed: Math.max(0, hiddenCases.length - passedCount),
+              allPassed: hiddenCases.length > 0 && passedCount === hiddenCases.length,
+            };
+          }
+        } catch {}
+      }
+    }
+
+    const equivalentProbes = generateEquivalentCodingInputs(Array.isArray(testCases) ? testCases : []);
+
     // Record server-side audit events concurrently for authenticated users
     if (session) {
       await Promise.allSettled([
@@ -131,10 +173,10 @@ export async function POST(req: NextRequest) {
             }),
           },
         }),
-        body.interviewId
+        verifiedInterviewIdForEvent
           ? db.interviewEvent.create({
               data: {
-                interviewId: body.interviewId,
+                interviewId: verifiedInterviewIdForEvent,
                 eventType: "CODE_EXECUTED",
                 payload: JSON.stringify({
                   language,
@@ -142,6 +184,7 @@ export async function POST(req: NextRequest) {
                   exitCode: executionResult.exitCode,
                   executionTimeMs: executionResult.executionTimeMs,
                   testResults: executionResult.testResults || [],
+                  ...(hiddenTestsSummary ? { hiddenTestsSummary } : {}),
                 }),
               },
             })
@@ -150,7 +193,7 @@ export async function POST(req: NextRequest) {
           PartnerReferralService.trackProductActivity({
             userId: session.userId,
             eventType: "CODING_PRACTICE",
-            eventReference: body.interviewId || "SANDBOX",
+            eventReference: verifiedInterviewIdForEvent || "SANDBOX",
             metadata: { language },
           })
         ),
@@ -164,6 +207,8 @@ export async function POST(req: NextRequest) {
     });
     return NextResponse.json({
       ...executionResult,
+      ...(hiddenTestsSummary ? { hiddenTestsSummary } : {}),
+      equivalentProbeCount: equivalentProbes.length,
       complexityAnalysis,
       isGuest,
     });

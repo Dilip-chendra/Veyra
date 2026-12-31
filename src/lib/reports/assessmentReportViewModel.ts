@@ -13,6 +13,11 @@
  */
 
 import { hasOrgFeature, parseEnabledFeatures } from "../services/tenantAccessService.ts";
+import type { AssessmentIntegrityMode, IntegrityClassification } from "../../types/index.ts";
+import {
+  buildIntegrityEvidenceReportView,
+  type IntegrityEvidenceRow,
+} from "../integrity/sharedIntegrityEngine.ts";
 
 export type ReportQualityState =
   | "COMPLETED"
@@ -116,6 +121,10 @@ export interface AssessmentReportViewModel {
   trainingExercises: Array<{ title: string; exerciseType: string; snippet: string; content: string }>;
   projectEvaluation: any | null;
   integrityAndLimitations: {
+    integrityMode?: AssessmentIntegrityMode;
+    integrityClassification?: IntegrityClassification;
+    integrityClassificationLabel?: string;
+    evidenceChecks?: IntegrityEvidenceRow[];
     overallFlag: string | null;
     riskTier: string | null;
     adherenceScore: number | null;
@@ -633,29 +642,42 @@ export function buildAssessmentReportViewModel(params: {
     trainingSummary: trainingPlan?.summary ? cleanReportText(trainingPlan.summary) : null,
     trainingExercises: publicMode ? [] : trainingExercises,
     projectEvaluation: publicMode ? null : projectEvaluation,
-    integrityAndLimitations: {
-      overallFlag: integrityAudit?.overallFlag || null,
-      riskTier: integrityAudit?.riskTier || null,
-      adherenceScore: typeof integrityAudit?.adherenceScore === "number" ? integrityAudit.adherenceScore : null,
-      tabSwitches: Number(integrityAudit?.tabSwitches || 0),
-      fullscreenExits: Number(integrityAudit?.fullscreenExits || 0),
-      blockedPastesCount: Number(integrityAudit?.blockedPastesCount || 0),
-      pastesRecorded: Number(integrityAudit?.pastesRecorded || 0),
-      cameraAnomalies: Number(integrityAudit?.cameraAnomalies || 0),
-      multiFaceEvents: Number(integrityAudit?.multiFaceEvents || 0),
-      phoneDetections: Number(integrityAudit?.phoneDetections || 0),
-      concurrentSessions: Number(integrityAudit?.concurrentSessions || 0),
-      codeSimilarityScore: Number(integrityAudit?.codeSimilarityScore || 0),
-      readingGlancesCount: Number(integrityAudit?.readingGlancesCount || 0),
-      events: publicMode ? [] : Array.isArray(integrityAudit?.events) ? integrityAudit.events : [],
-      reviewerActions: publicMode ? [] : Array.isArray(integrityAudit?.reviewerActions) ? integrityAudit.reviewerActions : [],
-      limitations: cleanReportText(
-        report?.limitations || "Evaluation covers only prompts attempted and executed within this controlled session."
-      ),
-      humanReviewNotice:
-        "Environment observations remain strictly separate from competency scoring. For all hiring and institutional decisions, human reviewer confirmation is required.",
-      humanReviewRequired: hasSevereIntegrityFlag || isDeltaDisputed,
-    },
+    integrityAndLimitations: (() => {
+      const evidenceView = buildIntegrityEvidenceReportView({
+        integrityAudit: integrityAudit as any,
+        hasCodingArtifacts: technicalTasksCompleted > 0,
+        hasVerifiedQuestions: questionsAnsweredCount > 0,
+        isIncompleteEvidence: qualityState === "INSUFFICIENT_EVIDENCE",
+      });
+      return {
+        integrityMode: evidenceView.mode,
+        integrityClassification: evidenceView.classification,
+        integrityClassificationLabel: evidenceView.classificationLabel,
+        evidenceChecks: publicMode ? [] : evidenceView.rows,
+        overallFlag: integrityAudit?.overallFlag || null,
+        riskTier: integrityAudit?.riskTier || null,
+        adherenceScore: typeof integrityAudit?.adherenceScore === "number" ? integrityAudit.adherenceScore : null,
+        tabSwitches: Number(integrityAudit?.tabSwitches || 0),
+        fullscreenExits: Number(integrityAudit?.fullscreenExits || 0),
+        blockedPastesCount: Number(integrityAudit?.blockedPastesCount || 0),
+        pastesRecorded: Number(integrityAudit?.pastesRecorded || 0),
+        cameraAnomalies: Number(integrityAudit?.cameraAnomalies || 0),
+        multiFaceEvents: Number(integrityAudit?.multiFaceEvents || 0),
+        phoneDetections: Number(integrityAudit?.phoneDetections || 0),
+        concurrentSessions: Number(integrityAudit?.concurrentSessions || 0),
+        codeSimilarityScore: Number(integrityAudit?.codeSimilarityScore || 0),
+        readingGlancesCount: Number(integrityAudit?.readingGlancesCount || 0),
+        events: publicMode ? [] : Array.isArray(integrityAudit?.events) ? integrityAudit.events : [],
+        reviewerActions: publicMode ? [] : Array.isArray(integrityAudit?.reviewerActions) ? integrityAudit.reviewerActions : [],
+        limitations: cleanReportText(
+          report?.limitations || evidenceView.limitationsDisclosure
+        ),
+        humanReviewNotice:
+          evidenceView.technicalScoreIndependentNotice +
+          " For all hiring and institutional decisions, human reviewer confirmation is required.",
+        humanReviewRequired: hasSevereIntegrityFlag || isDeltaDisputed,
+      };
+    })(),
     methodology: cleanReportText(
       report?.methodology ||
         "Evaluated strictly from recorded verbal responses, technical explanations, and sandboxed code execution against structured 0–5 competency rubrics."

@@ -662,14 +662,46 @@ export default function InterviewReportPage() {
               ) : (
                 <ShieldCheck className="w-4 h-4 text-[#48D6A8]" />
               )}
-              Interview Integrity & Limitations
+              Veyrai Integrity Evidence & Limitations
             </h2>
-            {viewModel.integrityAndLimitations.adherenceScore !== null && (
-              <span className="text-xs font-mono text-[#94A3B8]">
-                Environment Adherence: {viewModel.integrityAndLimitations.adherenceScore}%
-              </span>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {viewModel.integrityAndLimitations.integrityClassificationLabel && (
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold border border-white/15 bg-white/5 text-[#E2E8F0]">
+                  {viewModel.integrityAndLimitations.integrityClassificationLabel}
+                </span>
+              )}
+              {viewModel.integrityAndLimitations.adherenceScore !== null && (
+                <span className="text-xs font-mono text-[#94A3B8]">
+                  Environment Adherence: {viewModel.integrityAndLimitations.adherenceScore}%
+                </span>
+              )}
+            </div>
           </div>
+
+          {Array.isArray(viewModel.integrityAndLimitations.evidenceChecks) &&
+            viewModel.integrityAndLimitations.evidenceChecks.length > 0 && (
+              <div className="rounded-xl border border-white/10 bg-[#080C18] divide-y divide-white/5 text-xs">
+                {viewModel.integrityAndLimitations.evidenceChecks.map((row, idx) => (
+                  <div key={`${row.label}-${idx}`} className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 px-3.5 py-2.5">
+                    <div>
+                      <div className="font-semibold text-[#F8FAFC]">{row.label}</div>
+                      <div className="text-[11px] text-[#94A3B8]">{row.detail}</div>
+                    </div>
+                    <span
+                      className={`shrink-0 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider self-start sm:self-center ${
+                        row.status === "Review" || row.status === "Interrupted"
+                          ? "bg-amber-500/15 text-amber-300 border border-amber-500/30"
+                          : row.status === "Not observable" || row.status === "Not applicable"
+                          ? "bg-slate-800 text-slate-300 border border-slate-700"
+                          : "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
+                      }`}
+                    >
+                      {row.status}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
             <div className="rounded-xl border border-white/10 bg-[#080C18] p-3">

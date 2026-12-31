@@ -150,6 +150,10 @@ export class CompanyService {
 
     AuthorizationService.assertInterviewAccess(recruiterSession, interview);
 
+    if (recruiterSession.role !== "EMPLOYER" && recruiterSession.role !== "ADMIN") {
+      throw new AuthorizationError("Only verified employers or administrators can resume AI interviewer control.", 403);
+    }
+
     await db.interviewEvent.create({
       data: {
         interviewId,

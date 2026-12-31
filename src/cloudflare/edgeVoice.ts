@@ -1259,39 +1259,58 @@ export async function handleCodeExecutePost(
   }
 
   try {
+    const sql = getSql(env);
+    let verifiedInterviewRow: Record<string, any> | null = null;
+    if (body.interviewId && typeof body.interviewId === "string") {
+      if (!session) {
+        return jsonResponse({ error: "Unauthorized: Sign in to execute interview coding tests." }, 401, PRIVATE_NO_STORE_HEADERS);
+      }
+      if (!sql) {
+        return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+      }
+      const ivRows = (await sql(
+        `SELECT "id", "userId", "orgId", "status", "blueprint" FROM "Interview" WHERE "id" = $1 LIMIT 1`,
+        [body.interviewId]
+      )) as Array<Record<string, any>>;
+      verifiedInterviewRow = ivRows[0] || null;
+      if (!verifiedInterviewRow) {
+        return jsonResponse({ error: "Interview not found" }, 404, PRIVATE_NO_STORE_HEADERS);
+      }
+      if (!(await canAccessEdgeInterviewStrict(sql, session, verifiedInterviewRow as any))) {
+        return jsonResponse(
+          { error: "Forbidden: Cannot attach code execution to another candidate's interview" },
+          403,
+          PRIVATE_NO_STORE_HEADERS
+        );
+      }
+      if (verifiedInterviewRow.status === "COMPLETED") {
+        return jsonResponse({ error: "Cannot mutate completed interview session" }, 400, PRIVATE_NO_STORE_HEADERS);
+      }
+    }
+
     const executionResult = await CodeExecutionService.executeCode(language, code, stdin, testCases);
     const complexityAnalysis = CodeExecutionService.analyzeComplexity(code);
 
     let hiddenTestsSummary: { total: number; passed: number; failed: number; allPassed: boolean } | undefined;
-    const sql = getSql(env);
 
-    if (sql && session && body.interviewId && body.verifyHiddenTests === true) {
-      const ivRows = (await sql(
-        `SELECT "id", "userId", "orgId", "blueprint" FROM "Interview"
-         WHERE "id" = $1
-           AND ("userId" = $2 OR $3 = 'ADMIN' OR ($3 = 'EMPLOYER' AND $4::text IS NOT NULL AND "orgId" = $4))
-         LIMIT 1`,
-        [body.interviewId, session.userId, session.role, session.orgId || null]
-      ).catch(() => [])) as Array<Record<string, any>>;
-      if (ivRows[0]?.blueprint) {
-        try {
-          const ivBp = JSON.parse(String(ivRows[0].blueprint));
-          const hiddenCases = Array.isArray(ivBp?.roundState?.codingProblem?.hiddenTestCases)
-            ? ivBp.roundState.codingProblem.hiddenTestCases
-            : [];
-          if (hiddenCases.length > 0) {
-            const hiddenExec = await CodeExecutionService.executeCode(language, code, "", hiddenCases);
-            const resultsArr = Array.isArray(hiddenExec.testResults) ? hiddenExec.testResults : [];
-            const passedCount = resultsArr.filter((r: any) => Boolean(r?.passed)).length;
-            hiddenTestsSummary = {
-              total: hiddenCases.length,
-              passed: passedCount,
-              failed: Math.max(0, hiddenCases.length - passedCount),
-              allPassed: hiddenCases.length > 0 && passedCount === hiddenCases.length,
-            };
-          }
-        } catch {}
-      }
+    if (verifiedInterviewRow?.blueprint && body.verifyHiddenTests === true) {
+      try {
+        const ivBp = JSON.parse(String(verifiedInterviewRow.blueprint));
+        const hiddenCases = Array.isArray(ivBp?.roundState?.codingProblem?.hiddenTestCases)
+          ? ivBp.roundState.codingProblem.hiddenTestCases
+          : [];
+        if (hiddenCases.length > 0) {
+          const hiddenExec = await CodeExecutionService.executeCode(language, code, "", hiddenCases);
+          const resultsArr = Array.isArray(hiddenExec.testResults) ? hiddenExec.testResults : [];
+          const passedCount = resultsArr.filter((r: any) => Boolean(r?.passed)).length;
+          hiddenTestsSummary = {
+            total: hiddenCases.length,
+            passed: passedCount,
+            failed: Math.max(0, hiddenCases.length - passedCount),
+            allPassed: hiddenCases.length > 0 && passedCount === hiddenCases.length,
+          };
+        }
+      } catch {}
     }
 
     if (session && ctx?.waitUntil) {
@@ -1312,17 +1331,14 @@ export async function handleCodeExecutePost(
             ]
           ),
         ];
-        if (body.interviewId) {
+        if (verifiedInterviewRow) {
           queries.push(
             sql(
               `INSERT INTO "InterviewEvent" ("id", "interviewId", "eventType", "payload")
-               SELECT $1, i."id", 'CODE_EXECUTED', $3
-               FROM "Interview" i
-               WHERE i."id" = $2
-                 AND (i."userId" = $4 OR $5 = 'ADMIN' OR ($5 = 'EMPLOYER' AND $6::text IS NOT NULL AND i."orgId" = $6))`,
+               VALUES ($1, $2, 'CODE_EXECUTED', $3)`,
               [
                 generateId("evt"),
-                body.interviewId,
+                verifiedInterviewRow.id,
                 JSON.stringify({
                   language,
                   code: code.slice(0, 10000),
@@ -1331,9 +1347,6 @@ export async function handleCodeExecutePost(
                   testResults: executionResult.testResults || [],
                   ...(hiddenTestsSummary ? { hiddenTestsSummary } : {}),
                 }),
-                session.userId,
-                session.role,
-                session.orgId || null,
               ]
             )
           );

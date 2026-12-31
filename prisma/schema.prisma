@@ -2339,6 +2339,100 @@ model EvidenceSharingGrant {
   @@index([orgId, consentStatus])
 }
 
+model RecallConceptRecord {
+  id                   String               @id @default(cuid())
+  userId               String
+  orgId                String?
+  conceptKey           String
+  subConcept           String               @default("general")
+  misunderstandingType String               @default("conceptual_gap")
+  masteryStatus        String               @default("UNVERIFIED")
+  retentionScore       Float                @default(0.5)
+  failureCount         Int                  @default(0)
+  successCount         Int                  @default(0)
+  contradictionCount   Int                  @default(0)
+  decayFactor          Float                @default(1.0)
+  lastEvidenceAt       DateTime             @default(now())
+  lastRetestedAt       DateTime?
+  nextReviewDueAt      DateTime?
+  evidenceTimelineJson String               @default("[]")
+  isPrivate            Boolean              @default(true)
+  shareWithOrgIdsJson  String               @default("[]")
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @default(now()) @updatedAt
+  drills               RecallDrillAttempt[]
+
+  @@unique([userId, conceptKey, subConcept])
+  @@index([userId, masteryStatus])
+  @@index([userId, lastEvidenceAt])
+}
+
+model RecallDrillAttempt {
+  id                       String              @id @default(cuid())
+  conceptRecordId          String
+  userId                   String
+  exerciseTitle            String
+  problemContext           String
+  candidateResponseSummary String              @default("")
+  passed                   Boolean             @default(false)
+  evidenceNote             String              @default("")
+  createdAt                DateTime            @default(now())
+  conceptRecord            RecallConceptRecord @relation(fields: [conceptRecordId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+model ShiftScenarioSession {
+  id                    String    @id @default(cuid())
+  userId                String
+  orgId                 String?
+  sourceInterviewId     String?
+  sourceProjectId       String?
+  targetCompetency      String
+  sourceDomain          String
+  transformedDomain     String
+  extractedConceptsJson String    @default("[]")
+  scenarioSpecJson      String    @default("{}")
+  constraintsJson       String    @default("[]")
+  adaptiveProbesJson    String    @default("[]")
+  transferScore         Float?
+  transferVerdict       String    @default("NOT_ASSESSED")
+  evidenceSummaryJson   String    @default("{}")
+  status                String    @default("CREATED")
+  createdAt             DateTime  @default(now())
+  completedAt           DateTime?
+
+  @@index([userId, createdAt])
+  @@index([orgId, status])
+}
+
+model ForkExperiment {
+  id                    String    @id @default(cuid())
+  userId                String
+  orgId                 String?
+  interviewId           String?
+  taskTitle             String
+  taskSpecJson          String    @default("{}")
+  workspaceSnapshotJson String    @default("{}")
+  humanInterventionJson String    @default("{}")
+  branchAResultJson     String    @default("{}")
+  branchBResultJson     String    @default("{}")
+  validationTestsJson   String    @default("[]")
+  contributionOutcome   String    @default("PENDING")
+  outcomeDeltaSummary   String    @default("")
+  modelConfigJson       String    @default("{}")
+  executionBudgetJson   String    @default("{}")
+  runsCount             Int       @default(1)
+  reproducibleSeed      String    @default("42")
+  status                String    @default("CREATED")
+  createdAt             DateTime  @default(now())
+  completedAt           DateTime?
+
+  @@index([userId, createdAt])
+  @@index([orgId, status])
+}
+
+
 
 
 

@@ -5,6 +5,8 @@ import { AuthorizationService } from "@/lib/auth/authorization";
 import { InterviewStateMachine } from "@/lib/services/interviewStateMachine";
 import { InterviewerPersonaRegistry } from "@/lib/services/interviewerPersonaRegistry";
 import { generatePersonalizedGreeting } from "@/lib/services/questionDistributionService";
+import { resolveIntegrityModeConfig } from "@/lib/integrity/assessmentIntegrityModes";
+import { readSessionIntegrityState } from "@/lib/integrity/textTurnValidator";
 
 export const runtime = "nodejs";
 
@@ -112,8 +114,15 @@ export async function POST(
       );
     }
 
-    // Coerce any legacy or requested standard mode to CONTROLLED
+    // Coerce any legacy or requested standard mode to CONTROLLED & resolve unified Integrity Mode
     const effectiveMode = (mode === "STANDARD" ? "CONTROLLED" : mode) || "CONTROLLED";
+    const resolvedModeCfg = resolveIntegrityModeConfig({
+      integrityMode: body.integrityMode ?? parsedBp.integrityMode,
+      policyTier: parsedBp.policyTier,
+      proctoringMode: effectiveMode,
+      blueprint: parsedBp,
+    });
+    const prevIntState = readSessionIntegrityState(parsedBp);
 
     // 4. Server-Authoritative State Transitions
     // Log transition sequence: STARTING_ASSESSMENT -> INITIALIZING_MONITORING -> INITIALIZING_INTERVIEW -> ACTIVE_INTERVIEW
@@ -123,18 +132,28 @@ export async function POST(
     const updatedBlueprint = {
       ...parsedBp,
       startOperationId: opId,
+      integrityMode: resolvedModeCfg.mode,
       assessmentMode: effectiveMode,
-      policyTier: parsedBp.policyTier === "STANDARD" ? "CONTROLLED" : (parsedBp.policyTier || "PROCTORED"),
-      secureAssessmentMode: true,
+      policyTier: parsedBp.policyTier === "STANDARD" ? "CONTROLLED" : (parsedBp.policyTier || resolvedModeCfg.mappedPolicyTier),
+      allowTextMode: resolvedModeCfg.allowTextMode,
+      requireCamera: resolvedModeCfg.requireCamera,
+      requireScreenShare: resolvedModeCfg.requireScreenShare,
+      secureAssessmentMode: resolvedModeCfg.mode !== "PRACTICE",
       consentStatus: {
         identityCertified: Boolean(consents.identityCertified),
         rulesAcknowledged: Boolean(consents.rulesAcknowledged),
         cameraConsent: Boolean(consents.cameraConsent),
         micConsent: Boolean(consents.micConsent),
+        screenShareConsent: Boolean(consents.screenShareConsent),
       },
       consentTimestamp: now.toISOString(),
       actualStartTimestamp: now.toISOString(),
       monitoringInitialized: true,
+      sessionIntegrityState: {
+        ...prevIntState,
+        activeQuestionId: interview.questions[0]?.id || prevIntState.activeQuestionId || null,
+        lastQuestionIssuedAtMs: now.getTime(),
+      },
     };
 
     // Ensure Stage 1 exists
@@ -171,6 +190,7 @@ export async function POST(
         },
       });
     }
+    updatedBlueprint.sessionIntegrityState.activeQuestionId = firstQuestion.id;
 
     // Execute atomic update to ACTIVE_INTERVIEW
     await db.interview.update({
@@ -206,6 +226,10 @@ export async function POST(
       interviewerGender,
       interviewerName,
       mode: effectiveMode,
+      integrityMode: resolvedModeCfg.mode,
+      modeDisclosure: resolvedModeCfg.studentDisclosure,
+      limitationsDisclosure: resolvedModeCfg.limitationsDisclosure,
+      policyConfig: resolvedModeCfg,
     });
   } catch (error: any) {
     console.error("[StartRoute] Critical start transaction failure:", error);

@@ -350,7 +350,15 @@ export interface IntegrityAuditEvent {
 }
 
 export type AssessmentPolicyTier = "STANDARD" | "CONTROLLED" | "PROCTORED" | "HIGH_ASSURANCE";
+export type AssessmentIntegrityMode = "PRACTICE" | "VERIFIED_ASSESSMENT" | "HUMAN_AI_COLLABORATION";
 export type IntegrityRiskTier = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+export type IntegrityClassification =
+  | "NO_MATERIAL_ANOMALIES"
+  | "LIMITED_VERIFICATION"
+  | "REVIEW_REQUIRED"
+  | "ASSESSMENT_INTERRUPTED"
+  | "INSUFFICIENT_EVIDENCE"
+  | "CONFIRMED_POLICY_VIOLATION";
 
 export interface ReviewerAuditAction {
   reviewerId: string;
@@ -374,6 +382,15 @@ export interface IntegritySummary {
   audioAnomalies?: number;
   concurrentSessions?: number;
   codeSimilarityScore?: number;
+  bulkInsertions?: number;
+  rapidTurnFlags?: number;
+  replayAttempts?: number;
+  automationPatternFlags?: number;
+  integrityMode?: AssessmentIntegrityMode;
+  integrityClassification?: IntegrityClassification;
+  integrityClassificationLabel?: string;
+  screenShareState?: "ACTIVE" | "INTERRUPTED" | "UNSUPPORTED" | "NOT_REQUIRED" | "DECLINED";
+  accessibilityAccommodations?: string[];
   adherenceScore: number;
   visionProctoringState?: "ACTIVE" | "NOT_COLLECTED" | "DISABLED" | "UNSUPPORTED";
   events: IntegrityAuditEvent[];
@@ -470,6 +487,9 @@ export interface TurnEvaluation {
 export interface InterviewTurnResponse {
   speaker: string; // Interviewer persona name (e.g. "Sarah (AI Interviewer)" or "Marcus (Staff ML Lead)")
   question: string;
+  activeQuestionId?: string | null;
+  integrityMode?: AssessmentIntegrityMode;
+  serverElapsedSeconds?: number;
   objective: string;
   difficulty: "EASY" | "MEDIUM" | "HARD";
   followUpReason: string;
@@ -608,6 +628,11 @@ export interface InterviewReportData {
   evaluationModel?: string;
   evaluationTimestamp?: string;
   assessmentCoverage?: number;
+  integrityAudit?: IntegritySummary & {
+    integrityMode?: AssessmentIntegrityMode;
+    integrityClassification?: IntegrityClassification;
+    integrityClassificationLabel?: string;
+  };
   rubricCategory?: string;
   questionsAskedCount?: number;
   questionsAnsweredCount?: number;
@@ -692,7 +717,6 @@ export interface InterviewReportData {
       nastiestBugRecounted: string;
     };
   };
-  integrityAudit?: IntegritySummary;
 }
 
 export interface TrainingExerciseData {

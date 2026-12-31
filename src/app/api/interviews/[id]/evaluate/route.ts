@@ -6,6 +6,8 @@ import { EvaluationService } from "@/lib/services/evaluationService";
 import { TrainingEngine } from "@/lib/services/trainingEngine";
 import { CandidateIntelligenceService } from "@/lib/services/candidateIntelligenceService";
 import { InterviewStateMachine } from "@/lib/services/interviewStateMachine";
+import { isFounderActor } from "@/lib/services/tenantAccessService";
+import { aggregateIntegrityFromEvents } from "@/lib/integrity/textTurnValidator";
 
 export const runtime = "nodejs";
 
@@ -45,18 +47,32 @@ export async function POST(
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    if (interview.report && !force) {
-      const existingPlan = await db.trainingPlan.findFirst({
-        where: { interviewId: interview.id },
-        select: { id: true },
-      });
-      return NextResponse.json({
-        success: true,
-        evaluationStatus: "READY",
-        reportId: interview.report.id,
-        trainingPlanId: existingPlan?.id || null,
-        cached: true,
-      });
+    if (interview.report) {
+      let preComm: Record<string, any> = {};
+      let preProb: Record<string, any> = {};
+      try { preComm = JSON.parse(interview.report.communicationObservations || "{}"); } catch {}
+      try { preProb = JSON.parse(interview.report.problemSolvingObservations || "{}"); } catch {}
+      const isPending =
+        preComm?.assessmentStatus === "ASSESSMENT_PENDING_REVIEW" ||
+        Boolean(preComm?.fallbackActivated) ||
+        preProb?.rubricScores?.overallScore === null;
+      const isReviewerOrAdmin =
+        session.role === "ADMIN" || session.role === "EMPLOYER" || isFounderActor(session);
+
+      if (!force || (!isPending && !isReviewerOrAdmin)) {
+        const existingPlan = await db.trainingPlan.findFirst({
+          where: { interviewId: interview.id },
+          select: { id: true },
+        });
+        return NextResponse.json({
+          success: true,
+          evaluationStatus: "READY",
+          reportId: interview.report.id,
+          trainingPlanId: existingPlan?.id || null,
+          cached: true,
+          lockedFinalized: !isPending,
+        });
+      }
     }
 
     const history: {
@@ -145,14 +161,28 @@ export async function POST(
     });
 
     const integrityFlags = await db.interviewEvent.findMany({
-      where: { interviewId: interview.id, eventType: "INTEGRITY_FLAG" },
+      where: {
+        interviewId: interview.id,
+        OR: [
+          { eventType: { startsWith: "INTEGRITY_" } },
+          { eventType: "CONCURRENT_SESSION_DETECTED" },
+        ],
+      },
+      orderBy: { timestamp: "asc" },
     });
+
+    const resolvedIntegrityAudit = aggregateIntegrityFromEvents({
+      eventRows: integrityFlags as any[],
+      bp: parsedBlueprint || {},
+      insufficientEvidence: reportData.assessmentStatus === "INCOMPLETE_INSUFFICIENT_EVIDENCE",
+    });
+    reportData.integrityAudit = resolvedIntegrityAudit;
 
     if (integrityFlags.length > 0) {
       reportData.communication = {
         ...reportData.communication,
-        integrityFlags: integrityFlags.length,
-        integrityObservation: `External clipboard pasting detected on ${integrityFlags.length} response(s). Candidate responses were audited for authentic conversational reasoning.`,
+        integrityFlags: Math.max(integrityFlags.length, resolvedIntegrityAudit.events.length),
+        integrityObservation: `${Math.max(integrityFlags.length, resolvedIntegrityAudit.events.length)} integrity signal(s) logged (${resolvedIntegrityAudit.integrityClassificationLabel}). Integrity signals alone do not establish policy violations.`,
       } as any;
     }
 

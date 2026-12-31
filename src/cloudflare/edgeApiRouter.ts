@@ -220,6 +220,17 @@ import {
   handlePartnerV1DeltaSessionCreatePost,
   handlePartnerV1DeltaSessionGet,
 } from "./edgeDelta.ts";
+import {
+  handleIntelligenceFlagsGet,
+  handleRecallProfileGet,
+  handleRecallSyncPost,
+  handleRecallDrillPost,
+  handleRecallPrivacyPatch,
+  handleShiftScenariosGetOrPost,
+  handleShiftScenarioRespondPost,
+  handleForkExperimentsGetOrPost,
+  handlePartnerV1IntelligenceGet,
+} from "./edgeIntelligenceSuites.ts";
 
 export type { EdgeEnv, EdgeExecutionContext };
 
@@ -1142,6 +1153,29 @@ async function handleEdgeApiInner(
       return handleAdminAiControlGet(request, env, ctx);
     }
 
+    // VEYRAI INTEGRITY, RECALL, SHIFT & FORK GET endpoints (module-flag gated)
+    if (pathname === "/api/intelligence/flags" || pathname === "/api/admin/intelligence-flags") {
+      return handleIntelligenceFlagsGet(request, env, ctx);
+    }
+    if (pathname === "/api/recall/profile") {
+      return handleRecallProfileGet(request, env, ctx);
+    }
+    if (pathname === "/api/shift/scenarios") {
+      return handleShiftScenariosGetOrPost(request, env, ctx);
+    }
+    if (pathname === "/api/fork/experiments") {
+      return handleForkExperimentsGetOrPost(request, env, ctx);
+    }
+    if (pathname === "/api/partner/v1/recall") {
+      return handlePartnerV1IntelligenceGet(request, env, "recall");
+    }
+    if (pathname === "/api/partner/v1/shift") {
+      return handlePartnerV1IntelligenceGet(request, env, "shift");
+    }
+    if (pathname === "/api/partner/v1/fork") {
+      return handlePartnerV1IntelligenceGet(request, env, "fork");
+    }
+
     // VEYRAI DELTA GET endpoints
     if (pathname === "/api/delta/taxonomy") {
       return handleDeltaTaxonomyGet(request, env);
@@ -1346,6 +1380,24 @@ async function handleEdgeApiInner(
       return handlePublicPortalLaunch(decodeURIComponent(pubLaunchPostMatch[1]), request, env, ctx);
     }
 
+    // VEYRAI RECALL, SHIFT & FORK POST endpoints
+    if (pathname === "/api/recall/sync") {
+      return handleRecallSyncPost(request, env, ctx);
+    }
+    if (pathname === "/api/recall/drill") {
+      return handleRecallDrillPost(request, env, ctx);
+    }
+    if (pathname === "/api/shift/scenarios") {
+      return handleShiftScenariosGetOrPost(request, env, ctx);
+    }
+    const shiftRespondMatch = pathname.match(/^\/api\/shift\/scenarios\/([^/]+)\/respond$/);
+    if (shiftRespondMatch) {
+      return handleShiftScenarioRespondPost(decodeURIComponent(shiftRespondMatch[1]), request, env, ctx);
+    }
+    if (pathname === "/api/fork/experiments") {
+      return handleForkExperimentsGetOrPost(request, env, ctx);
+    }
+
     // VEYRAI DELTA POST endpoints
     if (pathname === "/api/delta/passport/share") {
       return handleDeltaSharePost(request, env, ctx);
@@ -1414,6 +1466,7 @@ async function handleEdgeApiInner(
     if (pathname === "/api/admin/organisations") return handleAdminOrganisationPatch(request, env, ctx);
     if (pathname === "/api/admin/demos") return handleAdminDemosPatch(request, env, ctx);
     if (pathname === "/api/admin/pipeline") return handleAdminPipelinePatch(request, env, ctx);
+    if (pathname === "/api/recall/privacy") return handleRecallPrivacyPatch(request, env, ctx);
   } else if (method === "DELETE") {
     const riDeleteMatch = pathname.match(/^\/api\/resume-intelligence\/([^/]+)$/);
     if (riDeleteMatch) {
