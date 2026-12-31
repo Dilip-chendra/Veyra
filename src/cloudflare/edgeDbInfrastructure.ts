@@ -150,7 +150,7 @@ export async function handleAdminInfrastructureGet(
   const assSql = safeProjectionSql("assessments");
   const anaSql = safeProjectionSql("analytics");
 
-  const [authority, coreProbe, secProbe, assProbe, anaProbe, migRow, analyticsProjection, assessmentProjection, dbIncidents, mongoOutboxCounts, systemIntegrity] =
+  const [authority, coreProbe, secProbe, assProbe, anaProbe, migRow, analyticsProjection, assessmentProjection, dbIncidents, mongoOutboxCounts, systemIntegrity, cvEventRows] =
     await Promise.all([
       syncDistributedAuthority(env, anaSql),
       activeProbe ? probeDbLatency(coreSql, "core_primary") : Promise.resolve(null),
@@ -174,6 +174,13 @@ export async function handleAdminInfrastructureGet(
       activeAuthoritativeSql
         ? inspectSystemBaselineIntegrity(async (q, p = []) => (await activeAuthoritativeSql(q, p)) as any[]).catch(() => null)
         : Promise.resolve<SystemBaselineIntegrityReport | null>(null),
+      activeAuthoritativeSql
+        ? ((activeAuthoritativeSql(
+            `SELECT "eventType", "payload", "timestamp" FROM "InterviewEvent"
+             WHERE "eventType" IN ('INTEGRITY_DEVICE_DETECTOR_HEALTH', 'INTEGRITY_PHONE_DETECTED', 'INTEGRITY_POTENTIAL_DEVICE_UNCERTAIN')
+             ORDER BY "timestamp" DESC LIMIT 250`
+          ).catch(() => [])) as Promise<Array<Record<string, any>>>)
+        : Promise.resolve([]),
     ]);
 
   const officialMetricsByProject = new Map<string, Awaited<ReturnType<typeof fetchNeonOfficialMetrics>>>();
@@ -329,6 +336,81 @@ export async function handleAdminInfrastructureGet(
   const incidents = [...dbIncidents, ...getRecentHaIncidents().filter((m) => !dbIncidents.some((d) => d.id === m.id))].slice(0, 15);
   const mongodb = getEdgeMongoStatusSummary(env, mongoOutboxCounts);
 
+  const cvDiagnostics = (() => {
+    const latencies: number[] = [];
+    const loadTimes: number[] = [];
+    const classCounts: Record<string, number> = {};
+    let activeEvents = 0;
+    let unavailableEvents = 0;
+    let confirmedPhoneFlags = 0;
+    let uncertainDeviceFlags = 0;
+    let errorCount = 0;
+    let latestError: string | null = null;
+
+    for (const r of cvEventRows) {
+      let payload: Record<string, any> = {};
+      try {
+        payload = typeof r.payload === "string" ? JSON.parse(r.payload) : r.payload || {};
+      } catch {}
+      const d = payload.details && typeof payload.details === "object" ? payload.details : {};
+      const evt = String(r.eventType || "");
+
+      if (evt === "INTEGRITY_DEVICE_DETECTOR_HEALTH") {
+        if (d.status === "ACTIVE") activeEvents += 1;
+        else if (d.status === "UNAVAILABLE") {
+          unavailableEvents += 1;
+          errorCount += 1;
+          if (!latestError && typeof d.error === "string") latestError = d.error;
+        }
+        if (typeof d.loadTimeMs === "number" && d.loadTimeMs > 0) loadTimes.push(d.loadTimeMs);
+        if (typeof d.latencyMs === "number" && d.latencyMs > 0) latencies.push(d.latencyMs);
+        if (Array.isArray(d.classes)) {
+          for (const cls of d.classes) {
+            const k = String(cls || "").trim();
+            if (k) classCounts[k] = (classCounts[k] || 0) + 1;
+          }
+        }
+      } else if (evt === "INTEGRITY_PHONE_DETECTED") {
+        confirmedPhoneFlags += 1;
+        if (typeof d.latencyMs === "number" && d.latencyMs > 0) latencies.push(d.latencyMs);
+      } else if (evt === "INTEGRITY_POTENTIAL_DEVICE_UNCERTAIN") {
+        uncertainDeviceFlags += 1;
+      }
+    }
+
+    const median = (arr: number[]) => {
+      if (arr.length === 0) return null;
+      const sorted = [...arr].sort((a, b) => a - b);
+      return sorted[Math.floor(sorted.length / 2)];
+    };
+    const p95 = (arr: number[]) => {
+      if (arr.length === 0) return null;
+      const sorted = [...arr].sort((a, b) => a - b);
+      return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))];
+    };
+
+    return {
+      model: "COCO-SSD MobileNetV2 (Apache-2.0, on-device)",
+      privacyGuarantee: "Runs locally in candidate browser over camera stream; zero candidate frames stored or uploaded.",
+      confirmedThreshold: 0.45,
+      uncertainThreshold: 0.35,
+      sampleSizeEvents: cvEventRows.length,
+      activeEvents,
+      unavailableEvents,
+      errorCount,
+      latestError,
+      confirmedPhoneFlags,
+      uncertainDeviceFlags,
+      medianInferenceLatencyMs: median(latencies),
+      p95InferenceLatencyMs: p95(latencies),
+      medianModelLoadMs: median(loadTimes),
+      detectedClasses: Object.entries(classCounts)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 10)
+        .map(([className, count]) => ({ className, count })),
+    };
+  })();
+
   if (activeProbe && mongodb.flags.enabled && mongodb.flags.telemetryEnabled && (anaSql || activeAuthoritativeSql)) {
     ctx.waitUntil(
       enqueueEdgeMongoOutboxSql(env, anaSql || activeAuthoritativeSql, {
@@ -360,6 +442,7 @@ export async function handleAdminInfrastructureGet(
       domains,
       mongodb,
       systemIntegrity,
+      cvDiagnostics,
       aiProviders: {
         cartesiaConfigured: Boolean(getEnvVar(env, "CARTESIA_API_KEY")),
         policyMode: "CARTESIA_FIRST_STRICT",

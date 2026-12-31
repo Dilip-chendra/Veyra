@@ -1,132 +1,108 @@
-# VEYRAI — TRANSFORMATION DELIVERABLES REPORT
-## Assessment Integrity, RECALL, SHIFT & FORK
+# Veyrai Product Intelligence, Reliability & Security Transformation — Section 22 Deliverables Report
 
-- **Repository:** `c:\Users\admin\Downloads\Git Uploads\Veyra`
-- **Branch:** `main` (merged from `feat/integrity-recall-shift-fork`, activated at commit `2fc0c86`)
-- **Date:** 2026-12-31
-
----
-
-## 1. Security Vulnerability Audit & Root-Cause Analysis (Skydive / Text-Mode Issue)
-
-### Root Cause of the Founder's Text-Mode Automation Test (`Skydive`)
-During live testing on the pre-hardened platform, an external browser/desktop assistant completed the interview in text mode undetected because:
-1. **Unbound Text-Mode Turns (`/api/interviews/[id]/turn`):** Turns did not require an active server-issued `questionId`, unique `turnId` idempotency token, or server clock latency checks. Any automated caller could post `candidateAnswer` directly once an interview existed.
-2. **Client-Side-Only Paste Detection:** Detection relied on `onPaste` React events in `LiveRoom.tsx`. DOM injection assistants (`Skydive`, extension scripts, automated React state setters) insert text programmatically without firing synthetic browser `paste` events.
-3. **Permissive Session Lifecycle Windows:** Node/Edge routes did not uniformly enforce server clock bounds, consent verification, idempotent `/complete` replay protection (preventing late transcript overwrite on `COMPLETED` sessions), or strict ownership checks on `/api/code/execute` and `CompanyService.resumeAiControl`.
-4. **Telemetry Aggregation Disconnect:** Edge writes created granular `INTEGRITY_*` events, while scorecard synthesis queried only `INTEGRITY_FLAG`, dropping `PASTE_DETECTED`, `FULLSCREEN_EXIT`, and telemetry anomalies from scorecards, while also allowing client `details` payloads to pollute `reviewerActions`.
-
-### Remaining Security Boundaries (Honest Disclosure — Section 20.7)
-No web-browser platform can guarantee 100% detection of external assistance outside the browser sandbox:
-- **Second-device assistance** (phones/tablets completely out of camera frame or audio bleed).
-- **Kernel/OS-level transparent desktop overlays** captured via external virtual display hardware without changing browser focus or DOM state.
-- **Voice relay / whisper coaching** over bone-conduction or secondary earpieces when no microphone anomaly occurs.
-- **Veyrai's stance:** Never fabricate certainty percentages or claim impossible OS-level spyware guarantees; instead, separate technical capability scores from transparent integrity classifications and enforce dynamic verification + human review.
+**Target Production Site:** `https://veyrai.world` (`veyra` Worker Version ID: `9295a8ad-88b3-470e-bd9a-1031b636a661`)  
+**Verified Staging Site:** `https://veyra-staging.soultech351.workers.dev` (`veyra-staging` Worker Version ID: `80ba921f-9a09-4790-ba0d-32f4d76e2f59`)  
+**Active Authoritative Database:** `CORE_SECONDARY` (`ep-plain-resonance-bnfwnmcw`, 130 tables, 5 genuine users, promotion epoch 2; `CORE_PRIMARY` remains fenced HTTP 402 Quota Exceeded)  
 
 ---
 
-## 2. Before-and-After Protection Matrix
+## 1. Interview Configuration Control Audit & Verification (`src/app/interviews/new/page.tsx`)
 
-| Attack / Gap Vector | Before Transformation | After Transformation (`feat/integrity-recall-shift-fork`) | Verification Coverage |
+| Control / Flow | Pre-Fix Defect | Code-Level Fix | Verification Status |
 | :--- | :--- | :--- | :--- |
-| **DOM Injection / Copilot Text (`Skydive`-style without `onPaste`)** | Undetected unless native `onPaste` fired | Server-side latency audit + `bulkInsertionDelta` tracking + `BULK_TEXT_INSERTION`, `RAPID_HIGH_VOLUME_RESPONSE`, `SUSPECTED_AUTOMATION_CADENCE` telemetry (`textTurnValidator.ts`) + `LiveRoom.tsx` delta sensing | `tests/phase1_text_mode_integrity_hardening.test.mjs` |
-| **Unstarted / Scheduled `/turn` Bypass** | Could bypass preflight in edge cases | `validateActiveInterviewState` blocks `SCHEDULED`, `COMPLETED`, expired, or consent-missing sessions on Edge & Node (`400 PREFLIGHT_START_REQUIRED`) | `tests/phase1_text_mode_integrity_hardening.test.mjs` |
-| **Replay / Stale Question Attacks** | Duplicate/stale answers accepted | `validateTurnSequenceAndReplay` validates active server `questionId`, unique `turnId`, and normalized answer hash (`409 REPLAY_DETECTED` / `STALE_OR_INVALID_QUESTION_ID`) | `tests/phase1_text_mode_integrity_hardening.test.mjs` |
-| **Accessibility False Positives** | Rapid multi-word dictation risked flagging | `accessibilityToolActive` + `PRACTICE` / `HUMAN_AI_COLLABORATION` modes explicitly exempt cadence/paste flags | `tests/phase1_text_mode_integrity_hardening.test.mjs` |
-| **Surface / Memorized Answers** | Single-shot follow-ups | `buildDynamicVerificationDirective` probes assumptions, invalidation, edge failures, and scaling (`adaptiveQuestionOrchestrator.ts`) | `tests/phase1_text_mode_integrity_hardening.test.mjs` |
-| **Cross-Tenant Code Event Injection** | `/api/code/execute` accepted unverified `interviewId` | Enforces `AuthorizationService.canAccessInterview` & blocks `COMPLETED` mutation (`403`/`400`) + Edge `verifyHiddenTests` parity | `tests/phase1_text_mode_integrity_hardening.test.mjs` & `tests/phase2_shared_integrity_engine.test.mjs` |
-| **Human Takeover Resume Auth** | `resumeAiControl` skipped `EMPLOYER`/`ADMIN` check | Requires verified `EMPLOYER` or `ADMIN` role (`companyService.ts`) | `tests/phase1_text_mode_integrity_hardening.test.mjs` |
-| **Partner Hosted Launch Email Swap** | Existing session could accept mismatched learner email | Rejects session mismatch & instructs sign-in as invited `learnerEmail` (`edgePartnerStudio.ts`) | `tests/phase1_text_mode_integrity_hardening.test.mjs` |
-| **Whiteboard / Code Consistency** | Static diagram prompts | `auditWhiteboardVsExplanation`, `appendWhiteboardHistory`, bounded `CodeEvolutionSnapshot`, `buildCodeModificationProbe`, `generateEquivalentCodingInputs` | `tests/phase2_shared_integrity_engine.test.mjs` |
-| **Scorecard Integrity Mixing** | Only queried `INTEGRITY_FLAG` | `aggregateIntegrityFromEvents` + `buildIntegrityEvidenceReportView` across HTML/PDF/ViewModel, clearly stating `External device assistance: Not observable` | `tests/phase2_shared_integrity_engine.test.mjs` & `tests/veyrai_skill_card_reporting.test.mjs` |
+| Target Role Selector & Custom Role | Role text changed cosmetically without distinct competency pills | Connected `ROLE_CATALOG` & `resolveCanonicalRole` displaying live per-role competency pills; differentiates `AI Engineer` vs `Frontend Developer` vs `Product Manager` / `Business Analyst` (`isCodingRole` aware) | **VERIFIED** (Unit + Live Staging Chrome QA) |
+| Resume Upload (`Attach Resume`) | PDF parser fallback weak on image/scanned PDFs; 0-byte/oversize uncaught | Added client `pdf.js` + `tesseract.js` OCR recovery (`extractDocumentInBrowser`), 0-byte / >10 MB validation, `/api/resumes/upload` Edge handler (`src/cloudflare/edgeGithubAndResume.ts`) | **VERIFIED** (`tsc`, Edge router) |
+| `Paste Resume` & `Saved Resumes` | Switch/delete weak; extracted Entities hidden | Added `handleSelectSavedResume`, `handleDeleteSavedResume` (`DELETE /api/resumes/:id`), and Confirmed Extracted Resume panel (`Skills`, `Experience`, `Education`, `Projects`) without fabricating missing fields | **VERIFIED** (Unit + Staging UI) |
+| GitHub `Paste Repo URL` | `Inspect Repo` returned `Failed to fetch` on `Dilip-chendra/AI-Business-Builder` | Moved `/api/github/analyze` onto lightweight Cloudflare Edge handler (`handleGithubAnalyzePost`), removed `AIOrchestrator` -> Prisma WASM import, filtered `.runtime/` noise before file slicing (`src/lib/services/githubService.ts`) | **VERIFIED LIVE ON PROD** (`200 OK`, extracted `Next.js, React, FastAPI, SQLAlchemy / Alembic, Playwright, Docker`) |
+| `GitHub Username` Tab | No multi-repo listing flow implemented | Added `GET /api/github/repos` + multi-repo checkbox UI (up to 4 repos) fetching `per_page=60` so all 26 repos of `Dilip-chendra` (including `AI-Business-Builder`) load cleanly | **VERIFIED LIVE ON PROD** (`200 OK`, 26 repos rendered in `veyrai.world` Chrome DOM) |
+| Target Job Description | `new/page.tsx` read `jdData.jobDescription?.id` while API returned `jobDescriptionId` (`undefined`) | Fixed to read `jdData.jobDescriptionId` cleanly + Edge handler `handleJobDescriptionAnalyzeEdgePost` | **VERIFIED** |
+| Duration (`15m/30m/45m`) & Difficulty | `ADAPTIVE` pill clipped to `ADAPTI...`; mode dropdown clipped | Widened pills & selector; confirmed `ADAPTIVE` box geometry (`66px / 66px`, zero horizontal overflow) | **VERIFIED LIVE ON PROD** (`scrollW === clientW === 66`) |
+| Assessment Integrity Policy | Needed explicit 3-mode selector with student disclosure | Integrated `INTEGRITY_MODE_DEFINITIONS` (`PRACTICE`, `VERIFIED_ASSESSMENT`, `HUMAN_AI_COLLABORATION`) | **VERIFIED** |
+| Reload Draft Persistence & Section 8 Readiness | Refreshing or transient error lost selections | Added `sessionStorage` draft persistence (`veyrai_interview_session_draft_v2`) and explicit Configuration Readiness Confirmation card | **VERIFIED ON STAGING** (`UI_DRAFT_RELOAD_PERSISTENCE=true`) |
 
 ---
 
-## 3. Technical Documentation: Integrity Modes, RECALL, SHIFT & FORK
+## 2. GitHub Integration Root Cause & Live Production Results
 
-### A. Three Explicit Assessment Integrity Modes (`src/lib/integrity/assessmentIntegrityModes.ts`)
-1. `PRACTICE`: External AI/notes allowed; accessibility allowed; rapid/bulk cadence checks disabled; server state verification preserved.
-2. `VERIFIED_ASSESSMENT`: Independent work required; unauthorized external copilots prohibited; dynamic follow-up verification, turn binding, replay defense, bulk-insertion telemetry, hidden test concealment, and optional consented camera/screen checks active.
-3. `HUMAN_AI_COLLABORATION`: Approved AI assistance explicitly permitted (used by **Veyrai FORK**); AI usage telemetry never flagged as cheating.
+### Root Cause
+1. **`POST /api/github/analyze` cold-start failure (`~8.2s` before abort):** `/api/github/analyze` previously ran through the OpenNext Prisma WASM Node runtime (`src/app/api/github/analyze/route.ts`) + sequential GitHub API fetches. Additionally, `src/lib/services/githubService.ts` imported `AIOrchestrator` which transitively imported `src/lib/db.ts` (`@prisma/client`), threatening Cloudflare Worker CPU/bundle constraints until replaced with lightweight `executeMultiModelIntelligence` (`src/lib/ai/multiModelOrchestrator.ts`).
+2. **Tree truncation bug on monorepos:** `Dilip-chendra/AI-Business-Builder` returned `3,510` git tree items starting with `.runtime/chrome-profile-rerun/*` cache artifacts, filling the old `.slice(0, 180)` before any real source file or `requirements.txt`/`package.json` could be examined.
+3. **Pagination cutoff & payload field mismatch:** `listUserPublicRepositories` initially fetched `per_page=18`, omitting `AI-Business-Builder` among `Dilip-chendra`'s 26 public repos; `per_page=60` and `body.repoUrl || body.url` resolved both cleanly.
 
-### B. Veyrai RECALL (`src/lib/intelligence/recallEngine.ts`)
-- **Purpose:** Longitudinal learning-pattern intelligence diagnosing *why* a learner repeatedly struggles (e.g., `database_indexing -> composite_indexes` vs `query_execution` vs `read_write_tradeoffs`) and verifying retention over time.
-- **Temporal & Contradiction Logic:** Applies exponential time decay (`e^-days/45`), weights recent evidence at `0.72` vs decayed prior `0.28`, differentiates `ISOLATED_SLIP` from `REPEATED_MISUNDERSTANDING`, marks previously `RETAINED` items that later fail as `CONTESTED`, and tracks recovery via `RECOVERING` on targeted cross-domain retests (`evaluateRecallDrillAttempt`).
-- **Privacy & Ethics Guardrails:** `isPrivate` defaults to `true`; `GET /api/recall/profile` rejects cross-candidate reads unless explicitly shared with the viewer's `orgId`. Explicitly prohibits automatic hiring rejection.
-
-### C. Veyrai SHIFT (`src/lib/intelligence/shiftEngine.ts`)
-- **Purpose:** 7-stage knowledge transfer & adaptability engine transforming a candidate's existing resume/project/GitHub concepts into unfamiliar operational domains (e.g., E-Commerce cart locking -> Hospital Clinical Slot Triage or Offline-Capable Warehouse Scanners) while holding underlying engineering rigor constant.
-- **7 Engines Implemented:** Project Understanding -> Concept Extraction -> Domain Scenario Transformation -> Constraint Generation -> Adaptive Follow-Up Probes -> Practical Transfer Verification -> Evidence Reporting (`SURFACE_RECALL` | `PARTIAL_TRANSFER` | `ADAPTIVE_TRANSFER`).
-
-### D. Veyrai FORK (`src/lib/intelligence/forkEngine.ts`)
-- **Purpose:** Counterfactual Human–AI Contribution evaluation starting on bounded coding tasks (`BOUNDED_FORK_TASKS` + custom bounded specs).
-- **Methodology:** Runs isolated **Branch A** (baseline AI / starter implementation without human intervention) and **Branch B** (with documented human intervention) against identical independent test suites and equal resource budgets, emitting `IMPROVEMENT`, `REGRESSION`, or `INCONCLUSIVE` (never inventing scores when sandboxes are unavailable, and explicitly disclaiming that task outcomes do not measure overall human worth or intelligence).
+### Live Production Output (`https://veyrai.world`)
+- `GET /api/github/repos?username=Dilip-chendra`: HTTP `200`, `count=26`, `hasAIBB=true`.
+- `POST /api/github/analyze` (`https://github.com/Dilip-chendra/AI-Business-Builder`): HTTP `200`, `detectedFrameworks: ["Next.js", "React", "FastAPI", "SQLAlchemy / Alembic", "Playwright", "Docker"]`, untrusted repository contents wrapped in strict `<untrusted_repository_evidence>` fences with explicit authorship caveat.
 
 ---
 
-## 4. Database Migration, Feature Flags & Infrastructure Cost Analysis (Sections 20.5 & 20.9)
+## 3. VEYRAI RECALL, SHIFT & FORK Live Architecture & Verification
 
-- **Additive Migration:** `prisma/migrations/20261231_recall_shift_fork/migration.sql` (plus clean `rollback.sql`) adds `RecallConceptRecord`, `RecallDrillAttempt`, `ShiftScenarioSession`, and `ForkExperiment` without modifying existing tables.
-- **Feature Flags (`src/lib/config/moduleFlags.ts` & `wrangler.jsonc`):**
-  - Consolidated JSON var `VEYRAI_MODULE_FLAGS` keeps Worker env count well below Cloudflare Workers Free's 64-var cap.
-  - Phase A Production Security Release defaulted to `{"integrityV2":true,"recall":false,"shift":false,"fork":false}` while applying and verifying the additive schema migration on `CORE_SECONDARY`.
-  - Phase B Full Production Activation (`2fc0c86`) enabled `{"integrityV2":true,"recall":true,"shift":true,"fork":true}` on `veyrai.world` with instant feature-level rollback preserved via `VEYRAI_MODULE_FLAGS`.
-  - **DELTA / LIFT Compliance:** `DELTA` reactivation remains disabled and zero `LIFT` code exists.
-- **Cost Impact (`\$0` Additional Infrastructure):** Uses existing Neon Postgres + Cloudflare Workers Free native Edge handlers + existing Judge0/Wandbox remote code sandboxes + zero mandatory paid LLMs (`strictly gated by Cartesia-first AI policy`).
+### VEYRAI RECALL (`src/lib/intelligence/recallEngine.ts`)
+- Replaced predictive forgetting-curve assertions with bounded observational recency weighting (`recencyWeight`) and explicit `diagnosticCaveat`.
+- Distinguishes all 6 states: `INSUFFICIENT_EVIDENCE`, `ONE_TIME_SLIP`, `REPEATED_MISUNDERSTANDING`, `PARTIALLY_UNDERSTOOD`, `RECENTLY_IMPROVED`, `REQUIRES_REASSESSMENT`.
+- Added `recursion_and_call_stack` sub-concepts (base termination, accumulator state, stack unwinding) and `buildLiveRecallInterviewContext` diagnostic initialization for first-time candidates (no fabricated history).
+- Wired directly into live interview creation & adaptive prompts (`src/cloudflare/edgeInterviews.ts`, `src/lib/services/adaptiveQuestionOrchestrator.ts`).
+- **Live Production E2E:** Failure drill -> `CONTESTED` / `REQUIRES_REASSESSMENT` (`retention < 0.8`) -> Remediation pass -> `RETAINED` / `RECENTLY_IMPROVED` (`retention=0.815`); cross-user snooping blocked HTTP `403`.
 
----
+### VEYRAI SHIFT (`src/lib/intelligence/shiftEngine.ts`)
+- Eliminated the repetitive `e-commerce -> hospital` loop and hardcoded dashboard copy.
+- Added AI-first `generateDynamicShiftScenarioWithAI` + `evaluateShiftResponseWithAI` with `previousTransformedDomains` / `previousScenarioPrompts` anti-repetition, explicit `generationMode` (`AI_DYNAMIC` vs `DETERMINISTIC_FALLBACK`), and role-competency mapping across `AI Engineer`, `Backend Developer`, `Frontend Developer`, and `Product Manager`.
+- **Live Production & Staging E2E:**
+  - Staging (`ShopEase` vs `AI-Business-Builder`): shifted `ai_agent_orchestration -> autonomous_drone_fleet` (`Drone Fleet AI Orchestration`, `mode=AI_DYNAMIC`).
+  - Production (`AI-Business-Builder`): shifted `ai_agent_orchestration -> maritime_navigation` (`AI-Maritime-Navigator`, `mode=AI_DYNAMIC`). Shallow generic response was honestly graded `SURFACE_RECALL (20/100)` rather than inflated.
 
-## 5. Privacy & Accessibility Review (Section 20.8)
-- **Privacy:** Zero raw webcam frames leave the browser; zero global OS keystroke loggers, unrelated clipboard scraping, or process scanners exist. Personal RECALL learning histories default to `isPrivate = true`.
-- **Accessibility:** `SecureAssessmentModal.tsx` preserves explicit accommodation workflow; `LiveRoom.tsx` passes `accessibilityToolActive` when accommodations are selected; `analyzeServerTextTurnSignals` suppresses rapid/bulk cadence flags whenever `accessibilityToolActive === true` or mode is `PRACTICE`/`HUMAN_AI_COLLABORATION`.
-
----
-
-## 6. Section 19: Prior-Art, Patent & Literature Landscape Research Summary
-Before making any patent or uniqueness claims:
-1. **Online Assessment Integrity & Copilot Countermeasures:**
-   - CPC classifications: `G06Q 10/10` (HR/Personnel), `G06Q 50/20` (Education Proctoring), `G09B 7/00`, `G06V 40/20` (gaze/reading detection), `G10L 15/00` (speech latency/voice).
-   - Existing art includes browser focus/clipboard logging (pre-2018), eye-tracking overlay reading detectors, and commercial copilot tools/detectors (Final Round AI, Interview Coder, Cluely countermeasures).
-   - *Veyrai differentiation angle:* Unified server-bound multi-mode policy architecture (`PRACTICE` vs `VERIFIED_ASSESSMENT` vs `HUMAN_AI_COLLABORATION`) pairing accessibility non-penalization, canvas-vs-explanation contradiction auditing, and transparent separation of capability vs unobservable external limitations rather than probabilistic "cheat scores".
-2. **Longitudinal Learning / Knowledge Tracing (RECALL):**
-   - Existing prior art: Bayesian Knowledge Tracing (BKT), Deep Knowledge Tracing (Piech et al., NeurIPS 2015), forgetting-aware KT & transformer patents (e.g., *US11631338B2* Transformer Deep Knowledge Tracing with forgetting curves), `pyKT`, and publisher adaptive remediation loops (McGraw-Hill / Pearson).
-   - *Caution:* Broad automated remediation after wrong answers is heavily patented. RECALL's engineering contribution lies in sub-concept failure taxonomy extraction from open-ended technical interview dialogue + explicit contradiction/staleness state transitions (`CONTESTED`) + anti-hiring-rejection governance.
-3. **Domain Transfer / Item Morphing (SHIFT):**
-   - Prior art exists in Item Response Theory (IRT), Automatic Item Generation (AIG), and isomorphic problem variants in CS education. Scenario synthesis directly from a candidate's live project graph + whiteboard while holding underlying rubric invariants constant is promising, but requires legal counsel review before filing.
-4. **Counterfactual Human–AI Collaboration (FORK):**
-   - Related academic literature: collaborative coding benchmarks (`CentaurEval`, `ELABORATION`, counterfactual multi-agent ablation diagnostics). Prior patents cover counterfactual model debugging and provenance attribution.
-   - *Caution:* Automated paired code-execution A/B testing (`Branch A` baseline vs `Branch B` human-guided patch) against deterministic regression suites should be treated as proprietary engineering workflow unless patent counsel identifies a specific novel claimable apparatus.
-
-**Legal Governance:** Neither RECALL, SHIFT, nor FORK is claimed as patented or patent-pending without formal legal clearance.
+### VEYRAI FORK (`src/lib/intelligence/forkEngine.ts`, `src/cloudflare/edgeIntelligenceSuites.ts`)
+- Eliminated manual `branchBCode` submission requirement: both **Branch A (AI alone)** and **Branch B (Human intervention + AI)** now invoke `createRealAiForkGenerators` using identical model, `temperature=0`, `seed="42"`, and isolated sandbox execution (`CodeExecutionService`, failing over cleanly across Judge0 -> Codapi -> Wandbox).
+- Returns `503 FORK_EXECUTION_UNAVAILABLE` honestly when live AI execution is unavailable (never fabricates scores).
+- **Live Production E2E (`revenue_aggregation_cancelled_orders`):**
+  - **Branch A (AI alone, `openai/gpt-oss-120b`):** `3/5` tests passed.
+  - **Branch B (Human intervention + AI, `openai/gpt-oss-120b`):** `5/5` tests passed (`outcome=IMPROVEMENT`, `ms=1941`).
+  - **Controlled local/staging run (`openai/gpt-oss-120b`):** Branch A `1/5` vs Branch B `5/5` (`IMPROVEMENT`, `+4` tests, `+3/3` edge cases).
 
 ---
 
-## 7. Commit History, Verification & Deployment Closure (Sections 20.5, 20.6, 20.11, 20.12)
+## 4. Secondary Device Detection Repair & Held-Out Benchmark (`src/lib/vision/deviceObjectDetector.ts`, `CameraGazeMonitor.tsx`)
 
-### Branch & Commits (`main`)
-1. `98d8c56` — `feat(integrity): Phase 1 text-mode security hardening and assessment integrity modes`
-2. `218c788` — `feat(integrity): Phase 2 shared integrity engine for voice, coding, whiteboard, and reporting`
-3. `743a7d4` / `10ec567` — `feat(intelligence): add Veyrai RECALL, SHIFT, FORK engines, feature flags, APIs, UI, and deliverables`
-4. `ff423c6` — `fix(edge-security): enforce interview ownership before code execution on Edge`
-5. `8db2877` — `fix(fork): format BOUNDED_FORK_TASKS test inputs cleanly for CodeExecutionService harness`
-6. `98a805e` — `fix(interview-ui): add bounded fullscreen timeout fallback on room entry and strip duplicate mode label prefix`
-7. `5244efe` — `Merge feat/integrity-recall-shift-fork: Phase A verified integrity engine & gated intelligence foundation`
-8. `2fc0c86` — `chore(release): enable RECALL, SHIFT, and FORK modules in production after CORE_SECONDARY migration`
+### Defect & Repair
+- Replaced the fragile 80×60 pixel rectangle/luminance heuristic that missed both landscape & portrait tiger-case phone frames and flagged windows as phones.
+- Integrated TensorFlow.js `COCO-SSD (mobilenet_v2, Apache-2.0)` running strictly locally inside browser memory over `640×480` raw `<video>` frames (zero frames uploaded), checking both native and unmirrored horizontal orientation (`flippedCanvas`) to accommodate webcam mirror drivers.
+- Enforces `PHONE_CONFIRMED_THRESHOLD = 0.45`, `PHONE_UNCERTAIN_THRESHOLD = 0.35`, degenerate box filtering (`areaRatio < 0.012 || > 0.85`), and non-auto-disqualification policy notices.
+- Separated proctoring pills in `LiveRoom` and added anonymized `cvDiagnostics` aggregation to Founder Infrastructure (`src/cloudflare/edgeDbInfrastructure.ts`, `FounderInfrastructureTab.tsx`).
 
-### Verified Automated & Build Checks
-- `npx tsc --noEmit`: exit code `0` (zero errors).
-- `npx prisma validate` & `npx prisma generate`: passed cleanly.
-- `npm run build:cloudflare`: built Next.js 15.5.31 + OpenNext Worker + lightweight Edge API bundle (`.open-next/edge-api.mjs`).
-- Automated verification after `main` merge (`tests/final_release_closure.test.mjs`, `tests/phase1_text_mode_integrity_hardening.test.mjs`, `tests/phase2_shared_integrity_engine.test.mjs`, `tests/recall_shift_fork_and_adversarial.test.mjs`): **22/22 passing**. Earlier full 13-suite offline run covered 82/82 assertions prior to the final UI & FORK test-input fixes.
+### Held-Out Chrome Benchmark (`scratch/benchmark_cv_suite.mjs`, 14 frames at `640×480`)
+- **Model:** `coco_ssd_mobilenet_v2` (load time ~24–29s on cold CDN fetch; median per-scan inference **~95–99 ms**)
+- **True Positives (TP):** `5 / 7` (landscape tiger-case phone `0.573`, portrait `0.616`, portrait unmirrored `0.801`, portrait close `0.757`, portrait distant `0.871`)
+- **False Negatives (FN):** `2 / 7` (`pos_landscape_low_light`, tight-clipped `pos_landscape_close_crop`)
+- **False Positives (FP):** **`0 / 7`** (`neg_left_window_frame` scored only `0.383` < `0.45`, `neg_door_and_window_only` `0`, `neg_interviewer_office` `0`, `neg_dark_interview_config_ui` `0`, procedural window/door/mirror/book/wallet `0`)
+- **Measured Metrics:** **Precision = `1.0000`**, **Recall = `0.7143`**, **FPR = `0.0000`**, **FNR = `0.2857`**
+- **Honest Limitation:** Browser CV cannot detect out-of-frame phones, reflective second screens outside FOV, or extreme low-light partial occlusions (`FNR = 28.57%`).
 
-### Database & Environment Verification
-- **Authoritative Production DB (`CORE_SECONDARY` — `ep-plain-resonance-bnfwnmcw`, `promotionEpoch=2`):** Preserved as active writer with zero uncontrolled failback. Executed all 12 additive DDL statements from `prisma/migrations/20261231_recall_shift_fork/migration.sql` cleanly (`tables: 126 -> 130`, `ForkExperiment`, `RecallConceptRecord`, `RecallDrillAttempt`, `ShiftScenarioSession`), recorded `20261231_recall_shift_fork` in `_prisma_migrations`, and preserved existing records (`users: 5`, `interviews: 12`).
-- **`CORE_PRIMARY` (`ep-green-tree-b50u9l0u`):** Verified fenced (`CORE_PRIMARY_FENCED="true"`); still returning `HTTP 402: Your account or project has exceeded the quota`. Missing records will require reconciliation after Neon quota restoration.
-- **`ASSESSMENTS` / `ANALYTICS` / `STAGING_CORE` (`veyrai_staging_core`) / `MONGODB`:** Audited healthy (`ASSESSMENTS` 2 tables, `ANALYTICS` 9 tables, `STAGING_CORE` verified `migration.sql` -> `rollback.sql` -> re-apply `4` tables, `MONGODB_ENABLED="false"`).
+---
 
-### Staging & Production Deployments & Live Verification
-- **Cloudflare Staging (`https://veyra-staging.soultech351.workers.dev`):** Version ID `e5e22547-eb9a-4c51-b22d-f3a8b94aa553`. Passed automated live API E2E (`Skydive`, `Parakeet`, replay `409`, `IDOR 403`, `accessibilityToolActive: true` zero false positives, `RECALL` failure/recovery/privacy `403`, `SHIFT` domain transfer, live sandbox `FORK` `5/5 vs 4/5 IMPROVEMENT`) and real Chromium browser QA (`Email OTP` sign-in, `SecureAssessmentModal`, bounded fullscreen room entry, `LiveRoom` text mode dynamic follow-up, `/report` Integrity Evidence separation, and `/dashboard` RECALL/SHIFT/FORK interactive flows).
-- **Phase A Production (`https://veyrai.world`):** Version ID `80cb9cfc-2126-41d8-b4f6-028251f41805` — verified `CORE_SECONDARY` healthy, experimental modules fail-closed (`403`), and live text-mode integrity & IDOR controls enforced.
-- **Phase B Full Production Activation (`https://veyrai.world`):** Version ID `4a1954d1-5af4-4c0e-bce8-627f742c815c` — verified live `200` on `/`, `/jobs`, `/pricing`, `/white-label`, `/login`, `/api/health`, `/api/jobs`, `/api/intelligence/flags` (`{"integrityV2":true,"recall":true,"shift":true,"fork":true}`), live text-mode Skydive/Parakeet/Replay/Accessibility/IDOR controls, live `RECALL` (`STRUGGLING` -> `DEVELOPING` retention `0.746`, privacy `403`), live `SHIFT` (`ecommerce_platform -> hospital_appointment_platform`, `ADAPTIVE_TRANSFER`), live `FORK` isolated sandbox execution (`Branch A 4/5 vs Branch B 5/5`, `outcome=IMPROVEMENT`, `sandbox=true`, `1531ms`), and synthetic `@example.test` cleanup leaving production `User` count unchanged (`5`).
+## 5. VEYRAI Knowledge Infrastructure V2 (`src/lib/knowledge-bank/specializedV2.ts`)
 
+- Validated all **1,325 core items** (`135` coding problems × `675` real Python test cases = **0 failures**, `90` system design prompts across 18 domains, `1,100` role Q&As, **0 duplicates**).
+- Added **Knowledge Infrastructure V2** (`9` specialized V2 items across `CORE`, `RECALL`, `SHIFT`, `FORK`, `INTEGRITY`) with `SOURCE_LICENSE_INVENTORY` verifying commercial-safe attribution (`PSF-2.0 / 0BSD`, `MDN CC-BY-SA 2.5 / MIT`, `PostgreSQL License`, `OWASP CC BY-SA 4.0`, `NIST SP Public Domain`, `Apache-2.0`, `Open Images V7 CC BY 4.0 reference`, original Veyrai cases). Explicitly excludes NC-restricted external datasets (e.g., OpenStax NC).
+- Script check `node scripts/validate-knowledge-bank.mjs`: **`v2Errors=0`**, `allCommercial=true`.
 
+---
+
+## 6. Automated & Live Verification Summary
+
+| Suite / Environment | Result | Notes |
+| :--- | :--- | :--- |
+| TypeScript (`npx tsc --noEmit`) | **PASS (exit 0)** | Clean across all Edge + Next.js files |
+| Knowledge Bank Validator (`scripts/validate-knowledge-bank.mjs`) | **PASS (exit 0)** | 1,325 core + 9 V2 items, 675 Python assertions, `v2Errors=0` |
+| Automated Node Suites (`node --test`, 6 files) | **26 / 26 PASS** | Covers GitHub SSRF/input parsing, Role Catalog, KB V2 licenses, COCO-SSD evaluator, Text/Voice/Coding/SD Integrity, RECALL/SHIFT/FORK, Release Closure |
+| Held-Out Chrome CV Benchmark (`640×480`) | **PASS** | Precision `1.000`, Recall `0.7143`, FPR `0.000`, FNR `0.2857` |
+| Live Staging API E2E (`veyra-staging.soultech351.workers.dev`) | **PASS (exit 0)** | 26 repos + `AI-Business-Builder` analyze + Integrity `REVIEW_REQUIRED` + RECALL (`0.815`) + SHIFT (`AI_DYNAMIC`) + FORK (`IMPROVEMENT` `1/5 -> 5/5`) |
+| Live Staging Chrome Browser QA | **PASS (exit 0)** | Desktop + Mobile (`0px` overflow), real clicks on `Inspect Repo` + `Fetch Public Repos` (26 repos), reload draft persistence, Dashboard studios |
+| Live Production API E2E (`https://veyrai.world`) | **PASS (exit 0)** | Worker `9295a8ad-88b3-470e-bd9a-1031b636a661`, `AI-Business-Builder` `200 OK`, FORK `3/5 -> 5/5`, post-cleanup `User` count **`5`** |
+| Live Production Chrome Browser QA (`https://veyrai.world`) | **PASS (exit 0)** | Verified `ADAPTIVE` unclipped, `AI-Business-Builder` inspected (`0 Failed to fetch`), `Dilip-chendra` repo grid rendered, `PROD_QA_FINAL_USERS=5` |
+
+---
+
+## 7. Remaining Technical Limitations (Honest Disclosure)
+1. **`CORE_PRIMARY` Neon Database:** Remains over monthly quota (`HTTP 402 Quota Exceeded`, fenced safely in production); `CORE_SECONDARY` remains authoritative writer (`5` genuine users verified). Historic discrepancy of earlier reported `778` test/legacy rows vs `5` genuine accounts cannot be re-queried on `CORE_PRIMARY` until quota resets or upgrades.
+2. **Browser Proctoring & Device Detection Bounds:** Client-side COCO-SSD cannot observe external devices held behind displays, out of camera field of view, or desktop native overlay copilots without intrusive OS-level drivers (intentionally omitted for browser security & privacy).
+3. **Live AI Execution Dependencies:** `FORK` real counterfactual execution depends on free-tier LLM routing + remote isolated sandboxes (`Judge0` / `Codapi` / `Wandbox`); when remote sandboxes or LLM providers experience upstream throttling, `FORK` refuses fabrication and returns `UNAVAILABLE`.

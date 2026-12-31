@@ -19,10 +19,13 @@
     "test": "node --env-file=.env --test --test-concurrency=1 tests/*.test.mjs tests/**/*.test.mjs tests/**/*.test.js"
   },
   "dependencies": {
+    "@mediapipe/tasks-vision": "^1.5.0",
     "@monaco-editor/react": "^4.7.0",
     "@neondatabase/serverless": "^0.10.4",
     "@prisma/adapter-neon": "^6.19.3",
     "@prisma/client": "^6.4.1",
+    "@tensorflow-models/coco-ssd": "^2.2.3",
+    "@tensorflow/tfjs": "^4.22.0",
     "@types/ws": "^8.18.1",
     "bcryptjs": "^3.0.2",
     "clsx": "^2.1.1",

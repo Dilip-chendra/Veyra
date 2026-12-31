@@ -13,14 +13,16 @@ import {
   type RecallEvidenceEntry,
 } from "../lib/intelligence/recallEngine.ts";
 import {
-  evaluateShiftResponse,
-  generateShiftedScenario,
+  evaluateShiftResponseWithAI,
+  generateDynamicShiftScenarioWithAI,
 } from "../lib/intelligence/shiftEngine.ts";
 import {
   BOUNDED_FORK_TASKS,
+  createRealAiForkGenerators,
   runForkCounterfactualExperiment,
   type ForkTaskSpec,
 } from "../lib/intelligence/forkEngine.ts";
+import { loadEdgeAIPolicyConfig } from "../lib/ai/cartesiaAIGateway.ts";
 import { CodeExecutionService } from "../lib/services/codeExecutionService.ts";
 import { isFounderActor } from "../lib/services/tenantAccessService.ts";
 import {
@@ -369,7 +371,29 @@ export async function handleRecallDrillPost(
     failureCount: Number(existing?.failureCount || 0),
   });
 
-  const evalRes = evaluateRecallDrillAttempt({ drill, candidateResponse });
+  const evalRes = evaluateRecallDrillAttempt({
+    conceptKey,
+    subConcept,
+    candidateResponse,
+    previousRecord: existing
+      ? {
+          conceptKey: existing.conceptKey,
+          subConcept: existing.subConcept,
+          misunderstandingType: existing.misunderstandingType,
+          masteryStatus: existing.masteryStatus,
+          retentionScore: Number(existing.retentionScore),
+          failureCount: Number(existing.failureCount || 0),
+          successCount: Number(existing.successCount || 0),
+          contradictionCount: Number(existing.contradictionCount || 0),
+          lastEvidenceAt: existing.lastEvidenceAt,
+          lastRetestedAt: existing.lastRetestedAt,
+          evidenceTimeline: parseJson(existing.evidenceTimelineJson, []),
+          isPrivate: existing.isPrivate !== false,
+          shareWithOrgIds: parseJson(existing.shareWithOrgIdsJson, []),
+        }
+      : null,
+    sourceId: `retest_${Date.now()}`,
+  });
   const updatedState = applyLongitudinalRecallUpdate({
     existing: existing
       ? {
@@ -547,33 +571,49 @@ export async function handleShiftScenariosGetOrPost(
   }
 
   const body: any = await req.json().catch(() => ({}));
-  const [resumeRows, projRows] = await sql.transaction([
+  const [resumeRows, projRows, repoRows, profileRows, pastShiftRows] = await sql.transaction([
     sql(`SELECT "rawText" FROM "Resume" WHERE "userId" = $1 ORDER BY "createdAt" DESC LIMIT 1`, [session.userId]),
     sql(`SELECT "name", "description", "techStack", "architectureSummary" FROM "Project" WHERE "userId" = $1 ORDER BY "createdAt" DESC LIMIT 1`, [session.userId]),
+    sql(`SELECT "owner", "repoName", "readmeContent", "languages", "structureSummary" FROM "Repository" WHERE "userId" = $1 ORDER BY "createdAt" DESC LIMIT 1`, [session.userId]),
+    sql(`SELECT "targetRole" FROM "CandidateProfile" WHERE "userId" = $1 LIMIT 1`, [session.userId]),
+    sql(`SELECT "transformedDomain", "scenarioSpecJson" FROM "ShiftScenarioSession" WHERE "userId" = $1 ORDER BY "createdAt" DESC LIMIT 6`, [session.userId]),
   ]);
   const resText = (resumeRows[0] as any)?.rawText || null;
   const proj = projRows[0] as Record<string, any> | undefined;
+  const repo = repoRows[0] as Record<string, any> | undefined;
+  const profileRole = (profileRows[0] as any)?.targetRole || null;
+  const prevDomains = ((pastShiftRows as any[]) || []).map((r) => String(r.transformedDomain || "")).filter(Boolean);
+  const prevPrompts = ((pastShiftRows as any[]) || [])
+    .map((r) => parseJson<any>(r.scenarioSpecJson, {})?.scenarioPrompt)
+    .filter((p): p is string => typeof p === "string" && p.length > 10);
 
-  const built = generateShiftedScenario(
-    {
+  const policy = await loadEdgeAIPolicyConfig(sql, env as Record<string, string | undefined>, session.orgId || null);
+
+  const built = await generateDynamicShiftScenarioWithAI({
+    bundle: {
+      targetRole: body.targetRole || profileRole || "Software Engineer",
       resumeText: body.resumeText || resText,
-      projectName: body.projectName || proj?.name || null,
-      projectDescription: body.projectDescription || proj?.description || null,
+      projectName: body.projectName || proj?.name || (repo ? `${repo.owner}/${repo.repoName}` : null),
+      projectDescription: body.projectDescription || proj?.description || (repo?.readmeContent ? String(repo.readmeContent).slice(0, 600) : null),
       projectStack: Array.isArray(body.projectStack)
         ? body.projectStack
         : proj?.techStack
           ? String(proj.techStack).split(/[,\s]+/).filter(Boolean)
-          : null,
-      githubArchitectureSummary: body.githubArchitectureSummary || proj?.architectureSummary || null,
+          : repo?.languages
+            ? Object.keys(parseJson<Record<string, any>>(repo.languages, {}))
+            : null,
+      githubArchitectureSummary: body.githubArchitectureSummary || proj?.architectureSummary || repo?.structureSummary || null,
       candidateExplanations: Array.isArray(body.candidateExplanations) ? body.candidateExplanations : null,
       jobDescriptionText: body.jobDescriptionText || null,
       orgCompetencies: Array.isArray(body.orgCompetencies) ? body.orgCompetencies : null,
+      previousTransformedDomains: prevDomains,
+      previousScenarioPrompts: prevPrompts,
     },
-    {
-      targetCompetencyId: body.targetCompetencyId,
-      preferredTargetDomain: body.preferredTargetDomain,
-    }
-  );
+    env: env as Record<string, string | undefined>,
+    policy,
+    targetCompetencyId: body.targetCompetencyId,
+    preferredTargetDomain: body.preferredTargetDomain,
+  });
 
   const scenarioId = generateId("shf");
   await sql(
@@ -639,12 +679,20 @@ export async function handleShiftScenarioRespondPost(
     scenarioPrompt: "",
     preservedCompetencyId: row.targetCompetency,
     preservedCompetencyLabel: row.targetCompetency,
+    roleFocusApplied: row.targetRole || "Software Engineer",
     difficultyFairnessNote: "",
     constraints: parseJson<string[]>(row.constraintsJson, []),
     adaptiveProbes: parseJson<string[]>(row.adaptiveProbesJson, []),
+    generationMode: "DETERMINISTIC_FALLBACK" as const,
   });
 
-  const evidence = evaluateShiftResponse({ scenario, candidateResponse });
+  const policy = await loadEdgeAIPolicyConfig(sql, env as Record<string, string | undefined>, session.orgId || null);
+  const evidence = await evaluateShiftResponseWithAI({
+    scenario,
+    candidateResponse,
+    env: env as Record<string, string | undefined>,
+    policy,
+  });
   await sql(
     `UPDATE "ShiftScenarioSession"
      SET "transferScore" = $2, "transferVerdict" = $3, "evidenceSummaryJson" = $4, "status" = 'COMPLETED', "completedAt" = NOW()
@@ -711,7 +759,7 @@ export async function handleForkExperimentsGetOrPost(
   }
 
   const body: any = await req.json().catch(() => ({}));
-  const taskId = String(body.taskId || "rate_limiter_sliding_window").trim();
+  const taskId = String(body.taskId || "revenue_aggregation_cancelled_orders").trim();
   const baseTask: ForkTaskSpec =
     BOUNDED_FORK_TASKS[taskId] ||
     (body.customTask && typeof body.customTask === "object" && Array.isArray(body.customTask.validationTests)
@@ -723,25 +771,36 @@ export async function handleForkExperimentsGetOrPost(
           starterCode: String(body.customTask.starterCode || ""),
           validationTests: body.customTask.validationTests.slice(0, 8),
         }
-      : BOUNDED_FORK_TASKS.rate_limiter_sliding_window);
+      : BOUNDED_FORK_TASKS.revenue_aggregation_cancelled_orders);
 
   const interventionDesc = String(body.interventionDescription || body.humanHint || "").trim();
-  const branchBCode = typeof body.branchBCode === "string" ? body.branchBCode : "";
-  if (!interventionDesc && !branchBCode.trim()) {
-    return jsonResponse({ error: "Provide an interventionDescription or candidate Branch B code patch." }, 400, PRIVATE_NO_STORE_HEADERS);
+  if (!interventionDesc) {
+    return jsonResponse(
+      { error: "Provide an explicit human intervention instruction or correction (FORK compares AI alone vs AI guided by your instruction)." },
+      400,
+      PRIVATE_NO_STORE_HEADERS
+    );
   }
+
+  const policy = await loadEdgeAIPolicyConfig(sql, env as Record<string, string | undefined>, session.orgId || null);
+  const aiGenerators = createRealAiForkGenerators({
+    env: env as Record<string, string | undefined>,
+    policy,
+  });
 
   const evaluation = await runForkCounterfactualExperiment({
     task: baseTask,
     intervention: {
-      interventionType: body.interventionType || "EDGE_CASE_FIX",
-      description: interventionDesc || "Candidate Branch B revision",
+      interventionType: body.interventionType || "BUSINESS_LOGIC_CORRECTION",
+      description: interventionDesc,
       hintOrConstraint: typeof body.hintOrConstraint === "string" ? body.hintOrConstraint : undefined,
-      humanCodePatchOrCandidateCode: branchBCode || undefined,
       recordedAtIso: new Date().toISOString(),
     },
     seed: body.seed ? String(body.seed) : "42",
     deps: {
+      requireRealAiExecution: true,
+      generateBaselineAiCode: aiGenerators.generateBaselineAiCode,
+      generateAssistedAiCode: aiGenerators.generateAssistedAiCode,
       executeIsolatedCode: async ({ language, code, testCases }) => {
         const res = await CodeExecutionService.executeCode(language, code, "", testCases);
         return {
@@ -753,6 +812,19 @@ export async function handleForkExperimentsGetOrPost(
       },
     },
   });
+
+  if (evaluation.outcome === "UNAVAILABLE") {
+    return jsonResponse(
+      {
+        error: evaluation.summary,
+        code: "FORK_EXECUTION_UNAVAILABLE",
+        aiUnavailableReason: evaluation.aiUnavailableReason,
+        evaluation,
+      },
+      503,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
 
   const expId = generateId("frk");
   await sql(
@@ -770,14 +842,18 @@ export async function handleForkExperimentsGetOrPost(
       baseTask.title,
       JSON.stringify({ taskId: baseTask.taskId, language: baseTask.language, requirementSummary: baseTask.requirementSummary }),
       JSON.stringify({ starterCode: baseTask.starterCode }),
-      JSON.stringify({ description: interventionDesc, type: body.interventionType || "EDGE_CASE_FIX" }),
+      JSON.stringify({ description: interventionDesc, type: body.interventionType || "BUSINESS_LOGIC_CORRECTION" }),
       JSON.stringify(evaluation.branchA),
       JSON.stringify(evaluation.branchB),
       JSON.stringify(baseTask.validationTests),
       evaluation.outcome,
       evaluation.summary,
-      JSON.stringify({ model: "deterministic-isolated-evaluator", temperature: 0 }),
-      JSON.stringify({ equalTestBudget: baseTask.validationTests.length, isolatedSandbox: true }),
+      JSON.stringify({
+        branchA: { provider: evaluation.branchA.provider, model: evaluation.branchA.model },
+        branchB: { provider: evaluation.branchB.provider, model: evaluation.branchB.model },
+        temperature: 0,
+      }),
+      JSON.stringify({ equalTestBudget: baseTask.validationTests.length, equalMaxTokens: 1400, isolatedSandbox: true }),
       evaluation.runsCount,
       evaluation.reproducibleSeed,
     ]

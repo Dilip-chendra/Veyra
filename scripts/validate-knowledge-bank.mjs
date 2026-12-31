@@ -12,6 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import { execFileSync } from "node:child_process";
+import { getKnowledgeBankV2Summary } from "../src/lib/knowledge-bank/specializedV2.ts";
 
 const KB_DIR = path.resolve(process.cwd(), "src/lib/knowledge-bank");
 
@@ -214,8 +215,45 @@ const combinedJson = codingJson + sdJson + qaJson;
 const rawBytes = Buffer.byteLength(combinedJson);
 const gzipBytes = zlib.gzipSync(combinedJson).length;
 console.log(
-  `\nKnowledge Bank Totals: ${codingProblems.length} coding + ${sdProblems.length} SD + ${qaEntries.length} Q&As = ${codingProblems.length + sdProblems.length + qaEntries.length} items (duplicate IDs: ${duplicateIds.length})`
+  `\nKnowledge Bank Totals: ${codingProblems.length} coding + ${sdProblems.length} SD + ${qaEntries.length} Q&As = ${codingProblems.length + sdProblems.length + qaEntries.length} core items (duplicate IDs: ${duplicateIds.length})`
 );
 console.log(
   `Footprint: coding ${(Buffer.byteLength(codingJson)/1024).toFixed(1)}KB raw / ${(zlib.gzipSync(codingJson).length/1024).toFixed(1)}KB gz | SD ${(Buffer.byteLength(sdJson)/1024).toFixed(1)}KB raw / ${(zlib.gzipSync(sdJson).length/1024).toFixed(1)}KB gz | QA ${(Buffer.byteLength(qaJson)/1024).toFixed(1)}KB raw / ${(zlib.gzipSync(qaJson).length/1024).toFixed(1)}KB gz | TOTAL ${(rawBytes/1024).toFixed(1)}KB raw / ${(gzipBytes/1024).toFixed(1)}KB gzipped`
 );
+
+const v2 = getKnowledgeBankV2Summary();
+let v2Errors = 0;
+for (const src of v2.sourceLicenseInventory) {
+  if (!src.commercialUsePermitted || /non-?commercial|\bNC\b/i.test(src.licenseName)) {
+    v2Errors++;
+    console.error(`V2 LICENSE ERROR: ${src.sourceId} (${src.licenseName}) not cleared for commercial reuse`);
+  }
+}
+for (const item of v2.v2Items) {
+  if (allIds.has(item.id)) {
+    duplicateIds.push(item.id);
+    v2Errors++;
+  }
+  allIds.add(item.id);
+  if (
+    !item.role ||
+    !item.competency ||
+    !item.definition ||
+    !item.referenceExplanation ||
+    !Array.isArray(item.evaluationRubric) ||
+    item.evaluationRubric.length === 0 ||
+    !Array.isArray(item.commonMisconceptions) ||
+    !Array.isArray(item.practicalValidationCriteria) ||
+    item.practicalValidationCriteria.length === 0 ||
+    !item.sourceAttribution ||
+    !item.license ||
+    item.reviewStatus !== "APPROVED"
+  ) {
+    v2Errors++;
+    console.error(`V2 SCHEMA ERROR: ${item.id}`);
+  }
+}
+console.log(
+  `Knowledge Infrastructure V2: ${v2.v2SpecializedCount} specialized items (${JSON.stringify(v2.v2ByEngine)}), ${v2.licensedSourcesCount} vetted sources (allCommercial=${v2.allSourcesCommercialPermitted}), v2Errors=${v2Errors}`
+);
+if (v2Errors > 0 || !v2.allSourcesCommercialPermitted) process.exitCode = 1;

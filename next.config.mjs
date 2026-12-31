@@ -18,6 +18,9 @@ const nextConfig = {
             three: false,
             "pdfjs-dist": false,
             "tesseract.js": false,
+            "@tensorflow/tfjs": false,
+            "@tensorflow-models/coco-ssd": false,
+            "@mediapipe/tasks-vision": false,
           }
         : {}),
     };
@@ -37,6 +40,9 @@ const nextConfig = {
       "node_modules/puppeteer-core/**",
       "node_modules/pdfjs-dist/**",
       "node_modules/tesseract.js/**",
+      "node_modules/@tensorflow/**",
+      "node_modules/@tensorflow-models/**",
+      "node_modules/@mediapipe/**",
       "node_modules/razorpay/**",
       ...(process.env.BUILD_STANDALONE === "true"
         ? []

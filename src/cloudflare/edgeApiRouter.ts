@@ -1,4 +1,11 @@
 import { handleAdminInfrastructureGet, handleAdminInfrastructurePost } from "./edgeDbInfrastructure.ts";
+import {
+  handleGithubAnalyzePost,
+  handleGithubReposGet,
+  handleJobDescriptionAnalyzeEdgePost,
+  handleResumeDetailEdgeGetOrDelete,
+  handleResumeUploadEdgePost,
+} from "./edgeGithubAndResume.ts";
 export { runDomainProjectionSchedule } from "./edgeDomainProjections.ts";
 import { getEdgeMongoStatusSummary } from "./edgeMongoOutbox.ts";
 import { AIProviderRegistry } from "../lib/ai/providerRegistry.ts";
@@ -1024,6 +1031,11 @@ async function handleEdgeApiInner(
     if (pathname === "/api/auth/callback/microsoft") return handleOAuthCallback(request, env, ctx, "microsoft");
 
     // Workspace & Dashboard APIs
+    if (pathname === "/api/github/repos") return handleGithubReposGet(request, env, ctx);
+    const resumeDetailGetMatch = pathname.match(/^\/api\/resumes\/([^/]+)$/);
+    if (resumeDetailGetMatch) {
+      return handleResumeDetailEdgeGetOrDelete(decodeURIComponent(resumeDetailGetMatch[1]), "GET", request, env, ctx);
+    }
     if (pathname === "/api/profile") return handleProfileGet(request, env, ctx);
     if (pathname === "/api/billing/entitlements" || pathname === "/api/entitlements") {
       return handleBillingEntitlementsGet(request, env, ctx);
@@ -1291,6 +1303,9 @@ async function handleEdgeApiInner(
     if (pathname === "/api/auth/email-otp/request") return handleEmailOtpRequest(request, env);
     if (pathname === "/api/auth/email-otp/verify") return handleEmailOtpVerify(request, env);
     if (pathname === "/api/analytics/collect") return handleEdgeAnalyticsCollectPost(request, env);
+    if (pathname === "/api/github/analyze") return handleGithubAnalyzePost(request, env, ctx);
+    if (pathname === "/api/resumes/upload") return handleResumeUploadEdgePost(request, env, ctx);
+    if (pathname === "/api/jobs/analyze") return handleJobDescriptionAnalyzeEdgePost(request, env, ctx);
     if (pathname === "/api/profile") return handleProfilePost(request, env, ctx);
     if (pathname === "/api/create-order" || pathname === "/api/razorpay/create-order") {
       return handleCreateOrderEdgePost(request, env, ctx, { requireAuth: false });
@@ -1468,6 +1483,10 @@ async function handleEdgeApiInner(
     if (pathname === "/api/admin/pipeline") return handleAdminPipelinePatch(request, env, ctx);
     if (pathname === "/api/recall/privacy") return handleRecallPrivacyPatch(request, env, ctx);
   } else if (method === "DELETE") {
+    const resumeDeleteMatch = pathname.match(/^\/api\/resumes\/([^/]+)$/);
+    if (resumeDeleteMatch) {
+      return handleResumeDetailEdgeGetOrDelete(decodeURIComponent(resumeDeleteMatch[1]), "DELETE", request, env, ctx);
+    }
     const riDeleteMatch = pathname.match(/^\/api\/resume-intelligence\/([^/]+)$/);
     if (riDeleteMatch) {
       return handleResumeIntelligenceDelete(decodeURIComponent(riDeleteMatch[1]), request, env, ctx);

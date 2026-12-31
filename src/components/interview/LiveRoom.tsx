@@ -1933,7 +1933,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
             <div className="text-center space-y-1">
               <h3 className="text-lg font-bold text-white">Secondary Device Observed</h3>
               <p className="text-xs text-slate-300 leading-relaxed">
-                An additional electronic device or mobile phone was detected in the camera view. To maintain assessment integrity and prevent review penalties, please ensure all secondary devices are placed away.
+                A potential handheld electronic device was observed in camera view and recorded as observable evidence for human review. Your assessment continues automatically without automatic disqualification—please keep mobile phones out of camera frame.
               </p>
             </div>
             <button

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Brain, Compass, GitBranch, Lock, ShieldCheck, ArrowRight, Loader2, Sparkles } from "lucide-react";
+import { Brain, Compass, GitBranch, Lock, ArrowRight, Loader2, Sparkles } from "lucide-react";
 
 interface ModuleFlagsResponse {
   flags: { integrityV2: boolean; recall: boolean; shift: boolean; fork: boolean };
@@ -20,19 +20,37 @@ export function VeyraiIntelligenceSuitesPanel({
   const [recallRecords, setRecallRecords] = useState<any[]>([]);
   const [shiftScenarios, setShiftScenarios] = useState<any[]>([]);
   const [forkExperiments, setForkExperiments] = useState<any[]>([]);
+  const [availableForkTasks, setAvailableForkTasks] = useState<any[]>([]);
+  const [selectedForkTaskId, setSelectedForkTaskId] = useState<string>("revenue_aggregation_cancelled_orders");
+  const [profileRole, setProfileRole] = useState<string>("Software Engineer");
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   const [drillResponse, setDrillResponse] = useState("");
-  const [shiftProjectName, setShiftProjectName] = useState("E-Commerce Order Platform");
+  const [shiftProjectName, setShiftProjectName] = useState("");
+  const [shiftProjectDesc, setShiftProjectDesc] = useState("");
   const [shiftAnswer, setShiftAnswer] = useState("");
-  const [forkHint, setForkHint] = useState("Enforce positive limit guard (limit <= 0 -> false) and inclusive boundary check.");
+  const [forkHint, setForkHint] = useState(
+    "Exclude CANCELLED and REFUNDED orders when summing revenue, and ignore malformed negative amounts."
+  );
 
   useEffect(() => {
     fetch("/api/intelligence/flags")
       .then((r) => (r.ok ? r.json() : null))
       .then((d: ModuleFlagsResponse | null) => {
         if (d?.flags) setFlags(d.flags);
+      })
+      .catch(() => {});
+
+    fetch("/api/profile", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((p) => {
+        if (p?.profile?.targetRole) setProfileRole(p.profile.targetRole);
+        const firstProj = p?.projects?.[0];
+        if (firstProj?.name) {
+          setShiftProjectName(firstProj.name);
+          setShiftProjectDesc(firstProj.architectureSummary || firstProj.description || "");
+        }
       })
       .catch(() => {});
   }, []);
@@ -52,7 +70,12 @@ export function VeyraiIntelligenceSuitesPanel({
         const json = await res.json();
         if (mod === "recall") setRecallRecords(json.records || []);
         if (mod === "shift") setShiftScenarios(json.scenarios || []);
-        if (mod === "fork") setForkExperiments(json.experiments || []);
+        if (mod === "fork") {
+          setForkExperiments(json.experiments || []);
+          if (Array.isArray(json.availableTasks) && json.availableTasks.length > 0) {
+            setAvailableForkTasks(json.availableTasks);
+          }
+        }
       }
     } finally {
       setBusy(false);
@@ -111,13 +134,16 @@ export function VeyraiIntelligenceSuitesPanel({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          projectName: shiftProjectName,
-          projectDescription: `${shiftProjectName} with concurrent checkout stock locking and Redis caching`,
+          targetRole: profileRole,
+          projectName: shiftProjectName || undefined,
+          projectDescription: shiftProjectDesc || undefined,
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Scenario creation failed");
-      setStatusMsg(`Generated SHIFT scenario: ${data.scenario?.transformedTitle || "Created"}`);
+      setStatusMsg(
+        `Generated ${data.scenario?.generationMode === "AI_DYNAMIC" ? "AI-Dynamic" : "Grounded"} SHIFT scenario: ${data.scenario?.transformedTitle || "Created"}`
+      );
       await loadModuleData("shift");
     } catch (e: any) {
       setStatusMsg(e.message || "Failed to create SHIFT scenario.");
@@ -137,7 +163,9 @@ export function VeyraiIntelligenceSuitesPanel({
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Response evaluation failed");
-      setStatusMsg(data.evidence?.summary || "Transfer evaluated.");
+      setStatusMsg(
+        `${data.evidence?.summary || "Transfer evaluated."} ${data.evidence?.nextAdaptiveFollowUp ? `Next follow-up: ${data.evidence.nextAdaptiveFollowUp}` : ""}`
+      );
       setShiftAnswer("");
       await loadModuleData("shift");
     } catch (e: any) {
@@ -148,6 +176,7 @@ export function VeyraiIntelligenceSuitesPanel({
   };
 
   const handleRunFork = async () => {
+    if (!forkHint.trim()) return;
     setBusy(true);
     setStatusMsg(null);
     try {
@@ -155,21 +184,22 @@ export function VeyraiIntelligenceSuitesPanel({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          taskId: "rate_limiter_sliding_window",
+          taskId: selectedForkTaskId,
           interventionDescription: forkHint,
-          branchBCode: `function allowRequest(requests, nowMs, windowMs, limit) {\n  if (limit <= 0) return false;\n  const recent = (requests || []).filter((ts) => ts <= nowMs && nowMs - ts < windowMs);\n  return recent.length < limit;\n}\n`,
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "FORK experiment failed");
-      setStatusMsg(`FORK outcome: ${data.evaluation?.outcome} — ${data.evaluation?.summary || ""}`);
+      setStatusMsg(`FORK outcome (${data.evaluation?.aiExecutionUsed ? "AI + Sandbox Verified" : "Bounded"}): ${data.evaluation?.outcome} — ${data.evaluation?.summary || ""}`);
       await loadModuleData("fork");
     } catch (e: any) {
-      setStatusMsg(e.message || "FORK execution failed.");
+      setStatusMsg(e.message || "FORK execution unavailable.");
     } finally {
       setBusy(false);
     }
   };
+
+  const activeForkTask = availableForkTasks.find((t) => t.taskId === selectedForkTaskId) || availableForkTasks[0];
 
   return (
     <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4 sm:p-5 space-y-4">
@@ -180,7 +210,7 @@ export function VeyraiIntelligenceSuitesPanel({
             Veyrai Capability Intelligence Architecture ({contextLabel})
           </div>
           <p className="text-xs text-slate-400 mt-0.5">
-            Core Capability • Integrity Evidence • RECALL Retention • SHIFT Transfer • FORK Human–AI Contribution
+            Active inside live interviews &amp; available here for direct drill / transfer / Human–AI inspection
           </p>
         </div>
         <div className="flex flex-wrap gap-1.5 text-[11px]">
@@ -217,10 +247,10 @@ export function VeyraiIntelligenceSuitesPanel({
             <div className="font-semibold text-white">Veyrai {activeTab.toUpperCase()} module is feature-flag gated</div>
             <p className="text-slate-400">
               {activeTab === "recall"
-                ? "Tracks longitudinal sub-concept misunderstandings, forgetting decay, and targeted practical retests privately (never used for automatic rejection)."
+                ? "Extracts sub-concept learning gaps across interviews and adapts practice follow-ups privately."
                 : activeTab === "shift"
-                ? "Transforms resume projects and repositories into unfamiliar domain constraints while preserving the evaluated competency."
-                : "Evaluates counterfactual Branch A (AI alone) vs Branch B (human + AI intervention) outcomes against identical independent tests."}
+                ? "Transforms your live GitHub/resume architecture into unfamiliar operational scenarios while preserving the evaluated competency."
+                : "Runs isolated AI-alone (Branch A) vs Human-guided AI (Branch B) execution against independent tests."}
             </p>
           </div>
         </div>
@@ -229,7 +259,7 @@ export function VeyraiIntelligenceSuitesPanel({
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="text-slate-300 flex items-center gap-1.5">
               <Brain className="w-4 h-4 text-indigo-400" />
-              Private by default — tracks conceptual retention over time without automatic rejection
+              Private by default — injected automatically into future Practice sessions without automatic hiring rejection
             </span>
             <button
               type="button"
@@ -242,7 +272,7 @@ export function VeyraiIntelligenceSuitesPanel({
           </div>
           {recallRecords.length === 0 ? (
             <div className="text-xs text-slate-400 rounded-xl border border-slate-800 bg-slate-950 p-3">
-              No longitudinal RECALL records yet. Click &ldquo;Sync Completed Assessments&rdquo; after completing an interview to diagnose concept retention patterns.
+              No prior RECALL records yet — your first interview initializes RECALL cleanly through live diagnostic probes (zero fabricated history).
             </div>
           ) : (
             <div className={`grid gap-2.5 ${compact ? "grid-cols-1" : "grid-cols-1 md:grid-cols-2"}`}>
@@ -264,7 +294,7 @@ export function VeyraiIntelligenceSuitesPanel({
                           type="text"
                           value={drillResponse}
                           onChange={(e) => setDrillResponse(e.target.value)}
-                          placeholder="Explain your fix or mechanism trade-off..."
+                          placeholder="Explain mechanism & trade-off..."
                           className="flex-1 rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1.5 text-[11px] text-white"
                         />
                         <button
@@ -290,7 +320,7 @@ export function VeyraiIntelligenceSuitesPanel({
               type="text"
               value={shiftProjectName}
               onChange={(e) => setShiftProjectName(e.target.value)}
-              placeholder="Project or resume system (e.g. E-Commerce Order Platform)"
+              placeholder="Uses your latest imported GitHub / Resume project automatically (or override here)"
               className="flex-1 min-w-[220px] rounded-lg bg-slate-950 border border-slate-700 px-3 py-1.5 text-white"
             />
             <button
@@ -300,12 +330,17 @@ export function VeyraiIntelligenceSuitesPanel({
               className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold flex items-center gap-1.5 cursor-pointer"
             >
               <Compass className="w-3.5 h-3.5" />
-              Transform Into New Domain
+              Transform Project Into Fresh Domain ({profileRole})
             </button>
           </div>
           {shiftScenarios[0] && (
             <div className="rounded-xl border border-slate-800 bg-slate-950 p-3.5 space-y-2">
-              <div className="font-bold text-white">{shiftScenarios[0].scenarioSpec?.transformedTitle || shiftScenarios[0].transformedDomain}</div>
+              <div className="flex items-center justify-between gap-2">
+                <div className="font-bold text-white">{shiftScenarios[0].scenarioSpec?.transformedTitle || shiftScenarios[0].transformedDomain}</div>
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-indigo-300">
+                  {shiftScenarios[0].scenarioSpec?.generationMode || "GROUNDED"}
+                </span>
+              </div>
               <p className="text-slate-300 text-[11px]">{shiftScenarios[0].scenarioSpec?.scenarioPrompt}</p>
               <div className="flex gap-1.5">
                 <input
@@ -325,8 +360,11 @@ export function VeyraiIntelligenceSuitesPanel({
                 </button>
               </div>
               {shiftScenarios[0].transferVerdict && shiftScenarios[0].transferVerdict !== "NOT_ASSESSED" && (
-                <div className="text-[11px] text-emerald-300">
-                  Verdict: {shiftScenarios[0].transferVerdict} ({shiftScenarios[0].transferScore}/100)
+                <div className="text-[11px] text-emerald-300 space-y-1">
+                  <div>Verdict: {shiftScenarios[0].transferVerdict} ({shiftScenarios[0].transferScore}/100)</div>
+                  {shiftScenarios[0].evidenceSummary?.nextAdaptiveFollowUp && (
+                    <div className="text-indigo-300">Adaptive Probe: {shiftScenarios[0].evidenceSummary.nextAdaptiveFollowUp}</div>
+                  )}
                 </div>
               )}
             </div>
@@ -337,32 +375,70 @@ export function VeyraiIntelligenceSuitesPanel({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-slate-300 flex items-center gap-1.5">
               <GitBranch className="w-4 h-4 text-emerald-400" />
-              Bounded counterfactual validation (Branch A vs Branch B with equal test suite)
+              AI Alone (Branch A) vs Human-Guided AI (Branch B) under equal model config &amp; test suite
             </span>
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || !forkHint.trim()}
               onClick={handleRunFork}
-              className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold flex items-center gap-1.5 cursor-pointer"
+              className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
               {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ArrowRight className="w-3.5 h-3.5" />}
-              Run Paired FORK Check
+              Run Paired AI FORK Experiment
             </button>
           </div>
-          <input
-            type="text"
-            value={forkHint}
-            onChange={(e) => setForkHint(e.target.value)}
-            placeholder="Describe human intervention..."
-            className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-1.5 text-white text-[11px]"
-          />
+          {availableForkTasks.length > 0 && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              <select
+                value={selectedForkTaskId}
+                onChange={(e) => setSelectedForkTaskId(e.target.value)}
+                className="rounded-lg bg-slate-950 border border-slate-700 px-3 py-1.5 text-white text-[11px]"
+              >
+                {availableForkTasks.map((t) => (
+                  <option key={t.taskId} value={t.taskId}>
+                    {t.title} ({t.language})
+                  </option>
+                ))}
+              </select>
+              <input
+                type="text"
+                value={forkHint}
+                onChange={(e) => setForkHint(e.target.value)}
+                placeholder="Enter your bug diagnosis or architectural correction for the AI agent..."
+                className="rounded-lg bg-slate-950 border border-slate-700 px-3 py-1.5 text-white text-[11px]"
+              />
+            </div>
+          )}
+          {activeForkTask && (
+            <pre className="p-2.5 rounded-lg bg-slate-950 border border-slate-800 text-[10px] text-slate-300 font-mono overflow-x-auto">
+              {activeForkTask.starterCode}
+            </pre>
+          )}
           {forkExperiments[0] && (
-            <div className="rounded-xl border border-slate-800 bg-slate-950 p-3 space-y-1 text-[11px]">
+            <div className="rounded-xl border border-slate-800 bg-slate-950 p-3 space-y-2 text-[11px]">
               <div className="font-bold text-white flex items-center justify-between">
                 <span>{forkExperiments[0].taskTitle}</span>
                 <span className="text-emerald-300">{forkExperiments[0].contributionOutcome}</span>
               </div>
               <p className="text-slate-300">{forkExperiments[0].outcomeDeltaSummary}</p>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pt-1">
+                <div className="p-2 rounded bg-slate-900 border border-slate-800">
+                  <div className="text-slate-400 font-semibold mb-1">
+                    Branch A — AI Alone ({forkExperiments[0].branchAResult?.passedCount ?? 0}/{forkExperiments[0].branchAResult?.totalCount ?? 0})
+                  </div>
+                  <pre className="text-[10px] text-slate-300 font-mono overflow-x-auto whitespace-pre-wrap">
+                    {String(forkExperiments[0].branchAResult?.codeExecuted || "").slice(0, 350)}
+                  </pre>
+                </div>
+                <div className="p-2 rounded bg-slate-900 border border-emerald-800/50">
+                  <div className="text-emerald-300 font-semibold mb-1">
+                    Branch B — Human + AI ({forkExperiments[0].branchBResult?.passedCount ?? 0}/{forkExperiments[0].branchBResult?.totalCount ?? 0})
+                  </div>
+                  <pre className="text-[10px] text-slate-200 font-mono overflow-x-auto whitespace-pre-wrap">
+                    {String(forkExperiments[0].branchBResult?.codeExecuted || "").slice(0, 350)}
+                  </pre>
+                </div>
+              </div>
             </div>
           )}
         </div>

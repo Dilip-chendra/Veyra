@@ -50,6 +50,9 @@ import {
   sanitizeRoundStateForClient,
 } from "../lib/services/interviewRoundService.ts";
 import { preloadCandidateIdsForRole } from "../lib/knowledge-bank/index.ts";
+import { resolveCanonicalRole } from "../lib/knowledge-bank/roleCatalog.ts";
+import { buildLiveRecallInterviewContext } from "../lib/intelligence/recallEngine.ts";
+import { generateDynamicShiftScenarioWithAI } from "../lib/intelligence/shiftEngine.ts";
 import {
   generateAdaptiveFollowUpTurn,
   generateAdaptiveOpeningQuestion,
@@ -539,6 +542,12 @@ function buildEdgeAdaptiveContext(params: {
       blueprint: bp,
     }).mode,
     dynamicVerificationDirective: params.dynamicVerificationDirective,
+    recallFocusDirective: typeof candCtx.recallContext?.directive === "string" ? candCtx.recallContext.directive : undefined,
+    shiftTransferDirective:
+      candCtx.shiftScenario?.scenarioPrompt
+        ? `LIVE SHIFT TRANSFER CHALLENGE (${candCtx.shiftScenario.transformedTitle || candCtx.shiftScenario.transformedDomain}): ${candCtx.shiftScenario.scenarioPrompt} Key constraint: ${(candCtx.shiftScenario.constraints || [])[0] || ""}`
+        : undefined,
+    roleCompetencies: Array.isArray(candCtx.roleCompetencies) ? candCtx.roleCompetencies : undefined,
     resumeExcerpt: typeof candCtx.resumeExcerpt === "string" ? candCtx.resumeExcerpt : undefined,
     technicalDomains: Array.isArray(candCtx.technicalDomains) ? candCtx.technicalDomains : undefined,
     githubOrProjectSummary:
@@ -794,16 +803,67 @@ export async function handleInterviewCreatePost(
   } else if (pastedResumeText.length >= 15) {
     resumeExcerptParts.push(pastedResumeText.slice(0, 1200));
   }
+  const roleCatalogEntry = resolveCanonicalRole(effectiveRole);
+  let liveRecallContext: any = {
+    mode: "DIAGNOSTIC_INIT",
+    directive: `RECALL DIAGNOSTIC INIT: Establish sub-concept mastery baseline for ${roleCatalogEntry.displayName} via execution and edge-case probes.`,
+  };
+  try {
+    const recallRows = (await sql(
+      `SELECT "conceptKey", "subConcept", "masteryStatus", "failureCount", "isPrivate"
+       FROM "RecallConceptRecord" WHERE "userId" = $1 ORDER BY "lastEvidenceAt" DESC LIMIT 12`,
+      [session.userId]
+    )) as any[];
+    liveRecallContext = buildLiveRecallInterviewContext({
+      records: recallRows.map((r) => ({
+        conceptKey: String(r.conceptKey),
+        subConcept: String(r.subConcept || "general"),
+        masteryStatus: String(r.masteryStatus || "UNVERIFIED") as any,
+        patternClassification: r.failureCount >= 2 ? "REPEATED_MISUNDERSTANDING" : "PARTIALLY_UNDERSTOOD",
+        failureCount: Number(r.failureCount || 0),
+        isPrivate: r.isPrivate !== false,
+      })),
+      role: effectiveRole,
+      isVerifiedHiringSession: resolvedModeCfg.mode === "VERIFIED_ASSESSMENT",
+      viewerOrgId: (user.orgId as string | null) || session.orgId || null,
+    });
+  } catch {}
+
+  let liveShiftScenario: any = null;
+  if (topProjectName || selectedProjectRow?.architectureSummary || manualProjectDescription || resumeExcerptParts.length > 0) {
+    try {
+      const shiftPolicy = await loadEdgeAIPolicyConfig(sql, env as Record<string, string | undefined>, session.orgId || null);
+      const shiftBuilt = await generateDynamicShiftScenarioWithAI({
+        bundle: {
+          targetRole: effectiveRole,
+          resumeText: resumeExcerptParts.join("\n"),
+          projectName: topProjectName || null,
+          projectDescription: selectedProjectRow?.architectureSummary || manualProjectDescription || null,
+          projectStack: topTechs,
+          githubArchitectureSummary: selectedProjectRow?.architectureSummary || manualProjectDescription || null,
+          jobDescriptionText: selectedJdRow?.rawText || null,
+        },
+        env: env as Record<string, string | undefined>,
+        policy: shiftPolicy,
+      });
+      liveShiftScenario = shiftBuilt.scenario;
+    } catch {}
+  }
+
   blueprint.candidateContext = {
     targetRole: effectiveRole,
+    roleSlug: roleCatalogEntry.slug,
+    roleCompetencies: roleCatalogEntry.primaryDomains,
     experienceLevel: profile.experienceLevel || "Senior",
-    technicalDomains: topTechs,
+    technicalDomains: topTechs.length > 0 ? topTechs : roleCatalogEntry.primaryDomains,
     targetCompanies: profile.targetCompanies || "",
     interviewGoals: profile.interviewGoals || "",
     projectName: topProjectName,
     projectTechStack: selectedProjectRow?.techStack || "[]",
     projectArchitecture: selectedProjectRow?.architectureSummary || manualProjectDescription || "",
     resumeExcerpt: resumeExcerptParts.join("\n"),
+    recallContext: liveRecallContext,
+    shiftScenario: liveShiftScenario,
   };
 
   blueprint.recentQuestionIds = recentHistory.recentQuestionIds;
@@ -1346,6 +1406,12 @@ export async function handleInterviewStartPost(
       mode: effectiveMode,
       integrityMode: effectiveModeCfg.mode,
       modeDisclosure: effectiveModeCfg.studentDisclosure,
+      generationMeta: {
+        mode: (parsedBp as any).initialQuestionSource === "AI_GENERATED" ? "AI_DYNAMIC" : "DETERMINISTIC_FALLBACK",
+        provider: (parsedBp as any).initialQuestionMeta?.provider || "veyrai_greeting_engine",
+        model: (parsedBp as any).initialQuestionMeta?.model || "dynamic-greeting-v1",
+        source: (parsedBp as any).initialQuestionSource || "DYNAMIC_GREETING_ENGINE",
+      },
     },
     200,
     PRIVATE_NO_STORE_HEADERS
@@ -1420,6 +1486,21 @@ export async function handleInterviewIntegrityEventPost(
         ...(typeof rawDetails.reason === "string" ? { reason: sanitizeInput(rawDetails.reason, 160) } : {}),
         ...(typeof rawDetails.accessibilityTool === "string"
           ? { accessibilityTool: sanitizeInput(rawDetails.accessibilityTool, 80) }
+          : {}),
+        ...(typeof rawDetails.status === "string" ? { status: sanitizeInput(rawDetails.status, 32) } : {}),
+        ...(typeof rawDetails.model === "string" ? { model: sanitizeInput(rawDetails.model, 64) } : {}),
+        ...(typeof rawDetails.loadTimeMs === "number" ? { loadTimeMs: Math.round(rawDetails.loadTimeMs) } : {}),
+        ...(typeof rawDetails.latencyMs === "number" ? { latencyMs: Math.round(rawDetails.latencyMs) } : {}),
+        ...(typeof rawDetails.confidence === "number" ? { confidence: Number(rawDetails.confidence.toFixed(3)) } : {}),
+        ...(typeof rawDetails.personCount === "number" ? { personCount: Math.round(rawDetails.personCount) } : {}),
+        ...(typeof rawDetails.error === "string" ? { error: sanitizeInput(rawDetails.error, 140) } : {}),
+        ...(Array.isArray(rawDetails.classes)
+          ? {
+              classes: rawDetails.classes
+                .slice(0, 8)
+                .map((c: unknown) => sanitizeInput(String(c || ""), 32))
+                .filter(Boolean),
+            }
           : {}),
       }
     : undefined;
@@ -2180,6 +2261,12 @@ export async function handleInterviewTurnPost(
       activeQuestionId: newQuestionId,
       turnToken: generateId("trn"),
       integrityMode: modeCfg.mode,
+      generationMeta: {
+        mode: llmRes?.provider === "knowledge_bank" ? "DETERMINISTIC_FALLBACK" : "AI_DYNAMIC",
+        provider: llmRes?.provider || "unknown",
+        model: llmRes?.model || "unknown",
+        traceId: followUpRes.traceId,
+      },
       serverElapsedSeconds: elapsedSeconds,
       objective: intent,
       difficulty: interview.difficulty === "ADAPTIVE" ? "MEDIUM" : interview.difficulty || "MEDIUM",

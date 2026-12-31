@@ -81,6 +81,9 @@ export interface AdaptiveInterviewContext {
   supervisedMode?: boolean;
   integrityMode?: "PRACTICE" | "VERIFIED_ASSESSMENT" | "HUMAN_AI_COLLABORATION";
   dynamicVerificationDirective?: string;
+  recallFocusDirective?: string;
+  shiftTransferDirective?: string;
+  roleCompetencies?: string[];
   recentDialogue?: Array<{ role: "interviewer" | "candidate"; text: string }>;
   codingSubmissions?: Array<{
     title?: string;
@@ -590,6 +593,15 @@ function buildInterviewContextBlock(ctx: AdaptiveInterviewContext): string {
   }
   if (ctx.technicalDomains?.length) {
     parts.push(`Candidate Skills: ${ctx.technicalDomains.slice(0, 10).map((s) => sanitizeUntrustedContext(s, 40)).join(", ")}`);
+  }
+  if (ctx.roleCompetencies?.length) {
+    parts.push(`Role Core Competencies (${sanitizeUntrustedContext(ctx.role, 80)}): ${ctx.roleCompetencies.slice(0, 8).map((c) => sanitizeUntrustedContext(c, 50)).join(", ")}`);
+  }
+  if (ctx.recallFocusDirective) {
+    parts.push(`${sanitizeUntrustedContext(ctx.recallFocusDirective, 550)}`);
+  }
+  if (ctx.shiftTransferDirective) {
+    parts.push(`${sanitizeUntrustedContext(ctx.shiftTransferDirective, 600)}`);
   }
   if (ctx.gaps?.length) {
     parts.push(`Focus Gaps to Probe: ${ctx.gaps.slice(0, 4).map((g) => sanitizeUntrustedContext(g, 90)).join("; ")}`);

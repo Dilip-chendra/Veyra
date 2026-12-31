@@ -444,7 +444,7 @@ export async function handleProfileGet(
       [session.userId]
     ),
     sql(
-      `SELECT "id", "filename", "createdAt" FROM "Resume" WHERE "userId" = $1 ORDER BY "createdAt" DESC LIMIT 20`,
+      `SELECT "id", "filename", "parsedData", "createdAt" FROM "Resume" WHERE "userId" = $1 ORDER BY "createdAt" DESC LIMIT 20`,
       [session.userId]
     ),
     sql(`SELECT * FROM "Project" WHERE "userId" = $1 ORDER BY "createdAt" DESC LIMIT 50`, [session.userId]),
@@ -453,6 +453,32 @@ export async function handleProfileGet(
   const { projects: safeProjects } = filterOutLegacyAutoExtractedProjects(
     (projects as any[]) || []
   );
+
+  const enrichedResumes = ((resumes as any[]) || []).map((r: any) => {
+    let parsed: any = {};
+    try {
+      parsed = typeof r.parsedData === "string" ? JSON.parse(r.parsedData) : r.parsedData || {};
+    } catch {}
+    return {
+      id: r.id,
+      filename: r.filename,
+      createdAt: r.createdAt,
+      parsedSummary: {
+        skills: Array.isArray(parsed.skills) ? parsed.skills.slice(0, 18) : [],
+        experience: Array.isArray(parsed.experience)
+          ? parsed.experience.map((e: any) => (typeof e === "string" ? e : e?.summary || e?.title || "")).filter(Boolean).slice(0, 6)
+          : [],
+        education: Array.isArray(parsed.education)
+          ? parsed.education.map((e: any) => (typeof e === "string" ? e : e?.degree || e?.school || "")).filter(Boolean).slice(0, 4)
+          : [],
+        projects: Array.isArray(parsed.projects) ? parsed.projects : [],
+        claims: Array.isArray(parsed.claims) ? parsed.claims.slice(0, 10) : [],
+        extractionMethod: parsed.extractionMethod || null,
+        ocrUsed: Boolean(parsed.ocrUsed),
+        summary: typeof parsed.summary === "string" ? parsed.summary : "",
+      },
+    };
+  });
 
   return jsonResponse(
     {
@@ -468,7 +494,7 @@ export async function handleProfileGet(
       },
       claims,
       skillAssessments,
-      resumes,
+      resumes: enrichedResumes,
       projects: safeProjects,
     },
     200,

@@ -454,6 +454,20 @@ export interface GitHubAnalysis {
   };
   isUnavailableOrPrivate?: boolean;
   statusMessage?: string;
+  databaseConfigs?: string[];
+  documentedFeatures?: string[];
+  recentCommits?: { sha: string; message: string; author?: string; date?: string }[];
+  structuredProfile?: {
+    summary: string;
+    layers: string[];
+    externalIntegrations: string[];
+    persistenceSummary: string;
+    testingStatus: string;
+    authorshipCaveat: string;
+  };
+  rateLimited?: boolean;
+  retryAfterSeconds?: number;
+  fromCache?: boolean;
 }
 
 export interface InterviewBlueprintStage {

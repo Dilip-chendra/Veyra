@@ -1,8 +1,14 @@
 "use client";
 
 import React, { useEffect, useRef, useState, useCallback } from "react";
-import { Camera, CameraOff, Eye, EyeOff, ShieldAlert, CheckCircle2, Info, Smartphone } from "lucide-react";
+import { Camera, CameraOff, Eye, EyeOff, ShieldAlert, Info, Smartphone, Loader2, ShieldCheck } from "lucide-react";
 import { CameraController } from "@/lib/services/cameraController";
+import {
+  evaluateObjectPredictions,
+  loadBrowserObjectDetector,
+  type DetectorHealthState,
+  type RawObjectPrediction,
+} from "@/lib/vision/deviceObjectDetector";
 
 interface CameraGazeMonitorProps {
   interviewId: string;
@@ -23,43 +29,47 @@ export const CameraGazeMonitor: React.FC<CameraGazeMonitorProps> = ({
 }) => {
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [permissionError, setPermissionError] = useState<string | null>(null);
-  const [faceDetected, setFaceDetected] = useState<boolean>(true);
-  const [multiFaceDetected, setMultiFaceDetected] = useState<boolean>(false);
-  const [phoneDetected, setPhoneDetected] = useState<boolean>(false);
+  const [facePresence, setFacePresence] = useState<"AVAILABLE" | "LIMITED">("AVAILABLE");
+  const [detectorStatus, setDetectorStatus] = useState<DetectorHealthState>(
+    detectPhones ? "LOADING" : "UNAVAILABLE"
+  );
+  const [integritySummary, setIntegritySummary] = useState<"NORMAL" | "REVIEW_REQUIRED" | "LIMITED_EVIDENCE">("NORMAL");
   const [gazeStatus, setGazeStatus] = useState<
     "CENTER" | "LOOKING_AWAY" | "DOWNWARD_READING" | "ABSENT" | "MULTI_FACE" | "PHONE"
   >("CENTER");
   const [anomalyWarning, setAnomalyWarning] = useState<string | null>(null);
   const [isCalibrated, setIsCalibrated] = useState<boolean>(false);
   const [calibrationMode, setCalibrationMode] = useState<"active" | "low_light">("active");
+  const [lastInferenceLatencyMs, setLastInferenceLatencyMs] = useState<number | null>(null);
+  const [detectorNote, setDetectorNote] = useState<string>("Initializing on-device object model (COCO-SSD)...");
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const flippedCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const modelRef = useRef<any>(null);
+
   const absentStartTimeRef = useRef<number | null>(null);
   const lookAwayStartTimeRef = useRef<number | null>(null);
   const downwardStartTimeRef = useRef<number | null>(null);
-  const multiFaceStartTimeRef = useRef<number | null>(null);
+  const multiFaceCountRef = useRef<number>(0);
   const calibrationStartTimeRef = useRef<number | null>(null);
-  const phoneDetectionFramesRef = useRef<number>(0);
+  const phoneHistoryRef = useRef<boolean[]>([]);
   const lastLogTimeRef = useRef<Record<string, number>>({});
+  const lastHealthReportAtRef = useRef<number>(0);
 
-  // Baseline posture calibration values
   const baselineSamplesRef = useRef<{ x: number; y: number }[]>([]);
-  const baselineRef = useRef<{ x: number; y: number }>({ x: 40, y: 30 });
+  const baselineRef = useRef<{ x: number; y: number }>({ x: 50, y: 42 });
   const isCalibratedRef = useRef<boolean>(false);
 
-  // Keep volatile callbacks/state in refs so camera/calibration effects never reset on parent timer ticks
   const onEventLoggedRef = useRef(onEventLogged);
   const onDeviceDetectedRef = useRef(onDeviceDetected);
   const onBaselineCalibratedRef = useRef(onBaselineCalibrated);
-  const phoneDetectedRef = useRef(phoneDetected);
 
   useEffect(() => {
     onEventLoggedRef.current = onEventLogged;
     onDeviceDetectedRef.current = onDeviceDetected;
     onBaselineCalibratedRef.current = onBaselineCalibrated;
-    phoneDetectedRef.current = phoneDetected;
-  }, [onEventLogged, onDeviceDetected, onBaselineCalibrated, phoneDetected]);
+  }, [onEventLogged, onDeviceDetected, onBaselineCalibrated]);
 
   const logIntegrityEvent = useCallback(
     async (
@@ -71,8 +81,7 @@ export const CameraGazeMonitor: React.FC<CameraGazeMonitorProps> = ({
     ) => {
       const now = Date.now();
       const last = lastLogTimeRef.current[eventType] || 0;
-      // Throttle event logging to at most once every 10 seconds per category
-      if (now - last < 10000) return;
+      if (now - last < 12000) return;
       lastLogTimeRef.current[eventType] = now;
 
       try {
@@ -96,6 +105,49 @@ export const CameraGazeMonitor: React.FC<CameraGazeMonitorProps> = ({
     [interviewId]
   );
 
+  // Initialize real COCO-SSD model on the candidate's browser (strictly zero upload)
+  useEffect(() => {
+    if (!isActive || !detectPhones) {
+      setDetectorStatus("UNAVAILABLE");
+      setDetectorNote("Secondary device detection disabled for this policy mode.");
+      return;
+    }
+
+    let cancelled = false;
+    setDetectorStatus("LOADING");
+    loadBrowserObjectDetector().then((res) => {
+      if (cancelled) return;
+      if (res.ok && res.model) {
+        modelRef.current = res.model;
+        setDetectorStatus("ACTIVE");
+        setDetectorNote(`On-device COCO-SSD active (loaded in ${res.loadTimeMs}ms, zero raw frames uploaded)`);
+        logIntegrityEvent(
+          "DEVICE_DETECTOR_HEALTH",
+          `COCO-SSD MobileNetV2 loaded in ${res.loadTimeMs}ms`,
+          res.loadTimeMs,
+          "INFO",
+          { status: "ACTIVE", model: "coco-ssd:mobilenet_v2", loadTimeMs: res.loadTimeMs }
+        );
+      } else {
+        modelRef.current = null;
+        setDetectorStatus("UNAVAILABLE");
+        setIntegritySummary((prev) => (prev === "NORMAL" ? "LIMITED_EVIDENCE" : prev));
+        setDetectorNote(res.error || "On-device object detector unavailable; device presence outside browser cannot be observed.");
+        logIntegrityEvent(
+          "DEVICE_DETECTOR_HEALTH",
+          `On-device object detector unavailable: ${res.error || "load failed"}`,
+          res.loadTimeMs,
+          "LOW",
+          { status: "UNAVAILABLE", error: res.error || "load_failed" }
+        );
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isActive, detectPhones, logIntegrityEvent]);
+
   // Initialize Camera via unified CameraController
   useEffect(() => {
     let active = true;
@@ -104,9 +156,7 @@ export const CameraGazeMonitor: React.FC<CameraGazeMonitorProps> = ({
     if (!isActive) {
       controller.setProctoringActive(false);
       setStream(null);
-      if (videoRef.current) {
-        videoRef.current.srcObject = null;
-      }
+      if (videoRef.current) videoRef.current.srcObject = null;
       return;
     }
 
@@ -114,10 +164,7 @@ export const CameraGazeMonitor: React.FC<CameraGazeMonitorProps> = ({
 
     const initStream = async () => {
       let s = controller.getStream();
-      if (!s) {
-        s = await controller.initialize({ forProctoring: true });
-      }
-
+      if (!s) s = await controller.initialize({ forProctoring: true });
       if (!active) return;
 
       if (s) {
@@ -129,10 +176,12 @@ export const CameraGazeMonitor: React.FC<CameraGazeMonitorProps> = ({
       } else {
         const state = controller.getState();
         if (state.permissionState === "denied" || state.error) {
-          setPermissionError("Camera access not available. Assessment continues with verbal monitoring.");
+          setPermissionError("Camera unavailable. Assessment continues with verbal/text evidence.");
+          setFacePresence("LIMITED");
+          setIntegritySummary("LIMITED_EVIDENCE");
           logIntegrityEvent(
             "PROCTORING_PERMISSION_DENIED",
-            "Camera access denied or device unavailable. Proceeding with audio & behavioral monitoring.",
+            "Camera access denied or unavailable.",
             0,
             "LOW"
           );
@@ -142,7 +191,6 @@ export const CameraGazeMonitor: React.FC<CameraGazeMonitorProps> = ({
 
     initStream();
 
-    // Subscribe to stream changes from CameraController
     const unsubscribe = controller.subscribe((cState) => {
       if (!active) return;
       if (cState.streamState === "active") {
@@ -156,23 +204,19 @@ export const CameraGazeMonitor: React.FC<CameraGazeMonitorProps> = ({
         }
       } else if (cState.streamState === "failed" || cState.streamState === "stopped") {
         setStream(null);
-        if (videoRef.current) {
-          videoRef.current.srcObject = null;
-        }
+        setFacePresence("LIMITED");
+        if (videoRef.current) videoRef.current.srcObject = null;
       }
     });
 
     return () => {
       active = false;
       unsubscribe();
-      // Unhook only the video element. Shared camera tracks remain managed by CameraController.
-      if (videoRef.current) {
-        videoRef.current.srcObject = null;
-      }
+      if (videoRef.current) videoRef.current.srcObject = null;
     };
   }, [isActive, logIntegrityEvent]);
 
-  // On-Device Lightweight Video Frame Analysis (Every 1.1s)
+  // Real Camera Frame Object Detection & Attention Estimation Loop (Every 1.6s, strictly local)
   useEffect(() => {
     if (!stream || !isActive) return;
 
@@ -182,14 +226,16 @@ export const CameraGazeMonitor: React.FC<CameraGazeMonitorProps> = ({
     setIsCalibrated(false);
     setCalibrationMode("active");
 
-    const interval = setInterval(() => {
+    let runningInference = false;
+
+    const tick = async () => {
+      if (runningInference) return;
       const video = videoRef.current;
       const canvas = canvasRef.current;
       const now = Date.now();
       const elapsedSinceStart = now - (calibrationStartTimeRef.current || now);
 
       if (!video || !canvas || video.readyState < 2 || video.videoWidth === 0) {
-        // Ensure active video element begins playing & never remains stuck on "Calibrating..."
         if (video && stream && video.srcObject !== stream) {
           video.srcObject = stream;
           video.play().catch(() => {});
@@ -198,18 +244,11 @@ export const CameraGazeMonitor: React.FC<CameraGazeMonitorProps> = ({
           stream && typeof stream.getVideoTracks === "function" && stream.getVideoTracks().some((t) => t.readyState === "live")
         );
         if (!isCalibratedRef.current && hasLiveTrack && elapsedSinceStart >= 3500) {
-          baselineRef.current = { x: 40, y: 28 };
+          baselineRef.current = { x: 50, y: 42 };
           isCalibratedRef.current = true;
           setIsCalibrated(true);
           setCalibrationMode("low_light");
-          setFaceDetected(true);
-          setGazeStatus("CENTER");
-          logIntegrityEvent(
-            "PROCTORING_BASELINE_SET",
-            "Baseline posture calibrated (stream-ready adaptive): Center (40, 28)",
-            0,
-            "INFO"
-          );
+          setFacePresence("LIMITED");
           onBaselineCalibratedRef.current?.(baselineRef.current);
         }
         return;
@@ -218,274 +257,185 @@ export const CameraGazeMonitor: React.FC<CameraGazeMonitorProps> = ({
       const ctx = canvas.getContext("2d", { willReadFrequently: true });
       if (!ctx) return;
 
-      ctx.drawImage(video, 0, 0, 80, 60);
-      const frame = ctx.getImageData(0, 0, 80, 60);
-      const data = frame.data;
+      const frameW = 640;
+      const frameH = 480;
+      canvas.width = frameW;
+      canvas.height = frameH;
+      // Draw strictly the candidate's raw video feed (never mirrored UI or avatar)
+      ctx.drawImage(video, 0, 0, frameW, frameH);
 
-      let totalLuminance = 0;
-      let totalLumSq = 0;
-      let weightedX = 0;
-      let weightedY = 0;
-      let skinPixels = 0;
-      let centerForegroundX = 0;
-      let centerForegroundY = 0;
-      let centerForegroundCount = 0;
-      let leftSkin = 0;
-      let centerSkin = 0;
-      let rightSkin = 0;
+      // 1. Run trained COCO-SSD detector if loaded (replaces all naive rectangle/edge heuristics)
+      const model = modelRef.current;
+      if (model && detectPhones) {
+        runningInference = true;
+        try {
+          const t0 = performance.now();
+          let preds: RawObjectPrediction[] = await model.detect(canvas, 15, 0.3);
+          let evaluated = evaluateObjectPredictions(preds, frameW, frameH);
 
-      // Lower quadrant high-contrast edge counter (for handheld mobile phone detection)
-      let lowerQuadrantEdges = 0;
-      let darkRectangularCluster = 0;
-
-      for (let y = 0; y < 60; y++) {
-        for (let x = 0; x < 80; x++) {
-          const idx = (y * 80 + x) * 4;
-          const r = data[idx];
-          const g = data[idx + 1];
-          const b = data[idx + 2];
-          const lum = (r + g + b) / 3;
-          totalLuminance += lum;
-          totalLumSq += lum * lum;
-
-          // Inclusive human skin & indoor warm/cool tone heuristic
-          const maxCh = Math.max(r, g, b);
-          const minCh = Math.min(r, g, b);
-          const isSkin =
-            r > 42 &&
-            g > 28 &&
-            b > 16 &&
-            r >= g - 4 &&
-            r > b + 6 &&
-            maxCh - minCh > 8;
-          if (isSkin) {
-            skinPixels++;
-            weightedX += x;
-            weightedY += y;
-
-            if (x < 28) leftSkin++;
-            else if (x <= 52) centerSkin++;
-            else rightSkin++;
-          }
-
-          if (x >= 18 && x <= 62 && y >= 8 && y <= 50 && lum > 14) {
-            centerForegroundX += x * lum;
-            centerForegroundY += y * lum;
-            centerForegroundCount += lum;
-          }
-
-          // Check lower quadrant (y > 34) for dark rectangular handheld device or bright screen
-          if (y > 34 && x >= 15 && x <= 65) {
-            if (x < 79) {
-              const nextIdx = (y * 80 + (x + 1)) * 4;
-              const nextLum = (data[nextIdx] + data[nextIdx + 1] + data[nextIdx + 2]) / 3;
-              if (Math.abs(lum - nextLum) > 45) {
-                lowerQuadrantEdges++;
+          // Webcams/OS drivers occasionally mirror raw frames horizontally; if no phone found on native pass,
+          // check an unmirrored canvas orientation cleanly so phones/logos aren't missed due to horizontal flip.
+          if (!evaluated.confirmedPhone) {
+            if (!flippedCanvasRef.current && typeof document !== "undefined") {
+              flippedCanvasRef.current = document.createElement("canvas");
+              flippedCanvasRef.current.width = frameW;
+              flippedCanvasRef.current.height = frameH;
+            }
+            const fCanvas = flippedCanvasRef.current;
+            const fCtx = fCanvas?.getContext("2d");
+            if (fCanvas && fCtx) {
+              fCtx.save();
+              fCtx.setTransform(-1, 0, 0, 1, frameW, 0);
+              fCtx.drawImage(canvas, 0, 0);
+              fCtx.restore();
+              const flipPreds: RawObjectPrediction[] = await model.detect(fCanvas, 15, 0.3);
+              const flipEval = evaluateObjectPredictions(flipPreds, frameW, frameH);
+              if (flipEval.confirmedPhone || (!evaluated.uncertainPhone && flipEval.uncertainPhone)) {
+                evaluated = flipEval;
               }
             }
-            if (lum < 28 && !isSkin) {
-              darkRectangularCluster++;
+          }
+
+          const detMs = Math.round(performance.now() - t0);
+          setLastInferenceLatencyMs(detMs);
+
+          // Periodic anonymized detector health ping every 30s
+          if (now - lastHealthReportAtRef.current > 30000) {
+            lastHealthReportAtRef.current = now;
+            logIntegrityEvent(
+              "DEVICE_DETECTOR_HEALTH",
+              `Active COCO-SSD scan (${detMs}ms)`,
+              detMs,
+              "INFO",
+              { status: "ACTIVE", latencyMs: detMs, classes: evaluated.detectedClasses.slice(0, 6) }
+            );
+          }
+
+          // Multi-person presence via COCO-SSD "person" class (temporal consistency >= 2 scans)
+          if (evaluated.personCount > 1) {
+            multiFaceCountRef.current += 1;
+            if (multiFaceCountRef.current >= 2) {
+              setGazeStatus("MULTI_FACE");
+              setIntegritySummary("REVIEW_REQUIRED");
+              setAnomalyWarning("Multiple people detected in camera view; flagged for context review.");
+              logIntegrityEvent(
+                "MULTI_FACE_DETECTED",
+                `Detected ${evaluated.personCount} person objects across consecutive scans`,
+                0,
+                "HIGH",
+                { personCount: evaluated.personCount }
+              );
+            }
+          } else {
+            multiFaceCountRef.current = 0;
+          }
+
+          // Face / person presence and posture estimate using real person bounding box + luminance
+          if (evaluated.personCount >= 1 && evaluated.primaryPersonBox) {
+            setFacePresence("AVAILABLE");
+            absentStartTimeRef.current = null;
+            const [bx, by, bw, bh] = evaluated.primaryPersonBox;
+            const cxPct = Math.round(((bx + bw / 2) / frameW) * 100);
+            const cyPct = Math.round(((by + bh * 0.25) / frameH) * 100);
+
+            if (!isCalibratedRef.current) {
+              baselineSamplesRef.current.push({ x: cxPct, y: cyPct });
+              if (baselineSamplesRef.current.length >= 2) {
+                const ax = Math.round(baselineSamplesRef.current.reduce((a, b) => a + b.x, 0) / baselineSamplesRef.current.length);
+                const ay = Math.round(baselineSamplesRef.current.reduce((a, b) => a + b.y, 0) / baselineSamplesRef.current.length);
+                baselineRef.current = { x: ax, y: ay };
+                isCalibratedRef.current = true;
+                setIsCalibrated(true);
+                setCalibrationMode("active");
+                onBaselineCalibratedRef.current?.(baselineRef.current);
+              }
+            } else {
+              const vShift = cyPct - baselineRef.current.y;
+              const hShift = Math.abs(cxPct - baselineRef.current.x);
+              if (vShift > 14 && hShift < 18) {
+                if (!downwardStartTimeRef.current) downwardStartTimeRef.current = now;
+                else if (now - downwardStartTimeRef.current > 4500) {
+                  setGazeStatus("DOWNWARD_READING");
+                  logIntegrityEvent("DOWNWARD_READING_DETECTED", "Sustained downward head posture (>4.5s)", now - downwardStartTimeRef.current, "LOW");
+                }
+              } else {
+                downwardStartTimeRef.current = null;
+              }
+              if (hShift > 22) {
+                if (!lookAwayStartTimeRef.current) lookAwayStartTimeRef.current = now;
+                else if (now - lookAwayStartTimeRef.current > 10000) {
+                  setGazeStatus("LOOKING_AWAY");
+                }
+              } else {
+                lookAwayStartTimeRef.current = null;
+              }
+            }
+          } else {
+            setFacePresence("LIMITED");
+            if (!absentStartTimeRef.current) absentStartTimeRef.current = now;
+            else if (now - absentStartTimeRef.current > 12000) {
+              setGazeStatus("ABSENT");
+              setAnomalyWarning("Candidate presence not detected in frame (>12s).");
+              logIntegrityEvent("FACE_ABSENT", "Person not detected in camera view for >12s", now - absentStartTimeRef.current, "MEDIUM");
             }
           }
-        }
-      }
 
-      const pixelCount = data.length / 4;
-      const avgLuminance = totalLuminance / pixelCount;
-      const variance = Math.max(0, totalLumSq / pixelCount - avgLuminance * avgLuminance);
-      const hasSkinFace = skinPixels >= 55 && avgLuminance > 14;
-      const hasContrastPresence = variance > 35 && avgLuminance > 10 && centerForegroundCount > 0;
-      const hasFace = hasSkinFace || hasContrastPresence;
+          // Secondary Device Detection ("cell phone" class ONLY — zero geometric window/door guesses)
+          const confirmedHit = evaluated.confirmedPhone;
+          const history = phoneHistoryRef.current;
+          history.push(Boolean(confirmedHit));
+          if (history.length > 3) history.shift();
+          const positiveInWindow = history.filter(Boolean).length;
 
-      // Dual face flank check (requires confident skin clusters)
-      const isDualFlankSkin = leftSkin >= 70 && rightSkin >= 70 && centerSkin < 40;
-
-      if (isDualFlankSkin) {
-        if (!multiFaceStartTimeRef.current) {
-          multiFaceStartTimeRef.current = now;
-        } else if (now - multiFaceStartTimeRef.current > 5000) {
-          setMultiFaceDetected(true);
-          setGazeStatus("MULTI_FACE");
-          setAnomalyWarning("Multiple individuals detected in camera frame. Please ensure you are alone.");
-          logIntegrityEvent(
-            "MULTI_FACE_DETECTED",
-            "Multiple distinct face profiles observed in camera frame for >5s",
-            now - multiFaceStartTimeRef.current,
-            "HIGH"
-          );
-        }
-        return;
-      }
-
-      multiFaceStartTimeRef.current = null;
-      setMultiFaceDetected(false);
-
-      // Guarantee calibration never hangs indefinitely if camera stream is active
-      if (!isCalibratedRef.current && elapsedSinceStart >= 3800) {
-        const samples = baselineSamplesRef.current;
-        if (samples.length > 0) {
-          const avgX = samples.reduce((acc, p) => acc + p.x, 0) / samples.length;
-          const avgY = samples.reduce((acc, p) => acc + p.y, 0) / samples.length;
-          baselineRef.current = { x: Math.round(avgX), y: Math.round(avgY) };
-          setCalibrationMode(hasSkinFace ? "active" : "low_light");
-        } else {
-          baselineRef.current = { x: 40, y: 28 };
-          setCalibrationMode("low_light");
-        }
-        isCalibratedRef.current = true;
-        setIsCalibrated(true);
-        setFaceDetected(true);
-        setGazeStatus("CENTER");
-        logIntegrityEvent(
-          "PROCTORING_BASELINE_SET",
-          `Baseline posture calibrated (${hasSkinFace ? "standard" : "low-light adaptive"}): Center (${baselineRef.current.x}, ${baselineRef.current.y})`,
-          0,
-          "INFO"
-        );
-        onBaselineCalibrated?.(baselineRef.current);
-      }
-
-      if (!hasFace) {
-        setFaceDetected(false);
-        setGazeStatus("ABSENT");
-        downwardStartTimeRef.current = null;
-        lookAwayStartTimeRef.current = null;
-
-        if (!absentStartTimeRef.current) {
-          absentStartTimeRef.current = now;
-        } else if (now - absentStartTimeRef.current > 12000) {
-          setAnomalyWarning("Face not detected in camera frame. Please keep camera centered.");
-          logIntegrityEvent(
-            "FACE_ABSENT",
-            "Candidate face not detected for >12 seconds",
-            now - absentStartTimeRef.current,
-            "MEDIUM"
-          );
-        }
-        return;
-      }
-
-      setFaceDetected(true);
-      absentStartTimeRef.current = null;
-
-      const centerOfMassX = hasSkinFace
-        ? weightedX / (skinPixels || 1)
-        : centerForegroundX / (centerForegroundCount || 1);
-      const centerOfMassY = hasSkinFace
-        ? weightedY / (skinPixels || 1)
-        : centerForegroundY / (centerForegroundCount || 1);
-
-      // Posture Baseline Calibration (first 3 stable frames -> ~3.3s)
-      if (!isCalibratedRef.current && baselineSamplesRef.current.length < 3) {
-        baselineSamplesRef.current.push({ x: centerOfMassX, y: centerOfMassY });
-        if (baselineSamplesRef.current.length === 3) {
-          const avgX =
-            baselineSamplesRef.current.reduce((acc, p) => acc + p.x, 0) / 3;
-          const avgY =
-            baselineSamplesRef.current.reduce((acc, p) => acc + p.y, 0) / 3;
-          baselineRef.current = { x: Math.round(avgX), y: Math.round(avgY) };
-          setCalibrationMode(hasSkinFace ? "active" : "low_light");
-          isCalibratedRef.current = true;
-          setIsCalibrated(true);
-          setGazeStatus("CENTER");
-          logIntegrityEvent(
-            "PROCTORING_BASELINE_SET",
-            `Baseline posture calibrated: Center (${baselineRef.current.x}, ${baselineRef.current.y})`,
-            0,
-            "INFO"
-          );
-          onBaselineCalibratedRef.current?.(baselineRef.current);
-        }
-        return;
-      }
-
-      // 1. Mobile Phone / Handheld Device In-Frame Analysis
-      if (detectPhones) {
-        // High density of sharp rectangular edges and dark/screen cluster in lower frame
-        const phoneHeuristicScore =
-          (lowerQuadrantEdges > 75 ? 0.4 : 0) +
-          (darkRectangularCluster > 85 ? 0.35 : 0) +
-          (centerOfMassY > baselineRef.current.y + 6 ? 0.15 : 0);
-
-        if (phoneHeuristicScore >= 0.55) {
-          phoneDetectionFramesRef.current++;
-          if (phoneDetectionFramesRef.current >= 2) {
-            setPhoneDetected(true);
+          if (confirmedHit && (positiveInWindow >= 2 || confirmedHit.confidence >= 0.65)) {
             setGazeStatus("PHONE");
-            setAnomalyWarning(
-              "Potential secondary electronic device observed. Please keep mobile devices out of view."
-            );
+            setIntegritySummary("REVIEW_REQUIRED");
+            setAnomalyWarning("Secondary mobile device observed in camera view (logged for human review; session continues).");
             logIntegrityEvent(
               "PHONE_DETECTED",
-              "Secondary mobile device detected in camera field of view across consecutive frames",
+              `Mobile phone detected (class=cell phone, confidence=${confirmedHit.confidence})`,
               0,
               "HIGH",
-              { confidence: phoneHeuristicScore, edges: lowerQuadrantEdges }
+              { confidence: confirmedHit.confidence, bbox: confirmedHit.bbox, latencyMs: detMs }
             );
-            onDeviceDetectedRef.current?.("mobile_phone", phoneHeuristicScore);
+            onDeviceDetectedRef.current?.("mobile_phone", confirmedHit.confidence);
+          } else if (evaluated.uncertainPhone) {
+            logIntegrityEvent(
+              "POTENTIAL_DEVICE_UNCERTAIN",
+              `Uncertain handheld electronics cue (${evaluated.uncertainPhone.confidence}) — insufficient for confirmed phone flag`,
+              0,
+              "LOW",
+              { confidence: evaluated.uncertainPhone.confidence, bbox: evaluated.uncertainPhone.bbox }
+            );
+          } else if (evaluated.personCount === 1 && !downwardStartTimeRef.current && !lookAwayStartTimeRef.current) {
+            setGazeStatus("CENTER");
+            setAnomalyWarning(null);
           }
-        } else {
-          phoneDetectionFramesRef.current = Math.max(0, phoneDetectionFramesRef.current - 1);
-          if (phoneDetectionFramesRef.current === 0) {
-            setPhoneDetected(false);
-          }
-        }
-      }
-
-      // 2. Downward Reading Glances (looking down at phone/desk while facing screen)
-      const verticalDownwardShift = centerOfMassY - baselineRef.current.y;
-      const horizontalShift = Math.abs(centerOfMassX - baselineRef.current.x);
-
-      if (verticalDownwardShift > 9 && horizontalShift < 14) {
-        // Looking down towards desk or lap
-        if (!downwardStartTimeRef.current) {
-          downwardStartTimeRef.current = now;
-        } else if (now - downwardStartTimeRef.current > 4000) {
-          setGazeStatus("DOWNWARD_READING");
-          logIntegrityEvent(
-            "DOWNWARD_READING_DETECTED",
-            "Sustained downward reading glance (>4s) detected during technical session",
-            now - downwardStartTimeRef.current,
-            "LOW",
-            { verticalShift: Math.round(verticalDownwardShift) }
-          );
-        }
-        return;
-      } else {
-        downwardStartTimeRef.current = null;
-      }
-
-      // 3. Horizontal Gaze / Look-Away Deviation
-      if (horizontalShift > 18) {
-        setGazeStatus("LOOKING_AWAY");
-        if (!lookAwayStartTimeRef.current) {
-          lookAwayStartTimeRef.current = now;
-        } else if (now - lookAwayStartTimeRef.current > 10000) {
-          setAnomalyWarning("Sustained head orientation away from assessment screen recorded.");
-          logIntegrityEvent(
-            "CAMERA_ANOMALY",
-            "Prolonged attention deviation away from center screen (>10s)",
-            now - lookAwayStartTimeRef.current,
-            "LOW"
-          );
+        } catch (err: any) {
+          console.warn("[CameraGazeMonitor] Inference error:", err?.message || err);
+        } finally {
+          runningInference = false;
         }
       } else {
-        if (!phoneDetectedRef.current) {
-          setGazeStatus("CENTER");
-          lookAwayStartTimeRef.current = null;
-          setAnomalyWarning(null);
+        // Model unavailable/loading: only run simple stream-readiness check, NEVER pretend phone detection works!
+        if (!isCalibratedRef.current && elapsedSinceStart >= 3000) {
+          isCalibratedRef.current = true;
+          setIsCalibrated(true);
+          setCalibrationMode("low_light");
         }
       }
-    }, 1100);
+    };
 
+    const interval = setInterval(tick, 1600);
     return () => clearInterval(interval);
   }, [stream, isActive, detectPhones, logIntegrityEvent]);
 
   if (!isActive) return null;
 
+  const cameraAvailable = Boolean(stream && !permissionError);
+
   return (
-    <div className="relative inline-flex items-center">
-      {/* Offscreen non-hidden processing canvas & video so Chromium continuously decodes frames */}
+    <div className="relative inline-flex items-center gap-1.5 flex-wrap">
       <video
         ref={videoRef}
         autoPlay
@@ -494,68 +444,100 @@ export const CameraGazeMonitor: React.FC<CameraGazeMonitorProps> = ({
         aria-hidden="true"
         className="w-[2px] h-[2px] opacity-0 pointer-events-none fixed bottom-0 right-0"
       />
-      <canvas ref={canvasRef} width={80} height={60} className="hidden" />
+      <canvas ref={canvasRef} width={480} height={360} className="hidden" />
 
-      {/* Proctoring Status Pill */}
-      {permissionError ? (
-        <div
-          className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-900 border border-slate-800 text-[11px] text-slate-400"
-          title={permissionError}
-        >
-          <CameraOff className="w-3.5 h-3.5 text-slate-500" />
-          <span>Camera: Disabled</span>
-        </div>
-      ) : (
-        <div
-          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-medium backdrop-blur-md transition-colors ${
-            gazeStatus === "CENTER"
+      {/* 1. Camera Status */}
+      <div
+        className={`flex items-center gap-1 px-2 py-1 rounded-full border text-[10px] font-medium ${
+          cameraAvailable
+            ? "bg-slate-950/80 border-emerald-500/40 text-emerald-300"
+            : "bg-slate-900 border-slate-700 text-slate-400"
+        }`}
+        title={permissionError || "Camera status"}
+      >
+        {cameraAvailable ? <Camera className="w-3 h-3 text-emerald-400" /> : <CameraOff className="w-3 h-3 text-slate-500" />}
+        <span>Camera: {cameraAvailable ? "Active" : "Unavailable"}</span>
+      </div>
+
+      {/* 2. Face Presence Status */}
+      <div
+        className={`flex items-center gap-1 px-2 py-1 rounded-full border text-[10px] font-medium ${
+          gazeStatus === "MULTI_FACE"
+            ? "bg-purple-950/80 border-purple-500/40 text-purple-200"
+            : facePresence === "AVAILABLE" && cameraAvailable
               ? "bg-slate-950/80 border-emerald-500/40 text-emerald-300"
-              : gazeStatus === "DOWNWARD_READING"
-              ? "bg-amber-950/80 border-amber-500/40 text-amber-300"
-              : gazeStatus === "LOOKING_AWAY"
-              ? "bg-amber-950/80 border-amber-500/40 text-amber-300"
-              : gazeStatus === "PHONE"
-              ? "bg-rose-950/80 border-rose-500/60 text-rose-300 shadow-sm shadow-rose-900/50"
-              : gazeStatus === "MULTI_FACE"
-              ? "bg-purple-950/80 border-purple-500/40 text-purple-300"
-              : "bg-rose-950/80 border-rose-500/40 text-rose-300"
-          }`}
-          title="On-device attention monitoring active. Note: Eye direction is estimated and affected by lighting, screen size, and glasses."
-        >
-          {gazeStatus === "CENTER" ? (
-            <Eye className="w-3.5 h-3.5 text-emerald-400" />
-          ) : gazeStatus === "PHONE" ? (
-            <Smartphone className="w-3.5 h-3.5 text-rose-400 animate-bounce" />
-          ) : gazeStatus === "DOWNWARD_READING" ? (
-            <Eye className="w-3.5 h-3.5 text-amber-400" />
-          ) : gazeStatus === "LOOKING_AWAY" ? (
-            <Eye className="w-3.5 h-3.5 text-amber-400 animate-pulse" />
-          ) : gazeStatus === "MULTI_FACE" ? (
-            <ShieldAlert className="w-3.5 h-3.5 text-purple-400 animate-pulse" />
-          ) : (
-            <EyeOff className="w-3.5 h-3.5 text-rose-400 animate-pulse" />
-          )}
-          <span>
-            {gazeStatus === "CENTER"
-              ? isCalibrated
-                ? calibrationMode === "low_light"
-                  ? "Proctoring: Low-Light Mode"
-                  : "Face & Gaze Active"
-                : "Calibrating..."
-              : gazeStatus === "PHONE"
-              ? "Secondary Device Alert"
-              : gazeStatus === "DOWNWARD_READING"
-              ? "Downward Focus Noted"
-              : gazeStatus === "LOOKING_AWAY"
-              ? "Attention Shift Detected"
-              : gazeStatus === "MULTI_FACE"
-              ? "Multiple Persons Detected"
-              : "Face Out of Frame"}
-          </span>
-        </div>
-      )}
+              : "bg-amber-950/70 border-amber-500/40 text-amber-300"
+        }`}
+        title={isCalibrated ? `Posture baseline (${calibrationMode})` : "Calibrating presence..."}
+      >
+        {gazeStatus === "MULTI_FACE" ? (
+          <ShieldAlert className="w-3 h-3 text-purple-400" />
+        ) : facePresence === "AVAILABLE" && cameraAvailable ? (
+          <Eye className="w-3 h-3 text-emerald-400" />
+        ) : (
+          <EyeOff className="w-3 h-3 text-amber-400" />
+        )}
+        <span>
+          Face:{" "}
+          {gazeStatus === "MULTI_FACE"
+            ? "Multiple"
+            : facePresence === "AVAILABLE" && cameraAvailable
+              ? "Available"
+              : "Limited"}
+        </span>
+      </div>
 
-      {/* Temporary Notification for anomaly */}
+      {/* 3. Honest Secondary Device Detection Status (NEVER claims Active if model unavailable!) */}
+      <div
+        className={`flex items-center gap-1 px-2 py-1 rounded-full border text-[10px] font-medium ${
+          gazeStatus === "PHONE"
+            ? "bg-rose-950/90 border-rose-500/60 text-rose-200"
+            : detectorStatus === "ACTIVE"
+              ? "bg-slate-950/80 border-emerald-500/40 text-emerald-300"
+              : detectorStatus === "LOADING"
+                ? "bg-indigo-950/70 border-indigo-500/40 text-indigo-200"
+                : "bg-slate-900 border-slate-700 text-slate-400"
+        }`}
+        title={`${detectorNote}${lastInferenceLatencyMs ? ` (${lastInferenceLatencyMs}ms/frame)` : ""}`}
+      >
+        {detectorStatus === "LOADING" ? (
+          <Loader2 className="w-3 h-3 animate-spin text-indigo-400" />
+        ) : (
+          <Smartphone className={`w-3 h-3 ${gazeStatus === "PHONE" ? "text-rose-400 animate-bounce" : detectorStatus === "ACTIVE" ? "text-emerald-400" : "text-slate-500"}`} />
+        )}
+        <span>
+          Device Detector:{" "}
+          {gazeStatus === "PHONE"
+            ? "Phone Observed"
+            : detectorStatus === "ACTIVE"
+              ? "Active"
+              : detectorStatus === "LOADING"
+                ? "Loading"
+                : "Unavailable"}
+        </span>
+      </div>
+
+      {/* 4. Assessment Integrity Status */}
+      <div
+        className={`hidden md:flex items-center gap-1 px-2 py-1 rounded-full border text-[10px] font-medium ${
+          integritySummary === "REVIEW_REQUIRED"
+            ? "bg-amber-950/80 border-amber-500/50 text-amber-200"
+            : integritySummary === "LIMITED_EVIDENCE"
+              ? "bg-slate-900 border-slate-700 text-slate-300"
+              : "bg-slate-950/80 border-slate-800 text-slate-300"
+        }`}
+      >
+        <ShieldCheck className="w-3 h-3 text-indigo-400" />
+        <span>
+          Integrity:{" "}
+          {integritySummary === "REVIEW_REQUIRED"
+            ? "Review required"
+            : integritySummary === "LIMITED_EVIDENCE"
+              ? "Limited evidence"
+              : "Normal"}
+        </span>
+      </div>
+
       {anomalyWarning && (
         <div className="absolute top-10 left-0 sm:left-auto sm:right-0 z-30 w-72 p-2.5 rounded-xl bg-amber-950/95 border border-amber-800 text-amber-200 text-[11px] shadow-xl animate-in fade-in">
           <div className="flex items-start gap-2">

@@ -30,16 +30,30 @@ import {
   Plus,
   X,
   Check,
+  Trash2,
 } from "lucide-react";
 import { GithubIcon } from "@/components/ui/GithubIcon";
 import { InterviewPaywallModal } from "@/components/billing/InterviewPaywallModal";
 import { LoadingButton, StageProgressIndicator } from "@/components/ui/loading";
 import { AIModelToolbar } from "@/components/ai/AIModelToolbar";
-import type { ExtractedProject } from "@/types";
-
-import { STANDARD_ROLES as CANONICAL_STANDARD_ROLES } from "@/lib/knowledge-bank/roleCatalog";
+import type { AssessmentIntegrityMode, ExtractedProject } from "@/types";
+import { resolveCanonicalRole, STANDARD_ROLES as CANONICAL_STANDARD_ROLES } from "@/lib/knowledge-bank/roleCatalog";
+import { INTEGRITY_MODE_DEFINITIONS } from "@/lib/integrity/assessmentIntegrityModes";
 
 const STANDARD_ROLES = CANONICAL_STANDARD_ROLES;
+const DRAFT_STORAGE_KEY = "veyrai_interview_session_draft_v2";
+
+interface ResumeConfirmedSummary {
+  resumeId: string;
+  filename: string;
+  skills: string[];
+  experience: string[];
+  education: string[];
+  projectsCount: number;
+  claimsCount: number;
+  extractionMethod?: string | null;
+  ocrUsed?: boolean;
+}
 
 export default function NewInterviewPage() {
   const router = useRouter();
@@ -65,14 +79,21 @@ export default function NewInterviewPage() {
   const [savedResumes, setSavedResumes] = useState<any[]>([]);
   const [selectedResumeId, setSelectedResumeId] = useState<string>("");
   const [resumeProcessing, setResumeProcessing] = useState(false);
+  const [resumeProcessingStage, setResumeProcessingStage] = useState<string | null>(null);
   const [resumeSuccessMsg, setResumeSuccessMsg] = useState<string | null>(null);
   const [resumeErrorMsg, setResumeErrorMsg] = useState<string | null>(null);
+  const [confirmedResumeSummary, setConfirmedResumeSummary] = useState<ResumeConfirmedSummary | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // 5. GitHub & Projects
   const [projectMode, setProjectMode] = useState<"extracted" | "url" | "username" | "manual">("url");
   const [githubRepoUrl, setGithubRepoUrl] = useState("");
   const [githubUsername, setGithubUsername] = useState("");
+  const [githubOptionalToken, setGithubOptionalToken] = useState("");
+  const [showGithubTokenInput, setShowGithubTokenInput] = useState(false);
+  const [githubUserRepos, setGithubUserRepos] = useState<any[]>([]);
+  const [selectedGithubRepoUrls, setSelectedGithubRepoUrls] = useState<string[]>([]);
+  const [loadingGithubUserRepos, setLoadingGithubUserRepos] = useState(false);
   const [manualProjectDesc, setManualProjectDesc] = useState("");
   const [githubAnalyzing, setGithubAnalyzing] = useState(false);
   const [githubAnalysisData, setGithubAnalysisData] = useState<any | null>(null);
@@ -85,9 +106,11 @@ export default function NewInterviewPage() {
   const [editingProject, setEditingProject] = useState<ExtractedProject | null>(null);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
 
-  // 5c. Secure Assessment Mode & Attention Proctoring
+  // 5c. Explicit Assessment Integrity Mode & Proctoring
+  const [integrityMode, setIntegrityMode] = useState<AssessmentIntegrityMode>("VERIFIED_ASSESSMENT");
   const [secureAssessmentMode, setSecureAssessmentMode] = useState<boolean>(true);
   const [proctoringConsent, setProctoringConsent] = useState<boolean>(true);
+  const [draftHydrated, setDraftHydrated] = useState<boolean>(false);
 
   // 6. Job Description
   const [jdMode, setJdMode] = useState<"paste" | "saved">("paste");
@@ -138,26 +161,38 @@ export default function NewInterviewPage() {
     return null;
   };
 
-  // Load Saved Profile Data & Entitlements
+  // Restore draft state on client before async profile sync
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const cleanFlagKey = "veyrai_project_extraction_clean_v2";
-        if (!window.localStorage.getItem(cleanFlagKey)) {
-          for (const k of Object.keys(window.localStorage)) {
-            if (/project|resume_parsed|extracted_projects/i.test(k)) {
-              window.localStorage.removeItem(k);
-            }
-          }
-          for (const k of Object.keys(window.sessionStorage)) {
-            if (/project|resume_parsed|extracted_projects/i.test(k)) {
-              window.sessionStorage.removeItem(k);
-            }
-          }
-          window.localStorage.setItem(cleanFlagKey, new Date().toISOString());
-        }
-      } catch {}
-    }
+    if (typeof window === "undefined") return;
+    let hasDraft = false;
+    try {
+      const rawDraft = window.sessionStorage.getItem(DRAFT_STORAGE_KEY);
+      if (rawDraft) {
+        const d = JSON.parse(rawDraft);
+        hasDraft = true;
+        if (typeof d.selectedRole === "string" && d.selectedRole) setSelectedRole(d.selectedRole);
+        if (typeof d.isCustomRole === "boolean") setIsCustomRole(d.isCustomRole);
+        if (typeof d.customRoleText === "string") setCustomRoleText(d.customRoleText);
+        if (typeof d.interviewType === "string") setInterviewType(d.interviewType);
+        if (typeof d.durationMinutes === "number") setDurationMinutes(d.durationMinutes);
+        if (typeof d.difficulty === "string") setDifficulty(d.difficulty);
+        if (d.interviewerGender === "male" || d.interviewerGender === "female") setInterviewerGender(d.interviewerGender);
+        if (d.resumeMode) setResumeMode(d.resumeMode);
+        if (typeof d.selectedResumeId === "string") setSelectedResumeId(d.selectedResumeId);
+        if (typeof d.pastedResumeText === "string") setPastedResumeText(d.pastedResumeText);
+        if (d.projectMode) setProjectMode(d.projectMode);
+        if (typeof d.githubRepoUrl === "string") setGithubRepoUrl(d.githubRepoUrl);
+        if (typeof d.githubUsername === "string") setGithubUsername(d.githubUsername);
+        if (typeof d.manualProjectDesc === "string") setManualProjectDesc(d.manualProjectDesc);
+        if (typeof d.jobDescriptionText === "string") setJobDescriptionText(d.jobDescriptionText);
+        if (d.integrityMode) setIntegrityMode(d.integrityMode);
+        if (typeof d.selectedProjectId === "string") setSelectedProjectId(d.selectedProjectId);
+        if (Array.isArray(d.extractedProjects) && d.extractedProjects.length > 0) setExtractedProjects(d.extractedProjects);
+        if (d.githubAnalysisData) setGithubAnalysisData(d.githubAnalysisData);
+        if (d.confirmedResumeSummary) setConfirmedResumeSummary(d.confirmedResumeSummary);
+      }
+    } catch {}
+    setDraftHydrated(true);
 
     fetchEntitlements();
 
@@ -168,11 +203,27 @@ export default function NewInterviewPage() {
           // Pre-populate saved resumes
           if (data.resumes && data.resumes.length > 0) {
             setSavedResumes(data.resumes);
-            setSelectedResumeId(data.resumes[0].id);
-            setResumeMode("saved");
+            const firstResume = data.resumes[0];
+            if (!hasDraft) {
+              setSelectedResumeId(firstResume.id);
+              setResumeMode("saved");
+              if (firstResume.parsedSummary) {
+                setConfirmedResumeSummary({
+                  resumeId: firstResume.id,
+                  filename: firstResume.filename,
+                  skills: firstResume.parsedSummary.skills || [],
+                  experience: firstResume.parsedSummary.experience || [],
+                  education: firstResume.parsedSummary.education || [],
+                  projectsCount: (firstResume.parsedSummary.projects || []).length,
+                  claimsCount: (firstResume.parsedSummary.claims || []).length,
+                  extractionMethod: firstResume.parsedSummary.extractionMethod || "SAVED",
+                  ocrUsed: Boolean(firstResume.parsedSummary.ocrUsed),
+                });
+              }
+            }
           }
-          // Pre-populate target role
-          if (data.profile?.targetRole) {
+          // Pre-populate target role only if no unsaved draft
+          if (!hasDraft && data.profile?.targetRole) {
             if (STANDARD_ROLES.includes(data.profile.targetRole)) {
               setSelectedRole(data.profile.targetRole);
             } else {
@@ -180,29 +231,20 @@ export default function NewInterviewPage() {
               setCustomRoleText(data.profile.targetRole);
             }
           }
-          // Pre-populate GitHub
-          if (data.profile?.githubHandle) {
+          if (!hasDraft && data.profile?.githubHandle) {
             setGithubUsername(data.profile.githubHandle);
-            setGithubRepoUrl(`https://github.com/${data.profile.githubHandle}`);
           }
-          // Pre-populate interviewer persona
-          if (data.profile?.preferredInterviewer) {
-            if (data.profile.preferredInterviewer.toLowerCase().includes("marcus")) {
-              setInterviewerGender("male");
-            } else {
-              setInterviewerGender("female");
-            }
+          if (!hasDraft && data.profile?.preferredInterviewer) {
+            setInterviewerGender(data.profile.preferredInterviewer.toLowerCase().includes("marcus") ? "male" : "female");
           }
-          // Pre-populate duration
-          if (data.profile?.defaultDuration) {
+          if (!hasDraft && data.profile?.defaultDuration) {
             setDurationMinutes(Number(data.profile.defaultDuration));
           }
-          // Pre-populate difficulty
-          if (data.profile?.defaultDifficulty) {
+          if (!hasDraft && data.profile?.defaultDifficulty) {
             setDifficulty(data.profile.defaultDifficulty);
           }
-          // Pre-populate saved projects
-          if (data.projects && data.projects.length > 0) {
+          // Pre-populate saved projects if draft didn't already hydrate projects
+          if (data.projects && data.projects.length > 0 && !hasDraft) {
             const mapped: ExtractedProject[] = data.projects.map((p: any) => {
               let details: any = null;
               try {
@@ -230,7 +272,7 @@ export default function NewInterviewPage() {
             if (data.projects[0].repoUrl) {
               setGithubRepoUrl(data.projects[0].repoUrl);
             }
-          } else {
+          } else if (!hasDraft) {
             setExtractedProjects([]);
             setSelectedProjectId(null);
             if (data.resumes && data.resumes.length > 0) {
@@ -241,62 +283,234 @@ export default function NewInterviewPage() {
       })
       .catch(() => {});
 
-    // Check for Job Calibration Query Parameters (?role=...&company=...&jobSlug=...)
-    if (typeof window !== "undefined") {
-      try {
-        const params = new URLSearchParams(window.location.search);
-        const roleParam = params.get("role");
-        const companyParam = params.get("company");
-        const jobSlugParam = params.get("jobSlug");
+    // Job calibration query params take precedence
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const roleParam = params.get("role");
+      const companyParam = params.get("company");
+      const jobSlugParam = params.get("jobSlug");
 
-        if (roleParam) {
-          if (STANDARD_ROLES.includes(roleParam)) {
-            setSelectedRole(roleParam);
-          } else {
-            setIsCustomRole(true);
-            setCustomRoleText(roleParam);
-          }
+      if (roleParam) {
+        if (STANDARD_ROLES.includes(roleParam)) {
+          setSelectedRole(roleParam);
+          setIsCustomRole(false);
+        } else {
+          setIsCustomRole(true);
+          setCustomRoleText(roleParam);
         }
+      }
 
-        if (companyParam) {
-          setCalibratedJob({
-            title: roleParam || "Software Engineer",
-            company: companyParam,
-            slug: jobSlugParam || "",
-          });
-        }
+      if (companyParam) {
+        setCalibratedJob({
+          title: roleParam || "Software Engineer",
+          company: companyParam,
+          slug: jobSlugParam || "",
+        });
+      }
 
-        if (jobSlugParam) {
-          fetch(`/api/jobs/${jobSlugParam}`)
-            .then((r) => (r.ok ? r.json() : null))
-            .then((data) => {
-              if (data?.job) {
-                const j = data.job;
-                const fullText = `Role: ${j.title}\nCompany: ${j.company.name}\nLocation: ${j.location} (${j.workMode})\nExperience: ${j.experienceLevel}\n\nAbout Role:\n${j.aboutRole}\n\nKey Responsibilities:\n${(j.responsibilities || []).map((r: string) => `- ${r}`).join("\n")}\n\nRequired Qualifications:\n${(j.requiredQualifications || []).map((q: string) => `- ${q}`).join("\n")}\n\nSkills:\n${(j.requiredSkills || []).join(", ")}`;
-                setJobDescriptionText(fullText);
-                setJdMode("paste");
-              }
-            })
-            .catch(() => {});
-        }
-      } catch (e) {}
-    }
+      if (jobSlugParam) {
+        fetch(`/api/jobs/${jobSlugParam}`)
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data) => {
+            if (data?.job) {
+              const j = data.job;
+              const fullText = `Role: ${j.title}\nCompany: ${j.company.name}\nLocation: ${j.location} (${j.workMode})\nExperience: ${j.experienceLevel}\n\nAbout Role:\n${j.aboutRole}\n\nKey Responsibilities:\n${(j.responsibilities || []).map((r: string) => `- ${r}`).join("\n")}\n\nRequired Qualifications:\n${(j.requiredQualifications || []).map((q: string) => `- ${q}`).join("\n")}\n\nSkills:\n${(j.requiredSkills || []).join(", ")}`;
+              setJobDescriptionText(fullText);
+              setJdMode("paste");
+            }
+          })
+          .catch(() => {});
+      }
+    } catch {}
   }, []);
 
-  // Handle File Upload for Resume
+  // Continuous draft persistence across reloads and retries
+  useEffect(() => {
+    if (!draftHydrated || typeof window === "undefined") return;
+    try {
+      window.sessionStorage.setItem(
+        DRAFT_STORAGE_KEY,
+        JSON.stringify({
+          selectedRole,
+          isCustomRole,
+          customRoleText,
+          interviewType,
+          durationMinutes,
+          difficulty,
+          interviewerGender,
+          resumeMode,
+          selectedResumeId,
+          pastedResumeText,
+          projectMode,
+          githubRepoUrl,
+          githubUsername,
+          manualProjectDesc,
+          jobDescriptionText,
+          integrityMode,
+          selectedProjectId,
+          extractedProjects,
+          githubAnalysisData,
+          confirmedResumeSummary,
+        })
+      );
+    } catch {}
+  }, [
+    draftHydrated,
+    selectedRole,
+    isCustomRole,
+    customRoleText,
+    interviewType,
+    durationMinutes,
+    difficulty,
+    interviewerGender,
+    resumeMode,
+    selectedResumeId,
+    pastedResumeText,
+    projectMode,
+    githubRepoUrl,
+    githubUsername,
+    manualProjectDesc,
+    jobDescriptionText,
+    integrityMode,
+    selectedProjectId,
+    extractedProjects,
+    githubAnalysisData,
+    confirmedResumeSummary,
+  ]);
+
+  const applyUploadedResumeData = (data: any, fallbackFilename: string) => {
+    const newResumeId = data.resumeId || data.resume?.id || "";
+    setSelectedResumeId(newResumeId);
+
+    const projectsToSet: ExtractedProject[] = [];
+    if (data.savedProjects && data.savedProjects.length > 0) {
+      data.savedProjects.forEach((p: any) => {
+        let details: any = null;
+        try {
+          if (p.extractedDetails) details = JSON.parse(p.extractedDetails);
+        } catch {}
+        projectsToSet.push({
+          id: p.id,
+          name: p.name,
+          description: p.description || "",
+          problem: details?.problem,
+          solution: details?.solution,
+          technologies: details?.technologies || (p.techStack ? JSON.parse(p.techStack) : []),
+          algorithms: details?.algorithms,
+          datasets: details?.datasets,
+          architecture: p.architectureSummary || details?.architecture,
+          candidateContribution: details?.candidateContribution,
+          metrics: details?.metrics || (p.claims ? JSON.parse(p.claims) : []),
+          githubUrl: p.repoUrl || details?.githubUrl,
+          missingInformation: details?.missingInformation,
+        });
+      });
+    } else if (data.parsed?.projects && data.parsed.projects.length > 0) {
+      projectsToSet.push(...data.parsed.projects);
+    }
+
+    setExtractedProjects(projectsToSet);
+    setHasParsedResume(true);
+    if (projectsToSet.length > 0) {
+      setSelectedProjectId(projectsToSet[0].id || projectsToSet[0].name || null);
+      setProjectMode("extracted");
+      if (projectsToSet[0].githubUrl) setGithubRepoUrl(projectsToSet[0].githubUrl);
+    } else {
+      setSelectedProjectId(null);
+    }
+
+    const ps = data.parsedSummary || data.parsed || {};
+    const summaryObj: ResumeConfirmedSummary = {
+      resumeId: newResumeId,
+      filename: data.filename || fallbackFilename,
+      skills: Array.isArray(ps.skills) ? ps.skills : Array.isArray(ps.technologies) ? ps.technologies : [],
+      experience: Array.isArray(ps.experience)
+        ? ps.experience.map((e: any) => (typeof e === "string" ? e : e?.summary || e?.title || "")).filter(Boolean)
+        : [],
+      education: Array.isArray(ps.education)
+        ? ps.education.map((e: any) => (typeof e === "string" ? e : e?.degree || e?.school || "")).filter(Boolean)
+        : [],
+      projectsCount: projectsToSet.length,
+      claimsCount: Array.isArray(ps.claims) ? ps.claims.length : data.claimsCount || 0,
+      extractionMethod: ps.extractionMethod || null,
+      ocrUsed: Boolean(ps.ocrUsed),
+    };
+    setConfirmedResumeSummary(summaryObj);
+
+    if (newResumeId) {
+      setSavedResumes((prev) => {
+        const entry = {
+          id: newResumeId,
+          filename: summaryObj.filename,
+          createdAt: new Date().toISOString(),
+          parsedSummary: summaryObj,
+        };
+        return [entry, ...prev.filter((r) => r.id !== newResumeId)].slice(0, 20);
+      });
+    }
+    return projectsToSet;
+  };
+
+  // Handle File Upload for Resume (with PDF.js + Lazy Tesseract OCR fallback for scanned PDFs)
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
+    if (file.size === 0) {
+      setResumeErrorMsg("Selected file is empty (0 bytes). Upload a non-empty PDF, DOCX, or TXT file.");
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setResumeErrorMsg("File exceeds 10 MB limit. Upload a smaller resume or paste resume text.");
+      return;
+    }
+
     setUploadedResumeFile(file);
     setResumeProcessing(true);
+    setResumeProcessingStage("Reading document...");
     setResumeSuccessMsg(null);
     setResumeErrorMsg(null);
     setErrorMsg(null);
 
     try {
+      let extractedText = "";
+      let clientOcrUsed = false;
+
+      if (file.name.toLowerCase().endsWith(".pdf") || file.type.toLowerCase().includes("pdf")) {
+        try {
+          setResumeProcessingStage("Extracting PDF text (with OCR backup if scanned)...");
+          const { extractDocumentInBrowser } = await import("@/lib/browser/browserDocumentExtractor");
+          const browserExtract = await extractDocumentInBrowser(file, {
+            ocrLanguage: "eng",
+            onProgress: (p) => {
+              if (p.stage === "OCR_FALLBACK") {
+                setResumeProcessingStage(`Running local OCR (${p.percent || 50}%) on scanned document...`);
+              } else if (p.message) {
+                setResumeProcessingStage(p.message);
+              }
+            },
+          });
+          if (browserExtract?.isEncrypted) {
+            throw new Error(
+              browserExtract.errorMessage || "This PDF is password-protected. Please upload an unlocked copy or paste text."
+            );
+          }
+          if (browserExtract?.text && browserExtract.text.trim().length >= 30) {
+            extractedText = browserExtract.text;
+            clientOcrUsed = Boolean(browserExtract.ocrUsed);
+          }
+        } catch (pdfErr: any) {
+          if (String(pdfErr?.message || "").toLowerCase().includes("password")) {
+            throw pdfErr;
+          }
+        }
+      }
+
+      setResumeProcessingStage("Parsing verified skills, experience, education & projects...");
       const formData = new FormData();
       formData.append("file", file);
+      if (extractedText) formData.append("extractedText", extractedText);
+      if (clientOcrUsed) formData.append("clientOcrUsed", "true");
 
       const res = await fetch("/api/resumes/upload", {
         method: "POST",
@@ -308,55 +522,14 @@ export default function NewInterviewPage() {
         throw new Error(data.error || "Failed to parse resume document");
       }
 
-      const newResumeId = data.resumeId || data.resume?.id || "";
-      setSelectedResumeId(newResumeId);
-
-      const projectsToSet: ExtractedProject[] = [];
-      if (data.savedProjects && data.savedProjects.length > 0) {
-        data.savedProjects.forEach((p: any) => {
-          let details: any = null;
-          try {
-            if (p.extractedDetails) details = JSON.parse(p.extractedDetails);
-          } catch {}
-          projectsToSet.push({
-            id: p.id,
-            name: p.name,
-            description: p.description || "",
-            problem: details?.problem,
-            solution: details?.solution,
-            technologies: details?.technologies || (p.techStack ? JSON.parse(p.techStack) : []),
-            algorithms: details?.algorithms,
-            datasets: details?.datasets,
-            architecture: p.architectureSummary || details?.architecture,
-            candidateContribution: details?.candidateContribution,
-            metrics: details?.metrics || (p.claims ? JSON.parse(p.claims) : []),
-            githubUrl: p.repoUrl || details?.githubUrl,
-            missingInformation: details?.missingInformation,
-          });
-        });
-      } else if (data.parsed?.projects && data.parsed.projects.length > 0) {
-        projectsToSet.push(...data.parsed.projects);
-      }
-
-      setExtractedProjects(projectsToSet);
-      setHasParsedResume(true);
-      if (projectsToSet.length > 0) {
-        setSelectedProjectId(projectsToSet[0].id || null);
-        setProjectMode("extracted");
-        if (projectsToSet[0].githubUrl) {
-          setGithubRepoUrl(projectsToSet[0].githubUrl);
-        }
-      } else {
-        setSelectedProjectId(null);
-      }
-
+      const projectsToSet = applyUploadedResumeData(data, file.name);
       setResumeSuccessMsg(
-        `Resume successfully analyzed: ${file.name} (${projectsToSet.length} project(s) identified, ${data.parsed?.claims?.length || data.claimsCount || 0} claims detected)`
+        `Resume verified (${clientOcrUsed ? "OCR recovered" : "Text parsed"}): ${file.name} (${projectsToSet.length} project(s), ${data.parsed?.claims?.length || 0} claims)`
       );
     } catch (err: any) {
       let msg = err?.message || "Resume upload failed. Please try pasting the text instead.";
       if (msg.includes("0x00") || msg.includes("22021") || msg.includes("encoding")) {
-        msg = "We couldn't process your resume because of an encoding issue. Your file has not been added. Please retry or upload another PDF, or paste your resume text.";
+        msg = "We couldn't process your resume because of an encoding issue. Please retry or paste your resume text.";
       }
       setResumeErrorMsg(msg);
       setErrorMsg(msg);
@@ -364,13 +537,86 @@ export default function NewInterviewPage() {
       if (fileInputRef.current) fileInputRef.current.value = "";
     } finally {
       setResumeProcessing(false);
+      setResumeProcessingStage(null);
     }
+  };
+
+  // Switch between saved resumes and refresh confirmed summary + projects
+  const handleSelectSavedResume = async (r: any) => {
+    setSelectedResumeId(r.id);
+    setResumeSuccessMsg(null);
+    setResumeErrorMsg(null);
+    if (r.parsedSummary) {
+      setConfirmedResumeSummary({
+        resumeId: r.id,
+        filename: r.filename,
+        skills: r.parsedSummary.skills || [],
+        experience: r.parsedSummary.experience || [],
+        education: r.parsedSummary.education || [],
+        projectsCount: (r.parsedSummary.projects || []).length,
+        claimsCount: (r.parsedSummary.claims || []).length,
+        extractionMethod: r.parsedSummary.extractionMethod || "SAVED",
+        ocrUsed: Boolean(r.parsedSummary.ocrUsed),
+      });
+      if (Array.isArray(r.parsedSummary.projects) && r.parsedSummary.projects.length > 0) {
+        setExtractedProjects(r.parsedSummary.projects);
+        setSelectedProjectId(r.parsedSummary.projects[0].id || r.parsedSummary.projects[0].name || null);
+      }
+      return;
+    }
+    try {
+      const res = await fetch(`/api/resumes/${encodeURIComponent(r.id)}`, { cache: "no-store" });
+      if (res.ok) {
+        const json = await res.json();
+        const ps = json.resume?.parsedSummary;
+        if (ps) {
+          setConfirmedResumeSummary({
+            resumeId: r.id,
+            filename: r.filename,
+            skills: ps.skills || [],
+            experience: ps.experience || [],
+            education: ps.education || [],
+            projectsCount: (ps.projects || []).length,
+            claimsCount: (ps.claims || []).length,
+            extractionMethod: ps.extractionMethod || "SAVED",
+            ocrUsed: Boolean(ps.ocrUsed),
+          });
+        }
+      }
+    } catch {}
+  };
+
+  const handleDeleteSavedResume = async (resumeId: string) => {
+    try {
+      const res = await fetch(`/api/resumes/${encodeURIComponent(resumeId)}`, { method: "DELETE" });
+      if (!res.ok) return;
+      const next = savedResumes.filter((r) => r.id !== resumeId);
+      setSavedResumes(next);
+      if (selectedResumeId === resumeId) {
+        if (next[0]) {
+          await handleSelectSavedResume(next[0]);
+        } else {
+          setSelectedResumeId("");
+          setConfirmedResumeSummary(null);
+        }
+      }
+    } catch {}
+  };
+
+  const handleClearActiveResume = () => {
+    setSelectedResumeId("");
+    setUploadedResumeFile(null);
+    setConfirmedResumeSummary(null);
+    setResumeSuccessMsg(null);
+    setResumeErrorMsg(null);
+    if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
   // Handle Pasted Resume Ingestion
   const handleIngestPastedResume = async () => {
     if (!pastedResumeText.trim()) return;
     setResumeProcessing(true);
+    setResumeProcessingStage("Analyzing pasted resume text...");
     setResumeSuccessMsg(null);
     setResumeErrorMsg(null);
     setErrorMsg(null);
@@ -382,6 +628,7 @@ export default function NewInterviewPage() {
         body: JSON.stringify({
           text: pastedResumeText,
           filename: "Pasted_Resume.txt",
+          extractionMethod: "MANUAL_PASTE",
         }),
       });
 
@@ -390,50 +637,9 @@ export default function NewInterviewPage() {
         throw new Error(data.error || "Failed to process pasted resume");
       }
 
-      const newResumeId = data.resumeId || data.resume?.id || "";
-      setSelectedResumeId(newResumeId);
-
-      const projectsToSet: ExtractedProject[] = [];
-      if (data.savedProjects && data.savedProjects.length > 0) {
-        data.savedProjects.forEach((p: any) => {
-          let details: any = null;
-          try {
-            if (p.extractedDetails) details = JSON.parse(p.extractedDetails);
-          } catch {}
-          projectsToSet.push({
-            id: p.id,
-            name: p.name,
-            description: p.description || "",
-            problem: details?.problem,
-            solution: details?.solution,
-            technologies: details?.technologies || (p.techStack ? JSON.parse(p.techStack) : []),
-            algorithms: details?.algorithms,
-            datasets: details?.datasets,
-            architecture: p.architectureSummary || details?.architecture,
-            candidateContribution: details?.candidateContribution,
-            metrics: details?.metrics || (p.claims ? JSON.parse(p.claims) : []),
-            githubUrl: p.repoUrl || details?.githubUrl,
-            missingInformation: details?.missingInformation,
-          });
-        });
-      } else if (data.parsed?.projects && data.parsed.projects.length > 0) {
-        projectsToSet.push(...data.parsed.projects);
-      }
-
-      setExtractedProjects(projectsToSet);
-      setHasParsedResume(true);
-      if (projectsToSet.length > 0) {
-        setSelectedProjectId(projectsToSet[0].id || null);
-        setProjectMode("extracted");
-        if (projectsToSet[0].githubUrl) {
-          setGithubRepoUrl(projectsToSet[0].githubUrl);
-        }
-      } else {
-        setSelectedProjectId(null);
-      }
-
+      const projectsToSet = applyUploadedResumeData(data, "Pasted_Resume.txt");
       setResumeSuccessMsg(
-        `Resume text ingested successfully (${projectsToSet.length} project(s) identified, ${data.parsed?.claims?.length || data.claimsCount || 0} claims extracted)`
+        `Resume text ingested cleanly (${projectsToSet.length} project(s) identified, ${data.parsed?.claims?.length || 0} claims extracted)`
       );
     } catch (err: any) {
       let msg = err?.message || "Could not process resume text.";
@@ -444,37 +650,112 @@ export default function NewInterviewPage() {
       setErrorMsg(msg);
     } finally {
       setResumeProcessing(false);
+      setResumeProcessingStage(null);
     }
   };
 
-  // Handle GitHub Repo Analysis
-  const handleAnalyzeGithub = async () => {
-    if (!githubRepoUrl.trim()) return;
+  // List accessible public repositories for a GitHub username or profile URL
+  const handleFetchGithubRepos = async (inputOverride?: string) => {
+    const target = (inputOverride ?? githubUsername).trim();
+    if (!target) return;
+    setLoadingGithubUserRepos(true);
+    setGithubError(null);
+    try {
+      const res = await fetch(`/api/github/repos?input=${encodeURIComponent(target)}`, {
+        headers: githubOptionalToken.trim() ? { "x-github-token": githubOptionalToken.trim() } : {},
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `GitHub lookup failed (${res.status}).`);
+      }
+      setGithubUsername(data.username || target);
+      setGithubUserRepos(data.repositories || []);
+      if ((data.repositories || []).length === 0) {
+        setGithubError(`No accessible public repositories found under @${data.username || target}. You can switch to Describe Project.`);
+      }
+    } catch (err: any) {
+      setGithubError(err?.message || "Failed to retrieve GitHub repositories.");
+    } finally {
+      setLoadingGithubUserRepos(false);
+    }
+  };
+
+  // Handle GitHub Repo Analysis (supports repo URL, owner/repo, profile URL normalization, or multi-repo list)
+  const handleAnalyzeGithub = async (explicitRepoUrls?: string[]) => {
+    const repoUrlsList = explicitRepoUrls && explicitRepoUrls.length > 0 ? explicitRepoUrls : undefined;
+    if (!repoUrlsList && !githubRepoUrl.trim()) return;
+
     setGithubAnalyzing(true);
     setGithubError(null);
+    setShowGithubTokenInput(false);
 
     try {
-      const urlMatch = githubRepoUrl.match(/github\.com\/([^\/]+)\/([^\/\?#]+)/);
-      if (!urlMatch) {
-        throw new Error("Please enter a valid GitHub repository URL (e.g. https://github.com/username/project)");
+      const payload: Record<string, any> = {};
+      if (repoUrlsList) {
+        payload.repoUrls = repoUrlsList;
+      } else {
+        payload.repoUrl = githubRepoUrl.trim();
+      }
+      if (githubOptionalToken.trim()) {
+        payload.token = githubOptionalToken.trim();
       }
 
-      const [, owner, repo] = urlMatch;
       const res = await fetch("/api/github/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ repoUrl: githubRepoUrl, owner, repo }),
+        body: JSON.stringify(payload),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => null);
+      if (!data) {
+        throw new Error(`Unexpected response from repository inspection service (${res.status}). Please retry.`);
+      }
       if (!res.ok) {
+        if (data.code === "GITHUB_RATE_LIMITED" || data.code === "REPO_PRIVATE_OR_NOT_FOUND") {
+          setShowGithubTokenInput(true);
+        }
         throw new Error(data.error || "Could not analyze repository.");
       }
 
-      setGithubAnalysisData({ ...data.analysis, projectId: data.projectId });
+      if (data.kind === "USER_PROFILE_LISTING") {
+        setGithubUsername(data.username || "");
+        setGithubUserRepos(data.repositories || []);
+        setProjectMode("username");
+        return data;
+      }
+
+      const analysis = data.analysis;
+      if (analysis?.isUnavailableOrPrivate) {
+        setShowGithubTokenInput(true);
+        setGithubError(
+          analysis.statusMessage || "Repository appears private or unavailable. Enter a read-only token or use Describe Project."
+        );
+      }
+
+      setGithubAnalysisData({ ...analysis, projectId: data.projectId });
+      if (analysis?.owner && analysis?.repoName) {
+        const importedEntries: ExtractedProject[] = (data.analyses || [{ projectId: data.projectId, analysis, repoUrl: `https://github.com/${analysis.owner}/${analysis.repoName}` }]).map((item: any) => ({
+          id: item.projectId,
+          name: `${item.analysis.owner}/${item.analysis.repoName}`,
+          description: item.analysis.description || "",
+          technologies: item.analysis.detectedFrameworks || [],
+          architecture: item.analysis.architectureSummary || "",
+          githubUrl: item.repoUrl,
+          confidence: "high",
+        }));
+        setExtractedProjects((prev) => {
+          const filtered = prev.filter((p) => !importedEntries.some((n) => n.name === p.name));
+          return [...importedEntries, ...filtered];
+        });
+        setSelectedProjectId(data.projectId);
+      }
       return data;
     } catch (err: any) {
-      setGithubError(err.message || "GitHub repository analysis failed.");
+      const msg =
+        err?.message === "Failed to fetch"
+          ? "Network connection interrupted before GitHub inspection completed. Please retry now."
+          : err?.message || "GitHub repository analysis failed.";
+      setGithubError(msg);
     } finally {
       setGithubAnalyzing(false);
     }
@@ -557,18 +838,19 @@ export default function NewInterviewPage() {
       const targetGithubUrl =
         (projectMode === "url" ? githubRepoUrl : selectedExtractedProj?.githubUrl) || "";
 
-      if (!activeProjectId && targetGithubUrl.trim()) {
+      if (!activeProjectId && targetGithubUrl.trim() && /github\.com\/[^\/]+\/[^\/\?#]+/.test(targetGithubUrl)) {
         try {
-          const urlMatch = targetGithubUrl.match(/github\.com\/([^\/]+)\/([^\/\?#]+)/);
-          if (urlMatch) {
-            const [, owner, repo] = urlMatch;
-            const ghRes = await fetch("/api/github/analyze", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ repoUrl: targetGithubUrl, owner, repo }),
-            });
-            if (ghRes.ok) {
-              const ghData = await ghRes.json();
+          const ghRes = await fetch("/api/github/analyze", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              repoUrl: targetGithubUrl.trim(),
+              token: githubOptionalToken.trim() || undefined,
+            }),
+          });
+          if (ghRes.ok) {
+            const ghData = await ghRes.json();
+            if (ghData.projectId) {
               activeProjectId = ghData.projectId;
               setGithubAnalysisData({ ...ghData.analysis, projectId: ghData.projectId });
             }
@@ -594,12 +876,13 @@ export default function NewInterviewPage() {
         });
         if (jdRes.ok) {
           const jdData = await jdRes.json();
-          activeJdId = jdData.jobDescription?.id;
+          activeJdId = jdData.jobDescription?.id || jdData.jobDescriptionId;
         }
       }
 
       // 4. Create Interview Session with comprehensive candidate intelligence
       setSubmittingStageIndex(2);
+      const effectiveModeCfg = INTEGRITY_MODE_DEFINITIONS[integrityMode];
       const res = await fetch("/api/interviews/create", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -616,8 +899,10 @@ export default function NewInterviewPage() {
           jobDescriptionId: activeJdId || undefined,
           projectId: activeProjectId || selectedProjectId || undefined,
           selectedProjectId: selectedProjectId || activeProjectId || undefined,
-          secureAssessmentMode,
-          proctoringConsent,
+          integrityMode,
+          mode: integrityMode,
+          secureAssessmentMode: effectiveModeCfg.requireFullscreenIfSupported,
+          proctoringConsent: effectiveModeCfg.supportCameraControl ? proctoringConsent : false,
           pastedResumeText: pastedResumeText.trim() || undefined,
           manualProjectDescription:
             projectMode === "manual"
@@ -910,14 +1195,39 @@ export default function NewInterviewPage() {
               <p className="text-[11px] text-slate-500">The interviewer will dynamically customize technical questions to this exact specialty.</p>
             </div>
           )}
+
+          {(() => {
+            const roleMeta = resolveCanonicalRole(finalRoleDisplay);
+            return (
+              <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800/80 flex flex-wrap items-center gap-2 text-[11px] text-slate-300">
+                <span className="font-semibold text-indigo-300">Calibrated Core Focus:</span>
+                {roleMeta.primaryDomains.slice(0, 5).map((d) => (
+                  <span key={d} className="px-2 py-0.5 rounded-md bg-indigo-950/70 border border-indigo-800/60 text-indigo-200 font-mono text-[10px]">
+                    {d}
+                  </span>
+                ))}
+              </div>
+            );
+          })()}
         </div>
 
         {/* Section 2: Resume Ingestion (Attach, Paste, or Saved) */}
         <div className="space-y-4 pt-6 border-t border-slate-800">
-          <label className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-2">
-            <FileText className="w-4 h-4 text-indigo-400" />
-            <span>2. Candidate Resume (Required for Deep Claim Verification)</span>
-          </label>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <label className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-2">
+              <FileText className="w-4 h-4 text-indigo-400" />
+              <span>2. Candidate Resume (Optional · Recommended for Claim Verification)</span>
+            </label>
+            {confirmedResumeSummary && (
+              <button
+                type="button"
+                onClick={handleClearActiveResume}
+                className="text-[11px] text-slate-400 hover:text-rose-300 underline cursor-pointer self-start sm:self-auto"
+              >
+                Clear / Replace Selected Resume
+              </button>
+            )}
+          </div>
 
           {/* Tab Selector */}
           <div className="flex items-center gap-2 bg-slate-950 p-1.5 rounded-2xl border border-slate-800 max-w-md">
@@ -981,7 +1291,7 @@ export default function NewInterviewPage() {
               {resumeProcessing && (
                 <div className="flex items-center gap-2 p-3 bg-indigo-950/50 border border-indigo-800 rounded-xl text-xs text-indigo-300 animate-pulse">
                   <RefreshCw className="w-4 h-4 animate-spin" />
-                  <span>Extracting technical claims and competencies from resume...</span>
+                  <span>{resumeProcessingStage || "Extracting technical claims and competencies from resume..."}</span>
                 </div>
               )}
 
@@ -1115,24 +1425,97 @@ export default function NewInterviewPage() {
                   {savedResumes.map((r) => (
                     <div
                       key={r.id}
-                      onClick={() => setSelectedResumeId(r.id)}
+                      onClick={() => handleSelectSavedResume(r)}
                       className={`p-4 rounded-xl border text-left cursor-pointer transition-all ${
                         selectedResumeId === r.id
                           ? "bg-indigo-950/60 border-indigo-500 ring-1 ring-indigo-500 text-white"
                           : "bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700"
                       }`}
                     >
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-bold text-slate-200 truncate">{r.filename}</span>
-                        {selectedResumeId === r.id && <CheckCircle2 className="w-4 h-4 text-indigo-400" />}
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {selectedResumeId === r.id && <CheckCircle2 className="w-4 h-4 text-indigo-400" />}
+                          <button
+                            type="button"
+                            title="Delete saved resume"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleDeleteSavedResume(r.id);
+                            }}
+                            className="p-1 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-950/50"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
                       <p className="text-[10px] text-slate-500 mt-1">
                         Uploaded on {r.createdAt || r.uploadedAt ? new Date(r.createdAt || r.uploadedAt).toLocaleDateString() : "Saved Document"}
+                        {r.parsedSummary?.skills?.length ? ` • ${r.parsedSummary.skills.length} skills` : ""}
                       </p>
                     </div>
                   ))}
                 </div>
               )}
+            </div>
+          )}
+
+          {/* Extracted Resume Confirmation Card */}
+          {confirmedResumeSummary && (
+            <div className="p-4 rounded-2xl bg-slate-950/80 border border-emerald-800/40 space-y-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span className="font-bold text-white">Confirmed Resume Context: {confirmedResumeSummary.filename}</span>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] bg-slate-900 border border-slate-700 text-slate-300 font-mono">
+                    {confirmedResumeSummary.ocrUsed ? "OCR Recovered" : confirmedResumeSummary.extractionMethod || "Verified"}
+                  </span>
+                </div>
+                <span className="text-[11px] text-slate-400">
+                  {confirmedResumeSummary.projectsCount} project(s) · {confirmedResumeSummary.claimsCount} claim(s)
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-[11px]">
+                <div className="p-2.5 rounded-xl bg-slate-900/70 border border-slate-800 space-y-1">
+                  <p className="font-semibold text-indigo-300">Extracted Skills</p>
+                  {confirmedResumeSummary.skills.length > 0 ? (
+                    <div className="flex flex-wrap gap-1">
+                      {confirmedResumeSummary.skills.slice(0, 10).map((s) => (
+                        <span key={s} className="px-1.5 py-0.5 rounded bg-slate-950 border border-slate-800 text-slate-300 font-mono text-[10px]">
+                          {s}
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-slate-500">None explicitly parsed (not fabricated)</p>
+                  )}
+                </div>
+                <div className="p-2.5 rounded-xl bg-slate-900/70 border border-slate-800 space-y-1">
+                  <p className="font-semibold text-indigo-300">Experience Highlights</p>
+                  {confirmedResumeSummary.experience.length > 0 ? (
+                    <ul className="list-disc list-inside text-slate-300 space-y-0.5">
+                      {confirmedResumeSummary.experience.slice(0, 2).map((exp, idx) => (
+                        <li key={idx} className="truncate">{exp}</li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-slate-500">None explicitly parsed (not fabricated)</p>
+                  )}
+                </div>
+                <div className="p-2.5 rounded-xl bg-slate-900/70 border border-slate-800 space-y-1">
+                  <p className="font-semibold text-indigo-300">Education</p>
+                  {confirmedResumeSummary.education.length > 0 ? (
+                    <ul className="list-disc list-inside text-slate-300 space-y-0.5">
+                      {confirmedResumeSummary.education.slice(0, 2).map((edu, idx) => (
+                        <li key={idx} className="truncate">{edu}</li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-slate-500">None explicitly parsed (not fabricated)</p>
+                  )}
+                </div>
+              </div>
             </div>
           )}
         </div>
@@ -1388,55 +1771,189 @@ export default function NewInterviewPage() {
 
           {projectMode === "url" && (
             <div className="space-y-3">
-              <div className="flex gap-2">
+              <div className="flex flex-col sm:flex-row gap-2">
                 <input
                   type="text"
                   value={githubRepoUrl}
                   onChange={(e) => setGithubRepoUrl(e.target.value)}
-                  placeholder="https://github.com/username/project-repository"
+                  placeholder="https://github.com/username/project-repository (or GitHub profile URL / owner/repo)"
                   className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-xs text-white placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-indigo-500 font-mono"
                 />
                 <button
                   type="button"
-                  onClick={handleAnalyzeGithub}
+                  onClick={() => handleAnalyzeGithub()}
                   disabled={!githubRepoUrl.trim() || githubAnalyzing}
-                  className="px-5 py-3 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all shadow-md flex items-center gap-1.5 shrink-0"
+                  className="px-5 py-3 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all shadow-md flex items-center justify-center gap-1.5 shrink-0"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${githubAnalyzing ? "animate-spin" : ""}`} />
                   <span>{githubAnalyzing ? "Inspecting..." : "Inspect Repo"}</span>
                 </button>
               </div>
+              <p className="text-[11px] text-slate-500">
+                Optional — if you do not have a GitHub repository, switch to Describe Project or leave empty.
+              </p>
+
+              {(showGithubTokenInput || githubOptionalToken) && (
+                <div className="p-3 bg-slate-950 border border-amber-800/50 rounded-xl space-y-2">
+                  <div className="flex items-center justify-between text-[11px] text-amber-300 font-semibold">
+                    <span>Private Repository or Rate-Limit Access (Optional Read-Only Token)</span>
+                    <button
+                      type="button"
+                      onClick={() => setProjectMode("manual")}
+                      className="text-indigo-400 underline cursor-pointer"
+                    >
+                      Use Manual Description Instead
+                    </button>
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      type="password"
+                      value={githubOptionalToken}
+                      onChange={(e) => setGithubOptionalToken(e.target.value)}
+                      placeholder="Optional fine-grained read-only GitHub PAT (never logged or stored)"
+                      className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleAnalyzeGithub()}
+                      className="px-3 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-lg text-xs font-bold"
+                    >
+                      Retry Inspect
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {githubError && (
-                <div className="p-3 bg-rose-950/60 border border-rose-800 rounded-xl text-xs text-rose-300">
-                  {githubError}
+                <div className="p-3 bg-rose-950/60 border border-rose-800 rounded-xl text-xs text-rose-200 flex flex-wrap items-center justify-between gap-2">
+                  <span>{githubError}</span>
+                  <button
+                    type="button"
+                    onClick={() => setShowGithubTokenInput((v) => !v)}
+                    className="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-indigo-300 text-[11px] font-semibold"
+                  >
+                    Authorize Private Repo / Retry
+                  </button>
                 </div>
               )}
 
               {githubAnalysisData && (
-                <div className="p-4 bg-slate-950 border border-indigo-500/30 rounded-2xl space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-white">{githubAnalysisData.repoName}</span>
-                    <span className="text-[10px] px-2 py-0.5 rounded-md bg-indigo-950 border border-indigo-800 text-indigo-300 font-mono">
-                      {githubAnalysisData.primaryLanguage || "Multi-language"}
+                <div className="p-4 bg-slate-950 border border-indigo-500/30 rounded-2xl space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-white">
+                      {githubAnalysisData.owner ? `${githubAnalysisData.owner}/${githubAnalysisData.repoName}` : githubAnalysisData.repoName}
                     </span>
+                    <div className="flex items-center gap-1.5">
+                      {githubAnalysisData.fromCache && (
+                        <span className="text-[10px] px-2 py-0.5 rounded-md bg-slate-900 border border-slate-700 text-slate-400">
+                          Cached
+                        </span>
+                      )}
+                      <span className="text-[10px] px-2 py-0.5 rounded-md bg-indigo-950 border border-indigo-800 text-indigo-300 font-mono">
+                        {githubAnalysisData.primaryLanguage || "Multi-language"}
+                      </span>
+                    </div>
                   </div>
-                  <p className="text-[11px] text-slate-400">{githubAnalysisData.architectureSummary}</p>
+                  <p className="text-[11px] text-slate-300">{githubAnalysisData.architectureSummary}</p>
+                  {Array.isArray(githubAnalysisData.detectedFrameworks) && githubAnalysisData.detectedFrameworks.length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {githubAnalysisData.detectedFrameworks.map((fw: string) => (
+                        <span key={fw} className="text-[10px] px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-indigo-300 font-mono">
+                          {fw}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {Array.isArray(githubAnalysisData.databaseConfigs) && githubAnalysisData.databaseConfigs.length > 0 && (
+                    <p className="text-[10px] text-slate-400">
+                      <strong className="text-slate-300">Persistence (secrets excluded):</strong>{" "}
+                      {githubAnalysisData.databaseConfigs.join(" · ")}
+                    </p>
+                  )}
+                  {githubAnalysisData.structuredProfile?.authorshipCaveat && (
+                    <p className="text-[10px] text-slate-500 italic">
+                      {githubAnalysisData.structuredProfile.authorshipCaveat}
+                    </p>
+                  )}
                 </div>
               )}
             </div>
           )}
 
           {projectMode === "username" && (
-            <div className="space-y-2">
-              <input
-                type="text"
-                value={githubUsername}
-                onChange={(e) => setGithubUsername(e.target.value)}
-                placeholder="Enter GitHub handle (e.g. torvalds)"
-                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-xs text-white placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-              />
-              <p className="text-[11px] text-slate-500">The interviewer will reference public repositories associated with this handle.</p>
+            <div className="space-y-3">
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  value={githubUsername}
+                  onChange={(e) => setGithubUsername(e.target.value)}
+                  placeholder="Enter GitHub username or profile URL (e.g. Dilip-chendra or https://github.com/Dilip-chendra)"
+                  className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-xs text-white placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-indigo-500 font-mono"
+                />
+                <button
+                  type="button"
+                  onClick={() => handleFetchGithubRepos()}
+                  disabled={!githubUsername.trim() || loadingGithubUserRepos}
+                  className="px-5 py-3 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all shadow-md flex items-center justify-center gap-1.5 shrink-0"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${loadingGithubUserRepos ? "animate-spin" : ""}`} />
+                  <span>{loadingGithubUserRepos ? "Fetching Repos..." : "Fetch Public Repos"}</span>
+                </button>
+              </div>
+              {githubError && (
+                <div className="p-3 bg-rose-950/60 border border-rose-800 rounded-xl text-xs text-rose-200">
+                  {githubError}
+                </div>
+              )}
+              {githubUserRepos.length > 0 && (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-72 overflow-y-auto pr-1">
+                    {githubUserRepos.map((repo) => {
+                      const checked = selectedGithubRepoUrls.includes(repo.htmlUrl);
+                      return (
+                        <div
+                          key={repo.id}
+                          onClick={() =>
+                            setSelectedGithubRepoUrls((prev) =>
+                              checked ? prev.filter((u) => u !== repo.htmlUrl) : [...prev, repo.htmlUrl].slice(0, 4)
+                            )
+                          }
+                          className={`p-3 rounded-xl border cursor-pointer transition-all text-left space-y-1 ${
+                            checked
+                              ? "bg-indigo-950/60 border-indigo-500 ring-1 ring-indigo-500/50"
+                              : "bg-slate-950 border-slate-800 hover:border-slate-700"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-white truncate">{repo.fullName}</span>
+                            <span className="text-[10px] px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-indigo-300 font-mono">
+                              {repo.language} · ★ {repo.stars}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-400 line-clamp-2">{repo.description}</p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] text-slate-400">
+                      Select up to 4 repositories ({selectedGithubRepoUrls.length} selected)
+                    </span>
+                    <button
+                      type="button"
+                      disabled={selectedGithubRepoUrls.length === 0 || githubAnalyzing}
+                      onClick={() => handleAnalyzeGithub(selectedGithubRepoUrls)}
+                      className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-bold flex items-center gap-1.5"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>{githubAnalyzing ? "Importing Selected..." : "Inspect & Import Selected"}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+              <p className="text-[11px] text-slate-500">
+                Retrieves public repositories via GitHub REST API for project defense & SHIFT scenarios.
+              </p>
             </div>
           )}
 
@@ -1535,7 +2052,7 @@ export default function NewInterviewPage() {
         </div>
 
         {/* Section 6: Duration, Difficulty & Mode */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 pt-6 border-t border-slate-800">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5 pt-6 border-t border-slate-800">
           <div className="space-y-2">
             <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
               <Clock className="w-3.5 h-3.5 text-indigo-400" />
@@ -1559,18 +2076,18 @@ export default function NewInterviewPage() {
             </div>
           </div>
 
-          <div className="space-y-2">
+          <div className="space-y-2 lg:col-span-1">
             <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
               <Gauge className="w-3.5 h-3.5 text-indigo-400" />
               <span>Difficulty</span>
             </label>
-            <div className="grid grid-cols-3 gap-1 sm:gap-1.5">
+            <div className="grid grid-cols-3 gap-1.5">
               {["MEDIUM", "HARD", "ADAPTIVE"].map((d) => (
                 <button
                   key={d}
                   type="button"
                   onClick={() => setDifficulty(d)}
-                  className={`py-2 px-1 rounded-xl text-[10px] sm:text-xs font-bold transition-all border truncate ${
+                  className={`py-2 px-2 rounded-xl text-[11px] font-bold transition-all border whitespace-nowrap ${
                     difficulty === d
                       ? "bg-indigo-600 border-indigo-500 text-white"
                       : "bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700"
@@ -1582,7 +2099,7 @@ export default function NewInterviewPage() {
             </div>
           </div>
 
-          <div className="space-y-2">
+          <div className="space-y-2 md:col-span-2">
             <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
               <Code2 className="w-3.5 h-3.5 text-indigo-400" />
               <span>Interview Mode</span>
@@ -1592,106 +2109,130 @@ export default function NewInterviewPage() {
               onChange={(e) => setInterviewType(e.target.value)}
               className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
             >
-              <option value="TECHNICAL">Technical Core (Arch & Fundamentals)</option>
+              <option value="TECHNICAL">Technical Core (Architecture & Fundamentals)</option>
               <option value="CODING">Live Coding (Algorithms & Execution)</option>
               <option value="SYSTEM_DESIGN">System Design (10x Traffic & Outage)</option>
               <option value="PROJECT_DEFENSE">Project Defense (GitHub Deep Probe)</option>
-              <option value="PANEL">Panel (4 Multi-Agent Personas)</option>
+              <option value="PANEL">Panel (Multi-Perspective Inquiry)</option>
               <option value="BEHAVIORAL">Behavioral (STAR Framework)</option>
             </select>
           </div>
         </div>
 
-        {/* Section 7: Controlled Examination Environment & Proctoring */}
+        {/* Section 7: Assessment Integrity Mode & Controlled Examination Environment */}
         <div className="space-y-4 pt-6 border-t border-slate-800">
-          <label className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center justify-between">
-            <span className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-emerald-400" />
-              <span>7. Controlled Examination Environment (Mandatory Protocol)</span>
+              <span>7. Assessment Integrity Policy</span>
+            </label>
+            <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-emerald-950/80 border border-emerald-600/60 text-emerald-400 font-semibold">
+              {INTEGRITY_MODE_DEFINITIONS[integrityMode].label}
             </span>
-            <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-emerald-950/80 border border-emerald-600/60 text-emerald-400 font-semibold tracking-wide">
-              Universally Enforced
-            </span>
-          </label>
-
-          <div className="p-4 rounded-2xl bg-indigo-950/20 border border-indigo-500/30 space-y-3">
-            <div className="flex items-start gap-3">
-              <div className="p-2 rounded-xl bg-indigo-600/20 text-indigo-400 shrink-0 mt-0.5">
-                <ShieldCheck className="w-5 h-5 text-indigo-400" />
-              </div>
-              <div className="space-y-1">
-                <h4 className="text-xs font-bold text-white flex items-center gap-2">
-                  <span>Standardized Examination Integrity Protocol</span>
-                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-950 border border-indigo-800 text-indigo-300 font-medium">
-                    Enterprise Standard
-                  </span>
-                </h4>
-                <p className="text-[11px] text-slate-300 leading-relaxed">
-                  All Veyrai assessments operate under a standardized, tamper-resistant examination protocol to ensure fair, credible, and independently verifiable hiring evaluations.
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 pt-3 border-t border-indigo-500/20 text-[11px]">
-              <div className="flex items-center gap-2 text-slate-300">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>Identity Verification</span>
-              </div>
-              <div className="flex items-center gap-2 text-slate-300">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>Secure Fullscreen Lock</span>
-              </div>
-              <div className="flex items-center gap-2 text-slate-300">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>Tab Visibility Auditing</span>
-              </div>
-              <div className="flex items-center gap-2 text-slate-300">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>Clipboard Integrity Supervision</span>
-              </div>
-              <div className="flex items-center gap-2 text-slate-300">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>Single-Session Token Protection</span>
-              </div>
-              <div className="flex items-center gap-2 text-slate-300">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>On-Device Presence Monitoring</span>
-              </div>
-            </div>
           </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {(["VERIFIED_ASSESSMENT", "PRACTICE", "HUMAN_AI_COLLABORATION"] as AssessmentIntegrityMode[]).map((m) => {
+              const cfg = INTEGRITY_MODE_DEFINITIONS[m];
+              const active = integrityMode === m;
+              return (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => {
+                    setIntegrityMode(m);
+                    setSecureAssessmentMode(cfg.requireFullscreenIfSupported);
+                  }}
+                  className={`p-3.5 rounded-2xl border text-left transition-all space-y-1.5 ${
+                    active
+                      ? "bg-indigo-950/60 border-indigo-500 ring-1 ring-indigo-500/50"
+                      : "bg-slate-950 border-slate-800 hover:border-slate-700"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-white">{cfg.label}</span>
+                    {active && <CheckCircle2 className="w-4 h-4 text-indigo-400 shrink-0" />}
+                  </div>
+                  <p className="text-[11px] text-slate-400 leading-snug">
+                    {m === "PRACTICE"
+                      ? "RECALL learning & coaching allowed; AI notes permitted."
+                      : m === "HUMAN_AI_COLLABORATION"
+                        ? "Veyrai FORK mode: explicit AI collaboration & contribution comparison."
+                        : "Independent evaluation; external copilots & automation disallowed."}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-[11px] text-slate-400">
+            Accessibility assistive tools (screen readers, voice dictation, keyboard navigation) are always permitted in all modes and never flagged as dishonesty.
+          </p>
         </div>
 
-        {/* Section 8: Pre-Interview Summary & Launch Button */}
+        {/* Section 8: Configuration Readiness Confirmation & Launch Button */}
         <div className="pt-6 border-t border-slate-800 space-y-4">
-          <div className="bg-slate-950 border border-slate-800 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2 text-xs font-bold text-white">
-                <span>Summary:</span>
-                <span className="text-indigo-400">{finalRoleDisplay}</span>
-                <span className="text-slate-600">•</span>
-                <span>{durationMinutes} mins</span>
-                <span className="text-slate-600">•</span>
-                <span>{interviewType}</span>
-              </div>
-              <p className="text-[11px] text-slate-400">
-                Interviewer: <strong className="text-slate-200">{interviewerGender === "male" ? "Marcus Vance" : "Elena Rostova"}</strong> | Resume: <strong className="text-slate-200">{selectedResumeId ? "Attached" : (pastedResumeText.trim() ? "Pasted (Ready)" : (uploadedResumeFile ? "Attached" : "General"))}</strong> | Project/Code: <strong className="text-slate-200">{extractedProjects.find(p => p.id === selectedProjectId || p.name === selectedProjectId)?.name || (githubAnalysisData ? githubAnalysisData.repoName : (githubRepoUrl.trim() ? "Repo Ready" : (githubUsername.trim() ? `@${githubUsername}` : (manualProjectDesc.trim() ? "Described" : "None"))))}</strong> | Integrity: <strong className="text-emerald-400">Universal Controlled Examination Protocol (Mandatory Fullscreen & Proctoring)</strong>
-              </p>
-              {entitlements && !entitlements.canStartInterview && (
-                <div className="text-[11px] text-amber-400/90 pt-1 space-y-0.5">
-                  <p className="font-semibold flex items-center gap-1">
-                    <AlertCircle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                    <span>Free interview limit reached</span>
-                  </p>
-                  <p className="text-slate-400">
-                    {isDeviceLimit || entitlements.deviceTrialAlreadyUsed || entitlements.statusCode === "DEVICE_TRIAL_ALREADY_USED"
-                      ? "You've reached the free-trial limit on this device. You can purchase additional interview credits or earn free interviews with Refer & Earn."
-                      : "You've already used your free interview. You can purchase additional interview credits or earn free interviews with Refer & Earn."}
-                  </p>
-                </div>
-              )}
+          <div className="bg-slate-950 border border-slate-800 rounded-2xl p-4 space-y-4">
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <span className="text-xs font-bold text-white uppercase tracking-wider">8. Configuration Readiness Confirmation</span>
+              <span className="text-[11px] text-emerald-400 font-semibold">Draft saved automatically across reloads</span>
             </div>
 
-            <div className="flex items-center gap-3 w-full sm:w-auto">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-[11px]">
+              <div className="p-2.5 rounded-xl bg-slate-900/70 border border-slate-800">
+                <span className="text-slate-500 block">Target Role (Required)</span>
+                <strong className="text-indigo-300 truncate block">{finalRoleDisplay}</strong>
+              </div>
+              <div className="p-2.5 rounded-xl bg-slate-900/70 border border-slate-800">
+                <span className="text-slate-500 block">Resume Status (Optional)</span>
+                <strong className="text-slate-200 truncate block">
+                  {confirmedResumeSummary
+                    ? `${confirmedResumeSummary.filename} (${confirmedResumeSummary.skills.length} skills)`
+                    : selectedResumeId
+                      ? "Saved Resume Selected"
+                      : pastedResumeText.trim()
+                        ? "Pasted Text Ready"
+                        : uploadedResumeFile
+                          ? uploadedResumeFile.name
+                          : "General Mode (No Resume)"}
+                </strong>
+              </div>
+              <div className="p-2.5 rounded-xl bg-slate-900/70 border border-slate-800">
+                <span className="text-slate-500 block">Selected Project (Optional)</span>
+                <strong className="text-slate-200 truncate block">
+                  {extractedProjects.find((p) => p.id === selectedProjectId || p.name === selectedProjectId)?.name ||
+                    (githubAnalysisData
+                      ? `${githubAnalysisData.owner}/${githubAnalysisData.repoName}`
+                      : githubRepoUrl.trim()
+                        ? "GitHub Repo Ready"
+                        : selectedGithubRepoUrls.length > 0
+                          ? `${selectedGithubRepoUrls.length} Repo(s) Selected`
+                          : githubUsername.trim()
+                            ? `@${githubUsername}`
+                            : manualProjectDesc.trim()
+                              ? "Described Manually"
+                              : "None (Optional)")}
+                </strong>
+              </div>
+              <div className="p-2.5 rounded-xl bg-slate-900/70 border border-slate-800">
+                <span className="text-slate-500 block">Session & Integrity</span>
+                <strong className="text-slate-200 truncate block">
+                  {durationMinutes}m · {difficulty} · {interviewerGender === "male" ? "Marcus" : "Elena"} · {INTEGRITY_MODE_DEFINITIONS[integrityMode].label}
+                </strong>
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pt-2 border-t border-slate-800/80">
+              <div className="text-[11px] text-slate-400">
+                Mode: <strong className="text-slate-200">{interviewType}</strong> | JD:{" "}
+                <strong className="text-slate-200">{jobDescriptionText.trim() ? "Custom JD Attached" : "Role-Calibrated Standard Rubric"}</strong>
+                {entitlements && !entitlements.canStartInterview && (
+                  <div className="text-[11px] text-amber-400/90 pt-1">
+                    Free interview allowance used on this account/device — purchase credits or use Refer &amp; Earn.
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center gap-3 w-full sm:w-auto">
               {accessLoading ? (
                 <button
                   type="button"
@@ -1746,6 +2287,7 @@ export default function NewInterviewPage() {
                   </span>
                 </LoadingButton>
               )}
+              </div>
             </div>
           </div>
         </div>

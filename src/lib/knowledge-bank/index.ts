@@ -20,6 +20,12 @@ import qaCloudInfra from "./qaCloudInfra.json" with { type: "json" };
 import qaSpecSystems from "./qaSpecSystems.json" with { type: "json" };
 import qaSystemsNet from "./qaSystemsNet.json" with { type: "json" };
 import qaProductBiz from "./qaProductBiz.json" with { type: "json" };
+import {
+  getKnowledgeBankV2Summary,
+  KNOWLEDGE_BANK_V2_ITEMS,
+  SOURCE_LICENSE_INVENTORY,
+} from "./specializedV2.ts";
+export { getKnowledgeBankV2Summary, KNOWLEDGE_BANK_V2_ITEMS, SOURCE_LICENSE_INVENTORY };
 import { ROLE_CATALOG, resolveCanonicalRole, type RoleSlug } from "./roleCatalog.ts";
 import {
   fisherYatesShuffle,
@@ -544,6 +550,10 @@ export function getKnowledgeBankStats(): {
   systemDesignDomainsCount: number;
   totalTechnicalQAs: number;
   totalItems: number;
+  v2SpecializedCount: number;
+  v2ByEngine: Record<string, number>;
+  licensedSourcesCount: number;
+  allSourcesCommercialPermitted: boolean;
   perRoleCounts: Record<
     string,
     { qa: number; coding: number; systemDesign: number; displayName: string }
@@ -579,6 +589,7 @@ export function getKnowledgeBankStats(): {
     }
   }
 
+  const v2Summary = getKnowledgeBankV2Summary();
   return {
     totalRoles: ROLE_CATALOG.length,
     codingRolesCount: ROLE_CATALOG.filter((r) => r.isCodingRole).length,
@@ -587,7 +598,11 @@ export function getKnowledgeBankStats(): {
     systemDesignDomainsCount: sdDomains.size,
     totalTechnicalQAs: RAW_QA_BANK.length,
     totalItems:
-      RAW_CODING_BANK.length + RAW_SD_BANK.length + RAW_QA_BANK.length,
+      RAW_CODING_BANK.length + RAW_SD_BANK.length + RAW_QA_BANK.length + v2Summary.v2SpecializedCount,
+    v2SpecializedCount: v2Summary.v2SpecializedCount,
+    v2ByEngine: v2Summary.v2ByEngine,
+    licensedSourcesCount: v2Summary.licensedSourcesCount,
+    allSourcesCommercialPermitted: v2Summary.allSourcesCommercialPermitted,
     perRoleCounts,
   };
 }

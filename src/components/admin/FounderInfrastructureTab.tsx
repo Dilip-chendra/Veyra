@@ -151,6 +151,23 @@ interface InfrastructureSnapshot {
     cartesiaConfigured: boolean;
     policyMode: string;
   };
+  cvDiagnostics?: {
+    model: string;
+    privacyGuarantee: string;
+    confirmedThreshold: number;
+    uncertainThreshold: number;
+    sampleSizeEvents: number;
+    activeEvents: number;
+    unavailableEvents: number;
+    errorCount: number;
+    latestError?: string | null;
+    confirmedPhoneFlags: number;
+    uncertainDeviceFlags: number;
+    medianInferenceLatencyMs: number | null;
+    p95InferenceLatencyMs: number | null;
+    medianModelLoadMs: number | null;
+    detectedClasses: Array<{ className: string; count: number }>;
+  };
 }
 
 export function FounderInfrastructureTab() {
@@ -474,6 +491,63 @@ export function FounderInfrastructureTab() {
               </article>
             )}
           </div>
+
+          {snapshot.cvDiagnostics && (
+            <div className="rounded-xl border border-indigo-500/30 bg-slate-900/70 p-4 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-white">
+                    Secondary Device Detector &amp; CV Health ({snapshot.cvDiagnostics.model})
+                  </h3>
+                  <p className="text-xs text-slate-400">{snapshot.cvDiagnostics.privacyGuarantee}</p>
+                </div>
+                <span className="rounded-full bg-indigo-500/15 px-2.5 py-0.5 text-[11px] font-bold text-indigo-300">
+                  Thresholds: {snapshot.cvDiagnostics.uncertainThreshold}–{snapshot.cvDiagnostics.confirmedThreshold}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-xs">
+                <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-2">
+                  <span className="text-slate-400 block">Active Scans</span>
+                  <strong className="text-emerald-300 font-mono">{snapshot.cvDiagnostics.activeEvents}</strong>
+                </div>
+                <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-2">
+                  <span className="text-slate-400 block">Unavailable / Err</span>
+                  <strong className="text-amber-300 font-mono">
+                    {snapshot.cvDiagnostics.unavailableEvents} ({snapshot.cvDiagnostics.errorCount})
+                  </strong>
+                </div>
+                <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-2">
+                  <span className="text-slate-400 block">Median Inference</span>
+                  <strong className="text-white font-mono">
+                    {snapshot.cvDiagnostics.medianInferenceLatencyMs ?? "—"} ms
+                  </strong>
+                </div>
+                <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-2">
+                  <span className="text-slate-400 block">p95 Inference</span>
+                  <strong className="text-white font-mono">
+                    {snapshot.cvDiagnostics.p95InferenceLatencyMs ?? "—"} ms
+                  </strong>
+                </div>
+                <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-2">
+                  <span className="text-slate-400 block">Confirmed Phones</span>
+                  <strong className="text-sky-300 font-mono">{snapshot.cvDiagnostics.confirmedPhoneFlags}</strong>
+                </div>
+                <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-2">
+                  <span className="text-slate-400 block">Uncertain Cues</span>
+                  <strong className="text-slate-200 font-mono">{snapshot.cvDiagnostics.uncertainDeviceFlags}</strong>
+                </div>
+              </div>
+              {snapshot.cvDiagnostics.detectedClasses.length > 0 && (
+                <p className="text-[11px] text-slate-300">
+                  Observed COCO classes (last {snapshot.cvDiagnostics.sampleSizeEvents} events):{" "}
+                  {snapshot.cvDiagnostics.detectedClasses.map((c) => `${c.className} (${c.count})`).join(" · ")}
+                </p>
+              )}
+              {snapshot.cvDiagnostics.latestError && (
+                <p className="text-[11px] text-amber-300">Latest loader issue: {snapshot.cvDiagnostics.latestError}</p>
+              )}
+            </div>
+          )}
 
           {Array.isArray(snapshot.incidents) && snapshot.incidents.length > 0 && (
             <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-2">

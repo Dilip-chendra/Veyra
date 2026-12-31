@@ -1,12 +1,14 @@
 /**
- * VEYRAI RECALL — Longitudinal Learning Pattern & Retention Intelligence
+ * VEYRAI RECALL — Longitudinal Learning Pattern & Misconception Intelligence
  * Zero-Node-dependency core engine usable in Cloudflare Edge Workers and Node runtimes.
  *
- * Critical Rules (Part B Section 12):
- * - Never assume knowledge is permanently retained (temporal decay applied on read/update).
- * - Never assign permanent intelligence labels (time-scoped mastery states only).
- * - Never use RECALL as an automatic hiring rejection mechanism.
- * - Personal learning histories are private by default unless explicitly shared by the candidate.
+ * Critical Rules (Part B Section 12 & Phase 2 Spec):
+ * - Distinguish: ONE_TIME_SLIP, REPEATED_MISUNDERSTANDING, INSUFFICIENT_EVIDENCE,
+ *   PARTIALLY_UNDERSTOOD, RECENTLY_IMPROVED, and REQUIRES_REASSESSMENT.
+ * - Do NOT claim unvalidated forgetting-decay equations predict an individual's memory;
+ *   recency weights are strictly descriptive heuristics over observed evidence timestamps.
+ * - Never assign permanent intelligence labels or auto-reject candidates in hiring.
+ * - Personal learning histories are private by default unless explicitly authorized.
  */
 
 export type RecallMasteryStatus =
@@ -16,8 +18,16 @@ export type RecallMasteryStatus =
   | "DEVELOPING"
   | "RETAINED";
 
+export type RecallPatternClassification =
+  | "INSUFFICIENT_EVIDENCE"
+  | "ONE_TIME_SLIP"
+  | "REPEATED_MISUNDERSTANDING"
+  | "PARTIALLY_UNDERSTOOD"
+  | "RECENTLY_IMPROVED"
+  | "REQUIRES_REASSESSMENT";
+
 export interface RecallEvidenceEntry {
-  sourceType: "INTERVIEW" | "CODING_RUN" | "TARGETED_DRILL" | "RETEST";
+  sourceType: "INTERVIEW" | "CODING_RUN" | "TARGETED_DRILL" | "RETEST" | "DIAGNOSTIC";
   sourceId: string;
   observedAt: string;
   outcome: "PASS" | "PARTIAL" | "FAIL";
@@ -52,9 +62,10 @@ export interface RecallRecordState {
   lastRetestedAt: string | null;
   nextReviewDueAt: string | null;
   evidenceTimeline: RecallEvidenceEntry[];
-  patternClassification: "ISOLATED_SLIP" | "REPEATED_MISUNDERSTANDING" | "RECOVERING" | "CURRENTLY_RETAINED" | "CONTESTED_EVIDENCE";
+  patternClassification: RecallPatternClassification;
   isPrivate: boolean;
   shareWithOrgIds: string[];
+  diagnosticCaveat?: string;
 }
 
 export interface TargetedRecallDrill {
@@ -76,6 +87,16 @@ const SUBCONCEPT_RULES: Array<{
     cue: RegExp;
   }>;
 }> = [
+  {
+    conceptKey: "recursion_and_call_stack",
+    pattern: /\b(recurs|base case|call stack|stack overflow|stack frame|backtrack|dfs|tree traversal)\b/i,
+    subConceptSelectors: [
+      { subConcept: "recursive_termination_base_case", misunderstandingType: "composite_edge_case", cue: /\b(base case|terminat|infinite loop|stopping condition)\b/i },
+      { subConcept: "passing_values_and_state", misunderstandingType: "execution_mechanism", cue: /\b(return value|accumulator|pass|state|parameter|mutable)\b/i },
+      { subConcept: "call_stack_execution_order", misunderstandingType: "execution_mechanism", cue: /\b(stack|frame|unwind|tail|depth|overflow)\b/i },
+      { subConcept: "unfamiliar_recursive_decomposition", misunderstandingType: "practical_application", cue: /.*/ },
+    ],
+  },
   {
     conceptKey: "database_indexing",
     pattern: /\b(index|btree|composite|query plan|explain|seq scan|postgres|sql)\b/i,
@@ -99,7 +120,7 @@ const SUBCONCEPT_RULES: Array<{
   },
   {
     conceptKey: "concurrency_and_locking",
-    pattern: /\b(concurrency|race condition|deadlock|mutex|lock|async|backpressure|thread)\b/i,
+    pattern: /\b(concurrency|race condition|deadlock|mutex|lock|async|backpressure|thread|asyncio)\b/i,
     subConceptSelectors: [
       { subConcept: "deadlock_and_lock_ordering", misunderstandingType: "composite_edge_case", cue: /\b(deadlock|ordering|contention)\b/i },
       { subConcept: "race_condition_prevention", misunderstandingType: "execution_mechanism", cue: /\b(race|atomic|cas|optimistic|pessimistic)\b/i },
@@ -109,12 +130,22 @@ const SUBCONCEPT_RULES: Array<{
   },
   {
     conceptKey: "distributed_reliability",
-    pattern: /\b(idempoten|retry|circuit breaker|failover|replica|shard|partition|consensus|kafka)\b/i,
+    pattern: /\b(idempoten|retry|circuit breaker|failover|replica|shard|partition|consensus|kafka|outbox)\b/i,
     subConceptSelectors: [
       { subConcept: "idempotency_and_retries", misunderstandingType: "execution_mechanism", cue: /\b(idempoten|dedup|duplicate|retry|backoff)\b/i },
       { subConcept: "failover_and_spof", misunderstandingType: "tradeoff_analysis", cue: /\b(failover|spof|quorum|split-?brain|replica)\b/i },
       { subConcept: "partition_skew_sharding", misunderstandingType: "composite_edge_case", cue: /\b(shard|partition|hot key|skew)\b/i },
       { subConcept: "practical_resilience_application", misunderstandingType: "practical_application", cue: /.*/ },
+    ],
+  },
+  {
+    conceptKey: "ai_agents_and_orchestration",
+    pattern: /\b(agent|llm|rag|embedding|hallucinat|tool call|prompt injection|eval|orchestrat|context window)\b/i,
+    subConceptSelectors: [
+      { subConcept: "agent_failure_recovery", misunderstandingType: "execution_mechanism", cue: /\b(retry|loop|fallback|timeout|stuck|step)\b/i },
+      { subConcept: "retrieval_grounding_and_eval", misunderstandingType: "tradeoff_analysis", cue: /\b(rag|ground|eval|hallucinat|precision|recall)\b/i },
+      { subConcept: "untrusted_context_isolation", misunderstandingType: "composite_edge_case", cue: /\b(injection|sanitize|untrusted|delimiter|sandbox)\b/i },
+      { subConcept: "practical_agent_coordination", misunderstandingType: "practical_application", cue: /.*/ },
     ],
   },
   {
@@ -129,7 +160,7 @@ const SUBCONCEPT_RULES: Array<{
 ];
 
 /**
- * Extracts granular sub-concept diagnoses from interview reports, gaps, and transcripts.
+ * Extracts granular sub-concept diagnoses from interview reports, coding failures, gaps, and transcripts.
  */
 export function extractConceptSignalsFromEvidence(params: {
   sourceId: string;
@@ -137,286 +168,409 @@ export function extractConceptSignalsFromEvidence(params: {
   gaps?: Array<{ area?: string; reason?: string; impact?: string }>;
   competenciesDetailed?: Array<{ name?: string; id?: string; rating?: number | null; knowledgeGaps?: string[]; reasoning?: string }>;
   transcriptTexts?: string[];
+  codingFailures?: Array<{ title?: string; error?: string }>;
 }): DiagnosedMisunderstanding[] {
-  const results: DiagnosedMisunderstanding[] = [];
-  const seen = new Set<string>();
+  const diagnoses: DiagnosedMisunderstanding[] = [];
+  const seenKey = new Set<string>();
 
-  const inspectText = (text: string, outcome: "PASS" | "PARTIAL" | "FAIL") => {
-    const clean = String(text || "").trim();
+  const inspectText = (raw: string, outcome: DiagnosedMisunderstanding["outcome"], sourceNote: string) => {
+    const clean = String(raw || "").trim();
     if (!clean) return;
-    for (const rule of SUBCONCEPT_RULES) {
-      if (!rule.pattern.test(clean)) continue;
-      const picked =
-        rule.subConceptSelectors.find((s) => s.cue.test(clean)) ||
-        rule.subConceptSelectors[rule.subConceptSelectors.length - 1];
-      const key = `${rule.conceptKey}:${picked.subConcept}:${outcome}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      results.push({
-        conceptKey: rule.conceptKey,
-        subConcept: picked.subConcept,
-        misunderstandingType: picked.misunderstandingType,
+    for (const group of SUBCONCEPT_RULES) {
+      if (!group.pattern.test(clean)) continue;
+      const selector = group.subConceptSelectors.find((s) => s.cue.test(clean)) || group.subConceptSelectors[group.subConceptSelectors.length - 1];
+      const key = `${group.conceptKey}::${selector.subConcept}`;
+      if (seenKey.has(key)) continue;
+      seenKey.add(key);
+      diagnoses.push({
+        conceptKey: group.conceptKey,
+        subConcept: selector.subConcept,
+        misunderstandingType: selector.misunderstandingType,
         outcome,
-        evidenceNote: clean.slice(0, 220),
+        evidenceNote: `${sourceNote}: ${clean.slice(0, 180)}`,
       });
     }
   };
 
+  for (const cf of params.codingFailures || []) {
+    inspectText(`${cf.title || ""} ${cf.error || ""}`, "FAIL", "Coding run signal");
+  }
+
   for (const gap of params.gaps || []) {
-    inspectText(`${gap.area || ""} ${gap.reason || ""}`, "FAIL");
+    inspectText(`${gap.area || ""} ${gap.reason || ""} ${gap.impact || ""}`, "FAIL", "Assessment gap");
   }
 
   for (const comp of params.competenciesDetailed || []) {
     const rating = typeof comp.rating === "number" ? comp.rating : null;
-    if (rating !== null && rating <= 2) {
-      inspectText(`${comp.name || ""} ${(comp.knowledgeGaps || []).join(" ")} ${comp.reasoning || ""}`, "FAIL");
-    } else if (rating !== null && rating === 3) {
-      inspectText(`${comp.name || ""} ${comp.reasoning || ""}`, "PARTIAL");
-    } else if (rating !== null && rating >= 4) {
-      inspectText(`${comp.name || ""} ${comp.reasoning || ""}`, "PASS");
+    if (Array.isArray(comp.knowledgeGaps) && comp.knowledgeGaps.length > 0) {
+      inspectText(`${comp.name || ""} ${comp.knowledgeGaps.join(" ")} ${comp.reasoning || ""}`, "FAIL", "Competency gap");
+    } else if (rating !== null && rating >= 78) {
+      inspectText(`${comp.name || ""} ${comp.reasoning || ""}`, "PASS", "Competency demonstrated");
+    } else if (rating !== null && rating >= 55) {
+      inspectText(`${comp.name || ""} ${comp.reasoning || ""}`, "PARTIAL", "Competency partial");
     }
   }
 
-  for (const txt of params.transcriptTexts || []) {
-    // Only record passing practical mentions from transcript when not already failed on that sub-concept
-    for (const rule of SUBCONCEPT_RULES) {
-      if (!rule.pattern.test(txt)) continue;
-      const picked =
-        rule.subConceptSelectors.find((s) => s.cue.test(txt)) ||
-        rule.subConceptSelectors[rule.subConceptSelectors.length - 1];
-      const failKey = `${rule.conceptKey}:${picked.subConcept}:FAIL`;
-      const passKey = `${rule.conceptKey}:${picked.subConcept}:PASS`;
-      if (!seen.has(failKey) && !seen.has(passKey) && txt.split(/\s+/).length >= 18) {
-        seen.add(passKey);
-        results.push({
-          conceptKey: rule.conceptKey,
-          subConcept: picked.subConcept,
-          misunderstandingType: picked.misunderstandingType,
-          outcome: "PARTIAL",
-          evidenceNote: txt.slice(0, 180),
-        });
-      }
+  for (const text of params.transcriptTexts || []) {
+    const negativeCues = /\b(not sure|forgot|don't know|struggle|unclear|didn't handle|infinite|miss(?:ed)? base case)\b/i.test(text);
+    const positiveCues =
+      text.length >= 90 &&
+      /\b(because|trade-?off|invalidat|idempotent|base case|unwind|stack frame|leftmost|composite|quorum|jitter|backpressure)\b/i.test(text);
+    if (negativeCues) {
+      inspectText(text, "FAIL", "Transcript self-reported uncertainty");
+    } else if (positiveCues) {
+      inspectText(text, "PASS", "Transcript articulated mechanism & trade-off");
     }
   }
 
-  return results;
+  return diagnoses;
 }
 
 /**
- * Computes longitudinal retention decay & updates mastery conclusion cleanly
- * when new observations confirm, improve upon, or contradict historical evidence.
+ * Classifies learning pattern and updates mastery from historical + latest evidence without
+ * claiming scientifically validated predictive forgetting curves over individual memory.
  */
 export function applyLongitudinalRecallUpdate(params: {
   existing?: Partial<RecallRecordState> | null;
   observation: DiagnosedMisunderstanding;
   sourceType: RecallEvidenceEntry["sourceType"];
   sourceId: string;
-  nowMs?: number;
+  observedAtIso?: string;
 }): RecallRecordState {
-  const nowMs = params.nowMs ?? Date.now();
-  const nowIso = new Date(nowMs).toISOString();
-  const prev = params.existing || null;
+  const nowIso = params.observedAtIso || new Date().toISOString();
+  const nowMs = Date.parse(nowIso) || Date.now();
+  const prev = params.existing;
 
-  const prevTimeMs = prev?.lastEvidenceAt ? new Date(prev.lastEvidenceAt).getTime() : nowMs;
-  const daysElapsed = Math.max(0, (nowMs - (Number.isFinite(prevTimeMs) ? prevTimeMs : nowMs)) / 86_400_000);
-  // Half-life ~31 days (exponential decay factor e^-days/45); recent evidence dominates stale snapshots
-  const decayFactor = Number(Math.exp(-daysElapsed / 45).toFixed(4));
-  const priorRaw = typeof prev?.retentionScore === "number" ? prev.retentionScore : 0.5;
-  const decayedPrior = Math.max(0.1, Math.min(0.95, 0.5 + (priorRaw - 0.5) * decayFactor));
-
-  const obsScore =
-    params.observation.outcome === "PASS" ? 0.92 : params.observation.outcome === "PARTIAL" ? 0.62 : 0.18;
-
-  // Weight recent observation heavily (72%) against time-decayed history (28%)
-  const newRetentionScore = Number(Math.max(0.05, Math.min(0.98, decayedPrior * 0.28 + obsScore * 0.72)).toFixed(3));
-
-  const prevFailures = Number(prev?.failureCount || 0);
-  const prevSuccesses = Number(prev?.successCount || 0);
-  let contradictionCount = Number(prev?.contradictionCount || 0);
-
-  const failureCount = prevFailures + (params.observation.outcome === "FAIL" ? 1 : 0);
-  const successCount = prevSuccesses + (params.observation.outcome === "PASS" ? 1 : 0);
-
-  const hadPriorPassOrRetained = prev?.masteryStatus === "RETAINED" || prevSuccesses > 0;
-  const hadPriorFailure = prevFailures > 0;
-  const contradicted =
-    (hadPriorPassOrRetained && params.observation.outcome === "FAIL") ||
-    (hadPriorFailure && prevFailures >= 2 && params.observation.outcome === "PASS");
-  if (contradicted) {
-    contradictionCount += 1;
-  }
-
-  let masteryStatus: RecallMasteryStatus = "UNVERIFIED";
-  let patternClassification: RecallRecordState["patternClassification"] = "ISOLATED_SLIP";
-
-  if (hadPriorPassOrRetained && params.observation.outcome === "FAIL") {
-    masteryStatus = "CONTESTED";
-    patternClassification = "CONTESTED_EVIDENCE";
-  } else if (failureCount >= 2 && newRetentionScore < 0.65) {
-    masteryStatus = "STRUGGLING";
-    patternClassification = "REPEATED_MISUNDERSTANDING";
-  } else if (params.observation.outcome === "FAIL") {
-    masteryStatus = "STRUGGLING";
-    patternClassification = "ISOLATED_SLIP";
-  } else if (successCount >= 2 && newRetentionScore >= 0.78 && failureCount === 0) {
-    masteryStatus = "RETAINED";
-    patternClassification = "CURRENTLY_RETAINED";
-  } else if (successCount >= 1 && newRetentionScore >= 0.72 && (params.sourceType === "RETEST" || params.sourceType === "TARGETED_DRILL")) {
-    masteryStatus = hadPriorFailure ? "DEVELOPING" : "RETAINED";
-    patternClassification = hadPriorFailure ? "RECOVERING" : "CURRENTLY_RETAINED";
-  } else {
-    masteryStatus = "DEVELOPING";
-    patternClassification = hadPriorFailure ? "RECOVERING" : "ISOLATED_SLIP";
-  }
-
-  // Spaced-repetition next check window based on current retention
-  const reviewDays =
-    masteryStatus === "STRUGGLING"
-      ? 2
-      : masteryStatus === "CONTESTED"
-      ? 3
-      : masteryStatus === "DEVELOPING"
-      ? 7
-      : 21;
-  const nextReviewDueAt = new Date(nowMs + reviewDays * 86_400_000).toISOString();
-
-  const timelineEntry: RecallEvidenceEntry = {
+  const timeline: RecallEvidenceEntry[] = Array.isArray(prev?.evidenceTimeline)
+    ? [...prev!.evidenceTimeline]
+    : [];
+  timeline.push({
     sourceType: params.sourceType,
     sourceId: params.sourceId,
     observedAt: nowIso,
     outcome: params.observation.outcome,
     subConcept: params.observation.subConcept,
-    note: params.observation.evidenceNote.slice(0, 220),
-  };
-  const prevTimeline = Array.isArray(prev?.evidenceTimeline) ? prev.evidenceTimeline.slice(-19) : [];
+    note: params.observation.evidenceNote,
+  });
+
+  const boundedTimeline = timeline.slice(-25);
+
+  const prevMs = prev?.lastEvidenceAt ? Date.parse(prev.lastEvidenceAt) : nowMs;
+  const elapsedDays = Math.max(0, (nowMs - prevMs) / (1000 * 60 * 60 * 24));
+  // Descriptive observational recency weight (bounded heuristic, NOT a cognitive forgetting prediction)
+  const recencyWeight = Number(Math.max(0.35, Math.min(1, 1 - Math.min(60, elapsedDays) / 90)).toFixed(3));
+
+  const prevScore = typeof prev?.retentionScore === "number" ? prev.retentionScore : 0.5;
+  const observationVal = params.observation.outcome === "PASS" ? 1 : params.observation.outcome === "PARTIAL" ? 0.58 : 0.12;
+  const isFirstObservation = boundedTimeline.length === 1;
+  const updatedScore = Number(
+    (isFirstObservation ? observationVal * 0.8 + 0.1 : prevScore * (0.28 * recencyWeight) + observationVal * (1 - 0.28 * recencyWeight)).toFixed(3)
+  );
+
+  let failureCount = Number(prev?.failureCount || 0);
+  let successCount = Number(prev?.successCount || 0);
+  let contradictionCount = Number(prev?.contradictionCount || 0);
+
+  if (params.observation.outcome === "FAIL") failureCount += 1;
+  if (params.observation.outcome === "PASS") successCount += 1;
+
+  const hadPriorPass = prev?.masteryStatus === "RETAINED" || successCount >= 1;
+  if (params.observation.outcome === "FAIL" && hadPriorPass) {
+    contradictionCount += 1;
+  }
+
+  let masteryStatus: RecallMasteryStatus = "UNVERIFIED";
+  let patternClassification: RecallPatternClassification = "INSUFFICIENT_EVIDENCE";
+
+  if (boundedTimeline.length < 2 && params.observation.outcome !== "FAIL") {
+    patternClassification = "INSUFFICIENT_EVIDENCE";
+    masteryStatus = params.observation.outcome === "PASS" ? "DEVELOPING" : "UNVERIFIED";
+  } else if (elapsedDays >= 30 && successCount >= 1 && params.observation.outcome !== "PASS") {
+    patternClassification = "REQUIRES_REASSESSMENT";
+    masteryStatus = "CONTESTED";
+  } else if (params.observation.outcome === "FAIL" && hadPriorPass && contradictionCount > 0) {
+    masteryStatus = "CONTESTED";
+    patternClassification = "REQUIRES_REASSESSMENT";
+  } else if (params.observation.outcome === "FAIL") {
+    if (failureCount <= 1) {
+      masteryStatus = "DEVELOPING";
+      patternClassification = "ONE_TIME_SLIP";
+    } else {
+      masteryStatus = "STRUGGLING";
+      patternClassification = "REPEATED_MISUNDERSTANDING";
+    }
+  } else if (params.observation.outcome === "PARTIAL" || (successCount > 0 && failureCount > 0 && updatedScore < 0.72)) {
+    masteryStatus = "DEVELOPING";
+    patternClassification = failureCount > 0 && updatedScore > prevScore ? "RECENTLY_IMPROVED" : "PARTIALLY_UNDERSTOOD";
+  } else if (params.observation.outcome === "PASS" && failureCount > 0) {
+    masteryStatus = successCount >= 2 && updatedScore >= 0.8 ? "RETAINED" : "DEVELOPING";
+    patternClassification = "RECENTLY_IMPROVED";
+  } else if (successCount >= 2 && updatedScore >= 0.78) {
+    masteryStatus = "RETAINED";
+    patternClassification = "RECENTLY_IMPROVED";
+  } else {
+    masteryStatus = "DEVELOPING";
+    patternClassification = "PARTIALLY_UNDERSTOOD";
+  }
+
+  const nextDays = masteryStatus === "RETAINED" ? 21 : masteryStatus === "DEVELOPING" ? 7 : 2;
+  const nextReviewDueAt = new Date(nowMs + nextDays * 24 * 60 * 60 * 1000).toISOString();
 
   return {
     conceptKey: params.observation.conceptKey,
     subConcept: params.observation.subConcept,
     misunderstandingType: params.observation.misunderstandingType,
     masteryStatus,
-    retentionScore: newRetentionScore,
+    retentionScore: Math.max(0, Math.min(1, updatedScore)),
     failureCount,
     successCount,
     contradictionCount,
-    decayFactor,
+    decayFactor: recencyWeight,
     lastEvidenceAt: nowIso,
     lastRetestedAt:
-      params.sourceType === "RETEST" || params.sourceType === "TARGETED_DRILL"
+      params.sourceType === "TARGETED_DRILL" || params.sourceType === "RETEST"
         ? nowIso
         : prev?.lastRetestedAt || null,
     nextReviewDueAt,
-    evidenceTimeline: [...prevTimeline, timelineEntry],
+    evidenceTimeline: boundedTimeline,
     patternClassification,
-    isPrivate: prev?.isPrivate !== false,
-    shareWithOrgIds: Array.isArray(prev?.shareWithOrgIds) ? prev.shareWithOrgIds : [],
+    isPrivate: prev?.isPrivate ?? true,
+    shareWithOrgIds: Array.isArray(prev?.shareWithOrgIds) ? prev!.shareWithOrgIds : [],
+    diagnosticCaveat: "Observational mastery trajectory; recency heuristics are descriptive, not scientifically validated cognitive predictions.",
   };
 }
 
 /**
- * Generates targeted remedial practical exercises & cross-context retests
- * mapped directly to the diagnosed sub-concept misunderstanding.
+ * Generates targeted remediation probes targeting exact sub-concept gaps (recursion, indexing, caching, agents, etc.).
  */
-export function generateTargetedRecallDrill(
-  record: Pick<RecallRecordState, "conceptKey" | "subConcept" | "misunderstandingType" | "failureCount">,
-  variantSeed: number = Date.now()
-): TargetedRecallDrill {
-  const altDomains = ["multi-tenant billing ledger", "hospital triage queue", "ride-dispatch geospatial stream", "inventory reservation ledger"];
-  const domain = altDomains[Math.abs(variantSeed) % altDomains.length];
-
-  const templates: Record<string, { title: string; task: string; criteria: string[] }> = {
-    composite_indexes: {
-      title: `Composite Index Ordering & Selectivity on ${domain}`,
-      task: `Given table \`events(tenant_id, status, created_at, payload)\` with queries filtering equality on \`tenant_id\` and \`status\`, plus range/sort on \`created_at DESC\`, design the exact composite B-tree index column order and explain why flipping the leading column causes an index scan regression.`,
-      criteria: ["Equality predicates placed before range/sort column", "Explains leftmost-prefix selectivity", "Mentions covering INCLUDE/write-overhead trade-off"],
+export function generateTargetedRecallDrill(params: {
+  conceptKey: string;
+  subConcept: string;
+  misunderstandingType?: string;
+  failureCount?: number;
+}): TargetedRecallDrill {
+  const catalog: Record<string, Record<string, Omit<TargetedRecallDrill, "conceptKey" | "subConcept" | "avoidsExactRepetition">>> = {
+    recursion_and_call_stack: {
+      recursive_termination_base_case: {
+        exerciseTitle: "Recursive Base-Case Guard & Degenerate Input Proof",
+        problemContext:
+          "Given an unbalanced permission tree or cyclic graph traversal `resolveDepth(node)`, empty/null leaves and circular edges caused unbounded recursion.",
+        practicalTask:
+          "Write the exact stopping conditions and cycle guard required so every path terminates cleanly without mutating shared traversal state.",
+        verificationCriteria: ["handles null/leaf", "halts cycles or max depth", "explicit base return value"],
+      },
+      passing_values_and_state: {
+        exerciseTitle: "Passing Accumulators & Return Propagation Across Stack Frames",
+        problemContext:
+          "A recursive path collector returns an empty list on unwind because intermediate recursive calls discard child return values.",
+        practicalTask:
+          "Explain whether returning new frame values or isolating per-branch slices fixes state leakage across sibling branches.",
+        verificationCriteria: ["explains unwind propagation", "avoids shared mutable list leak", "traces call tree cleanly"],
+      },
+      call_stack_execution_order: {
+        exerciseTitle: "Pre-Order vs Post-Order Unwind & Iterative Stack Conversion",
+        problemContext:
+          "Deeply nested JSON AST (depth 15,000) crashes Python with RecursionError despite valid base cases.",
+        practicalTask:
+          "Trace what occupies each stack frame and convert the post-order recursion into an explicit heap stack cleanly.",
+        verificationCriteria: ["identifies stack frame memory", "explains depth limit", "preserves post-order via explicit stack"],
+      },
     },
-    query_execution: {
-      title: `Execution Plan Regression Triage (${domain})`,
-      task: `A previously fast indexed lookup switched to a Sequential Scan after data volume grew 20x. Diagnose using EXPLAIN ANALYZE metrics (actual vs estimated rows, buffer hits, parameter sniffing) without blindly adding duplicate indexes.`,
-      criteria: ["Distinguishes planner row-estimate skew", "Analyzes heap fetches/selectivity cutoff", "Avoids redundant write-amplifying indexes"],
+    database_indexing: {
+      composite_indexes: {
+        exerciseTitle: "Composite Index Ordering & Selectivity on Multi-Tenant Stream",
+        problemContext:
+          "A telemetry table has `(tenant_id, status, created_at)` queried with `WHERE tenant_id = ? AND status = 'FAILED' ORDER BY created_at DESC LIMIT 50`.",
+        practicalTask:
+          "Specify the composite B-tree column order, explain why range predicates belong after equality predicates, and state the insert overhead trade-off.",
+        verificationCriteria: ["mentions leftmost prefix", "orders equality before range", "notes write overhead tradeoff"],
+      },
+      query_execution: {
+        exerciseTitle: "Diagnosing Sequential Scans Despite Existing Index",
+        problemContext:
+          "PostgreSQL chooses `Seq Scan` instead of an index on `created_at` during a backfill batch.",
+        practicalTask:
+          "Use `EXPLAIN ANALYZE`, row selectivity estimates, and random vs sequential page cost to explain planner behavior.",
+        verificationCriteria: ["references EXPLAIN ANALYZE", "explains selectivity/planner cost", "avoids blanket index guesses"],
+      },
+      read_write_tradeoffs: {
+        exerciseTitle: "Write Amplification Balancing Under High-Ingestion Telemetry",
+        problemContext:
+          "A log ingestion table has 9 redundant indexes causing slow INSERTs and heavy WAL lock contention.",
+        practicalTask:
+          "Decide which indexes to consolidate, compare partial indexes vs covering `INCLUDE` indexes, and quantify write amplification reduction.",
+        verificationCriteria: ["explains write/index maintenance cost", "uses partial or covering index", "balances read vs insert throughput"],
+      },
     },
-    read_write_tradeoffs: {
-      title: `Write Amplification vs Read Latency Balance (${domain})`,
-      task: `An append-heavy ingestion pipeline slows down during batch writes after 7 secondary indexes were added. Identify which indexes to consolidate or convert to partial indexes and quantify the WAL/B-tree page split trade-off.`,
-      criteria: ["Identifies page-split/WAL overhead per index", "Proposes partial or composite consolidation", "Preserves critical point-lookup SLAs"],
+    caching_and_invalidation: {
+      cache_invalidation: {
+        exerciseTitle: "Preventing Stale Reads Across Multi-Worker Write Paths",
+        problemContext:
+          "Worker A updates pricing in Postgres while Worker B simultaneously populates a stale Redis read-through key.",
+        practicalTask:
+          "Compare write-through/invalidation versions, cache key fencing or CDC invalidation, and recovery if invalidation fails.",
+        verificationCriteria: ["addresses race window", "explains versioned keys or invalidation", "handles TTL fallback"],
+      },
+      thundering_herd_and_ttl: {
+        exerciseTitle: "Mitigating Cache Stampede on Hot Key Expiry",
+        problemContext:
+          "At exact minute 00:00, a popular leaderboard key expires and 8,000 concurrent requests hit the primary database simultaneously.",
+        practicalTask:
+          "Design singleflight request coalescing with randomized TTL jitter and stale-while-revalidate degradation.",
+        verificationCriteria: ["uses singleflight/lock", "adds TTL jitter", "protects downstream DB pool"],
+      },
     },
-    index_selection: {
-      title: `Index Structure Selection (${domain})`,
-      task: `Compare B-tree vs GIN vs Hash/BRIN indexes across range queries, JSONB attribute search, and time-series append logs on the same service.`,
-      criteria: ["Matches access operator to index structure", "Explains storage/update characteristics"],
-    },
-    cache_invalidation: {
-      title: `Stale Read Prevention Without Locking (${domain})`,
-      task: `Two concurrent writers update a record while a cold reader repopulates Redis cache out of order. Construct a versioned/write-through or CDC invalidation flow that prevents permanent stale cache state.`,
-      criteria: ["Addresses read-write reorder race condition", "Uses monotonic version or transactional outbox"],
-    },
-    thundering_herd_and_ttl: {
-      title: `Thundering Herd & Hot-Key Collapse Defense (${domain})`,
-      task: `A popular cache key expires under 8,000 RPS spike, saturating the primary Postgres connection pool. Implement TTL jitter + singleflight coalescing and fallback stale-while-revalidate behavior.`,
-      criteria: ["Uses per-process/distributed request coalescing", "Adds randomized TTL jitter", "Defines fallback under dependency failure"],
-    },
-    idempotency_and_retries: {
-      title: `Exactly-Once Effect Over At-Least-Once Delivery (${domain})`,
-      task: `Workers occasionally process the same webhook or payment retry concurrently. Design atomic idempotency keys + unique constraint fencing so side effects apply at most once even across worker crashes.`,
-      criteria: ["Atomic insert-or-conflict before external side effect", "Handles concurrent in-flight lock + crash expiry"],
+    ai_agents_and_orchestration: {
+      agent_failure_recovery: {
+        exerciseTitle: "Idempotent Agent Checkpoint Recovery After Tool Failure",
+        problemContext:
+          "A multi-step AI workflow completed steps 1 and 2 (CRM write) before timing out on step 3.",
+        practicalTask:
+          "Design state checkpointing and tool idempotency keys so resuming never duplicates external side effects.",
+        verificationCriteria: ["separates state transitions", "uses idempotency key", "avoids re-running side effects blindly"],
+      },
     },
   };
 
-  const tpl = templates[record.subConcept] || {
-    title: `Practical Application Retest: ${record.conceptKey.replace(/_/g, " ")} (${record.subConcept.replace(/_/g, " ")})`,
-    task: `Apply ${record.subConcept.replace(/_/g, " ")} to a fresh ${domain} scenario: identify the primary failure mode, explain one rejected alternative, and write/describe the minimal boundary fix.`,
-    criteria: ["Explains underlying mechanism", "Evaluates concrete failure condition", "Adapts accurately to unfamiliar domain constraints"],
-  };
+  const group = catalog[params.conceptKey];
+  const exact = group?.[params.subConcept] || (group ? Object.values(group)[0] : null);
+
+  if (exact) {
+    return {
+      conceptKey: params.conceptKey,
+      subConcept: params.subConcept,
+      ...exact,
+      avoidsExactRepetition: (params.failureCount || 0) >= 1,
+    };
+  }
 
   return {
-    conceptKey: record.conceptKey,
-    subConcept: record.subConcept,
-    exerciseTitle: tpl.title,
-    problemContext: domain,
-    practicalTask: tpl.task,
-    verificationCriteria: tpl.criteria,
+    conceptKey: params.conceptKey,
+    subConcept: params.subConcept,
+    exerciseTitle: `Targeted Remediation: ${params.conceptKey.replace(/_/g, " ")} (${params.subConcept.replace(/_/g, " ")})`,
+    problemContext:
+      "Apply your understanding to an unfamiliar production scenario involving concurrency, invariant checks, and bounded retries.",
+    practicalTask:
+      "Explain root mechanism, failure edge case, and one practical trade-off in a concrete service architecture.",
+    verificationCriteria: ["states mechanism", "identifies edge failure", "articulates tradeoff"],
     avoidsExactRepetition: true,
   };
 }
 
 /**
- * Evaluates a candidate's response to a RECALL targeted drill/retest deterministically
- * (with optional external AI override in callers when enabled) and updates longitudinal record.
+ * Evaluates a candidate's targeted remediation drill response accurately.
  */
 export function evaluateRecallDrillAttempt(params: {
-  drill: TargetedRecallDrill;
+  conceptKey: string;
+  subConcept: string;
   candidateResponse: string;
-}): { passed: boolean; matchedCriteria: string[]; note: string } {
+  previousRecord?: Partial<RecallRecordState> | null;
+  sourceId?: string;
+}): {
+  passed: boolean;
+  outcome: "PASS" | "PARTIAL" | "FAIL";
+  note: string;
+  updatedRecord: RecallRecordState;
+} {
   const clean = String(params.candidateResponse || "").trim();
-  const lower = clean.toLowerCase();
-  if (clean.split(/\s+/).length < 12) {
+  const conceptTokens: Record<string, RegExp> = {
+    recursion_and_call_stack: /\b(base case|terminat|stack|unwind|return|depth|cycle|accumulator|iterative)\b/i,
+    database_indexing: /\b(leftmost|prefix|selectivity|cardinality|equality|range|write|insert|explain|partial|covering|trade-?off)\b/i,
+    caching_and_invalidation: /\b(jitter|singleflight|mutex|stale|ttl|version|write-?through|cdc|invalidat|evict)\b/i,
+    concurrency_and_locking: /\b(lock order|deadlock|atomic|cas|optimistic|backpressure|bounded|queue)\b/i,
+    distributed_reliability: /\b(idempoten|dedup|backoff|quorum|replica|failover|shard|hot key|outbox)\b/i,
+    ai_agents_and_orchestration: /\b(checkpoint|idempoten|retry|sanitiz|untrusted|eval|fallback|timeout)\b/i,
+    security_and_isolation: /\b(tenant|orgid|ownership|rbac|idor|revok|hmac|ssrf|allowlist)\b/i,
+  };
+
+  const re = conceptTokens[params.conceptKey] || /\b(trade-?off|edge|fail|retry|index|lock|state)\b/i;
+  const globalMatches = clean.match(new RegExp(re.source, "gi")) || [];
+  const uniqueHits = new Set(globalMatches.map((m) => m.toLowerCase())).size;
+
+  const hasConcreteReasoning = clean.length >= 65 && /\b(because|so that|while|trade-?off|otherwise|prevents|instead)\b/i.test(clean);
+
+  let outcome: "PASS" | "PARTIAL" | "FAIL" = "FAIL";
+  let note = "Response lacked concrete mechanism & edge-case trade-off reasoning for this sub-concept.";
+  if (uniqueHits >= 3 && hasConcreteReasoning) {
+    outcome = "PASS";
+    note = "Demonstrated targeted sub-concept remediation with concrete mechanism and edge-case reasoning.";
+  } else if (uniqueHits >= 2 && clean.length >= 40) {
+    outcome = "PARTIAL";
+    note = "Partial progress observed; needs sharper failure-mode or trade-off articulation before marking retained.";
+  }
+
+  const updatedRecord = applyLongitudinalRecallUpdate({
+    existing: params.previousRecord,
+    observation: {
+      conceptKey: params.conceptKey,
+      subConcept: params.subConcept,
+      misunderstandingType: (params.previousRecord?.misunderstandingType || "practical_application") as DiagnosedMisunderstanding["misunderstandingType"],
+      outcome,
+      evidenceNote: note,
+    },
+    sourceType: params.previousRecord ? "RETEST" : "TARGETED_DRILL",
+    sourceId: params.sourceId || `drill_${Date.now()}`,
+  });
+
+  return {
+    passed: outcome === "PASS",
+    outcome,
+    note,
+    updatedRecord,
+  };
+}
+
+/**
+ * Formats candidate's authorized RECALL profile into a live adaptive interview directive so interviewers
+ * probe recurring misconceptions or initialize a diagnostic probe for first-time candidates.
+ */
+export function buildLiveRecallInterviewContext(params: {
+  records: Array<Pick<RecallRecordState, "conceptKey" | "subConcept" | "masteryStatus" | "patternClassification" | "failureCount" | "isPrivate">>;
+  role: string;
+  isVerifiedHiringSession: boolean;
+  viewerOrgId?: string | null;
+}): {
+  mode: "AUTHORIZED_RECALL" | "DIAGNOSTIC_INIT" | "PRIVACY_ISOLATED";
+  directive: string;
+  targetedDrill?: TargetedRecallDrill;
+} {
+  const authorizedRecords = params.records.filter((r) => {
+    if (!params.isVerifiedHiringSession) return true;
+    return !r.isPrivate;
+  });
+
+  if (params.records.length > 0 && authorizedRecords.length === 0) {
     return {
-      passed: false,
-      matchedCriteria: [],
-      note: "Response too brief (< 12 words) to verify practical mechanism understanding.",
+      mode: "PRIVACY_ISOLATED",
+      directive: `Candidate's personal RECALL history is private and omitted in this hiring screen; evaluate independently using role competencies for ${params.role}.`,
     };
   }
 
-  const matchedCriteria: string[] = [];
-  for (const crit of params.drill.verificationCriteria) {
-    const keywords = crit
-      .toLowerCase()
-      .split(/[^a-z0-9]+/)
-      .filter((w) => w.length >= 4 && !["with", "that", "this", "from", "into", "over"].includes(w));
-    const hits = keywords.filter((kw) => lower.includes(kw));
-    if (hits.length >= Math.min(2, Math.max(1, keywords.length))) {
-      matchedCriteria.push(crit);
-    }
+  const weakOrContested = authorizedRecords.filter(
+    (r) =>
+      r.masteryStatus === "STRUGGLING" ||
+      r.masteryStatus === "CONTESTED" ||
+      r.patternClassification === "REPEATED_MISUNDERSTANDING" ||
+      r.patternClassification === "REQUIRES_REASSESSMENT"
+  );
+
+  if (weakOrContested.length === 0 && authorizedRecords.length === 0) {
+    return {
+      mode: "DIAGNOSTIC_INIT",
+      directive: `RECALL DIAGNOSTIC INIT: Candidate has no prior RECALL history for ${params.role}. Do not invent historical weaknesses; ask diagnostic execution/edge-case questions to establish authentic sub-concept baseline.`,
+    };
   }
 
-  const hasConcreteTradeoff = /\b(because|trade-?off|instead|if|when|fail|latency|lock|race|stale|index|btree|composite|singleflight|idempoten|unique)\b/i.test(lower);
-  const passed = matchedCriteria.length >= 1 && hasConcreteTradeoff && clean.split(/\s+/).length >= 18;
+  const target = weakOrContested[0] || authorizedRecords[0];
+  const drill = generateTargetedRecallDrill({
+    conceptKey: target.conceptKey,
+    subConcept: target.subConcept,
+    failureCount: target.failureCount,
+  });
 
   return {
-    passed,
-    matchedCriteria,
-    note: passed
-      ? `Verified practical retest across ${matchedCriteria.length}/${params.drill.verificationCriteria.length} criteria.`
-      : `Needs deeper concrete mechanism (${matchedCriteria.length}/${params.drill.verificationCriteria.length} criteria matched).`,
+    mode: "AUTHORIZED_RECALL",
+    targetedDrill: drill,
+    directive: `LIVE RECALL REMEDIATION FOCUS (${target.patternClassification}): Candidate showed prior difficulty in ${target.conceptKey.replace(/_/g, " ")} -> ${target.subConcept.replace(/_/g, " ")} (${target.failureCount} prior failure signal(s)). Seamlessly weave this remediation exercise into the interview without repeating past questions: "${drill.problemContext} ${drill.practicalTask}"`,
   };
 }
