@@ -95,9 +95,11 @@ import {
   CodeRunResult,
   WhiteboardGraph,
   AssessmentPolicyTier,
+  AssessmentIntegrityMode,
   AssessmentLifecycleState,
   MicrophoneRecordingState,
 } from "@/types";
+import { resolveIntegrityModeConfig } from "@/lib/integrity/assessmentIntegrityModes";
 
 interface LiveRoomProps {
   interviewId: string;
@@ -115,6 +117,7 @@ interface LiveRoomProps {
   candidateName?: string;
   candidateEmail?: string;
   policyTier?: AssessmentPolicyTier;
+  integrityMode?: AssessmentIntegrityMode;
   interviewType?: string;
   initialRoundState?: InterviewRoundState | null;
   orgBrand?: {
@@ -142,6 +145,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
   candidateName,
   candidateEmail,
   policyTier = "PROCTORED",
+  integrityMode,
   interviewType = "TECHNICAL",
   initialRoundState = null,
   isSessionStarted = false,
@@ -769,7 +773,17 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
 
   const lastCandidateAnswerRef = useRef<string | null>(null);
   const textInputStartTimeRef = useRef<number>(0);
+  const maxBulkDeltaRef = useRef<number>(0);
+  const accessibilityToolActiveRef = useRef<boolean>(false);
   const wasPastedRef = useRef<boolean>(false);
+
+  const [resolvedIntegrityMode, setResolvedIntegrityMode] = useState<AssessmentIntegrityMode>(() =>
+    resolveIntegrityModeConfig({ integrityMode, policyTier }).mode
+  );
+  const integrityModeConfig = React.useMemo(
+    () => resolveIntegrityModeConfig({ integrityMode: resolvedIntegrityMode, policyTier }),
+    [resolvedIntegrityMode, policyTier]
+  );
 
   // Answer Delivery Mode: "voice_first" | "allow_text"
   const [answerMode, setAnswerMode] = useState<"voice_first" | "allow_text">("voice_first");
@@ -1023,6 +1037,15 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
           sessionSalt: interviewId,
         }).greeting;
       const questionIdToUse = data.questionId || "init";
+      if (data.questionId) {
+        activeQuestionIdRef.current = String(data.questionId);
+      }
+      if (data.integrityMode) {
+        setResolvedIntegrityMode(resolveIntegrityModeConfig({ integrityMode: data.integrityMode }).mode);
+      }
+      if (consents?.accommodationRequested) {
+        accessibilityToolActiveRef.current = true;
+      }
 
       // Seed exactly one initial question into transcript
       setTranscript((prev) =>
@@ -1506,8 +1529,10 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
         return;
       }
 
-      // Audit response for LLM copying or rapid insertion
+      // Audit response for LLM copying or rapid/bulk insertion (no global OS tracking or clipboard scraping)
       const typingDuration = textInputStartTimeRef.current > 0 ? Date.now() - textInputStartTimeRef.current : 0;
+      const bulkInsertionDelta = maxBulkDeltaRef.current;
+      maxBulkDeltaRef.current = 0;
       const integrityAudit = AiIntegrityAuditor.auditResponse(trimmed, typingDuration, wasPastedRef.current);
       wasPastedRef.current = false;
       textInputStartTimeRef.current = 0;
@@ -1592,6 +1617,13 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
             interviewerGender: gender,
             interviewerName: currentInterviewerName,
             pasteIntegrity: currentPasteWarning,
+            integritySignals: {
+              pasteDetected: Boolean(currentPasteWarning?.detected),
+              bulkInsertionDelta,
+              editingDurationMs: typingDuration,
+              inputMethod: answerMode === "allow_text" ? "text" : "voice",
+              accessibilityToolActive: accessibilityToolActiveRef.current,
+            },
             questionId: activeQuestionIdRef.current,
             turnId,
           }),
@@ -1604,10 +1636,17 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
         }
 
         if (!res.ok) {
-          throw new Error("Failed to evaluate turn");
+          const errPayload = await res.json().catch(() => ({}));
+          if (errPayload?.activeQuestionId) {
+            activeQuestionIdRef.current = String(errPayload.activeQuestionId);
+          }
+          throw new Error(errPayload?.error || "Failed to evaluate turn");
         }
 
         const data: InterviewTurnResponse & Record<string, any> = await res.json();
+        if (data.activeQuestionId) {
+          activeQuestionIdRef.current = String(data.activeQuestionId);
+        }
 
         // Check again after JSON parsing
         if (activeTurnIdRef.current !== turnId) return;
@@ -2167,12 +2206,13 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
           onEnterFullscreen={(consents) => handleExecuteStart(consents, "CONTROLLED")}
           isStarting={isStartingAssessment}
           startError={startError}
-          requireCamera={true}
+          requireCamera={integrityModeConfig.requireCamera}
           candidateName={candidateName}
           candidateEmail={candidateEmail}
           assessmentId={interviewId}
           targetRole={roleTitle}
           policyTier={policyTier}
+          integrityMode={resolvedIntegrityMode}
         />
       )}
 
@@ -2996,8 +3036,13 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                     rows={1}
                     value={textInput}
                     onChange={(e) => {
+                      const nextVal = e.target.value;
                       if (!textInputStartTimeRef.current) textInputStartTimeRef.current = Date.now();
-                      setTextInput(e.target.value);
+                      const delta = nextVal.length - textInput.length;
+                      if (delta > maxBulkDeltaRef.current) {
+                        maxBulkDeltaRef.current = delta;
+                      }
+                      setTextInput(nextVal);
                     }}
                     onKeyDown={(e) => {
                       if (e.key === "Enter" && !e.shiftKey) {

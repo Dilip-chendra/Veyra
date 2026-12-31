@@ -1,8 +1,21 @@
-import { verifyEdgeSession } from "./edgeAuth.ts";
+import { consumeRateLimit, verifyEdgeSession } from "./edgeAuth.ts";
 import { loadShellHtml } from "./edgeJobs.ts";
 import { canAccessEdgeInterviewStrict, enforceEdgeOrgExecutionPolicy } from "./edgeTenant.ts";
 import { ingestDeltaEvidenceFromInterview } from "./edgeDelta.ts";
 import { getCurrentMonthKey, isFounderActor } from "../lib/services/tenantAccessService.ts";
+import {
+  resolveIntegrityModeConfig,
+} from "../lib/integrity/assessmentIntegrityModes.ts";
+import {
+  aggregateIntegrityFromEvents,
+  analyzeServerTextTurnSignals,
+  buildDynamicVerificationDirective,
+  readSessionIntegrityState,
+  validateActiveInterviewState,
+  validateTurnSequenceAndReplay,
+} from "../lib/integrity/textTurnValidator.ts";
+import { PromptProtectionService } from "../lib/services/promptProtectionService.ts";
+import { UniversalAssessmentGuard } from "../lib/services/universalAssessmentGuard.ts";
 import {
   type EdgeEnv,
   type EdgeExecutionContext,
@@ -241,7 +254,7 @@ export async function handleInterviewLiveDataGet(
   const sql = getSql(env);
   if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
 
-  const [ivRows, turnRows] = await sql.transaction([
+  const [ivRows, turnRows, qLatestRows] = await sql.transaction([
     sql(
       `SELECT "id", "userId", "orgId", "title", "role", "interviewType", "durationMinutes",
               "difficulty", "interviewerStyle", "status", "blueprint", "startedAt", "completedAt"
@@ -251,6 +264,10 @@ export async function handleInterviewLiveDataGet(
     sql(
       `SELECT "id", "sequence", "candidateTranscript", "assistantResponse"
        FROM "ConversationTurn" WHERE "interviewId" = $1 ORDER BY "sequence" ASC`,
+      [interviewId]
+    ),
+    sql(
+      `SELECT "id", "questionText", "order" FROM "InterviewQuestion" WHERE "interviewId" = $1 ORDER BY "order" DESC LIMIT 1`,
       [interviewId]
     ),
   ]);
@@ -386,12 +403,25 @@ export async function handleInterviewLiveDataGet(
     } catch {}
   }
 
+  const effectiveModeCfg = resolveIntegrityModeConfig({
+    integrityMode: bp.integrityMode,
+    policyTier: bp.policyTier,
+    proctoringMode: bp.proctoringMode,
+    interviewType: interview.interviewType,
+    blueprint: bp,
+  });
+  const activeQuestionId =
+    (qLatestRows[0] as any)?.id ||
+    bp.sessionIntegrityState?.activeQuestionId ||
+    "init";
+
   return jsonResponse(
     {
       interviewId: interview.id,
       roleTitle: interview.role,
       durationMinutes: interview.durationMinutes,
       initialQuestion,
+      activeQuestionId,
       interviewerGender,
       interviewerName: orgBrand?.aiInterviewerName || interviewerName,
       interviewerTitle,
@@ -403,8 +433,16 @@ export async function handleInterviewLiveDataGet(
       candidateName: session.name || "Candidate",
       candidateEmail: session.email || undefined,
       policyTier: effectivePolicy.tier,
+      integrityMode: effectiveModeCfg.mode,
+      integrityModeLabel: effectiveModeCfg.label,
+      modeDisclosure: effectiveModeCfg.studentDisclosure,
+      limitationsDisclosure: effectiveModeCfg.limitationsDisclosure,
+      allowTextMode: effectiveModeCfg.allowTextMode,
+      requireCamera: effectiveModeCfg.requireCamera,
+      requireScreenShare: effectiveModeCfg.requireScreenShare,
       interviewType: interview.interviewType,
       initialRoundState: sanitizeRoundStateForClient(initialRoundState),
+      integritySummary: bp.integritySummary || null,
       orgBrand,
     },
     200,
@@ -434,6 +472,7 @@ function buildEdgeAdaptiveContext(params: {
   whiteboardOverride?: { nodes?: any[]; edges?: any[]; lastSimulation?: any } | null;
   claims?: string[];
   recentGreetings?: string[];
+  dynamicVerificationDirective?: string;
 }) {
   const { interview, bp } = params;
   const candCtx = (bp.candidateContext && typeof bp.candidateContext === "object" ? bp.candidateContext : {}) as Record<string, any>;
@@ -483,7 +522,15 @@ function buildEdgeAdaptiveContext(params: {
     interviewerName: params.interviewerName || String(bp.interviewerName || "Elena Rostova"),
     candidateName: params.candidateName || undefined,
     projectName: typeof candCtx.projectName === "string" && candCtx.projectName ? candCtx.projectName : undefined,
-    supervisedMode: String(bp.assessmentMode || "CONTROLLED").toUpperCase() !== "PRACTICE",
+    supervisedMode: String(bp.integrityMode || bp.assessmentMode || "VERIFIED_ASSESSMENT").toUpperCase() !== "PRACTICE",
+    integrityMode: resolveIntegrityModeConfig({
+      integrityMode: bp.integrityMode,
+      policyTier: bp.policyTier,
+      proctoringMode: bp.proctoringMode,
+      interviewType: interview.interviewType,
+      blueprint: bp,
+    }).mode,
+    dynamicVerificationDirective: params.dynamicVerificationDirective,
     resumeExcerpt: typeof candCtx.resumeExcerpt === "string" ? candCtx.resumeExcerpt : undefined,
     technicalDomains: Array.isArray(candCtx.technicalDomains) ? candCtx.technicalDomains : undefined,
     githubOrProjectSummary:
@@ -524,17 +571,20 @@ export async function handleInterviewCreatePost(
   if (!session) {
     return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
   }
+  const sql = sqlOverride || getSql(env);
+  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+
   const isFounder = isFounderActor(session);
-  if (!isFounder && !checkIsolateRateLimit(`iv_create:${session.userId}`, 8, 300)) {
+  const createAllowed =
+    checkIsolateRateLimit(`iv_create:${session.userId}`, 12, 300) &&
+    (await consumeRateLimit(sql, `iv_create:${session.userId}`, 12, 300));
+  if (!createAllowed) {
     return jsonResponse(
       { error: "Too many interview sessions created in a short period. Please wait a few minutes." },
       429,
       PRIVATE_NO_STORE_HEADERS
     );
   }
-
-  const sql = sqlOverride || getSql(env);
-  if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
 
   const body: any = await req.json().catch(() => ({}));
   const role = sanitizeInput(body.role || "Senior Full Stack Engineer", 120) || "Senior Full Stack Engineer";
@@ -581,7 +631,7 @@ export async function handleInterviewCreatePost(
         [session.userId]
       ),
       sql(
-        `SELECT "id", "parsedData" FROM "Resume" WHERE "userId" = $1 ORDER BY "createdAt" DESC LIMIT 1`,
+        `SELECT "id", "rawText", "parsedData" FROM "Resume" WHERE "userId" = $1 ORDER BY "createdAt" DESC LIMIT 1`,
         [session.userId]
       ),
       sql(
@@ -620,25 +670,47 @@ export async function handleInterviewCreatePost(
   const { projects: safeAvailProjects } = filterOutLegacyAutoExtractedProjects(
     (availProjects as Array<Record<string, any>>) || []
   );
-  let resolvedResumeId: string | null = body.resumeId || (availResumes[0] as any)?.id || null;
+  let selectedResumeRow: Record<string, any> | null = (availResumes[0] as any) || null;
+  let selectedProjectRow: Record<string, any> | null = (safeAvailProjects[0] as any) || null;
+  let selectedJdRow: Record<string, any> | null = (availJds[0] as any) || null;
+  let resolvedResumeId: string | null = body.resumeId || selectedResumeRow?.id || null;
   let resolvedProjectId: string | null =
-    body.selectedProjectId || body.projectId || (safeAvailProjects[0] as any)?.id || null;
-  const resolvedJobDescriptionId: string | null = body.jobDescriptionId || (availJds[0] as any)?.id || null;
+    body.selectedProjectId || body.projectId || selectedProjectRow?.id || null;
+  let resolvedJobDescriptionId: string | null = body.jobDescriptionId || selectedJdRow?.id || null;
 
-  // Verify explicit ID ownership if caller provided specific IDs
-  if (body.resumeId && body.resumeId !== (availResumes[0] as any)?.id) {
-    const owned = await sql(`SELECT "id" FROM "Resume" WHERE "id" = $1 AND "userId" = $2 LIMIT 1`, [
-      body.resumeId,
-      session.userId,
-    ]);
-    if (owned.length === 0) resolvedResumeId = null;
+  // Verify explicit ID ownership and load the caller-selected records cleanly
+  if (body.resumeId && body.resumeId !== selectedResumeRow?.id) {
+    const owned = (await sql(
+      `SELECT "id", "rawText", "parsedData" FROM "Resume" WHERE "id" = $1 AND "userId" = $2 LIMIT 1`,
+      [body.resumeId, session.userId]
+    )) as any[];
+    if (owned.length === 0) {
+      resolvedResumeId = null;
+    } else {
+      selectedResumeRow = owned[0];
+    }
   }
-  if ((body.selectedProjectId || body.projectId) && resolvedProjectId !== (safeAvailProjects[0] as any)?.id) {
-    const owned = await sql(`SELECT "id" FROM "Project" WHERE "id" = $1 AND "userId" = $2 LIMIT 1`, [
-      resolvedProjectId,
-      session.userId,
-    ]);
-    if (owned.length === 0) resolvedProjectId = null;
+  if ((body.selectedProjectId || body.projectId) && resolvedProjectId !== selectedProjectRow?.id) {
+    const owned = (await sql(
+      `SELECT "id", "name", "architectureSummary", "techStack", "claims" FROM "Project" WHERE "id" = $1 AND "userId" = $2 LIMIT 1`,
+      [resolvedProjectId, session.userId]
+    )) as any[];
+    if (owned.length === 0) {
+      resolvedProjectId = null;
+    } else {
+      selectedProjectRow = owned[0];
+    }
+  }
+  if (body.jobDescriptionId && body.jobDescriptionId !== selectedJdRow?.id) {
+    const owned = (await sql(
+      `SELECT "id", "rawText" FROM "JobDescription" WHERE "id" = $1 AND ("userId" = $2 OR ($3::text IS NOT NULL AND "orgId" = $3::text)) LIMIT 1`,
+      [body.jobDescriptionId, session.userId, session.orgId || null]
+    )) as any[];
+    if (owned.length === 0) {
+      resolvedJobDescriptionId = null;
+    } else {
+      selectedJdRow = owned[0];
+    }
   }
 
   const profile = (profileRows[0] as Record<string, any>) || {};
@@ -659,7 +731,7 @@ export async function handleInterviewCreatePost(
       : "VP of Engineering & Principal Technical Architect";
 
   const jdText =
-    (availJds[0] as any)?.rawText ||
+    selectedJdRow?.rawText ||
     `Role: ${effectiveRole}\nTarget seniority: ${profile.experienceLevel || "Senior"}\nFocus: Architecture, System Design, Scalability, and Code Execution`;
 
   const parsedJD = JobDescriptionService.parseJobDescription(jdText, effectiveRole);
@@ -671,10 +743,10 @@ export async function handleInterviewCreatePost(
   ) as any;
 
   let topTechs: string[] = [];
-  let topProjectName = (safeAvailProjects[0] as any)?.name || "";
-  if ((availResumes[0] as any)?.parsedData) {
+  let topProjectName = selectedProjectRow?.name || "";
+  if (selectedResumeRow?.parsedData) {
     try {
-      const { parsed } = sanitizeResumeParsedDataForVersion((availResumes[0] as any).parsedData);
+      const { parsed } = sanitizeResumeParsedDataForVersion(selectedResumeRow.parsedData);
       if (Array.isArray(parsed.technologies)) topTechs = parsed.technologies.slice(0, 4);
       if (!topProjectName && Array.isArray(parsed.projects) && parsed.projects[0]?.name) {
         topProjectName = parsed.projects[0].name;
@@ -687,15 +759,32 @@ export async function handleInterviewCreatePost(
     } catch {}
   }
 
+  const resolvedModeCfg = resolveIntegrityModeConfig({
+    integrityMode: body.integrityMode || body.mode,
+    policyTier: body.policyTier,
+    interviewType,
+    requireCamera: typeof body.requireCamera === "boolean" ? body.requireCamera : undefined,
+    requireScreenShare: typeof body.requireScreenShare === "boolean" ? body.requireScreenShare : undefined,
+    allowTextMode: typeof body.allowTextMode === "boolean" ? body.allowTextMode : undefined,
+  });
+
   blueprint.interviewerGender = resolvedGender;
   blueprint.interviewerName = resolvedName;
   blueprint.interviewerTitle = resolvedTitle;
-  blueprint.secureAssessmentMode = true;
-  blueprint.policyTier = "PROCTORED";
-  blueprint.proctoringConsent = true;
+  blueprint.integrityMode = resolvedModeCfg.mode;
+  blueprint.policyTier = resolvedModeCfg.mappedPolicyTier;
+  blueprint.assistancePolicy = resolvedModeCfg.assistancePolicy;
+  blueprint.pastePolicy = resolvedModeCfg.pastePolicy;
+  blueprint.allowTextMode = resolvedModeCfg.allowTextMode;
+  blueprint.requireCamera = resolvedModeCfg.requireCamera;
+  blueprint.requireScreenShare = resolvedModeCfg.requireScreenShare;
+  blueprint.secureAssessmentMode = resolvedModeCfg.mode !== "PRACTICE";
+  blueprint.proctoringConsent = resolvedModeCfg.supportCameraControl;
   const resumeExcerptParts: string[] = [];
-  if ((availResumes[0] as any)?.rawText) {
-    resumeExcerptParts.push(String((availResumes[0] as any).rawText).slice(0, 700));
+  if (selectedResumeRow?.rawText) {
+    resumeExcerptParts.push(String(selectedResumeRow.rawText).slice(0, 1200));
+  } else if (pastedResumeText.length >= 15) {
+    resumeExcerptParts.push(pastedResumeText.slice(0, 1200));
   }
   blueprint.candidateContext = {
     targetRole: effectiveRole,
@@ -704,8 +793,8 @@ export async function handleInterviewCreatePost(
     targetCompanies: profile.targetCompanies || "",
     interviewGoals: profile.interviewGoals || "",
     projectName: topProjectName,
-    projectTechStack: (availProjects[0] as any)?.techStack || "[]",
-    projectArchitecture: (availProjects[0] as any)?.architectureSummary || manualProjectDescription || "",
+    projectTechStack: selectedProjectRow?.techStack || "[]",
+    projectArchitecture: selectedProjectRow?.architectureSummary || manualProjectDescription || "",
     resumeExcerpt: resumeExcerptParts.join("\n"),
   };
 
@@ -888,6 +977,20 @@ export async function handleInterviewCreatePost(
     : [{ name: "Introduction & Technical Background", targetMinutes: 5 }];
   const firstStageId = generateId("stg");
   const firstQuestionId = generateId("q");
+
+  blueprint.sessionIntegrityState = {
+    activeQuestionId: firstQuestionId,
+    lastQuestionIssuedAtMs: Date.now(),
+    processedTurnIds: [],
+    recentAnswerFingerprints: [],
+    verifiedCodeExecutionIds: [],
+    rapidTurnCount: 0,
+    bulkInsertionCount: 0,
+    automationCadenceCount: 0,
+    replayAttemptCount: 0,
+    dynamicVerificationsCompleted: 0,
+    completedRounds: [],
+  };
 
   const txQueries: any[] = [
     sql(
@@ -1110,30 +1213,54 @@ export async function handleInterviewStartPost(
     );
   }
 
-  const effectiveMode = mode === "STANDARD" ? "CONTROLLED" : mode || "CONTROLLED";
+  const effectiveModeCfg = resolveIntegrityModeConfig({
+    integrityMode: parsedBp.integrityMode,
+    policyTier: parsedBp.policyTier,
+    proctoringMode: parsedBp.proctoringMode,
+    interviewType: interview.interviewType,
+    blueprint: parsedBp,
+  });
+  const effectiveMode =
+    effectiveModeCfg.mode === "PRACTICE"
+      ? "PRACTICE"
+      : mode === "STANDARD"
+      ? "CONTROLLED"
+      : mode || effectiveModeCfg.mappedPolicyTier;
   const nowIso = new Date().toISOString();
+  const nowMs = Date.now();
   const opId = startOperationId || generateId("start_op");
+
+  let stageId = (stageRows[0] as any)?.id as string | undefined;
+  const firstQuestionId = existingQuestion?.id || generateId("q");
+  const firstQuestionText = existingQuestion?.questionText || defaultInitialQuestion;
+  const prevIntState = readSessionIntegrityState(parsedBp);
 
   const updatedBlueprint = {
     ...parsedBp,
     startOperationId: opId,
+    integrityMode: effectiveModeCfg.mode,
     assessmentMode: effectiveMode,
-    policyTier: parsedBp.policyTier === "STANDARD" ? "CONTROLLED" : parsedBp.policyTier || "PROCTORED",
-    secureAssessmentMode: true,
+    policyTier: parsedBp.policyTier === "STANDARD" ? "CONTROLLED" : parsedBp.policyTier || effectiveModeCfg.mappedPolicyTier,
+    allowTextMode: effectiveModeCfg.allowTextMode,
+    requireCamera: effectiveModeCfg.requireCamera,
+    requireScreenShare: effectiveModeCfg.requireScreenShare,
+    secureAssessmentMode: effectiveModeCfg.mode !== "PRACTICE",
     consentStatus: {
       identityCertified: Boolean(consents.identityCertified),
       rulesAcknowledged: Boolean(consents.rulesAcknowledged),
       cameraConsent: Boolean(consents.cameraConsent),
       micConsent: Boolean(consents.micConsent),
+      screenShareConsent: Boolean(consents.screenShareConsent),
     },
     consentTimestamp: nowIso,
     actualStartTimestamp: nowIso,
     monitoringInitialized: true,
+    sessionIntegrityState: {
+      ...prevIntState,
+      activeQuestionId: firstQuestionId,
+      lastQuestionIssuedAtMs: nowMs,
+    },
   };
-
-  let stageId = (stageRows[0] as any)?.id as string | undefined;
-  const firstQuestionId = existingQuestion?.id || generateId("q");
-  const firstQuestionText = existingQuestion?.questionText || defaultInitialQuestion;
 
   const tx: any[] = [];
   if (!stageId) {
@@ -1209,6 +1336,8 @@ export async function handleInterviewStartPost(
       interviewerGender,
       interviewerName,
       mode: effectiveMode,
+      integrityMode: effectiveModeCfg.mode,
+      modeDisclosure: effectiveModeCfg.studentDisclosure,
     },
     200,
     PRIVATE_NO_STORE_HEADERS
@@ -1219,9 +1348,10 @@ export async function handleInterviewIntegrityEventPost(
   interviewId: string,
   req: Request,
   env: EdgeEnv,
-  ctx: EdgeExecutionContext
+  ctx: EdgeExecutionContext,
+  sqlOverride?: any
 ): Promise<Response> {
-  const session = await verifyEdgeSession(req, env, ctx);
+  const session = await verifyEdgeSession(req, env, ctx, sqlOverride);
   if (!session) return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
 
   const body: any = await req.json().catch(() => ({}));
@@ -1249,8 +1379,15 @@ export async function handleInterviewIntegrityEventPost(
     );
   }
 
-  const sql = getSql(env);
+  const sql = sqlOverride || getSql(env);
   if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
+
+  const allowedEvtRate =
+    checkIsolateRateLimit(`integ_evt:${session.userId}`, 90, 60) &&
+    (await consumeRateLimit(sql, `integ_evt:${session.userId}`, 90, 60));
+  if (!allowedEvtRate) {
+    return jsonResponse({ error: "Integrity reporting rate limit exceeded." }, 429, PRIVATE_NO_STORE_HEADERS);
+  }
 
   const ivRows = await sql(
     `SELECT "id", "userId", "orgId", "status", "blueprint" FROM "Interview" WHERE "id" = $1 LIMIT 1`,
@@ -1262,10 +1399,37 @@ export async function handleInterviewIntegrityEventPost(
     return jsonResponse({ error: "Forbidden" }, 403, PRIVATE_NO_STORE_HEADERS);
   }
 
-  const durationMs = Number(body.durationMs || 0);
+  const durationMs = Math.max(0, Number(body.durationMs || 0));
   const context = sanitizeInput(body.context || "", 500);
   const severity = sanitizeInput(body.severity || "LOW", 20);
   const timestamp = Number(body.timestamp || Date.now());
+  const rawDetails = body.details && typeof body.details === "object" ? body.details : null;
+  const sanitizedDetails = rawDetails
+    ? {
+        ...(typeof rawDetails.count === "number" ? { count: rawDetails.count } : {}),
+        ...(typeof rawDetails.delta === "number" ? { delta: rawDetails.delta } : {}),
+        ...(typeof rawDetails.surface === "string" ? { surface: sanitizeInput(rawDetails.surface, 80) } : {}),
+        ...(typeof rawDetails.reason === "string" ? { reason: sanitizeInput(rawDetails.reason, 160) } : {}),
+        ...(typeof rawDetails.accessibilityTool === "string"
+          ? { accessibilityTool: sanitizeInput(rawDetails.accessibilityTool, 80) }
+          : {}),
+      }
+    : undefined;
+
+  let bp: Record<string, any> = {};
+  try {
+    bp = JSON.parse(interview.blueprint || "{}");
+  } catch {}
+
+  const eventPayload = {
+    eventType,
+    timestamp,
+    durationMs,
+    context,
+    severity,
+    concurrentDetected,
+    ...(sanitizedDetails ? { details: sanitizedDetails } : {}),
+  };
 
   await sql(
     `INSERT INTO "InterviewEvent" ("id", "interviewId", "eventType", "payload")
@@ -1274,12 +1438,39 @@ export async function handleInterviewIntegrityEventPost(
       generateId("evt"),
       interviewId,
       `INTEGRITY_${eventType}`,
-      JSON.stringify({ eventType, timestamp, durationMs, context, severity, concurrentDetected }),
+      JSON.stringify(eventPayload),
     ]
   );
 
+  // Recompute and persist authoritative IntegritySummary inside Interview.blueprint (Edge parity with Node)
+  let computedSummary: ReturnType<typeof aggregateIntegrityFromEvents> | null = null;
+  try {
+    const allIntegrityRows = (await sql(
+      `SELECT "eventType", "payload", "timestamp" FROM "InterviewEvent"
+       WHERE "interviewId" = $1 AND ("eventType" LIKE 'INTEGRITY_%' OR "eventType" = 'CONCURRENT_SESSION_DETECTED')
+       ORDER BY "timestamp" ASC LIMIT 120`,
+      [interviewId]
+    )) as any[];
+    computedSummary = aggregateIntegrityFromEvents({
+      eventRows: allIntegrityRows,
+      bp,
+      interrupted: eventType === "SCREEN_SHARE_INTERRUPTED",
+    });
+    bp.integritySummary = computedSummary;
+    await sql(`UPDATE "Interview" SET "blueprint" = $1 WHERE "id" = $2`, [
+      JSON.stringify(bp),
+      interviewId,
+    ]);
+  } catch {}
+
   return jsonResponse(
-    { success: true, concurrentSession: concurrentDetected },
+    {
+      success: true,
+      concurrentSession: concurrentDetected,
+      integrityClassification: computedSummary?.integrityClassification || "NO_MATERIAL_ANOMALIES",
+      integrityClassificationLabel:
+        computedSummary?.integrityClassificationLabel || "No material anomalies observed",
+    },
     200,
     PRIVATE_NO_STORE_HEADERS
   );
@@ -1324,31 +1515,51 @@ export async function handleInterviewTurnPost(
   ctx: EdgeExecutionContext,
   sqlOverride?: any
 ): Promise<Response> {
-  const session = await verifyEdgeSession(req, env, ctx);
+  const session = await verifyEdgeSession(req, env, ctx, sqlOverride);
   if (!session) return jsonResponse({ error: "Unauthorized" }, 401, PRIVATE_NO_STORE_HEADERS);
-
-  if (!isFounderActor(session) && !checkIsolateRateLimit(`iv_turn:${session.userId}`, 45, 60)) {
-    return jsonResponse({ error: "Turn rate limit exceeded. Please pause briefly." }, 429, PRIVATE_NO_STORE_HEADERS);
-  }
 
   const sql = sqlOverride || getSql(env);
   if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
 
+  const allowedTurnRate =
+    checkIsolateRateLimit(`iv_turn:${session.userId}`, 45, 60) &&
+    (await consumeRateLimit(sql, `iv_turn:${session.userId}`, 45, 60));
+  if (!allowedTurnRate) {
+    return jsonResponse({ error: "Turn rate limit exceeded. Please pause briefly." }, 429, PRIVATE_NO_STORE_HEADERS);
+  }
+
   const body: any = await req.json().catch(() => ({}));
-  const candidateAnswer = sanitizeInput(body.candidateAnswer || "", 6000);
+  const rawAnswer = sanitizeInput(body.candidateAnswer || "", 6000);
+  if (!rawAnswer) {
+    return jsonResponse({ error: "Candidate answer cannot be empty" }, 400, PRIVATE_NO_STORE_HEADERS);
+  }
+  const { sanitized: candidateAnswer } = PromptProtectionService.sanitizeUntrustedInput(rawAnswer);
   if (!candidateAnswer) {
     return jsonResponse({ error: "Candidate answer cannot be empty" }, 400, PRIVATE_NO_STORE_HEADERS);
   }
-  const elapsedSeconds = Math.max(0, Number(body.elapsedSeconds || 0));
   const codeState = body.codeState || null;
   const whiteboardState = body.whiteboardState || null;
   const pasteIntegrity = body.pasteIntegrity || null;
+  const suppliedQuestionId = typeof body.questionId === "string" ? sanitizeInput(body.questionId, 80) : null;
+  const turnId = typeof body.turnId === "string" ? sanitizeInput(body.turnId, 120) : null;
+  const idempotencyKey =
+    typeof req.headers.get("x-idempotency-key") === "string"
+      ? sanitizeInput(req.headers.get("x-idempotency-key") || "", 120)
+      : typeof body.idempotencyKey === "string"
+        ? sanitizeInput(body.idempotencyKey, 120)
+        : null;
+  const inputMethod =
+    body.inputMethod === "voice" || body.inputMethod === "text" || body.inputMethod === "code"
+      ? body.inputMethod
+      : "text";
 
-  const [ivRows, qRows, turnRows, stageRows] = await sql.transaction([
+  const [ivRows, qRows, turnRows, stageRows, claimRows, codeExecRows] = await sql.transaction([
     sql(`SELECT * FROM "Interview" WHERE "id" = $1 LIMIT 1`, [interviewId]),
     sql(`SELECT * FROM "InterviewQuestion" WHERE "interviewId" = $1 ORDER BY "order" ASC`, [interviewId]),
     sql(`SELECT * FROM "ConversationTurn" WHERE "interviewId" = $1 ORDER BY "sequence" ASC`, [interviewId]),
     sql(`SELECT * FROM "InterviewStage" WHERE "interviewId" = $1 ORDER BY "order" ASC LIMIT 1`, [interviewId]),
+    sql(`SELECT "claimText", "status", "source" FROM "CandidateClaim" WHERE "interviewId" = $1 LIMIT 8`, [interviewId]),
+    sql(`SELECT "id", "payload" FROM "InterviewEvent" WHERE "interviewId" = $1 AND "eventType" = 'CODE_EXECUTED' ORDER BY "timestamp" DESC LIMIT 5`, [interviewId]),
   ]);
 
   const interview = ivRows[0] as Record<string, any> | undefined;
@@ -1356,18 +1567,85 @@ export async function handleInterviewTurnPost(
   if (!(await canAccessEdgeInterviewStrict(sql, session, interview as any))) {
     return jsonResponse({ error: "Forbidden" }, 403, PRIVATE_NO_STORE_HEADERS);
   }
-  if (interview.status === "COMPLETED") {
-    return jsonResponse({ error: "Interview already completed" }, 400, PRIVATE_NO_STORE_HEADERS);
-  }
 
   let bp: Record<string, any> = {};
   try {
     bp = JSON.parse(interview.blueprint || "{}");
   } catch {}
 
-  const interviewerGender: "female" | "male" =
-    body.interviewerGender === "male" || bp.interviewerGender === "male" ? "male" : "female";
-  const interviewerName = interviewerGender === "male" ? "Marcus Vance" : "Elena Rostova";
+  const nowMs = Date.now();
+  const activeCheck = validateActiveInterviewState(interview as any, bp, { nowMs });
+  if (!activeCheck.allowed) {
+    return jsonResponse(
+      { error: activeCheck.error, code: activeCheck.code },
+      activeCheck.statusCode,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  const modeCfg = resolveIntegrityModeConfig({
+    integrityMode: bp.integrityMode,
+    policyTier: bp.policyTier,
+    proctoringMode: bp.proctoringMode,
+    interviewType: interview.interviewType,
+    blueprint: bp,
+  });
+
+  if (!modeCfg.allowTextMode && inputMethod === "text") {
+    return jsonResponse(
+      {
+        error: "Text-mode input is disabled by the organization policy for this session. Please use microphone voice input.",
+        code: "TEXT_MODE_DISABLED_BY_POLICY",
+      },
+      403,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  const seqCheck = validateTurnSequenceAndReplay({
+    qRows: (qRows as any[]) || [],
+    turnRows: (turnRows as any[]) || [],
+    bp,
+    candidateAnswer,
+    suppliedQuestionId,
+    turnId,
+    idempotencyKey,
+    requireStrictQuestionId: Boolean(bp.sessionIntegrityState?.turnSequenceEnforced),
+  });
+  if (!seqCheck.ok) {
+    if (seqCheck.replayAttempt) {
+      ctx.waitUntil(
+        sql(
+          `INSERT INTO "InterviewEvent" ("id", "interviewId", "eventType", "payload")
+           VALUES ($1, $2, 'INTEGRITY_REPLAY_ATTEMPT', $3)`,
+          [
+            generateId("evt"),
+            interviewId,
+            JSON.stringify({
+              eventType: "REPLAY_ATTEMPT",
+              timestamp: nowMs,
+              severity: "MEDIUM",
+              context: seqCheck.code || "REPLAY_DETECTED",
+              suppliedQuestionId,
+              activeQuestionId: seqCheck.activeQuestionId,
+            }),
+          ]
+        ).catch(() => {})
+      );
+    }
+    return jsonResponse(
+      {
+        error: seqCheck.error,
+        code: seqCheck.code,
+        activeQuestionId: seqCheck.activeQuestionId,
+      },
+      seqCheck.statusCode,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  const elapsedSeconds = activeCheck.serverElapsedSeconds;
+  const startedAtMs = interview.startedAt ? new Date(interview.startedAt).getTime() : nowMs;
   const lastQuestion = (qRows[qRows.length - 1] as any) || null;
   const priorQuestionText = lastQuestion?.questionText || bp.initialQuestion || "";
 
@@ -1375,7 +1653,65 @@ export async function handleInterviewTurnPost(
     return jsonResponse({ error: "Ignored acoustic feedback echo", ignored: true }, 200, PRIVATE_NO_STORE_HEADERS);
   }
 
-  const remainingSeconds = Math.max(0, Number(interview.durationMinutes || 30) * 60 - elapsedSeconds);
+  // Server-authoritative integrity inspection over text cadence, bulk DOM deltas, and rapid LLM-like outlines
+  const clientSignals = body.integritySignals && typeof body.integritySignals === "object" ? body.integritySignals : {};
+  const serverTextSignals = analyzeServerTextTurnSignals({
+    candidateAnswer,
+    bp,
+    startedAtMs,
+    questionIssuedAtMs: lastQuestion?.createdAt ? new Date(lastQuestion.createdAt).getTime() : null,
+    nowMs,
+    integrityMode: modeCfg.mode,
+    clientSignals: {
+      pasteDetected: Boolean(pasteIntegrity?.detected || clientSignals.pasteDetected),
+      bulkInsertionDelta: Number(clientSignals.bulkInsertionDelta || 0),
+      editingDurationMs: Number(clientSignals.editingDurationMs || 0),
+      focusShiftsDuringDraft: Number(clientSignals.focusShiftsDuringDraft || 0),
+      inputMethod,
+      accessibilityToolActive: Boolean(
+        clientSignals.accessibilityToolActive ||
+          (Array.isArray(bp.accessibilityAccommodations) && bp.accessibilityAccommodations.length > 0)
+      ),
+    },
+  });
+
+  // Never trust client-spoofed testResults blindly: verify whether a matching CODE_EXECUTED server run exists
+  const verifiedCodeState = codeState
+    ? (() => {
+        const latestExecPayload = (() => {
+          try {
+            return (codeExecRows[0] as any)?.payload ? JSON.parse((codeExecRows[0] as any).payload) : null;
+          } catch {
+            return null;
+          }
+        })();
+        const hasServerVerifiedRun = Boolean(
+          latestExecPayload?.code &&
+            String(latestExecPayload.code).trim() === String(codeState.code || "").trim()
+        );
+        return {
+          ...codeState,
+          testResults: hasServerVerifiedRun
+            ? latestExecPayload.testResults || codeState.testResults || ""
+            : codeState.testResults
+              ? `[Client unverified summary] ${String(codeState.testResults).slice(0, 120)}`
+              : "",
+          serverVerifiedRun: hasServerVerifiedRun,
+        };
+      })()
+    : null;
+
+  const interviewerGender: "female" | "male" =
+    body.interviewerGender === "male" || bp.interviewerGender === "male" ? "male" : "female";
+  const interviewerName = interviewerGender === "male" ? "Marcus Vance" : "Elena Rostova";
+  const remainingSeconds = activeCheck.remainingSeconds;
+  const intState = readSessionIntegrityState(bp);
+  const dynamicVerif = buildDynamicVerificationDirective({
+    candidateAnswer,
+    integrityMode: modeCfg.mode,
+    role: String(interview.role || "Software Engineer"),
+    turnNumber: turnRows.length + 1,
+  });
   const currentRoundState = hydrateRoundStateFromBlueprint(
     String(interview.interviewType || "TECHNICAL"),
     String(interview.role || "Software Engineer"),
@@ -1515,6 +1851,10 @@ export async function handleInterviewTurnPost(
     ...(t.assistantResponse ? [{ role: "interviewer" as const, text: String(t.assistantResponse) }] : []),
   ]);
 
+  const candidateClaimsText = ((claimRows as any[]) || [])
+    .map((c) => String(c.claimText || "").trim())
+    .filter(Boolean);
+
   const followUpRes = await generateAdaptiveFollowUpTurn({
     ctx: buildEdgeAdaptiveContext({
       interviewId,
@@ -1526,26 +1866,28 @@ export async function handleInterviewTurnPost(
       currentRound: currentRoundState.activeMode,
       previousQuestions,
       recentDialogue,
+      claims: candidateClaimsText,
+      dynamicVerificationDirective: dynamicVerif.probeDirective,
       whiteboardOverride: whiteboardState,
-      codingSubmissions: codeState?.code
+      codingSubmissions: verifiedCodeState?.code
         ? [
             {
               title: currentRoundState.codingProblem?.title,
-              language: codeState.language,
-              code: codeState.code,
-              testSummary: String(codeState.testResults || ""),
-              compilerError: codeState.compilerError ? String(codeState.compilerError) : undefined,
+              language: verifiedCodeState.language,
+              code: verifiedCodeState.code,
+              testSummary: String(verifiedCodeState.testResults || ""),
+              compilerError: verifiedCodeState.compilerError ? String(verifiedCodeState.compilerError) : undefined,
             },
           ]
         : undefined,
     }),
     currentQuestion: priorQuestionText,
     candidateAnswer,
-    codeContext: codeState?.code
+    codeContext: verifiedCodeState?.code
       ? {
-          code: String(codeState.code),
-          language: String(codeState.language || "python"),
-          testResults: String(codeState.testResults || ""),
+          code: String(verifiedCodeState.code),
+          language: String(verifiedCodeState.language || "python"),
+          testResults: String(verifiedCodeState.testResults || ""),
         }
       : undefined,
     deps: makeEdgeAdaptiveDeps(env, ctx, sql),
@@ -1644,47 +1986,79 @@ export async function handleInterviewTurnPost(
     )
   );
 
-  if (codeState?.code) {
+  if (verifiedCodeState?.code && !verifiedCodeState.serverVerifiedRun) {
     tx.push(
       sql(
         `INSERT INTO "InterviewEvent" ("id", "interviewId", "eventType", "payload")
-         VALUES ($1, $2, 'CODE_EXECUTED', $3)`,
-        [generateId("evt"), interviewId, JSON.stringify(codeState)]
+         VALUES ($1, $2, 'CODE_DRAFT_SUBMITTED_ON_TURN', $3)`,
+        [generateId("evt"), interviewId, JSON.stringify({ language: verifiedCodeState.language, codeLength: String(verifiedCodeState.code).length, timestamp: elapsedSeconds })]
       )
     );
   }
 
-  if (pasteIntegrity?.detected) {
+  for (const sig of serverTextSignals.emittedSignals) {
     tx.push(
       sql(
         `INSERT INTO "InterviewEvent" ("id", "interviewId", "eventType", "payload")
-         VALUES ($1, $2, 'INTEGRITY_FLAG', $3)`,
+         VALUES ($1, $2, $3, $4)`,
         [
           generateId("evt"),
           interviewId,
+          `INTEGRITY_${sig.eventType}`,
           JSON.stringify({
-            reason: "EXTERNAL_CLIPBOARD_PASTE",
-            charCount: pasteIntegrity.charCount || candidateAnswer.length,
-            wordCount: pasteIntegrity.wordCount || candidateAnswer.split(/\s+/).length,
+            eventType: sig.eventType,
+            reason: sig.eventType,
+            severity: sig.severity,
+            context: sig.description,
+            timestamp: nowMs,
             sequence: nextSequence,
-            timestamp: elapsedSeconds,
+            ...sig.metadata,
           }),
         ]
       )
     );
   }
 
+  bp.sessionIntegrityState = {
+    ...intState,
+    activeQuestionId: newQuestionId,
+    lastQuestionIssuedAtMs: nowMs,
+    processedTurnIds: seqCheck.effectiveTurnKey
+      ? [...intState.processedTurnIds, seqCheck.effectiveTurnKey].slice(-64)
+      : intState.processedTurnIds,
+    recentAnswerFingerprints: lastQuestion?.id
+      ? [
+          ...intState.recentAnswerFingerprints,
+          {
+            qId: lastQuestion.id,
+            hash: seqCheck.answerHash,
+            latencyMs: serverTextSignals.serverTurnLatencyMs,
+            ts: nowMs,
+          },
+        ].slice(-24)
+      : intState.recentAnswerFingerprints,
+    rapidTurnCount: serverTextSignals.emittedSignals.some((s) => s.eventType === "RAPID_HIGH_VOLUME_RESPONSE")
+      ? intState.rapidTurnCount + 1
+      : 0,
+    bulkInsertionCount:
+      intState.bulkInsertionCount +
+      (serverTextSignals.emittedSignals.some((s) => s.eventType === "BULK_TEXT_INSERTION") ? 1 : 0),
+    automationCadenceCount:
+      intState.automationCadenceCount +
+      (serverTextSignals.emittedSignals.some((s) => s.eventType === "SUSPECTED_AUTOMATION_CADENCE") ? 1 : 0),
+    dynamicVerificationsCompleted:
+      intState.dynamicVerificationsCompleted + (dynamicVerif.detectedConcepts.length > 0 ? 1 : 0),
+  };
+
   if (whiteboardState?.nodes) {
     bp.whiteboardState = whiteboardState;
-    tx.push(
-      sql(
-        `UPDATE "Interview" SET "status" = 'WAITING_FOR_INPUT', "blueprint" = $1 WHERE "id" = $2`,
-        [JSON.stringify(bp), interviewId]
-      )
-    );
-  } else {
-    tx.push(sql(`UPDATE "Interview" SET "status" = 'WAITING_FOR_INPUT' WHERE "id" = $1`, [interviewId]));
   }
+  tx.push(
+    sql(`UPDATE "Interview" SET "status" = 'WAITING_FOR_INPUT', "blueprint" = $1 WHERE "id" = $2`, [
+      JSON.stringify(bp),
+      interviewId,
+    ])
+  );
 
   // Turn 1 entitlement finalization for non-leadership accounts (conditional WHERE status = 'RESERVED' prevents duplicate consumption)
   if (turnRows.length === 0) {
@@ -1718,6 +2092,10 @@ export async function handleInterviewTurnPost(
     {
       speaker: interviewerName,
       question: sanitizeInterviewerSpokenText(spokenResponse),
+      activeQuestionId: newQuestionId,
+      turnToken: generateId("trn"),
+      integrityMode: modeCfg.mode,
+      serverElapsedSeconds: elapsedSeconds,
       objective: intent,
       difficulty: interview.difficulty === "ADAPTIVE" ? "MEDIUM" : interview.difficulty || "MEDIUM",
       followUpReason: "Adaptive technical follow-up",
@@ -1767,12 +2145,12 @@ export async function handleInterviewCompletePost(
 
   const [ivRows, reportRows, turnCountRows, qRows] = await sql.transaction([
     sql(
-      `SELECT "id", "userId", "orgId", "status", "blueprint" FROM "Interview" WHERE "id" = $1 LIMIT 1`,
+      `SELECT "id", "userId", "orgId", "status", "startedAt", "durationMinutes", "blueprint" FROM "Interview" WHERE "id" = $1 LIMIT 1`,
       [interviewId]
     ),
     sql(`SELECT "id" FROM "InterviewReport" WHERE "interviewId" = $1 LIMIT 1`, [interviewId]),
     sql(`SELECT COUNT(*)::int AS "cnt" FROM "ConversationTurn" WHERE "interviewId" = $1`, [interviewId]),
-    sql(`SELECT "id" FROM "InterviewQuestion" WHERE "interviewId" = $1 ORDER BY "order" ASC LIMIT 1`, [interviewId]),
+    sql(`SELECT "id", "questionText" FROM "InterviewQuestion" WHERE "interviewId" = $1 ORDER BY "order" ASC`, [interviewId]),
   ]);
 
   const interview = ivRows[0] as Record<string, any> | undefined;
@@ -1787,30 +2165,42 @@ export async function handleInterviewCompletePost(
     );
   }
 
-  const body: any = await req.json().catch(() => ({}));
-  const clientTranscript = Array.isArray(body.clientTranscript) ? body.clientTranscript : [];
-  const whiteboardState = body.whiteboardState || null;
-  const idempotencyKey = String(req.headers.get("x-idempotency-key") || body.idempotencyKey || "").trim().slice(0, 120);
+  let bp: Record<string, any> = {};
+  try {
+    bp = JSON.parse(interview.blueprint || "{}");
+  } catch {}
 
-  if (interview.status === "COMPLETED" && idempotencyKey) {
+  const existingReportIdPre = (reportRows[0] as any)?.id || null;
+  if (interview.status === "COMPLETED") {
     return jsonResponse(
       {
         success: true,
         interviewId,
         status: "COMPLETED",
+        evaluationStatus: existingReportIdPre ? "READY" : "PENDING",
         idempotentReplay: true,
         savedDurably: true,
-        reportReady: reportRows.length > 0,
+        reportReady: Boolean(existingReportIdPre),
+        reportId: existingReportIdPre,
+        reportUrl: `/interviews/${interviewId}/report`,
       },
       200,
       PRIVATE_NO_STORE_HEADERS
     );
   }
 
-  let bp: Record<string, any> = {};
-  try {
-    bp = JSON.parse(interview.blueprint || "{}");
-  } catch {}
+  const activeCheck = validateActiveInterviewState(interview as any, bp, { allowExpired: true });
+  if (!activeCheck.allowed) {
+    return jsonResponse(
+      { error: activeCheck.error || "Interview session must be started before completing.", code: activeCheck.code },
+      activeCheck.statusCode,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
+
+  const body: any = await req.json().catch(() => ({}));
+  const clientTranscript = Array.isArray(body.clientTranscript) ? body.clientTranscript : [];
+  const whiteboardState = body.whiteboardState || null;
 
   const tx: any[] = [];
   const wasAlreadyCompleted = interview.status === "COMPLETED";
@@ -1890,6 +2280,19 @@ export async function handleInterviewCompletePost(
         }
         seq += 1;
       }
+    }
+    if (seq > 1) {
+      tx.push(
+        sql(
+          `INSERT INTO "InterviewEvent" ("id", "interviewId", "eventType", "payload")
+           VALUES ($1, $2, 'CLIENT_TRANSCRIPT_SYNC', $3)`,
+          [
+            generateId("evt"),
+            interviewId,
+            JSON.stringify({ syncedCount: seq - 1, source: "complete_fallback", timestamp: new Date().toISOString() }),
+          ]
+        )
+      );
     }
   }
 
@@ -1972,6 +2375,7 @@ export function buildEdgeReportPayload(params: {
   questionsFormatted: Array<{ questionId: string; order: number; questionText: string; answers: Array<{ responseId: string; transcriptText: string; durationSeconds: number }> }>;
   codeArtifacts: Array<{ code: string; language: string; testResults?: any[] }>;
   integrityFlagsCount: number;
+  integrityAudit?: any;
   rubricCategory: string;
   criteria: RubricCriterion[];
   aiJson: any | null;
@@ -1983,11 +2387,17 @@ export function buildEdgeReportPayload(params: {
     questionsFormatted,
     codeArtifacts,
     integrityFlagsCount,
+    integrityAudit: suppliedIntegrityAudit,
     rubricCategory,
     criteria,
     aiJson,
     aiMeta,
   } = params;
+
+  let bpParsed: Record<string, any> = {};
+  try {
+    bpParsed = JSON.parse(interview.blueprint || "{}");
+  } catch {}
 
   const mappings = QuestionAnswerMappingService.mapInterviewQuestionsAndAnswers(
     interview.id,
@@ -2006,6 +2416,14 @@ export function buildEdgeReportPayload(params: {
   const sufficiency = EvidenceSufficiencyGate.evaluateSufficiency(mappings, codeArtifacts, {
     interviewType: interview.interviewType,
   });
+
+  const resolvedIntegrityAudit =
+    suppliedIntegrityAudit ||
+    aggregateIntegrityFromEvents({
+      eventRows: [],
+      bp: bpParsed,
+      insufficientEvidence: sufficiency.gateStatus === "INSUFFICIENT_EVIDENCE",
+    });
 
   // Collect valid lowercase searchable corpus of candidate text & code for anti-hallucination quote verification
   const validCorpus = [
@@ -2064,7 +2482,7 @@ export function buildEdgeReportPayload(params: {
       evidenceSufficiency: sufficiency,
       rubricVersion: EVALUATION_VERSION,
       evaluationVersion: EVALUATION_VERSION,
-      evaluationSource: "DETERMINISTIC_RUBRIC",
+      evaluationSource: "AI_PRIMARY",
       fallbackActivated: false,
       evaluationProvider: "EvidenceSufficiencyGate",
       evaluationModel: "deterministic-insufficiency-gate",
@@ -2092,6 +2510,7 @@ export function buildEdgeReportPayload(params: {
         pacing: `${history.filter((h) => h.role === "candidate").length} candidate response(s) recorded.`,
         integrityFlags: integrityFlagsCount,
       },
+      integrityAudit: resolvedIntegrityAudit,
       problemSolving: { approach: "Insufficient evidence captured." },
       projectDepth: { summary: "Not assessed." },
       behavioral: { ownership: "Not assessed." },
@@ -2235,7 +2654,7 @@ export function buildEdgeReportPayload(params: {
       },
       rubricVersion: EVALUATION_VERSION,
       evaluationVersion: EVALUATION_VERSION,
-      evaluationSource: "DETERMINISTIC_RUBRIC",
+      evaluationSource: "AI_PRIMARY",
       fallbackActivated: false,
       evaluationProvider: aiMeta.provider,
       evaluationModel: aiMeta.model,
@@ -2263,10 +2682,11 @@ export function buildEdgeReportPayload(params: {
         integrityFlags: integrityFlagsCount,
         ...(integrityFlagsCount > 0
           ? {
-              integrityObservation: `External clipboard pasting detected on ${integrityFlagsCount} response(s). Candidate responses were audited for authentic conversational reasoning.`,
+              integrityObservation: `${integrityFlagsCount} integrity telemetry signal(s) logged (${resolvedIntegrityAudit.integrityClassificationLabel}). Integrity signals alone do not establish policy violations.`,
             }
           : {}),
       },
+      integrityAudit: resolvedIntegrityAudit,
       problemSolving: { approach: "Grounded in recorded problem-solving walkthroughs." },
       projectDepth: { summary: "Assessed via technical ownership explanations." },
       behavioral: { ownership: "Derived from interview dialogue." },
@@ -2374,6 +2794,7 @@ export function buildEdgeReportPayload(params: {
       },
     ],
     communication: { clarity: "Recorded transcript preserved; AI scoring pending review.", integrityFlags: integrityFlagsCount },
+    integrityAudit: resolvedIntegrityAudit,
     problemSolving: { approach: "Recorded session artifacts preserved for review." },
     projectDepth: { summary: "Recorded session artifacts preserved for review." },
     behavioral: { ownership: "Recorded session artifacts preserved for review." },
@@ -2559,7 +2980,11 @@ async function executeEdgeEvaluationJob(
         [interviewId]
       ),
       sql(
-        `SELECT "id" FROM "InterviewEvent" WHERE "interviewId" = $1 AND "eventType" = 'INTEGRITY_FLAG'`,
+        `SELECT "eventType", "payload", "timestamp"
+         FROM "InterviewEvent"
+         WHERE "interviewId" = $1
+           AND ("eventType" LIKE 'INTEGRITY_%' OR "eventType" = 'CONCURRENT_SESSION_DETECTED')
+         ORDER BY "timestamp" ASC`,
         [interviewId]
       ),
       sql(
@@ -2870,12 +3295,19 @@ ${hasWhiteboardTask ? `\nSystem Design Whiteboard Components (${bp.whiteboardSta
     }
   }
 
+  const integrityAuditSummary = aggregateIntegrityFromEvents({
+    eventRows: flagRows as any[],
+    bp,
+    insufficientEvidence: sufficiencyPreCheck.gateStatus === "INSUFFICIENT_EVIDENCE",
+  });
+
   const reportData: any = buildEdgeReportPayload({
     interview,
     history,
     questionsFormatted,
     codeArtifacts,
-    integrityFlagsCount: flagRows.length,
+    integrityFlagsCount: Math.max(flagRows.length, integrityAuditSummary.events.length),
+    integrityAudit: integrityAuditSummary,
     rubricCategory: category,
     criteria,
     aiJson,
@@ -3124,7 +3556,7 @@ export async function handleInterviewRoundPost(
 
   const body: any = await req.json().catch(() => ({}));
   const rows = (await sql(
-    `SELECT "id", "userId", "orgId", "role", "interviewType", "difficulty", "status", "blueprint"
+    `SELECT "id", "userId", "orgId", "role", "interviewType", "difficulty", "status", "startedAt", "durationMinutes", "blueprint"
      FROM "Interview" WHERE "id" = $1 LIMIT 1`,
     [interviewId]
   )) as Array<Record<string, any>>;
@@ -3134,14 +3566,20 @@ export async function handleInterviewRoundPost(
   if (!(await canAccessEdgeInterviewStrict(sql, session, interview as any))) {
     return jsonResponse({ error: "Forbidden" }, 403, PRIVATE_NO_STORE_HEADERS);
   }
-  if (interview.status === "COMPLETED") {
-    return jsonResponse({ error: "Interview already completed" }, 400, PRIVATE_NO_STORE_HEADERS);
-  }
 
   let bp: Record<string, any> = {};
   try {
     bp = JSON.parse(interview.blueprint || "{}");
   } catch {}
+
+  const roundStateCheck = validateActiveInterviewState(interview as any, bp, { allowExpired: true });
+  if (!roundStateCheck.allowed) {
+    return jsonResponse(
+      { error: roundStateCheck.error || "Interview session is not active.", code: roundStateCheck.code },
+      roundStateCheck.statusCode,
+      PRIVATE_NO_STORE_HEADERS
+    );
+  }
 
   const action = String(body.action || "switch");
   if (action === "save_draft") {
@@ -3381,21 +3819,21 @@ export async function handleInterviewAgentToolPost(
     );
   }
 
-  if (
-    toolName !== "get_active_interview_context" &&
-    (interview.status === "COMPLETED" || interview.status === "ABANDONED" || interview.status === "ABORTED")
-  ) {
-    return jsonResponse(
-      { ok: false, toolName, error: `Assessment has already concluded (${interview.status}).` },
-      400,
-      PRIVATE_NO_STORE_HEADERS
-    );
-  }
-
   let bp: Record<string, any> = {};
   try {
     bp = JSON.parse(interview.blueprint || "{}");
   } catch {}
+
+  if (toolName !== "get_active_interview_context") {
+    const toolActiveCheck = validateActiveInterviewState(interview as any, bp);
+    if (!toolActiveCheck.allowed) {
+      return jsonResponse(
+        { ok: false, toolName, code: toolActiveCheck.code, error: toolActiveCheck.error || `Assessment is not active (${interview.status}).` },
+        toolActiveCheck.statusCode,
+        PRIVATE_NO_STORE_HEADERS
+      );
+    }
+  }
   const roundState = hydrateRoundStateFromBlueprint(
     String(interview.interviewType || "TECHNICAL"),
     String(interview.role || "Software Engineer"),

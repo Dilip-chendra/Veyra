@@ -3,6 +3,7 @@ import { getSessionFromRequest } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { AuthorizationService } from "@/lib/auth/authorization";
 import { InterviewBrainAgentBridge } from "@/lib/services/interviewBrainAgentBridge";
+import { validateActiveInterviewState } from "@/lib/integrity/textTurnValidator";
 
 export const runtime = "nodejs";
 
@@ -40,7 +41,7 @@ export async function POST(
 
   const interview = await db.interview.findUnique({
     where: { id: interviewId },
-    select: { id: true, userId: true, orgId: true },
+    select: { id: true, userId: true, orgId: true, status: true, startedAt: true, durationMinutes: true, blueprint: true },
   });
 
   if (!interview) {
@@ -73,6 +74,20 @@ export async function POST(
 
   if (!body.toolName || typeof body.toolName !== "string") {
     return NextResponse.json({ error: "toolName is required." }, { status: 400 });
+  }
+
+  if (body.toolName !== "get_active_interview_context") {
+    let bp: Record<string, any> = {};
+    try {
+      bp = JSON.parse(interview.blueprint || "{}");
+    } catch {}
+    const activeCheck = validateActiveInterviewState(interview as any, bp);
+    if (!activeCheck.allowed) {
+      return NextResponse.json(
+        { ok: false, toolName: body.toolName, code: activeCheck.code, error: activeCheck.error || "Assessment is not active." },
+        { status: activeCheck.statusCode }
+      );
+    }
   }
 
   try {

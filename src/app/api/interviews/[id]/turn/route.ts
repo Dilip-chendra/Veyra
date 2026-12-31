@@ -20,6 +20,14 @@ import {
 } from "@/lib/services/interviewRoundService";
 import { analyzeSystemDesignTopology } from "@/lib/services/systemDesignTopologyService";
 import { orchestrateRoundTransitionWithAI } from "@/lib/services/adaptiveQuestionOrchestrator";
+import { resolveIntegrityModeConfig } from "@/lib/integrity/assessmentIntegrityModes";
+import {
+  analyzeServerTextTurnSignals,
+  buildDynamicVerificationDirective,
+  readSessionIntegrityState,
+  validateActiveInterviewState,
+  validateTurnSequenceAndReplay,
+} from "@/lib/integrity/textTurnValidator";
 
 export const runtime = "nodejs";
 
@@ -259,6 +267,97 @@ export async function POST(
     const existingTurns = await db.conversationTurn.findMany({
       where: { interviewId: interview.id },
       orderBy: { sequence: "asc" },
+    });
+
+    // Authoritative server clock, Integrity Mode & Turn Sequence / Replay Protection
+    const modeCfg = resolveIntegrityModeConfig({
+      integrityMode: parsedBpObj?.integrityMode,
+      policyTier: parsedBpObj?.policyTier,
+      proctoringMode: parsedBpObj?.assessmentMode || parsedBpObj?.proctoringMode,
+      blueprint: parsedBpObj,
+    });
+    const serverStateCheck = validateActiveInterviewState(interview as any, parsedBpObj);
+    if (!serverStateCheck.allowed) {
+      return NextResponse.json(
+        { error: serverStateCheck.error || "Session is not active", code: serverStateCheck.code },
+        { status: serverStateCheck.statusCode }
+      );
+    }
+
+    const seqCheck = validateTurnSequenceAndReplay({
+      qRows: interview.questions.map((q) => ({ id: q.id, questionText: q.questionText, order: q.order })),
+      turnRows: existingTurns.map((t) => ({
+        sequence: t.sequence,
+        candidateTranscript: t.candidateTranscript,
+        activeQuestionId: t.activeQuestionId,
+      })),
+      bp: parsedBpObj,
+      candidateAnswer,
+      suppliedQuestionId: typeof body.questionId === "string" ? body.questionId : null,
+      turnId: typeof body.turnId === "string" ? body.turnId : null,
+      idempotencyKey: req.headers.get("x-idempotency-key") || (typeof body.idempotencyKey === "string" ? body.idempotencyKey : null),
+      requireStrictQuestionId: false,
+    });
+    if (!seqCheck.ok) {
+      if (seqCheck.replayAttempt) {
+        const curIntState = readSessionIntegrityState(parsedBpObj);
+        parsedBpObj.sessionIntegrityState = {
+          ...curIntState,
+          replayAttemptCount: curIntState.replayAttemptCount + 1,
+        };
+        await db.interview.update({
+          where: { id: interview.id },
+          data: { blueprint: JSON.stringify(parsedBpObj) },
+        }).catch(() => {});
+        await db.interviewEvent.create({
+          data: {
+            interviewId: interview.id,
+            eventType: "INTEGRITY_REPLAY_ATTEMPT",
+            payload: JSON.stringify({
+              eventType: "REPLAY_ATTEMPT",
+              reason: seqCheck.code,
+              severity: "HIGH",
+              context: seqCheck.error,
+              timestamp: Date.now(),
+            }),
+          },
+        }).catch(() => {});
+      }
+      return NextResponse.json(
+        {
+          error: seqCheck.error,
+          code: seqCheck.code,
+          activeQuestionId: seqCheck.activeQuestionId,
+        },
+        { status: seqCheck.statusCode }
+      );
+    }
+
+    const startedAtMs = interview.startedAt ? new Date(interview.startedAt).getTime() : Date.now();
+    const serverSignals = analyzeServerTextTurnSignals({
+      candidateAnswer,
+      bp: parsedBpObj,
+      startedAtMs,
+      nowMs: Date.now(),
+      integrityMode: modeCfg.mode,
+      clientSignals: {
+        pasteDetected: Boolean(pasteIntegrity?.detected || body.integritySignals?.pasteDetected),
+        bulkInsertionDelta: Number(body.integritySignals?.bulkInsertionDelta || 0),
+        editingDurationMs: Number(body.integritySignals?.editingDurationMs || pasteIntegrity?.editingDurationMs || 0),
+        focusShiftsDuringDraft: Number(body.integritySignals?.focusShiftsDuringDraft || 0),
+        inputMethod: body.integritySignals?.inputMethod || body.inputMethod,
+        accessibilityToolActive: Boolean(body.integritySignals?.accessibilityToolActive),
+      },
+    });
+
+    const dynamicVerif = buildDynamicVerificationDirective({
+      candidateAnswer,
+      integrityMode: modeCfg.mode,
+      role: interview.role,
+      turnNumber: existingTurns.length + 1,
+      activeQuestionText: (interview.questions[interview.questions.length - 1]?.questionText) || initialQuestionText,
+      resumeText: interview.resume?.rawText || parsedBpObj?.resumeSummary || null,
+      claimedTopics: interview.claims.map((c) => c.claimText),
     });
 
     // On Turn 1: Finalize credit consumption and record device trial usage
@@ -545,7 +644,12 @@ export async function POST(
     const genResult = await ConversationalResponseGenerator.generateResponse({
       candidateTranscript: candidateAnswer,
       understandingResult: understanding,
-      strategyDecision,
+      strategyDecision: dynamicVerif.probeDirective
+        ? {
+            ...strategyDecision,
+            directive: `${strategyDecision.directive || ""}\nDynamic Verification Focus (${dynamicVerif.detectedConcepts.join(", ") || "concept check"}): ${dynamicVerif.probeDirective}`.trim(),
+          }
+        : strategyDecision,
       currentQuestion: activeQuestionText,
       role: interview.role,
       interviewerName,
@@ -742,6 +846,72 @@ export async function POST(
       });
     }
 
+    const latestQuestionId =
+      shouldAdvanceQuestion && interview.questions.length > 0
+        ? (await db.interviewQuestion.findFirst({
+            where: { interviewId: interview.id },
+            orderBy: { order: "desc" },
+            select: { id: true },
+          }))?.id || lastQuestionObj?.id || null
+        : lastQuestionObj?.id || null;
+
+    for (const sig of serverSignals.emittedSignals) {
+      await db.interviewEvent.create({
+        data: {
+          interviewId: interview.id,
+          eventType: `INTEGRITY_${sig.eventType}`,
+          payload: JSON.stringify({
+            eventType: sig.eventType,
+            reason: sig.eventType,
+            severity: sig.severity,
+            context: sig.description,
+            timestamp: Date.now(),
+            sequence: existingTurns.length + 1,
+            ...sig.metadata,
+          }),
+        },
+      }).catch(() => {});
+    }
+
+    const updatedIntState = readSessionIntegrityState(parsedBpObj);
+    parsedBpObj.sessionIntegrityState = {
+      ...updatedIntState,
+      activeQuestionId: latestQuestionId,
+      lastQuestionIssuedAtMs: Date.now(),
+      processedTurnIds: seqCheck.effectiveTurnKey
+        ? [...updatedIntState.processedTurnIds, seqCheck.effectiveTurnKey].slice(-64)
+        : updatedIntState.processedTurnIds,
+      recentAnswerFingerprints: lastQuestionObj?.id
+        ? [
+            ...updatedIntState.recentAnswerFingerprints,
+            {
+              qId: lastQuestionObj.id,
+              hash: seqCheck.answerHash,
+              latencyMs: serverSignals.serverTurnLatencyMs,
+              ts: Date.now(),
+            },
+          ].slice(-24)
+        : updatedIntState.recentAnswerFingerprints,
+      rapidTurnCount: serverSignals.emittedSignals.some((s) => s.eventType === "RAPID_HIGH_VOLUME_RESPONSE")
+        ? updatedIntState.rapidTurnCount + 1
+        : 0,
+      bulkInsertionCount:
+        updatedIntState.bulkInsertionCount +
+        (serverSignals.emittedSignals.some((s) => s.eventType === "BULK_TEXT_INSERTION") ? 1 : 0),
+      automationCadenceCount:
+        updatedIntState.automationCadenceCount +
+        (serverSignals.emittedSignals.some((s) => s.eventType === "SUSPECTED_AUTOMATION_CADENCE") ? 1 : 0),
+      dynamicVerificationsCompleted:
+        updatedIntState.dynamicVerificationsCompleted + (dynamicVerif.detectedConcepts.length > 0 ? 1 : 0),
+    };
+    if (whiteboardState?.nodes) {
+      parsedBpObj.whiteboardState = whiteboardState;
+    }
+    await db.interview.update({
+      where: { id: interview.id },
+      data: { blueprint: JSON.stringify(parsedBpObj) },
+    }).catch(() => {});
+
     // ── STEP 7: PERSIST EVERY UTTERANCE IN CONVERSATION TURN ───────────────
     const nextSequence = existingTurns.length + 1;
     await db.conversationTurn.create({
@@ -820,6 +990,9 @@ export async function POST(
     const turnResponse: InterviewTurnResponse = {
       speaker: interviewerName,
       question: genResult.spokenResponse,
+      activeQuestionId: latestQuestionId,
+      integrityMode: modeCfg.mode,
+      serverElapsedSeconds: serverSignals.serverElapsedSeconds,
       objective: strategyDecision.action.toLowerCase(),
       difficulty: (((interview.difficulty === "ADAPTIVE" ? "MEDIUM" : interview.difficulty) || "MEDIUM") as any),
       followUpReason: strategyDecision.directive,

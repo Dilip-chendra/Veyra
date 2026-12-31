@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { CodeExecutionService } from "@/lib/services/codeExecutionService";
 import { RateLimitService } from "@/lib/services/rateLimitService";
 import { InfraMonitor } from "@/lib/observability/infraMonitor";
-import { AuthorizationError } from "@/lib/auth/authorization";
+import { AuthorizationError, AuthorizationService } from "@/lib/auth/authorization";
 import { enforceOrganizationExecutionAllowance } from "@/lib/services/organizationProvisioningService";
 
 export async function POST(req: NextRequest) {
@@ -118,6 +118,24 @@ export async function POST(req: NextRequest) {
 
     // Record server-side audit events concurrently for authenticated users
     if (session) {
+      let verifiedInterviewIdForEvent: string | null = null;
+      if (body.interviewId && typeof body.interviewId === "string") {
+        const ownedIv = await db.interview.findUnique({
+          where: { id: body.interviewId },
+          select: { id: true, userId: true, orgId: true, status: true },
+        });
+        if (!ownedIv) {
+          return NextResponse.json({ error: "Interview not found" }, { status: 404 });
+        }
+        if (!AuthorizationService.canAccessInterview(session, ownedIv)) {
+          return NextResponse.json({ error: "Forbidden: Cannot attach code execution to another candidate's interview" }, { status: 403 });
+        }
+        if (ownedIv.status === "COMPLETED") {
+          return NextResponse.json({ error: "Cannot mutate completed interview session" }, { status: 400 });
+        }
+        verifiedInterviewIdForEvent = ownedIv.id;
+      }
+
       await Promise.allSettled([
         db.auditEvent.create({
           data: {
@@ -131,10 +149,10 @@ export async function POST(req: NextRequest) {
             }),
           },
         }),
-        body.interviewId
+        verifiedInterviewIdForEvent
           ? db.interviewEvent.create({
               data: {
-                interviewId: body.interviewId,
+                interviewId: verifiedInterviewIdForEvent,
                 eventType: "CODE_EXECUTED",
                 payload: JSON.stringify({
                   language,
@@ -150,7 +168,7 @@ export async function POST(req: NextRequest) {
           PartnerReferralService.trackProductActivity({
             userId: session.userId,
             eventType: "CODING_PRACTICE",
-            eventReference: body.interviewId || "SANDBOX",
+            eventReference: verifiedInterviewIdForEvent || "SANDBOX",
             metadata: { language },
           })
         ),

@@ -9,6 +9,7 @@ import { CandidateIntelligenceService } from "@/lib/services/candidateIntelligen
 import { AudioIsolationService } from "@/lib/services/audioIsolationService";
 import { InterviewStateMachine } from "@/lib/services/interviewStateMachine";
 import { recordLiveAnalyticsEventPrisma } from "@/lib/analytics/liveAnalyticsLedger";
+import { validateActiveInterviewState, aggregateIntegrityFromEvents } from "@/lib/integrity/textTurnValidator";
 import {
   checkOrgQuotaAndRecordInterview,
   isSchemaNotMigratedError,
@@ -43,6 +44,38 @@ export async function POST(
     // Strict Tenant Isolation: Candidate owns interview, or employer belongs to same organization, or ADMIN
     if (!AuthorizationService.canAccessInterview(session, interview)) {
       return NextResponse.json({ error: "Forbidden: You cannot complete another candidate's interview session" }, { status: 403 });
+    }
+
+    let bpPre: Record<string, any> = {};
+    try {
+      if (interview.blueprint) bpPre = JSON.parse(interview.blueprint);
+    } catch {}
+
+    if (interview.status === "COMPLETED") {
+      const existingRep = await db.interviewReport.findUnique({
+        where: { interviewId: interview.id },
+        select: { id: true },
+      });
+      const existingPlan = await db.trainingPlan.findFirst({
+        where: { interviewId: interview.id },
+        select: { id: true },
+      });
+      return NextResponse.json({
+        success: true,
+        interviewId: interview.id,
+        status: "COMPLETED",
+        idempotentReplay: true,
+        reportId: existingRep?.id || null,
+        trainingPlanId: existingPlan?.id || null,
+      });
+    }
+
+    const activeStateCheck = validateActiveInterviewState(interview as any, bpPre, { allowExpired: true });
+    if (!activeStateCheck.allowed) {
+      return NextResponse.json(
+        { error: activeStateCheck.error || "Interview session must be started before completing.", code: activeStateCheck.code },
+        { status: activeStateCheck.statusCode }
+      );
     }
 
     // Build history
@@ -163,15 +196,26 @@ export async function POST(
     const integrityFlags = await db.interviewEvent.findMany({
       where: {
         interviewId: interview.id,
-        eventType: "INTEGRITY_FLAG",
+        OR: [
+          { eventType: { startsWith: "INTEGRITY_" } },
+          { eventType: "CONCURRENT_SESSION_DETECTED" },
+        ],
       },
+      orderBy: { timestamp: "asc" },
     });
+
+    const resolvedIntegrityAudit = aggregateIntegrityFromEvents({
+      eventRows: integrityFlags as any[],
+      bp: bpPre,
+      insufficientEvidence: reportData.assessmentStatus === "INCOMPLETE_INSUFFICIENT_EVIDENCE",
+    });
+    reportData.integrityAudit = resolvedIntegrityAudit;
 
     if (integrityFlags.length > 0) {
       reportData.communication = {
         ...reportData.communication,
-        integrityFlags: integrityFlags.length,
-        integrityObservation: `External clipboard pasting detected on ${integrityFlags.length} response(s). Candidate responses were audited for authentic conversational reasoning.`,
+        integrityFlags: Math.max(integrityFlags.length, resolvedIntegrityAudit.events.length),
+        integrityObservation: `${Math.max(integrityFlags.length, resolvedIntegrityAudit.events.length)} integrity signal(s) logged (${resolvedIntegrityAudit.integrityClassificationLabel}). Integrity signals alone do not establish policy violations.`,
       } as any;
     }
 

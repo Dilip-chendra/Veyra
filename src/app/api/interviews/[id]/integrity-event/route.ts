@@ -4,7 +4,7 @@ import { getSessionFromRequest } from "@/lib/auth";
 import { AuthorizationService } from "@/lib/auth/authorization";
 import type { IntegrityAuditEvent, IntegritySummary } from "@/types";
 import { AssessmentSessionService } from "@/lib/services/assessmentSessionService";
-import { AssessmentIntegrityEngine } from "@/lib/services/assessmentIntegrityEngine";
+import { aggregateIntegrityFromEvents } from "@/lib/integrity/textTurnValidator";
 import { InfraMonitor } from "@/lib/observability/infraMonitor";
 
 export async function POST(
@@ -90,122 +90,44 @@ export async function POST(
     }
 
     // 1. Record immutable audit event in InterviewEvent table
-    await db.interviewEvent.create({
+    const storedEvent = await db.interviewEvent.create({
       data: {
         interviewId: id,
-        eventType: `INTEGRITY_${eventType}`,
+        eventType: concurrentDetected ? "CONCURRENT_SESSION_DETECTED" : `INTEGRITY_${eventType}`,
         payload: JSON.stringify({
-          eventType,
+          eventType: concurrentDetected ? "CONCURRENT_SESSION_DETECTED" : eventType,
           timestamp,
           durationMs,
-          context,
+          context: String(context || "").slice(0, 300),
           severity,
-          sessionId,
+          sessionId: typeof sessionId === "string" ? sessionId.slice(0, 80) : undefined,
+          concurrentDetected,
         }),
       },
     });
 
-    // 2. Parse and update cumulative IntegritySummary (persisted in blueprint)
+    // 2. Recompute cumulative IntegritySummary server-side from persisted events
     let blueprintObj: any = {};
     try {
       blueprintObj = interview.blueprint ? JSON.parse(interview.blueprint) : {};
     } catch {}
 
-    let summary: IntegritySummary = blueprintObj.integritySummary || null;
-
-    if (!summary || !summary.events) {
-      summary = {
-        fullscreenExits: 0,
-        tabSwitches: 0,
-        blurEvents: 0,
-        pastesRecorded: 0,
-        cameraAnomalies: 0,
-        multiFaceEvents: 0,
-        audioAnomalies: 0,
-        concurrentSessions: 0,
-        adherenceScore: 100,
-        events: [],
-        overallFlag: "NORMAL",
-      };
-    }
-
-    const newEvent: IntegrityAuditEvent = {
-      id: `evt_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-      eventType,
-      timestamp,
-      durationMs: durationMs || undefined,
-      context: context || undefined,
-      severity,
-      confidence: body.confidence,
-      evidenceReference: body.evidenceReference,
-      details: body.details,
-    };
-
-    summary.events.push(newEvent);
-
-    if (concurrentDetected) {
-      summary.concurrentSessions = (summary.concurrentSessions || 0) + 1;
-      summary.events.push({
-        id: `evt_conc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-        eventType: "CONCURRENT_SESSION_DETECTED",
-        timestamp: Date.now(),
-        context: "Multiple active client browser sessions detected concurrently",
-        severity: "CRITICAL",
-      });
-    }
-
-    // Keep max 60 recent events to prevent unbounded JSON growth
-    if (summary.events.length > 60) {
-      summary.events = summary.events.slice(-60);
-    }
-
-    // Update counters
-    if (eventType === "FULLSCREEN_EXIT") summary.fullscreenExits += 1;
-    if (eventType === "TAB_HIDDEN") summary.tabSwitches += 1;
-    if (eventType === "WINDOW_BLUR") summary.blurEvents += 1;
-    if (
-      eventType === "PASTE_DETECTED" ||
-      eventType === "RAPID_TEXT" ||
-      eventType === "MONACO_PASTE_LOGGED" ||
-      eventType === "CHAT_PASTE_LOGGED"
-    ) {
-      summary.pastesRecorded += 1;
-    }
-    if (eventType === "MONACO_PASTE_BLOCKED" || eventType === "CHAT_PASTE_BLOCKED") {
-      summary.blockedPastesCount = (summary.blockedPastesCount || 0) + 1;
-    }
-    if (eventType === "LARGE_CODE_INSERTION") {
-      summary.suspiciousInsertionsCount = (summary.suspiciousInsertionsCount || 0) + 1;
-    }
-    if (eventType === "PHONE_DETECTED" || eventType === "SUSPICIOUS_OBJECT_DETECTED") {
-      summary.phoneDetections = (summary.phoneDetections || 0) + 1;
-    }
-    if (eventType === "DOWNWARD_READING_DETECTED" || eventType === "GAZE_DEVIATION_SUSTAINED") {
-      summary.readingGlancesCount = (summary.readingGlancesCount || 0) + 1;
-    }
-    if (eventType === "CAMERA_ANOMALY" || eventType === "FACE_ABSENT") summary.cameraAnomalies += 1;
-    if (eventType === "MULTI_FACE_DETECTED") summary.multiFaceEvents = (summary.multiFaceEvents || 0) + 1;
-    if (eventType === "AUDIO_ANOMALY") summary.audioAnomalies = (summary.audioAnomalies || 0) + 1;
-    if (eventType === "CONCURRENT_SESSION_DETECTED") summary.concurrentSessions = (summary.concurrentSessions || 0) + 1;
-
-    // Evaluate risk tier with AssessmentIntegrityEngine
-    const evaluation = AssessmentIntegrityEngine.evaluateSession({
-      assessmentId: id,
-      summary,
-      policyTier: summary.policyTier || "PROCTORED",
+    const allIntegrityEvents = await db.interviewEvent.findMany({
+      where: {
+        interviewId: id,
+        OR: [
+          { eventType: { startsWith: "INTEGRITY_" } },
+          { eventType: "CONCURRENT_SESSION_DETECTED" },
+        ],
+      },
+      orderBy: { timestamp: "asc" },
+      take: 120,
     });
 
-    summary.adherenceScore = evaluation.adherenceScore;
-    summary.riskTier = evaluation.riskTier;
-
-    // Objective flag classification
-    if (evaluation.riskTier === "CRITICAL" || evaluation.riskTier === "HIGH") {
-      summary.overallFlag = "MANUAL_REVIEW_RECOMMENDED";
-    } else if (evaluation.riskTier === "MEDIUM") {
-      summary.overallFlag = "NOTED_ANOMALIES";
-    } else {
-      summary.overallFlag = "NORMAL";
-    }
+    const summary = aggregateIntegrityFromEvents({
+      eventRows: allIntegrityEvents.length > 0 ? (allIntegrityEvents as any[]) : [storedEvent as any],
+      bp: blueprintObj,
+    });
 
     // Persist to database (saved inside blueprint)
     blueprintObj.integritySummary = summary;

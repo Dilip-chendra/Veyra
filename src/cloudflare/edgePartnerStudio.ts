@@ -1883,8 +1883,8 @@ export async function handlePartnerV1AssessmentTemplates(req: Request, env: Edge
   const id = generateId("asmt");
   const slug = `${slugifySafe(title) || "asmt"}-${Math.random().toString(36).slice(2, 6)}`;
   await sql(
-    `INSERT INTO "AssessmentTemplate" ("id", "orgId", "slug", "title", "roleTitle", "category", "mode", "difficulty", "durationMinutes", "passingThreshold", "rubricJson", "questionsJson", "status", "createdByUserId")
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'ACTIVE', $13)`,
+    `INSERT INTO "AssessmentTemplate" ("id", "orgId", "slug", "title", "roleTitle", "category", "mode", "difficulty", "durationMinutes", "passingThreshold", "rubricJson", "questionsJson", "proctoringMode", "status", "createdByUserId")
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'ACTIVE', $14)`,
     [
       id,
       auth.keyRec.orgId,
@@ -1896,8 +1896,12 @@ export async function handlePartnerV1AssessmentTemplates(req: Request, env: Edge
       String(body.difficulty || "MID_LEVEL"),
       Math.max(10, Math.min(120, Number(body.durationMinutes || 30))),
       Math.max(20, Math.min(95, Number(body.passingThreshold || 65))),
-      JSON.stringify(body.rubric || { technicalDepth: 40, problemSolving: 35, communication: 25 }),
+      JSON.stringify({
+        ...(typeof body.rubric === "object" && body.rubric ? body.rubric : { technicalDepth: 40, problemSolving: 35, communication: 25 }),
+        ...(body.integrityMode ? { integrityMode: String(body.integrityMode).toUpperCase() } : {}),
+      }),
       JSON.stringify(Array.isArray(body.questions) ? body.questions : []),
+      String(body.integrityMode || body.proctoringMode || "VERIFIED_ASSESSMENT").toUpperCase(),
       auth.keyRec.createdByUserId,
     ]
   );
@@ -2261,6 +2265,20 @@ export async function handlePublicPortalLaunch(
   let targetUserId: string;
   let issuedCookie: string | null = null;
   if (existingSession) {
+    if (String(existingSession.email || "").toLowerCase() !== String(launchSess.learnerEmail || "").toLowerCase()) {
+      return jsonResponse(
+        {
+          requiresSignIn: true,
+          accountMismatch: true,
+          expectedLearnerEmail: launchSess.learnerEmail,
+          signInUrl: `/login?email=${encodeURIComponent(launchSess.learnerEmail)}&callbackUrl=${encodeURIComponent(`/p/${slug}`)}`,
+          sessionId: launchSess.id,
+          error: `Please sign in with the invited learner email (${launchSess.learnerEmail}) to launch this assessment.`,
+        },
+        200,
+        PRIVATE_NO_STORE_HEADERS
+      );
+    }
     targetUserId = existingSession.userId;
   } else if (existingUserRows[0]) {
     const u = existingUserRows[0];
@@ -2343,6 +2361,14 @@ export async function handlePublicPortalLaunch(
         assessmentTemplateId: tplRow?.id || null,
         assessmentTitle: tplRow?.title || org.displayName || org.name,
         mode: tplRow?.mode || "MIXED",
+        proctoringMode: tplRow?.proctoringMode || "VERIFIED_ASSESSMENT",
+        integrityMode: (() => {
+          const parsedRubric = parseJsonSafe(tplRow?.rubricJson, {}) as Record<string, any>;
+          const pm = String(parsedRubric?.integrityMode || tplRow?.proctoringMode || "VERIFIED_ASSESSMENT").toUpperCase();
+          if (pm === "PRACTICE" || pm === "PRACTICE_MODE") return "PRACTICE";
+          if (pm === "HUMAN_AI_COLLABORATION" || pm === "COLLABORATIVE_AI" || pm === "FORK") return "HUMAN_AI_COLLABORATION";
+          return "VERIFIED_ASSESSMENT";
+        })(),
         orgSlug: org.slug,
         questions: parseJsonSafe(tplRow?.questionsJson, []),
         codingChallenges: parseJsonSafe(tplRow?.codingChallengesJson, []),

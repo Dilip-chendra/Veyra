@@ -7,6 +7,7 @@ import {
   sanitizeRoundStateForClient,
 } from "@/lib/services/interviewRoundService";
 import { orchestrateRoundTransitionWithAI } from "@/lib/services/adaptiveQuestionOrchestrator";
+import { validateActiveInterviewState } from "@/lib/integrity/textTurnValidator";
 
 export const runtime = "nodejs";
 
@@ -36,15 +37,19 @@ export async function POST(
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  if (interview.status === "COMPLETED") {
-    return NextResponse.json({ error: "Interview already completed" }, { status: 400 });
-  }
-
   const body = await req.json().catch(() => ({}));
   let bp: Record<string, any> = {};
   try {
     bp = JSON.parse(interview.blueprint || "{}");
   } catch {}
+
+  const activeCheck = validateActiveInterviewState(interview as any, bp, { allowExpired: true });
+  if (!activeCheck.allowed) {
+    return NextResponse.json(
+      { error: activeCheck.error || "Interview session is not active.", code: activeCheck.code },
+      { status: activeCheck.statusCode }
+    );
+  }
 
   const action = String(body.action || "switch");
   if (action === "save_draft") {
