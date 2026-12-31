@@ -25,6 +25,15 @@ import {
 import { PromptProtectionService } from "../lib/services/promptProtectionService.ts";
 import { UniversalAssessmentGuard } from "../lib/services/universalAssessmentGuard.ts";
 import {
+  buildGroundedCorrectionRecoveryPrompt,
+  buildSessionGroundingLedger,
+  detectCandidateCorrection,
+  formatRoleWithExperience,
+  normalizeInterviewerRoleText,
+  validateQuestionBeforeOutput,
+  type SessionGroundingLedger,
+} from "../lib/ai/contextGroundingEngine.ts";
+import {
   type EdgeEnv,
   type EdgeExecutionContext,
   PRIVATE_NO_STORE_HEADERS,
@@ -484,6 +493,7 @@ function buildEdgeAdaptiveContext(params: {
   claims?: string[];
   recentGreetings?: string[];
   dynamicVerificationDirective?: string;
+  allowHypotheticalShift?: boolean;
 }) {
   const { interview, bp } = params;
   const candCtx = (bp.candidateContext && typeof bp.candidateContext === "object" ? bp.candidateContext : {}) as Record<string, any>;
@@ -522,31 +532,57 @@ function buildEdgeAdaptiveContext(params: {
       }
     : null;
 
+  const formattedRole = formatRoleWithExperience({
+    role: String(interview.role || candCtx.targetRole || "Software Engineer"),
+    experienceLevel: candCtx.experienceLevel ?? null,
+  });
+
+  const groundingLedger: SessionGroundingLedger = buildSessionGroundingLedger({
+    sessionId: params.interviewId,
+    targetRole: formattedRole.cleanRole,
+    experienceLevel: formattedRole.cleanExperienceLabel,
+    projectName: candCtx.projectName,
+    projectArchitecture: candCtx.projectArchitecture,
+    technicalDomains: Array.isArray(candCtx.technicalDomains) ? candCtx.technicalDomains : [],
+    resumeExcerpt: candCtx.resumeExcerpt,
+    existingLedger: bp.groundingLedger,
+    shiftScenario: candCtx.shiftScenario,
+  });
+
+  const integrityModeCfg = resolveIntegrityModeConfig({
+    integrityMode: bp.integrityMode,
+    policyTier: bp.policyTier,
+    proctoringMode: bp.proctoringMode,
+    interviewType: interview.interviewType,
+    blueprint: bp,
+  });
+
+  const shiftUsable =
+    Boolean(params.allowHypotheticalShift) &&
+    groundingLedger.shiftStatus !== "REJECTED_BY_CANDIDATE" &&
+    Boolean(candCtx.shiftScenario?.scenarioPrompt) &&
+    integrityModeCfg.mode === "PRACTICE";
+
   return {
     interviewId: params.interviewId,
     userId: interview.userId ? String(interview.userId) : undefined,
     orgId: interview.orgId ? String(interview.orgId) : null,
-    role: String(interview.role || candCtx.targetRole || "Software Engineer"),
-    experienceLevel: String(candCtx.experienceLevel || "Senior"),
+    role: formattedRole.cleanRole,
+    experienceLevel: formattedRole.cleanExperienceLabel || undefined,
     interviewType: String(interview.interviewType || "TECHNICAL"),
     difficulty: String(interview.difficulty || "MEDIUM"),
     interviewerName: params.interviewerName || String(bp.interviewerName || "Elena Rostova"),
     candidateName: params.candidateName || undefined,
     projectName: typeof candCtx.projectName === "string" && candCtx.projectName ? candCtx.projectName : undefined,
-    supervisedMode: String(bp.integrityMode || bp.assessmentMode || "VERIFIED_ASSESSMENT").toUpperCase() !== "PRACTICE",
-    integrityMode: resolveIntegrityModeConfig({
-      integrityMode: bp.integrityMode,
-      policyTier: bp.policyTier,
-      proctoringMode: bp.proctoringMode,
-      interviewType: interview.interviewType,
-      blueprint: bp,
-    }).mode,
+    supervisedMode: integrityModeCfg.mode !== "PRACTICE",
+    integrityMode: integrityModeCfg.mode,
     dynamicVerificationDirective: params.dynamicVerificationDirective,
     recallFocusDirective: typeof candCtx.recallContext?.directive === "string" ? candCtx.recallContext.directive : undefined,
-    shiftTransferDirective:
-      candCtx.shiftScenario?.scenarioPrompt
-        ? `LIVE SHIFT TRANSFER CHALLENGE (${candCtx.shiftScenario.transformedTitle || candCtx.shiftScenario.transformedDomain}): ${candCtx.shiftScenario.scenarioPrompt} Key constraint: ${(candCtx.shiftScenario.constraints || [])[0] || ""}`
-        : undefined,
+    allowHypotheticalShift: shiftUsable,
+    shiftTransferDirective: shiftUsable
+      ? `HYPOTHETICAL TRANSFER CHECK ONLY (CANDIDATE NEVER BUILT THIS — explicitly state "Hypothetically, suppose you applied those same concepts to an unfamiliar scenario..."): Test competency ${candCtx.shiftScenario.preservedCompetencyLabel || "system resilience"} cleanly. NEVER attribute ${candCtx.shiftScenario.transformedTitle || candCtx.shiftScenario.transformedDomain} to the candidate's actual resume or repo.`
+      : undefined,
+    groundingLedger,
     roleCompetencies: Array.isArray(candCtx.roleCompetencies) ? candCtx.roleCompetencies : undefined,
     resumeExcerpt: typeof candCtx.resumeExcerpt === "string" ? candCtx.resumeExcerpt : undefined,
     technicalDomains: Array.isArray(candCtx.technicalDomains) ? candCtx.technicalDomains : undefined,
@@ -641,11 +677,13 @@ export async function handleInterviewCreatePost(
          LEFT JOIN "ConversationTurn" t ON t."interviewId" = i."id"
          WHERE i."userId" = $1 AND i."status" = 'SCHEDULED'
            AND i."createdAt" >= NOW() - INTERVAL '24 hours'
+           AND LOWER(i."role") = LOWER($2)
+           AND UPPER(i."interviewType") = UPPER($3)
          GROUP BY i."id", i."createdAt"
          HAVING COUNT(t."id") = 0
          ORDER BY i."createdAt" DESC
          LIMIT 1`,
-        [session.userId]
+        [session.userId, role, interviewType]
       ),
       sql(
         `SELECT "id", "rawText", "parsedData" FROM "Resume" WHERE "userId" = $1 ORDER BY "createdAt" DESC LIMIT 1`,
@@ -731,7 +769,12 @@ export async function handleInterviewCreatePost(
   }
 
   const profile = (profileRows[0] as Record<string, any>) || {};
-  const effectiveRole = role || profile.targetRole || "Senior Full Stack Engineer";
+  const explicitRoleFormatted = formatRoleWithExperience({
+    role: role || profile.targetRole || "Software Engineer",
+    experienceLevel: body.experienceLevel || null,
+  });
+  const effectiveRole = explicitRoleFormatted.cleanRole;
+  const explicitExpLabel = explicitRoleFormatted.cleanExperienceLabel;
   const effectiveStyle = interviewerStyle || profile.interviewerStyle || "PROFESSIONAL";
   const effectiveDifficulty = difficulty || profile.defaultDifficulty || "ADAPTIVE";
 
@@ -749,7 +792,7 @@ export async function handleInterviewCreatePost(
 
   const jdText =
     selectedJdRow?.rawText ||
-    `Role: ${effectiveRole}\nTarget seniority: ${profile.experienceLevel || "Senior"}\nFocus: Architecture, System Design, Scalability, and Code Execution`;
+    `Role: ${effectiveRole}${explicitExpLabel ? `\nTarget seniority: ${explicitExpLabel}` : ""}\nFocus: Architecture, System Design, Scalability, and Code Execution`;
 
   const parsedJD = JobDescriptionService.parseJobDescription(jdText, effectiveRole);
   const blueprint = JobDescriptionService.generateBlueprint(
@@ -854,7 +897,7 @@ export async function handleInterviewCreatePost(
     targetRole: effectiveRole,
     roleSlug: roleCatalogEntry.slug,
     roleCompetencies: roleCatalogEntry.primaryDomains,
-    experienceLevel: profile.experienceLevel || "Senior",
+    experienceLevel: explicitExpLabel || null,
     technicalDomains: topTechs.length > 0 ? topTechs : roleCatalogEntry.primaryDomains,
     targetCompanies: profile.targetCompanies || "",
     interviewGoals: profile.interviewGoals || "",
@@ -865,6 +908,17 @@ export async function handleInterviewCreatePost(
     recallContext: liveRecallContext,
     shiftScenario: liveShiftScenario,
   };
+
+  blueprint.groundingLedger = buildSessionGroundingLedger({
+    sessionId: "pending_session",
+    targetRole: effectiveRole,
+    experienceLevel: explicitExpLabel,
+    projectName: topProjectName,
+    projectArchitecture: selectedProjectRow?.architectureSummary || manualProjectDescription || "",
+    technicalDomains: topTechs.length > 0 ? topTechs : roleCatalogEntry.primaryDomains,
+    resumeExcerpt: resumeExcerptParts.join("\n"),
+    shiftScenario: liveShiftScenario,
+  });
 
   blueprint.recentQuestionIds = recentHistory.recentQuestionIds;
   blueprint.exposureCounts = recentHistory.exposureCounts;
@@ -886,11 +940,12 @@ export async function handleInterviewCreatePost(
       interviewerName: resolvedName,
       currentRound: "avatar",
       recentGreetings: recentHistory.recentGreetings,
+      allowHypotheticalShift: false,
     }),
     makeEdgeAdaptiveDeps(env, ctx, sql)
   );
   if (openingAiRes.ok && openingAiRes.questionText) {
-    initialQuestionText = openingAiRes.questionText;
+    initialQuestionText = normalizeInterviewerRoleText(openingAiRes.questionText);
     blueprint.initialQuestionSource =
       openingAiRes.provider === "veyrai_greeting_engine" ? "DYNAMIC_GREETING_ENGINE" : "AI_GENERATED";
     blueprint.initialQuestionMeta = {
@@ -899,17 +954,17 @@ export async function handleInterviewCreatePost(
       traceId: openingAiRes.traceId,
     };
   } else {
-    initialQuestionText = generatePersonalizedGreeting({
+    initialQuestionText = normalizeInterviewerRoleText(generatePersonalizedGreeting({
       candidateName: session.name || undefined,
       role: effectiveRole,
       interviewType,
-      experienceLevel: profile.experienceLevel || "Senior",
+      experienceLevel: explicitExpLabel || undefined,
       interviewerName: resolvedName,
       skills: topTechs,
       projectName: topProjectName || undefined,
       recentGreetings: recentHistory.recentGreetings,
       sessionSalt: pendingSeed,
-    }).greeting;
+    }).greeting);
     blueprint.initialQuestionSource = "DYNAMIC_GREETING_ENGINE";
     blueprint.initialQuestionError = openingAiRes.error || "AI opening generation unavailable";
   }
@@ -956,13 +1011,14 @@ export async function handleInterviewCreatePost(
   if (existingScheduledId) {
     await sql(
       `UPDATE "Interview"
-       SET "title" = $1, "role" = $2, "durationMinutes" = $3, "difficulty" = $4,
-           "interviewerStyle" = $5, "blueprint" = $6, "jobDescriptionId" = $7,
-           "resumeId" = $8, "projectId" = $9
-       WHERE "id" = $10`,
+       SET "title" = $1, "role" = $2, "interviewType" = $3, "durationMinutes" = $4, "difficulty" = $5,
+           "interviewerStyle" = $6, "blueprint" = $7, "jobDescriptionId" = $8,
+           "resumeId" = $9, "projectId" = $10
+       WHERE "id" = $11`,
       [
         `${effectiveRole} Interview with ${resolvedName}`,
         effectiveRole,
+        interviewType,
         durationMinutes,
         effectiveDifficulty,
         effectiveStyle,
@@ -1991,51 +2047,158 @@ export async function handleInterviewTurnPost(
     turnCount: turnRows.length + 1,
   });
 
-  const combinedVerificationDirective = [
-    dynamicVerif.probeDirective,
-    wbAudit.freshScenarioPrompt || "",
-    codeProbe?.prompt || "",
+  const turnCandCtx = (bp.candidateContext && typeof bp.candidateContext === "object" ? bp.candidateContext : {}) as Record<string, any>;
+  const formattedTurnRole = formatRoleWithExperience({
+    role: String(interview.role || turnCandCtx.targetRole || "Software Engineer"),
+    experienceLevel: turnCandCtx.experienceLevel ?? null,
+  });
+  const verifiedProjectCorpus = [
+    formattedTurnRole.cleanRole,
+    String(turnCandCtx.projectName || ""),
+    String(turnCandCtx.projectArchitecture || ""),
+    ...(Array.isArray(turnCandCtx.technicalDomains) ? turnCandCtx.technicalDomains : []),
+    String(turnCandCtx.resumeExcerpt || ""),
   ]
     .filter(Boolean)
     .join(" ");
 
-  const followUpRes = await generateAdaptiveFollowUpTurn({
-    ctx: buildEdgeAdaptiveContext({
-      interviewId,
-      interview,
-      bp,
-      candidateName: session.name || undefined,
-      interviewerName,
-      elapsedSeconds,
-      currentRound: currentRoundState.activeMode,
-      previousQuestions,
-      recentDialogue,
-      claims: candidateClaimsText,
-      dynamicVerificationDirective: combinedVerificationDirective || dynamicVerif.probeDirective,
-      whiteboardOverride: whiteboardState,
-      codingSubmissions: verifiedCodeState?.code
-        ? [
-            {
-              title: currentRoundState.codingProblem?.title,
-              language: verifiedCodeState.language,
-              code: verifiedCodeState.code,
-              testSummary: String(verifiedCodeState.testResults || ""),
-              compilerError: verifiedCodeState.compilerError ? String(verifiedCodeState.compilerError) : undefined,
-            },
-          ]
-        : undefined,
-    }),
-    currentQuestion: priorQuestionText,
-    candidateAnswer,
-    codeContext: verifiedCodeState?.code
-      ? {
-          code: String(verifiedCodeState.code),
-          language: String(verifiedCodeState.language || "python"),
-          testResults: String(verifiedCodeState.testResults || ""),
-        }
-      : undefined,
-    deps: makeEdgeAdaptiveDeps(env, ctx, sql),
+  let currentLedger: SessionGroundingLedger = buildSessionGroundingLedger({
+    sessionId: interviewId,
+    targetRole: formattedTurnRole.cleanRole,
+    experienceLevel: formattedTurnRole.cleanExperienceLabel,
+    projectName: turnCandCtx.projectName,
+    projectArchitecture: turnCandCtx.projectArchitecture,
+    technicalDomains: Array.isArray(turnCandCtx.technicalDomains) ? turnCandCtx.technicalDomains : [],
+    resumeExcerpt: turnCandCtx.resumeExcerpt,
+    existingLedger: bp.groundingLedger,
+    shiftScenario: turnCandCtx.shiftScenario,
   });
+
+  const correctionDetected = detectCandidateCorrection({
+    candidateText: candidateAnswer,
+    previousInterviewerQuestion: priorQuestionText,
+    activeHypotheticalDomain: currentLedger.activeHypotheticalDomain,
+    verifiedCorpusText: verifiedProjectCorpus,
+  });
+
+  let followUpRes: Awaited<ReturnType<typeof generateAdaptiveFollowUpTurn>>;
+  let validationInterceptedReason: string | null = null;
+
+  if (correctionDetected.isCorrection) {
+    const updatedRejected = Array.from(
+      new Set([...(currentLedger.rejectedTopics || []), ...correctionDetected.rejectedTerms])
+    ).slice(0, 24);
+    currentLedger = {
+      ...currentLedger,
+      rejectedTopics: updatedRejected,
+      candidateCorrections: [
+        ...(currentLedger.candidateCorrections || []),
+        {
+          turnSeq: turnRows.length + 1,
+          candidateText: candidateAnswer.slice(0, 240),
+          rejectedTopics: correctionDetected.rejectedTerms,
+          acknowledgedAtIso: new Date().toISOString(),
+        },
+      ].slice(-8),
+      shiftStatus: "REJECTED_BY_CANDIDATE",
+      activeHypotheticalDomain: null,
+      activeHypotheticalTitle: null,
+      activeHypotheticalPrompt: null,
+    };
+    bp.groundingLedger = currentLedger;
+    if (bp.candidateContext && typeof bp.candidateContext === "object") {
+      delete bp.candidateContext.shiftScenario;
+    }
+    const recoveryPrompt = normalizeInterviewerRoleText(
+      buildGroundedCorrectionRecoveryPrompt({ ledger: currentLedger, correction: correctionDetected })
+    );
+    followUpRes = {
+      ok: true,
+      spokenResponse: recoveryPrompt,
+      intent: "grounding_correction_recovery",
+      answerCompleteness: "complete",
+      shouldAdvanceQuestion: true,
+      provider: "VeyraiContextGrounding",
+      model: "session-correction-gate",
+    };
+  } else {
+    const allowHypotheticalShiftTurn =
+      currentLedger.shiftStatus !== "REJECTED_BY_CANDIDATE" &&
+      turnRows.length >= 3 &&
+      modeCfg.mode === "PRACTICE" &&
+      !wbTopologyForTurn &&
+      !verifiedCodeState?.code;
+
+    const combinedVerificationDirective = [
+      dynamicVerif.probeDirective,
+      wbAudit.freshScenarioPrompt || "",
+      codeProbe?.prompt || "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+
+    followUpRes = await generateAdaptiveFollowUpTurn({
+      ctx: {
+        ...buildEdgeAdaptiveContext({
+          interviewId,
+          interview,
+          bp,
+          candidateName: session.name || undefined,
+          interviewerName,
+          elapsedSeconds,
+          currentRound: currentRoundState.activeMode,
+          previousQuestions,
+          recentDialogue,
+          claims: candidateClaimsText,
+          dynamicVerificationDirective: combinedVerificationDirective || dynamicVerif.probeDirective,
+          whiteboardOverride: whiteboardState,
+          allowHypotheticalShift: allowHypotheticalShiftTurn,
+          codingSubmissions: verifiedCodeState?.code
+            ? [
+                {
+                  title: currentRoundState.codingProblem?.title,
+                  language: verifiedCodeState.language,
+                  code: verifiedCodeState.code,
+                  testSummary: String(verifiedCodeState.testResults || ""),
+                  compilerError: verifiedCodeState.compilerError ? String(verifiedCodeState.compilerError) : undefined,
+                },
+              ]
+            : undefined,
+        }),
+        groundingLedger: currentLedger,
+      },
+      currentQuestion: priorQuestionText,
+      candidateAnswer,
+      codeContext: verifiedCodeState?.code
+        ? {
+            code: String(verifiedCodeState.code),
+            language: String(verifiedCodeState.language || "python"),
+            testResults: String(verifiedCodeState.testResults || ""),
+          }
+        : undefined,
+      deps: makeEdgeAdaptiveDeps(env, ctx, sql),
+    });
+
+    if (followUpRes.ok && followUpRes.spokenResponse) {
+      let cleanedSpoken = normalizeInterviewerRoleText(followUpRes.spokenResponse);
+      const gateRes = validateQuestionBeforeOutput({
+        questionText: cleanedSpoken,
+        ledger: currentLedger,
+        allowHypotheticalShift: allowHypotheticalShiftTurn,
+        previousQuestions,
+      });
+      if (!gateRes.valid) {
+        validationInterceptedReason = gateRes.reasons.join("; ");
+        cleanedSpoken = normalizeInterviewerRoleText(
+          currentLedger.verifiedProjectNames[0]
+            ? `Focusing directly on your ${currentLedger.verifiedProjectNames[0]} architecture, what failure mode or latency bottleneck required your most careful engineering trade-off?`
+            : `Focusing strictly on your ${currentLedger.experienceLevel ? `${currentLedger.experienceLevel} ` : ""}${currentLedger.targetRole} work, how would you design reliability and state recovery in a production service you owned?`
+        );
+      }
+      followUpRes = { ...followUpRes, spokenResponse: cleanedSpoken };
+    }
+    bp.groundingLedger = currentLedger;
+  }
 
   if (!followUpRes.ok || !followUpRes.spokenResponse) {
     return jsonResponse(
@@ -2215,6 +2378,38 @@ export async function handleInterviewTurnPost(
       intState.dynamicVerificationsCompleted + (dynamicVerif.detectedConcepts.length > 0 ? 1 : 0),
   };
 
+  if (correctionDetected.isCorrection) {
+    tx.push(
+      sql(
+        `INSERT INTO "InterviewEvent" ("id", "interviewId", "eventType", "payload")
+         VALUES ($1, $2, 'GROUNDING_CORRECTION_APPLIED', $3)`,
+        [
+          generateId("evt"),
+          interviewId,
+          JSON.stringify({
+            rejectedTerms: correctionDetected.rejectedTerms,
+            correctionSummary: correctionDetected.correctionSummary,
+            previousQuestionId: lastQuestion?.id || null,
+            timestamp: elapsedSeconds,
+          }),
+        ]
+      )
+    );
+  }
+  if (validationInterceptedReason) {
+    tx.push(
+      sql(
+        `INSERT INTO "InterviewEvent" ("id", "interviewId", "eventType", "payload")
+         VALUES ($1, $2, 'PRE_QUESTION_VALIDATION_INTERCEPTED', $3)`,
+        [
+          generateId("evt"),
+          interviewId,
+          JSON.stringify({ reason: validationInterceptedReason, timestamp: elapsedSeconds }),
+        ]
+      )
+    );
+  }
+
   if (whiteboardState?.nodes) {
     bp.whiteboardState = whiteboardState;
     bp.whiteboardHistory = appendWhiteboardHistory(bp.whiteboardHistory, whiteboardState);
@@ -2378,24 +2573,19 @@ export async function handleInterviewCompletePost(
   const wasAlreadyCompleted = interview.status === "COMPLETED";
   if (whiteboardState && Array.isArray(whiteboardState.nodes)) {
     bp.whiteboardState = whiteboardState;
-    tx.push(
-      sql(
-        `UPDATE "Interview"
-         SET "status" = 'COMPLETED', "completedAt" = COALESCE("completedAt", NOW()), "blueprint" = $1
-         WHERE "id" = $2`,
-        [JSON.stringify(bp), interviewId]
-      )
-    );
-  } else {
-    tx.push(
-      sql(
-        `UPDATE "Interview"
-         SET "status" = 'COMPLETED', "completedAt" = COALESCE("completedAt", NOW())
-         WHERE "id" = $1`,
-        [interviewId]
-      )
-    );
   }
+  bp.evaluationState = {
+    status: existingReportIdPre ? "READY" : "COMPLETED_AWAITING_EVALUATION",
+    requestedAtIso: new Date().toISOString(),
+  };
+  tx.push(
+    sql(
+      `UPDATE "Interview"
+       SET "status" = 'COMPLETED', "completedAt" = COALESCE("completedAt", NOW()), "blueprint" = $1
+       WHERE "id" = $2`,
+      [JSON.stringify(bp), interviewId]
+    )
+  );
   if (!wasAlreadyCompleted && interview.orgId) {
     const monthKey = getCurrentMonthKey();
     tx.push(
@@ -3345,6 +3535,10 @@ async function executeEdgeEvaluationJob(
     { interviewType: interview.interviewType }
   );
 
+  const rejectedTopicsForEval: string[] = Array.isArray(bp?.groundingLedger?.rejectedTopics)
+    ? (bp.groundingLedger.rejectedTopics as unknown[]).map((t) => String(t).toLowerCase().trim()).filter((t) => t.length >= 4)
+    : [];
+
   let aiJson: any = null;
   let aiMeta: { provider: string; model: string } | null = null;
 
@@ -3352,7 +3546,11 @@ async function executeEdgeEvaluationJob(
     const evalSys = `You are a Principal Engineering Assessor evaluating a candidate interview for ${interview.role} (${interview.interviewType}).
 STRICT RULES:
 - Cite ONLY exact verbatim substrings that appear word-for-word inside the candidate's transcript or submitted code.
-- If a competency was not probed or has no evidence, set status="NOT_ASSESSED", rating=null, evidence=[].
+- If a competency was not probed or has no evidence, set status="NOT_ASSESSED", rating=null, evidence=[].${
+      rejectedTopicsForEval.length > 0
+        ? `\n- GROUNDING & FAIRNESS RULE: The interviewer made unsupported assumption(s) about [${rejectedTopicsForEval.join(", ")}] which the candidate explicitly corrected. NEVER penalize the candidate, deduct points, or cite those rejected topics as knowledge gaps.`
+        : ""
+    }
 - Otherwise rating must be an integer 1 to 5 following calibrated anchors to avoid score variance:
   1 = Missing or technically incorrect mechanism
   2 = High-level keywords only without concrete implementation mechanism
@@ -3486,6 +3684,17 @@ ${hasWhiteboardTask ? `\nSystem Design Whiteboard Components (${bp.whiteboardSta
     aiMeta,
   });
 
+  if (rejectedTopicsForEval.length > 0 && Array.isArray(reportData.gaps)) {
+    const filteredGaps = reportData.gaps.filter((g: any) => {
+      const txt = `${g?.area || ""} ${g?.reason || ""}`.toLowerCase();
+      return !rejectedTopicsForEval.some((rej) => txt.includes(rej));
+    });
+    reportData.gaps =
+      filteredGaps.length > 0
+        ? filteredGaps
+        : [{ area: "Verified Architecture Depth", reason: "Continue deepening production failure recovery & complexity analysis on your core systems.", impact: "Incremental refinement." }];
+  }
+
   // Extract native Cartesia Managed Agent post-call summary & transcript (if callId was recorded) and redact cleanly
   let cartesiaPostCallExtraction: Record<string, any> | null = null;
   const cartesiaKey = getEnvVar(env, "CARTESIA_API_KEY");
@@ -3587,6 +3796,12 @@ ${hasWhiteboardTask ? `\nSystem Design Whiteboard Components (${bp.whiteboardSta
     validationIssues: reportData.validationIssues,
   });
 
+  bp.evaluationState = {
+    status: "READY",
+    reportId,
+    updatedAtIso: new Date().toISOString(),
+  };
+
   const tx: any[] = [
     sql(
       `INSERT INTO "InterviewReport"
@@ -3623,8 +3838,8 @@ ${hasWhiteboardTask ? `\nSystem Design Whiteboard Components (${bp.whiteboardSta
       ]
     ),
     sql(
-      `UPDATE "Interview" SET "status" = 'COMPLETED', "completedAt" = COALESCE("completedAt", NOW()) WHERE "id" = $1`,
-      [interviewId]
+      `UPDATE "Interview" SET "status" = 'COMPLETED', "completedAt" = COALESCE("completedAt", NOW()), "blueprint" = $2 WHERE "id" = $1`,
+      [interviewId, JSON.stringify(bp)]
     ),
   ];
 
@@ -4283,13 +4498,35 @@ export async function handleInterviewAgentToolPost(
   }
 
   if (toolName === "get_candidate_project_context") {
+    const toolCandCtx = (bp.candidateContext && typeof bp.candidateContext === "object"
+      ? { ...bp.candidateContext }
+      : {}) as Record<string, any>;
+    const toolLedger: SessionGroundingLedger = buildSessionGroundingLedger({
+      sessionId: interviewId,
+      targetRole: String(interview.role || "Software Engineer"),
+      experienceLevel: toolCandCtx.experienceLevel ?? null,
+      projectName: toolCandCtx.projectName,
+      projectArchitecture: toolCandCtx.projectArchitecture,
+      technicalDomains: Array.isArray(toolCandCtx.technicalDomains) ? toolCandCtx.technicalDomains : [],
+      resumeExcerpt: toolCandCtx.resumeExcerpt,
+      existingLedger: bp.groundingLedger,
+      shiftScenario: toolCandCtx.shiftScenario,
+    });
+    if (toolLedger.shiftStatus === "REJECTED_BY_CANDIDATE") {
+      delete toolCandCtx.shiftScenario;
+    }
+    const filteredClaims = (claimRows as any[]).filter((c) => {
+      const txt = String(c?.claimText || "").toLowerCase();
+      return !toolLedger.rejectedTopics.some((rej) => rej.length >= 4 && txt.includes(rej));
+    });
     return jsonResponse(
       {
         ok: true,
         toolName,
         data: {
-          candidateContext: bp.candidateContext || null,
-          claims: claimRows,
+          candidateContext: Object.keys(toolCandCtx).length > 0 ? toolCandCtx : null,
+          groundingLedger: toolLedger,
+          claims: filteredClaims,
         },
       },
       200,
@@ -4431,40 +4668,146 @@ export async function handleInterviewAgentToolPost(
             }
           : null;
     const effWb = liveCtx.whiteboardState || roundState.whiteboardState || bp.whiteboardState || null;
-    const followUpRes = await generateAdaptiveFollowUpTurn({
-      ctx: buildEdgeAdaptiveContext({
-        interviewId,
-        interview,
-        bp,
-        candidateName: session.name || undefined,
-        elapsedSeconds,
-        currentRound: roundState.activeMode,
-        previousQuestions,
-        recentDialogue,
-        whiteboardOverride: effWb,
-        codingSubmissions: effCode?.code
-          ? [
-              {
-                title: roundState.codingProblem?.title,
-                language: String(effCode.language || "python"),
-                code: String(effCode.code),
-                testSummary: String(effCode.lastRunSummary || ""),
-                compilerError: effCode.compilerError ? String(effCode.compilerError) : undefined,
-              },
-            ]
-          : undefined,
-      }),
-      currentQuestion: activeQText,
-      candidateAnswer: candidateTranscript,
-      codeContext: effCode?.code
-        ? {
-            code: String(effCode.code),
-            language: String(effCode.language || "python"),
-            testResults: String(effCode.lastRunSummary || effCode.compilerError || ""),
-          }
-        : undefined,
-      deps: makeEdgeAdaptiveDeps(env, ctx, sql),
+
+    const toolCandCtx = (bp.candidateContext && typeof bp.candidateContext === "object"
+      ? bp.candidateContext
+      : {}) as Record<string, any>;
+    const formattedToolRole = formatRoleWithExperience({
+      role: String(interview.role || toolCandCtx.targetRole || "Software Engineer"),
+      experienceLevel: toolCandCtx.experienceLevel ?? null,
     });
+    let toolLedger: SessionGroundingLedger = buildSessionGroundingLedger({
+      sessionId: interviewId,
+      targetRole: formattedToolRole.cleanRole,
+      experienceLevel: formattedToolRole.cleanExperienceLabel,
+      projectName: toolCandCtx.projectName,
+      projectArchitecture: toolCandCtx.projectArchitecture,
+      technicalDomains: Array.isArray(toolCandCtx.technicalDomains) ? toolCandCtx.technicalDomains : [],
+      resumeExcerpt: toolCandCtx.resumeExcerpt,
+      existingLedger: bp.groundingLedger,
+      shiftScenario: toolCandCtx.shiftScenario,
+    });
+    const verifiedToolCorpus = [
+      formattedToolRole.cleanRole,
+      String(toolCandCtx.projectName || ""),
+      String(toolCandCtx.projectArchitecture || ""),
+      ...(Array.isArray(toolCandCtx.technicalDomains) ? toolCandCtx.technicalDomains : []),
+      String(toolCandCtx.resumeExcerpt || ""),
+    ]
+      .filter(Boolean)
+      .join(" ");
+
+    const toolCorrection = detectCandidateCorrection({
+      candidateText: candidateTranscript,
+      previousInterviewerQuestion: activeQText,
+      activeHypotheticalDomain: toolLedger.activeHypotheticalDomain,
+      verifiedCorpusText: verifiedToolCorpus,
+    });
+
+    let followUpRes: Awaited<ReturnType<typeof generateAdaptiveFollowUpTurn>>;
+    let toolValidationIntercepted: string | null = null;
+    if (toolCorrection.isCorrection) {
+      toolLedger = {
+        ...toolLedger,
+        rejectedTopics: Array.from(
+          new Set([...(toolLedger.rejectedTopics || []), ...toolCorrection.rejectedTerms])
+        ).slice(0, 24),
+        candidateCorrections: [
+          ...(toolLedger.candidateCorrections || []),
+          {
+            turnSeq: turnRows.length + 1,
+            candidateText: candidateTranscript.slice(0, 240),
+            rejectedTopics: toolCorrection.rejectedTerms,
+            acknowledgedAtIso: new Date().toISOString(),
+          },
+        ].slice(-8),
+        shiftStatus: "REJECTED_BY_CANDIDATE",
+        activeHypotheticalDomain: null,
+        activeHypotheticalTitle: null,
+        activeHypotheticalPrompt: null,
+      };
+      bp.groundingLedger = toolLedger;
+      if (bp.candidateContext && typeof bp.candidateContext === "object") {
+        delete bp.candidateContext.shiftScenario;
+      }
+      followUpRes = {
+        ok: true,
+        spokenResponse: normalizeInterviewerRoleText(
+          buildGroundedCorrectionRecoveryPrompt({ ledger: toolLedger, correction: toolCorrection })
+        ),
+        intent: "grounding_correction_recovery",
+        answerCompleteness: "complete",
+        shouldAdvanceQuestion: true,
+        provider: "VeyraiContextGrounding",
+        model: "voice-correction-gate",
+      };
+    } else {
+      const allowShiftVoice =
+        toolLedger.shiftStatus !== "REJECTED_BY_CANDIDATE" &&
+        turnRows.length >= 3 &&
+        String(bp.integrityMode || "PRACTICE").toUpperCase() === "PRACTICE" &&
+        !effWb?.nodes?.length &&
+        !effCode?.code;
+
+      followUpRes = await generateAdaptiveFollowUpTurn({
+        ctx: {
+          ...buildEdgeAdaptiveContext({
+            interviewId,
+            interview,
+            bp,
+            candidateName: session.name || undefined,
+            elapsedSeconds,
+            currentRound: roundState.activeMode,
+            previousQuestions,
+            recentDialogue,
+            whiteboardOverride: effWb,
+            allowHypotheticalShift: allowShiftVoice,
+            codingSubmissions: effCode?.code
+              ? [
+                  {
+                    title: roundState.codingProblem?.title,
+                    language: String(effCode.language || "python"),
+                    code: String(effCode.code),
+                    testSummary: String(effCode.lastRunSummary || ""),
+                    compilerError: effCode.compilerError ? String(effCode.compilerError) : undefined,
+                  },
+                ]
+              : undefined,
+          }),
+          groundingLedger: toolLedger,
+        },
+        currentQuestion: activeQText,
+        candidateAnswer: candidateTranscript,
+        codeContext: effCode?.code
+          ? {
+              code: String(effCode.code),
+              language: String(effCode.language || "python"),
+              testResults: String(effCode.lastRunSummary || effCode.compilerError || ""),
+            }
+          : undefined,
+        deps: makeEdgeAdaptiveDeps(env, ctx, sql),
+      });
+
+      if (followUpRes.ok && followUpRes.spokenResponse) {
+        let cleaned = normalizeInterviewerRoleText(followUpRes.spokenResponse);
+        const gateRes = validateQuestionBeforeOutput({
+          questionText: cleaned,
+          ledger: toolLedger,
+          allowHypotheticalShift: allowShiftVoice,
+          previousQuestions,
+        });
+        if (!gateRes.valid) {
+          toolValidationIntercepted = gateRes.reasons.join("; ");
+          cleaned = normalizeInterviewerRoleText(
+            toolLedger.verifiedProjectNames[0]
+              ? `Focusing directly on your ${toolLedger.verifiedProjectNames[0]} architecture, what failure mode or bottleneck required your most careful design trade-off?`
+              : `Focusing on your ${toolLedger.experienceLevel ? `${toolLedger.experienceLevel} ` : ""}${toolLedger.targetRole} experience, how would you design reliability and state recovery in a production service you built?`
+          );
+        }
+        followUpRes = { ...followUpRes, spokenResponse: cleaned };
+      }
+      bp.groundingLedger = toolLedger;
+    }
 
     if (!followUpRes.ok || !followUpRes.spokenResponse) {
       return jsonResponse(
@@ -4517,8 +4860,42 @@ export async function handleInterviewAgentToolPost(
           qRows.length + 1,
         ]
       ),
-      sql(`UPDATE "Interview" SET "status" = 'WAITING_FOR_INPUT' WHERE "id" = $1`, [interviewId]),
+      sql(`UPDATE "Interview" SET "status" = 'WAITING_FOR_INPUT', "blueprint" = $1 WHERE "id" = $2`, [
+        JSON.stringify(bp),
+        interviewId,
+      ]),
     ];
+    if (toolCorrection.isCorrection) {
+      tx.push(
+        sql(
+          `INSERT INTO "InterviewEvent" ("id", "interviewId", "eventType", "payload")
+           VALUES ($1, $2, 'GROUNDING_CORRECTION_APPLIED', $3)`,
+          [
+            generateId("evt"),
+            interviewId,
+            JSON.stringify({
+              source: "cartesia_managed_agent",
+              rejectedTerms: toolCorrection.rejectedTerms,
+              correctionSummary: toolCorrection.correctionSummary,
+              timestamp: elapsedSeconds,
+            }),
+          ]
+        )
+      );
+    }
+    if (toolValidationIntercepted) {
+      tx.push(
+        sql(
+          `INSERT INTO "InterviewEvent" ("id", "interviewId", "eventType", "payload")
+           VALUES ($1, $2, 'PRE_QUESTION_VALIDATION_INTERCEPTED', $3)`,
+          [
+            generateId("evt"),
+            interviewId,
+            JSON.stringify({ source: "cartesia_managed_agent", reason: toolValidationIntercepted, timestamp: elapsedSeconds }),
+          ]
+        )
+      );
+    }
     if (currentQuestion?.id) {
       tx.push(
         sql(

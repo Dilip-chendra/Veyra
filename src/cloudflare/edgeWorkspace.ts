@@ -414,6 +414,20 @@ export async function handleInterviewReportDataGet(
       viewerRole: session.role,
       organizationBrand,
       deltaLinkedSkills,
+      evaluationLifecycleState: (() => {
+        if (reportRow) {
+          return assessmentStatus === "ASSESSMENT_PENDING_REVIEW" || evalMeta.fallbackActivated
+            ? "DEGRADED_RETRYABLE"
+            : "READY";
+        }
+        try {
+          const bp = JSON.parse(String(interview.blueprint || "{}"));
+          if (bp?.evaluationState?.status) return String(bp.evaluationState.status);
+        } catch {}
+        return String(interview.status || "").toUpperCase() === "COMPLETED"
+          ? "COMPLETED_AWAITING_EVALUATION"
+          : "IN_PROGRESS";
+      })(),
     },
     200,
     PRIVATE_NO_STORE_HEADERS
@@ -484,7 +498,7 @@ export async function handleProfileGet(
     {
       profile: profileRows[0] || {
         targetRole: "Software Engineer",
-        experienceLevel: "Mid-Level",
+        experienceLevel: "",
         preferredLanguage: "en-US",
         technicalDomains: "[]",
         interviewerStyle: "PROFESSIONAL",
@@ -516,7 +530,7 @@ export async function handleProfilePost(
 
   const body = (await req.json().catch(() => ({}))) as Record<string, any>;
   const targetRole = String(body.targetRole || "Software Engineer");
-  const experienceLevel = String(body.experienceLevel || "Mid-Level");
+  const experienceLevel = body.experienceLevel ? String(body.experienceLevel) : "";
   const preferredLanguage = String(body.preferredLanguage || "en-US");
   const technicalDomains = JSON.stringify(body.technicalDomains || []);
   const interviewerStyle = String(body.interviewerStyle || "PROFESSIONAL");

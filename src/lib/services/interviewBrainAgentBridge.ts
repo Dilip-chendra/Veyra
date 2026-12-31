@@ -30,6 +30,15 @@ import {
   orchestrateRoundTransitionWithAI,
 } from "./adaptiveQuestionOrchestrator.ts";
 import { analyzeSystemDesignTopology } from "./systemDesignTopologyService.ts";
+import {
+  buildGroundedCorrectionRecoveryPrompt,
+  buildSessionGroundingLedger,
+  detectCandidateCorrection,
+  formatRoleWithExperience,
+  normalizeInterviewerRoleText,
+  validateQuestionBeforeOutput,
+  type SessionGroundingLedger,
+} from "../ai/contextGroundingEngine.ts";
 
 export interface AgentToolDispatchInput {
   interviewId: string;
@@ -250,19 +259,38 @@ export class InterviewBrainAgentBridge {
 
       case "get_candidate_project_context": {
         const repo = interview.project?.repositories?.[0];
+        const candCtx = (parsedBp.candidateContext && typeof parsedBp.candidateContext === "object"
+          ? parsedBp.candidateContext
+          : {}) as Record<string, any>;
+        const ledger = buildSessionGroundingLedger({
+          sessionId: interview.id,
+          targetRole: String(interview.role || "Software Engineer"),
+          experienceLevel: candCtx.experienceLevel ?? null,
+          projectName: interview.project?.name || candCtx.projectName,
+          projectArchitecture: interview.project?.architectureSummary || candCtx.projectArchitecture,
+          technicalDomains: Array.isArray(candCtx.technicalDomains) ? candCtx.technicalDomains : [],
+          resumeExcerpt: interview.resume?.rawText?.slice(0, 600) || candCtx.resumeExcerpt,
+          existingLedger: (parsedBp.groundingLedger ?? null) as Partial<SessionGroundingLedger> | null | undefined,
+          shiftScenario: candCtx.shiftScenario,
+        });
+        const filteredClaims = interview.claims
+          .filter((c) => !ledger.rejectedTopics.some((r) => r.length >= 4 && c.claimText.toLowerCase().includes(r)))
+          .slice(0, 6)
+          .map((c) => ({
+            claim: c.claimText,
+            status: c.status,
+            source: c.source,
+          }));
         return {
           ok: true,
           toolName: input.toolName,
           data: {
-            hasProject: Boolean(interview.project),
-            projectName: interview.project?.name || null,
+            hasProject: Boolean(interview.project || candCtx.projectName),
+            projectName: interview.project?.name || candCtx.projectName || null,
             techStack: interview.project?.techStack || "[]",
             architectureSummary: interview.project?.architectureSummary || repo?.structureSummary || null,
-            claims: interview.claims.slice(0, 6).map((c) => ({
-              claim: c.claimText,
-              status: c.status,
-              source: c.source,
-            })),
+            claims: filteredClaims,
+            groundingLedger: ledger,
             resumeExcerpt: interview.resume?.rawText?.slice(0, 600) || null,
           },
         };
@@ -561,58 +589,152 @@ export class InterviewBrainAgentBridge {
               )
             : null;
 
-        const aiFollowUp = await generateAdaptiveFollowUpTurn({
-          ctx: {
-            interviewId: interview.id,
-            userId: interview.userId,
-            orgId: interview.orgId || null,
-            role: interview.role,
-            interviewType: interview.interviewType,
-            difficulty: interview.difficulty,
-            interviewerName: persona.displayName,
-            supervisedMode: String(parsedBp.assessmentMode || "CONTROLLED").toUpperCase() !== "PRACTICE",
-            resumeExcerpt: interview.resume?.rawText?.slice(0, 600),
-            githubOrProjectSummary: interview.project?.architectureSummary || undefined,
-            remainingTimeSeconds: timeRemainingSeconds,
-            currentRound: hydratedRoundState.activeMode,
-            previousQuestions: interview.questions.map((q) => q.questionText),
-            recentDialogue: existingTurns.slice(-5).flatMap((t) => [
-              ...(t.candidateTranscript ? [{ role: "candidate" as const, text: t.candidateTranscript }] : []),
-              ...(t.assistantResponse ? [{ role: "interviewer" as const, text: t.assistantResponse }] : []),
-            ]),
-            codingSubmissions: effCode?.code
-              ? [
-                  {
-                    title: hydratedRoundState.codingProblem?.title,
-                    language: String(effCode.language || "python"),
-                    code: String(effCode.code),
-                    testSummary: String(effCode.lastRunSummary || ""),
-                    compilerError: effCode.compilerError ? String(effCode.compilerError) : undefined,
-                  },
-                ]
-              : undefined,
-            whiteboardSummary: effWbTopo ? effWbTopo.aiDigest : null,
-            questionHistory: hydratedRoundState.questionHistory,
-          },
-          currentQuestion: activeQuestionText,
-          candidateAnswer: candidateTranscript,
-          codeContext: effCode?.code
-            ? {
-                code: String(effCode.code),
-                language: String(effCode.language || "python"),
-                testResults: String(effCode.lastRunSummary || effCode.compilerError || ""),
-              }
-            : undefined,
-          deps: { env: process.env as Record<string, string | undefined> },
+        const candCtxBridge = (parsedBp.candidateContext && typeof parsedBp.candidateContext === "object"
+          ? parsedBp.candidateContext
+          : {}) as Record<string, any>;
+        const formattedBridgeRole = formatRoleWithExperience({
+          role: String(interview.role || "Software Engineer"),
+          experienceLevel: candCtxBridge.experienceLevel ?? null,
         });
-        if (!aiFollowUp.ok || !aiFollowUp.spokenResponse) {
-          return {
-            ok: false,
-            toolName: input.toolName,
-            error: aiFollowUp.error || "Live AI follow-up generation failed.",
+        let bridgeLedger: SessionGroundingLedger = buildSessionGroundingLedger({
+          sessionId: interview.id,
+          targetRole: formattedBridgeRole.cleanRole,
+          experienceLevel: formattedBridgeRole.cleanExperienceLabel,
+          projectName: interview.project?.name || candCtxBridge.projectName,
+          projectArchitecture: interview.project?.architectureSummary || candCtxBridge.projectArchitecture,
+          technicalDomains: Array.isArray(candCtxBridge.technicalDomains) ? candCtxBridge.technicalDomains : [],
+          resumeExcerpt: interview.resume?.rawText?.slice(0, 600) || candCtxBridge.resumeExcerpt,
+          existingLedger: (parsedBp.groundingLedger ?? null) as Partial<SessionGroundingLedger> | null | undefined,
+          shiftScenario: candCtxBridge.shiftScenario,
+        });
+
+        const bridgeVerifiedCorpus = [
+          formattedBridgeRole.cleanRole,
+          String(interview.project?.name || candCtxBridge.projectName || ""),
+          String(interview.project?.architectureSummary || candCtxBridge.projectArchitecture || ""),
+          String(interview.resume?.rawText?.slice(0, 600) || candCtxBridge.resumeExcerpt || ""),
+        ]
+          .filter(Boolean)
+          .join(" ");
+
+        const bridgeCorrection = detectCandidateCorrection({
+          candidateText: candidateTranscript,
+          previousInterviewerQuestion: activeQuestionText,
+          activeHypotheticalDomain: bridgeLedger.activeHypotheticalDomain,
+          verifiedCorpusText: bridgeVerifiedCorpus,
+        });
+
+        let stageNextPrompt: string;
+        if (bridgeCorrection.isCorrection) {
+          bridgeLedger = {
+            ...bridgeLedger,
+            rejectedTopics: Array.from(
+              new Set([...(bridgeLedger.rejectedTopics || []), ...bridgeCorrection.rejectedTerms])
+            ).slice(0, 24),
+            candidateCorrections: [
+              ...(bridgeLedger.candidateCorrections || []),
+              {
+                turnSeq: existingTurns.length + 1,
+                candidateText: candidateTranscript.slice(0, 240),
+                rejectedTopics: bridgeCorrection.rejectedTerms,
+                acknowledgedAtIso: new Date().toISOString(),
+              },
+            ].slice(-8),
+            shiftStatus: "REJECTED_BY_CANDIDATE",
+            activeHypotheticalDomain: null,
+            activeHypotheticalTitle: null,
+            activeHypotheticalPrompt: null,
           };
+          parsedBp.groundingLedger = bridgeLedger;
+          if (parsedBp.candidateContext && typeof parsedBp.candidateContext === "object") {
+            delete (parsedBp.candidateContext as Record<string, any>).shiftScenario;
+          }
+          await db.interview
+            .update({
+              where: { id: interview.id },
+              data: { blueprint: JSON.stringify(parsedBp) },
+            })
+            .catch(() => {});
+          stageNextPrompt = normalizeInterviewerRoleText(
+            buildGroundedCorrectionRecoveryPrompt({ ledger: bridgeLedger, correction: bridgeCorrection })
+          );
+        } else {
+          const allowShiftBridge =
+            bridgeLedger.shiftStatus !== "REJECTED_BY_CANDIDATE" &&
+            existingTurns.length >= 3 &&
+            String(parsedBp.integrityMode || "PRACTICE").toUpperCase() === "PRACTICE" &&
+            !effWb?.nodes?.length &&
+            !effCode?.code;
+
+          const aiFollowUp = await generateAdaptiveFollowUpTurn({
+            ctx: {
+              interviewId: interview.id,
+              userId: interview.userId,
+              orgId: interview.orgId || null,
+              role: formattedBridgeRole.cleanRole,
+              experienceLevel: formattedBridgeRole.cleanExperienceLabel || undefined,
+              interviewType: interview.interviewType,
+              difficulty: interview.difficulty,
+              interviewerName: persona.displayName,
+              supervisedMode: String(parsedBp.assessmentMode || "CONTROLLED").toUpperCase() !== "PRACTICE",
+              resumeExcerpt: interview.resume?.rawText?.slice(0, 600),
+              githubOrProjectSummary: interview.project?.architectureSummary || undefined,
+              remainingTimeSeconds: timeRemainingSeconds,
+              currentRound: hydratedRoundState.activeMode,
+              previousQuestions: interview.questions.map((q) => q.questionText),
+              recentDialogue: existingTurns.slice(-5).flatMap((t) => [
+                ...(t.candidateTranscript ? [{ role: "candidate" as const, text: t.candidateTranscript }] : []),
+                ...(t.assistantResponse ? [{ role: "interviewer" as const, text: t.assistantResponse }] : []),
+              ]),
+              groundingLedger: bridgeLedger,
+              allowHypotheticalShift: allowShiftBridge,
+              codingSubmissions: effCode?.code
+                ? [
+                    {
+                      title: hydratedRoundState.codingProblem?.title,
+                      language: String(effCode.language || "python"),
+                      code: String(effCode.code),
+                      testSummary: String(effCode.lastRunSummary || ""),
+                      compilerError: effCode.compilerError ? String(effCode.compilerError) : undefined,
+                    },
+                  ]
+                : undefined,
+              whiteboardSummary: effWbTopo ? effWbTopo.aiDigest : null,
+              questionHistory: hydratedRoundState.questionHistory,
+            },
+            currentQuestion: activeQuestionText,
+            candidateAnswer: candidateTranscript,
+            codeContext: effCode?.code
+              ? {
+                  code: String(effCode.code),
+                  language: String(effCode.language || "python"),
+                  testResults: String(effCode.lastRunSummary || effCode.compilerError || ""),
+                }
+              : undefined,
+            deps: { env: process.env as Record<string, string | undefined> },
+          });
+          if (!aiFollowUp.ok || !aiFollowUp.spokenResponse) {
+            return {
+              ok: false,
+              toolName: input.toolName,
+              error: aiFollowUp.error || "Live AI follow-up generation failed.",
+            };
+          }
+          stageNextPrompt = normalizeInterviewerRoleText(aiFollowUp.spokenResponse);
+          const gate = validateQuestionBeforeOutput({
+            questionText: stageNextPrompt,
+            ledger: bridgeLedger,
+            allowHypotheticalShift: allowShiftBridge,
+            previousQuestions: interview.questions.map((q) => q.questionText),
+          });
+          if (!gate.valid) {
+            stageNextPrompt = normalizeInterviewerRoleText(
+              bridgeLedger.verifiedProjectNames[0]
+                ? `Focusing directly on your ${bridgeLedger.verifiedProjectNames[0]} architecture, what failure mode or bottleneck required your most careful trade-off?`
+                : `Focusing strictly on your ${bridgeLedger.experienceLevel ? `${bridgeLedger.experienceLevel} ` : ""}${bridgeLedger.targetRole} work, how would you design reliability and fault isolation?`
+            );
+          }
         }
-        const stageNextPrompt = aiFollowUp.spokenResponse;
 
         let nextQuestionId = currentQuestion?.id || null;
 

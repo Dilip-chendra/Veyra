@@ -4,6 +4,12 @@
  */
 
 import { getRoundDisplayName, type InterviewRoundState } from "../services/interviewRoundService.ts";
+import {
+  buildAuthoritativeGroundingPromptSection,
+  formatRoleWithExperience,
+  normalizeInterviewerRoleText,
+  type SessionGroundingLedger,
+} from "./contextGroundingEngine.ts";
 
 export interface ManagedAgentToolSpec {
   type: "client";
@@ -276,17 +282,25 @@ export const INTERVIEW_BRAIN_CLIENT_TOOLS: ManagedAgentToolSpec[] = [
 export function buildManagedAgentEdgeInstructions(params: {
   interviewerName: string;
   role: string;
+  experienceLevel?: string | null;
   interviewType: string;
   candidateName?: string;
   openingQuestion?: string;
   roundState?: InterviewRoundState | null;
+  groundingLedger?: SessionGroundingLedger | null;
 }): string {
   const rs = params.roundState;
   const activeRoundLabel = rs ? getRoundDisplayName(rs.activeMode) : "Technical Interview";
   const allowedList = rs?.allowedRounds?.map((r) => getRoundDisplayName(r)).join(", ") || "Technical Interview, Coding Round, System Design Round";
+  const roleLabel = formatRoleWithExperience({
+    role: params.role,
+    experienceLevel: params.experienceLevel,
+  }).displayRoleWithExperience;
 
-  return [
-    `You are ${params.interviewerName}, Senior Technical Interviewer at Veyrai conducting a live ${params.interviewType} interview for the ${params.role} position.`,
+  return normalizeInterviewerRoleText([
+    `You are ${params.interviewerName}, Senior Technical Interviewer at Veyrai conducting a live ${params.interviewType} interview for the ${roleLabel} position.`,
+    "",
+    params.groundingLedger ? buildAuthoritativeGroundingPromptSection(params.groundingLedger) : "",
     "",
     "AUTOMATIC SESSION BINDING (STRICT SECURITY RULE):",
     "- The authenticated interview session is ALREADY automatically bound by Veyrai's runtime. You must NEVER ask the candidate to provide an interview ID, session ID, user ID, database identifier, API key, or authentication token.",
@@ -305,5 +319,5 @@ export function buildManagedAgentEdgeInstructions(params: {
     rs?.systemDesignProblem ? `Loaded System Design Prompt: ${rs.systemDesignProblem.title}` : "",
   ]
     .filter(Boolean)
-    .join("\n");
+    .join("\n"));
 }

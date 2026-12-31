@@ -18,6 +18,11 @@ import {
   buildManagedAgentEdgeInstructions,
 } from "../lib/ai/managedAgentToolSpecs.ts";
 import {
+  buildSessionGroundingLedger,
+  formatRoleWithExperience,
+  normalizeInterviewerRoleText,
+} from "../lib/ai/contextGroundingEngine.ts";
+import {
   hydrateRoundStateFromBlueprint,
   sanitizeRoundStateForClient,
 } from "../lib/services/interviewRoundService.ts";
@@ -703,18 +708,44 @@ export async function handleCartesiaAgentSessionPost(
 
   const safeRoundState = sanitizeRoundStateForClient(hydratedRoundState);
 
-  const openingQuestion =
+  const rawOpening =
     (qRows[0] as any)?.questionText ||
     bp.initialQuestion ||
-    `Welcome. Let's discuss your architecture and technical experience for the ${interview.role} position.`;
+    `Welcome. Let's discuss your architecture and technical experience for the ${formatRoleWithExperience({ role: interview.role, experienceLevel: bp.candidateContext?.experienceLevel }).displayRoleWithExperience} position.`;
+  const openingQuestion = normalizeInterviewerRoleText(rawOpening);
+
+  const groundingLedger = bp.groundingLedger
+    ? buildSessionGroundingLedger({
+        sessionId: interviewId,
+        targetRole: interview.role,
+        experienceLevel: bp.candidateContext?.experienceLevel ?? null,
+        projectName: bp.candidateContext?.projectName,
+        projectArchitecture: bp.candidateContext?.projectArchitecture,
+        technicalDomains: bp.candidateContext?.technicalDomains,
+        resumeExcerpt: bp.candidateContext?.resumeExcerpt,
+        existingLedger: bp.groundingLedger,
+        shiftScenario: bp.candidateContext?.shiftScenario,
+      })
+    : buildSessionGroundingLedger({
+        sessionId: interviewId,
+        targetRole: interview.role,
+        experienceLevel: bp.candidateContext?.experienceLevel ?? null,
+        projectName: bp.candidateContext?.projectName,
+        projectArchitecture: bp.candidateContext?.projectArchitecture,
+        technicalDomains: bp.candidateContext?.technicalDomains,
+        resumeExcerpt: bp.candidateContext?.resumeExcerpt,
+        shiftScenario: bp.candidateContext?.shiftScenario,
+      });
 
   const instructionsOverride = buildManagedAgentEdgeInstructions({
     interviewerName,
     role: interview.role,
+    experienceLevel: bp.candidateContext?.experienceLevel ?? null,
     interviewType: interview.interviewType,
     candidateName: session.name || "Candidate",
     openingQuestion,
     roundState: safeRoundState,
+    groundingLedger,
   });
 
   const sessionCreatePayload = {
@@ -737,10 +768,17 @@ export async function handleCartesiaAgentSessionPost(
     },
   };
 
+  const formattedRole = formatRoleWithExperience({
+    role: interview.role,
+    experienceLevel: bp.candidateContext?.experienceLevel ?? null,
+  });
   const sessionDynamicVars = {
     veyrai_interview_id: interviewId,
     candidate_name: session.name || "Candidate",
-    target_role: interview.role,
+    target_role: formattedRole.displayRoleWithExperience,
+    experience_level: formattedRole.cleanExperienceLabel || "unspecified",
+    verified_projects: groundingLedger.verifiedProjectNames.slice(0, 4).join(", ") || "none",
+    rejected_topics: groundingLedger.rejectedTopics.join(", ") || "none",
     interview_type: interview.interviewType,
   };
 

@@ -73,6 +73,8 @@ export default function InterviewReportPage() {
   const [deltaLinkedSkills, setDeltaLinkedSkills] = useState<DeltaSkillLinkageItem[]>([]);
 
   const [regenerating, setRegenerating] = useState(false);
+  const [autoEvalState, setAutoEvalState] = useState<"IDLE" | "RUNNING" | "FAILED">("IDLE");
+  const [autoEvalStep, setAutoEvalStep] = useState<number>(0);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [skillCardModalOpen, setSkillCardModalOpen] = useState(false);
   const [shareModalOpen, setShareModalOpen] = useState(false);
@@ -92,7 +94,47 @@ export default function InterviewReportPage() {
   const [adjSubmitting, setAdjSubmitting] = useState(false);
   const [adjFeedback, setAdjFeedback] = useState<string | null>(null);
 
-  const loadReportData = async (id: string) => {
+  const runAutomaticEvaluation = async (id: string): Promise<boolean> => {
+    setAutoEvalState("RUNNING");
+    setErrorMsg(null);
+    const maxAttempts = 2;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      setAutoEvalStep(attempt === 0 ? 1 : 2);
+      try {
+        const res = await fetch(`/api/interviews/${encodeURIComponent(id)}/evaluate`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ regenerate: false }),
+        });
+        setAutoEvalStep(3);
+        if (res.ok) {
+          const verifyRes = await fetch(`/api/interviews/${encodeURIComponent(id)}/report-data`, {
+            cache: "no-store",
+          });
+          const verifyData = (await verifyRes.json().catch(() => ({}))) as any;
+          if (verifyRes.ok && verifyData?.report) {
+            setInterview(verifyData.interview || null);
+            setReport(verifyData.report || null);
+            setTrainingPlan(verifyData.trainingPlan || null);
+            setCandidateSummary(verifyData.candidateSummary || null);
+            setViewerRole(String(verifyData.viewerRole || "CANDIDATE").toUpperCase());
+            setOrganizationBrand(verifyData.organizationBrand || null);
+            setDeltaLinkedSkills(Array.isArray(verifyData.deltaLinkedSkills) ? verifyData.deltaLinkedSkills : []);
+            setAutoEvalState("IDLE");
+            return true;
+          }
+        }
+      } catch {}
+      if (attempt < maxAttempts - 1) {
+        await new Promise((resolve) => setTimeout(resolve, 900));
+      }
+    }
+    setAutoEvalState("FAILED");
+    setErrorMsg("Your interview is saved, and automatic scorecard generation needs a manual retry right now.");
+    return false;
+  };
+
+  const loadReportData = async (id: string, allowAutoTrigger = true) => {
     setLoading(true);
     setErrorMsg(null);
     try {
@@ -111,6 +153,18 @@ export default function InterviewReportPage() {
       setViewerRole(String(data.viewerRole || "CANDIDATE").toUpperCase());
       setOrganizationBrand(data.organizationBrand || null);
       setDeltaLinkedSkills(Array.isArray(data.deltaLinkedSkills) ? data.deltaLinkedSkills : []);
+
+      const lifecycle = String(data.evaluationLifecycleState || "");
+      const needsAutoEvaluation =
+        allowAutoTrigger &&
+        data.interview?.status === "COMPLETED" &&
+        (!data.report || lifecycle === "COMPLETED_AWAITING_EVALUATION" || lifecycle === "EVALUATING");
+
+      if (needsAutoEvaluation) {
+        setLoading(false);
+        await runAutomaticEvaluation(id);
+        return;
+      }
     } catch {
       setErrorMsg("Network error loading assessment report.");
     } finally {
@@ -119,7 +173,7 @@ export default function InterviewReportPage() {
   };
 
   useEffect(() => {
-    if (resolvedId) loadReportData(resolvedId);
+    if (resolvedId) loadReportData(resolvedId, true);
   }, [resolvedId]);
 
   const handleEvaluateOrRegenerate = async (regenerate = false) => {
@@ -203,6 +257,62 @@ export default function InterviewReportPage() {
     }
   };
 
+  if (autoEvalState === "RUNNING") {
+    const evalSteps = [
+      "Saving interview responses",
+      "Validating technical evidence",
+      "Evaluating coding and architecture",
+      "Preparing your capability report",
+    ];
+    return (
+      <div className="min-h-screen bg-[#080C18] text-[#F8FAFC] flex items-center justify-center p-6">
+        <div className="max-w-md w-full rounded-2xl border border-[#635BEE]/30 bg-[#111827] p-6 sm:p-7 space-y-5 shadow-2xl">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[#635BEE]/20 border border-[#635BEE]/40 flex items-center justify-center text-[#B4A8FF] shrink-0">
+              <Loader2 className="w-5 h-5 animate-spin" />
+            </div>
+            <div>
+              <h1 className="text-base font-bold text-white">Generating your Veyrai Scorecard</h1>
+              <p className="text-[11px] text-[#94A3B8]">Automatic evidence evaluation in progress</p>
+            </div>
+          </div>
+
+          <div className="space-y-2.5">
+            {evalSteps.map((stepLabel, idx) => {
+              const isDone = idx < autoEvalStep;
+              const isActive = idx === autoEvalStep;
+              return (
+                <div
+                  key={stepLabel}
+                  className={`flex items-center gap-2.5 rounded-lg border px-3 py-2 text-xs transition-colors ${
+                    isDone
+                      ? "border-[#48D6A8]/30 bg-[#48D6A8]/10 text-[#48D6A8]"
+                      : isActive
+                        ? "border-[#635BEE]/40 bg-[#635BEE]/15 text-white font-semibold"
+                        : "border-white/10 bg-[#080C18]/70 text-[#94A3B8]"
+                  }`}
+                >
+                  {isDone ? (
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  ) : isActive ? (
+                    <Loader2 className="w-4 h-4 animate-spin shrink-0 text-[#B4A8FF]" />
+                  ) : (
+                    <span className="w-4 h-4 rounded-full border border-white/20 shrink-0 inline-block" />
+                  )}
+                  <span>{stepLabel}</span>
+                </div>
+              );
+            })}
+          </div>
+
+          <p className="text-xs text-[#CBD5E1] leading-relaxed border-t border-white/10 pt-3">
+            Your interview is saved. You can safely return to the dashboard while evaluation completes.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   if (loading) {
     return (
       <div className="min-h-screen bg-[#080C18] text-[#F8FAFC] flex items-center justify-center p-6">
@@ -217,7 +327,7 @@ export default function InterviewReportPage() {
     );
   }
 
-  if (errorMsg || !interview) {
+  if (errorMsg || !interview || (!report && autoEvalState === "FAILED")) {
     return (
       <div className="min-h-screen bg-[#080C18] text-[#F8FAFC] flex items-center justify-center p-6">
         <div className="max-w-md w-full rounded-2xl border border-white/15 bg-[#111827] p-6 text-center space-y-4">

@@ -1875,6 +1875,13 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
         });
         if (res.ok) {
           trackAnalyticsEvent("interview_completed", { status: "completed" }, "session_completed");
+          // Kick off idempotent Stage 2 scorecard evaluation immediately before navigating to /report
+          fetch(`/api/interviews/${encodeURIComponent(interviewId)}/evaluate`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ regenerate: false }),
+            keepalive: true,
+          }).catch(() => {});
           break;
         }
       } catch (e) {

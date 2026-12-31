@@ -14,6 +14,9 @@
  *   with recent per-user greeting deduplication and diverse fallback templates.
  */
 
+import { formatRoleWithExperience, normalizeInterviewerRoleText } from "../ai/contextGroundingEngine.ts";
+import { resolveCanonicalRole, type RoleSlug } from "../knowledge-bank/roleCatalog.ts";
+
 export function extractRecentUserInterviewHistory(
   rawBlueprints: ReadonlyArray<string | Record<string, any> | null | undefined>
 ): {
@@ -221,17 +224,13 @@ export function generatePersonalizedGreeting(
   input: GreetingGenerationInput
 ): GreetingGenerationResult {
   const firstName = resolveCandidateFirstName(input.candidateName);
-  const role = String(input.role || "Software Engineer").trim();
+  const formattedRole = formatRoleWithExperience({
+    role: input.role,
+    experienceLevel: input.experienceLevel,
+  });
+  const role = formattedRole.displayRoleWithExperience;
   const interviewTypeUpper = String(input.interviewType || "TECHNICAL").trim().toUpperCase();
-  const expLevel = String(input.experienceLevel || "").trim();
-  const expLower = expLevel.toLowerCase();
-  const roleLower = role.toLowerCase();
-  const expPhrase =
-    expLevel &&
-    !/^(adaptive|unspecified|none)$/i.test(expLevel) &&
-    !roleLower.includes(expLower)
-      ? `${expLower}-level `
-      : "";
+  const expPhrase = "";
   const cleanSkills = (input.skills || [])
     .map((s) => String(s || "").trim())
     .filter((s) => s.length >= 2 && s.length <= 36)
@@ -410,7 +409,7 @@ export function generatePersonalizedGreeting(
   const chosen = shuffled[0] || templates[0];
 
   return {
-    greeting: chosen.text,
+    greeting: normalizeInterviewerRoleText(chosen.text),
     templateId: chosen.id,
     personalizedWith: {
       hasCandidateName: Boolean(firstName),
