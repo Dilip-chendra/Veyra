@@ -487,6 +487,8 @@ test("Edge API Security Invariants: unstarted /turn rejected, completed /complet
   assert.match(liveRoomSrc, /integritySignals/);
   const codeExecSrc = fs.readFileSync(path.join(ROOT, "src/app/api/code/execute/route.ts"), "utf8");
   assert.match(codeExecSrc, /canAccessInterview/);
+  const edgeVoiceSrc = fs.readFileSync(path.join(ROOT, "src/cloudflare/edgeVoice.ts"), "utf8");
+  assert.match(edgeVoiceSrc, /canAccessEdgeInterviewStrict\(sql, session, verifiedInterviewRow/);
   const companySrc = fs.readFileSync(path.join(ROOT, "src/lib/services/companyService.ts"), "utf8");
   assert.match(companySrc, /resume AI interviewer control/);
 });
