@@ -319,6 +319,7 @@ export function OrgPartnerStudioTabs({ orgId, orgSlug, orgName, activeSubTab }: 
                   <option value="VOICE_INTERVIEW">AI Voice Interview</option>
                   <option value="LIVE_CODING">Live Coding Only</option>
                   <option value="SYSTEM_DESIGN">System Design</option>
+                  <option value="AI_WORKFORCE_STUDIO">AI Workforce Studio (FORK 2.0 + BOUNDARY)</option>
                 </select>
               </div>
               <div>

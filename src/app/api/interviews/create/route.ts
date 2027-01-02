@@ -24,6 +24,8 @@ import {
 } from "@/lib/services/entitlementService";
 import { TrialEligibilityService } from "@/lib/services/trialEligibilityService";
 import { recordLiveAnalyticsEventPrisma } from "@/lib/analytics/liveAnalyticsLedger";
+import { resolveIntegrityModeConfig } from "@/lib/integrity/assessmentIntegrityModes";
+import { resolveVeyraiModuleFlags } from "@/lib/config/moduleFlags";
 
 export async function POST(req: NextRequest) {
   const session = await getSessionFromRequest(req);
@@ -68,6 +70,10 @@ export async function POST(req: NextRequest) {
       manualProjectDescription,
       manualProjectName,
       githubUsername,
+      integrityMode,
+      mode,
+      policyTier,
+      enableWorkforceStudioRound,
     } = await req.json();
 
     // 0. Auto-resolve candidate resources
@@ -286,9 +292,29 @@ export async function POST(req: NextRequest) {
       if (proj?.architectureSummary) projectArch = proj.architectureSummary;
     }
 
+    const resolvedModeCfg = resolveIntegrityModeConfig({
+      integrityMode: integrityMode || mode,
+      policyTier,
+      interviewType,
+    });
+    const studioFlags = resolveVeyraiModuleFlags(process.env as Record<string, string | undefined>);
     (blueprint as any).interviewerGender = resolvedGender;
     (blueprint as any).interviewerName = resolvedName;
     (blueprint as any).interviewerTitle = resolvedTitle;
+    (blueprint as any).integrityMode = resolvedModeCfg.mode;
+    (blueprint as any).policyTier = resolvedModeCfg.mappedPolicyTier;
+    (blueprint as any).assistancePolicy = resolvedModeCfg.assistancePolicy;
+    (blueprint as any).pastePolicy = resolvedModeCfg.pastePolicy;
+    (blueprint as any).allowTextMode = resolvedModeCfg.allowTextMode;
+    (blueprint as any).requireCamera = resolvedModeCfg.requireCamera;
+    (blueprint as any).requireScreenShare = resolvedModeCfg.requireScreenShare;
+    (blueprint as any).requireVoice = resolvedModeCfg.requireVoice;
+    (blueprint as any).autoConnectVoice = resolvedModeCfg.autoConnectVoice;
+    (blueprint as any).enableWorkforceStudioRound =
+      studioFlags.aiWorkforceStudio &&
+      (resolvedModeCfg.mode === "HUMAN_AI_COLLABORATION" || Boolean(enableWorkforceStudioRound));
+    (blueprint as any).secureAssessmentMode = resolvedModeCfg.mode === "VERIFIED_ASSESSMENT";
+    (blueprint as any).proctoringConsent = resolvedModeCfg.supportCameraControl;
     (blueprint as any).candidateMemory = candidateMemory;
     (blueprint as any).gapAnalysis = gapAnalysis;
     (blueprint as any).candidateContext = {

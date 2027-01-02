@@ -238,6 +238,18 @@ import {
   handleForkExperimentsGetOrPost,
   handlePartnerV1IntelligenceGet,
 } from "./edgeIntelligenceSuites.ts";
+import {
+  handleWorkforceStudioGet,
+  handleWorkforceWorkflowSavePost,
+  handleWorkforceRunPost,
+  handleWorkforceApprovalDecisionPost,
+  handleWorkforceInteractPost,
+  handleWorkforceForkPost,
+  handleWorkforceSubmitPost,
+  handleWorkforceRunByIdGet,
+  handlePartnerV1WorkforceGet,
+  handlePartnerV1WorkforceForkPost,
+} from "./edgeWorkforceStudio.ts";
 
 export type { EdgeEnv, EdgeExecutionContext };
 
@@ -1178,6 +1190,28 @@ async function handleEdgeApiInner(
     if (pathname === "/api/fork/experiments") {
       return handleForkExperimentsGetOrPost(request, env, ctx);
     }
+    if (pathname === "/api/workforce/workflows") {
+      return handleWorkforceWorkflowSavePost(request, env, ctx);
+    }
+    if (pathname === "/api/workforce/runs") {
+      return handleWorkforceRunPost(request, env, ctx);
+    }
+    const wfApprovalMatch = pathname.match(/^\/api\/workforce\/approvals\/([^/]+)$/);
+    if (wfApprovalMatch) {
+      return handleWorkforceApprovalDecisionPost(decodeURIComponent(wfApprovalMatch[1]), request, env, ctx);
+    }
+    if (pathname === "/api/workforce/interact") {
+      return handleWorkforceInteractPost(request, env, ctx);
+    }
+    if (pathname === "/api/workforce/fork") {
+      return handleWorkforceForkPost(request, env, ctx);
+    }
+    if (pathname === "/api/workforce/submit") {
+      return handleWorkforceSubmitPost(request, env, ctx);
+    }
+    if (pathname === "/api/partner/v1/workforce/fork") {
+      return handlePartnerV1WorkforceForkPost(request, env);
+    }
     if (pathname === "/api/partner/v1/recall") {
       return handlePartnerV1IntelligenceGet(request, env, "recall");
     }
@@ -1186,6 +1220,16 @@ async function handleEdgeApiInner(
     }
     if (pathname === "/api/partner/v1/fork") {
       return handlePartnerV1IntelligenceGet(request, env, "fork");
+    }
+    if (pathname === "/api/workforce/studio") {
+      return handleWorkforceStudioGet(request, env, ctx);
+    }
+    const wfRunGetMatch = pathname.match(/^\/api\/workforce\/runs\/([^/]+)$/);
+    if (wfRunGetMatch) {
+      return handleWorkforceRunByIdGet(decodeURIComponent(wfRunGetMatch[1]), request, env, ctx);
+    }
+    if (pathname === "/api/partner/v1/workforce/scenarios") {
+      return handlePartnerV1WorkforceGet(request, env);
     }
 
     // VEYRAI DELTA GET endpoints
@@ -1411,6 +1455,28 @@ async function handleEdgeApiInner(
     }
     if (pathname === "/api/fork/experiments") {
       return handleForkExperimentsGetOrPost(request, env, ctx);
+    }
+    if (pathname === "/api/workforce/workflows") {
+      return handleWorkforceWorkflowSavePost(request, env, ctx);
+    }
+    if (pathname === "/api/workforce/runs") {
+      return handleWorkforceRunPost(request, env, ctx);
+    }
+    const wfApprovalMatch = pathname.match(/^\/api\/workforce\/approvals\/([^/]+)$/);
+    if (wfApprovalMatch) {
+      return handleWorkforceApprovalDecisionPost(decodeURIComponent(wfApprovalMatch[1]), request, env, ctx);
+    }
+    if (pathname === "/api/workforce/interact") {
+      return handleWorkforceInteractPost(request, env, ctx);
+    }
+    if (pathname === "/api/workforce/fork") {
+      return handleWorkforceForkPost(request, env, ctx);
+    }
+    if (pathname === "/api/workforce/submit") {
+      return handleWorkforceSubmitPost(request, env, ctx);
+    }
+    if (pathname === "/api/partner/v1/workforce/fork") {
+      return handlePartnerV1WorkforceForkPost(request, env);
     }
 
     // VEYRAI DELTA POST endpoints

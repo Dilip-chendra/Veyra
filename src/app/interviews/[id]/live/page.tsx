@@ -167,6 +167,7 @@ export default async function LiveInterviewPage({
       candidateName={session.name || "Candidate"}
       candidateEmail={session.email || undefined}
       policyTier={effectivePolicy.tier}
+      integrityMode={bp.integrityMode || (interview.interviewType === "FORK" ? "HUMAN_AI_COLLABORATION" : "VERIFIED_ASSESSMENT")}
       interviewType={interview.interviewType}
       initialRoundState={initialRoundState}
       orgBrand={orgBrand}

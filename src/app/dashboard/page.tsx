@@ -27,6 +27,7 @@ import {
   Gift,
   ExternalLink,
   CheckCircle2,
+  Cpu,
 } from "lucide-react";
 import { GithubIcon } from "@/components/ui/GithubIcon";
 import { InterviewPaywallModal } from "@/components/billing/InterviewPaywallModal";
@@ -54,6 +55,7 @@ export default function DashboardPage() {
     recommendedJobs: any[];
   } | null>(null);
   const [referralInfo, setReferralInfo] = useState<any>(null);
+  const [workforceEnabled, setWorkforceEnabled] = useState(false);
   const [isPaywallOpen, setIsPaywallOpen] = useState(false);
   const [loading, setLoading] = useState(true);
 
@@ -89,13 +91,15 @@ export default function DashboardPage() {
       fetch("/api/interviews/list").then((r) => (r.ok ? r.json() : { interviews: [] })),
       fetch("/api/student/jobs").then((r) => (r.ok ? r.json() : null)),
       fetch("/api/referrals/student").then((r) => (r.ok ? r.json() : null)),
+      fetch("/api/workforce/studio").then((r) => (r.ok ? r.json() : null)),
     ])
-      .then(([sessionRes, profileRes, intRes, careerRes, refRes]) => {
+      .then(([sessionRes, profileRes, intRes, careerRes, refRes, wfRes]) => {
         if (sessionRes?.user) setSession(sessionRes.user);
         if (profileRes) setProfileData(profileRes);
         if (intRes?.interviews) setInterviews(intRes.interviews);
         if (careerRes) setCareerData(careerRes);
         if (refRes) setReferralInfo(refRes);
+        if (wfRes?.flags?.aiWorkforceStudio) setWorkforceEnabled(true);
       })
       .catch((err) => console.error(err))
       .finally(() => setLoading(false));
@@ -428,6 +432,30 @@ export default function DashboardPage() {
                   <ArrowRight className="w-3.5 h-3.5" />
                 </span>
               </Link>
+
+              {workforceEnabled && (
+                <Link
+                  href="/workforce-studio"
+                  className="p-5 rounded-2xl sm:col-span-2 bg-[#080C18] border border-[#635BEE]/35 hover:border-[#48D6A8]/60 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3 group"
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-2">
+                      <Cpu className="w-5 h-5 text-[#48D6A8]" />
+                      <span className="text-xs font-bold text-white">AI Workforce Studio</span>
+                      <span className="px-2 py-0.5 rounded-full bg-[#635BEE]/20 text-[#B4A8FF] text-[10px] font-bold uppercase tracking-wider">
+                        FORK 2.0 + BOUNDARY
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-400">
+                      Build multi-agent AI workflows, run synthetic workplace simulations, test governance boundaries, and audit Branch A vs B interventions.
+                    </p>
+                  </div>
+                  <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#635BEE]/20 text-[#B4A8FF] text-xs font-bold shrink-0 group-hover:bg-[#635BEE] group-hover:text-white transition-colors">
+                    <span>Open Studio</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </span>
+                </Link>
+              )}
 
               <Link
                 href="/delta"

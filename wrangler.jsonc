@@ -137,7 +137,7 @@
         "MONGODB_REPORT_PROJECTIONS_ENABLED": "false",
         "MONGODB_TRANSCRIPTS_ENABLED": "false",
         "MONGODB_SIMULATION_ENABLED": "false",
-        "VEYRAI_MODULE_FLAGS": "{\"integrityV2\":true,\"recall\":true,\"shift\":true,\"fork\":true}"
+        "VEYRAI_MODULE_FLAGS": "{\"integrityV2\":true,\"recall\":true,\"shift\":true,\"fork\":true,\"aiWorkforceStudio\":true,\"workforceVisualExecution\":true,\"workforceBoundary\":true,\"workforceForkV2\":true,\"workforceRealModelExecution\":false,\"workforcePartnerAccess\":true}"
       }
     }
   }

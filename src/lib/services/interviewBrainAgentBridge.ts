@@ -67,8 +67,8 @@ export interface AgentToolDispatchResult {
   stageName?: string;
   stageIndex?: number;
   shouldAdvanceQuestion?: boolean;
-  shouldSwitchMode?: "avatar" | "coding" | "whiteboard" | "screen" | null;
-  activeMode?: "avatar" | "coding" | "whiteboard" | "screen";
+  shouldSwitchMode?: "avatar" | "coding" | "whiteboard" | "ai_collaboration" | "screen" | null;
+  activeMode?: "avatar" | "coding" | "whiteboard" | "ai_collaboration" | "screen";
   roundState?: InterviewRoundState;
   codingProblem?: CodingProblemSpec | null;
   systemDesignProblem?: SystemDesignProblemSpec | null;

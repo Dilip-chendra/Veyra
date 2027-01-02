@@ -44,6 +44,7 @@ import {
   recordEdgeServerMilestone,
   emitEdgeAnalyticsEvents,
 } from "./edgeShared.ts";
+import { resolveVeyraiModuleFlags } from "../lib/config/moduleFlags.ts";
 import { AssessmentPolicyService } from "../lib/services/assessmentPolicyService.ts";
 import { JobDescriptionService } from "../lib/services/jobDescriptionService.ts";
 import { EvidenceSufficiencyGate } from "../lib/services/evidenceSufficiencyGate.ts";
@@ -483,7 +484,7 @@ function buildEdgeAdaptiveContext(params: {
   candidateName?: string;
   interviewerName?: string;
   elapsedSeconds?: number;
-  currentRound?: "avatar" | "coding" | "whiteboard" | "screen";
+  currentRound?: "avatar" | "coding" | "whiteboard" | "ai_collaboration" | "screen";
   previousQuestions?: string[];
   recentDialogue?: Array<{ role: "interviewer" | "candidate"; text: string }>;
   codingSubmissions?: Array<{
@@ -847,6 +848,7 @@ export async function handleInterviewCreatePost(
     allowTextMode: typeof body.allowTextMode === "boolean" ? body.allowTextMode : undefined,
   });
 
+  const studioFlags = resolveVeyraiModuleFlags(env as unknown as Record<string, string | undefined>);
   blueprint.interviewerGender = resolvedGender;
   blueprint.interviewerName = resolvedName;
   blueprint.interviewerTitle = resolvedTitle;
@@ -857,7 +859,12 @@ export async function handleInterviewCreatePost(
   blueprint.allowTextMode = resolvedModeCfg.allowTextMode;
   blueprint.requireCamera = resolvedModeCfg.requireCamera;
   blueprint.requireScreenShare = resolvedModeCfg.requireScreenShare;
-  blueprint.secureAssessmentMode = resolvedModeCfg.mode !== "PRACTICE";
+  blueprint.requireVoice = resolvedModeCfg.requireVoice;
+  blueprint.autoConnectVoice = resolvedModeCfg.autoConnectVoice;
+  blueprint.enableWorkforceStudioRound =
+    studioFlags.aiWorkforceStudio &&
+    (resolvedModeCfg.mode === "HUMAN_AI_COLLABORATION" || Boolean(body.enableWorkforceStudioRound));
+  blueprint.secureAssessmentMode = resolvedModeCfg.mode === "VERIFIED_ASSESSMENT";
   blueprint.proctoringConsent = resolvedModeCfg.supportCameraControl;
   const resumeExcerptParts: string[] = [];
   if (selectedResumeRow?.rawText) {

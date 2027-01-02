@@ -167,6 +167,19 @@ export interface AssessmentReportViewModel {
     regenerationHistory: any[];
     internalSessionId: string;
   };
+  workforceStudioSummary?: {
+    runId: string;
+    scenarioId: string;
+    scenarioTitle: string;
+    rubricVersion: string;
+    overallScore: number | null;
+    executionMethodLabel: string;
+    boundaryMetrics?: Record<string, any> | null;
+    forkVerdict?: string | null;
+    forkSummary?: string | null;
+    dimensions?: any[];
+    completedAtIso?: string;
+  } | null;
 }
 
 export function cleanReportText(val: unknown): string {
@@ -287,6 +300,7 @@ export function buildAssessmentReportViewModel(params: {
   const comm = parseJsonSafe<Record<string, any>>(report?.communicationObservations, {});
   const prob = parseJsonSafe<Record<string, any>>(report?.problemSolvingObservations, {});
   const pdo = parseJsonSafe<Record<string, any>>(report?.projectDepthObservations, {});
+  const interviewBp = parseJsonSafe<Record<string, any>>(interview?.blueprint, {});
 
   const rubricScores = report?.rubricScores || prob.rubricScores || null;
   const evidenceSufficiency = report?.evidenceSufficiency || comm.evidenceSufficiency || prob.evidenceSufficiency || null;
@@ -704,5 +718,9 @@ export function buildAssessmentReportViewModel(params: {
       regenerationHistory: Array.isArray(report?.regenerationHistory) ? report.regenerationHistory : [],
       internalSessionId: sessionId,
     },
+    workforceStudioSummary:
+      interviewBp?.workforceStudioSummary && typeof interviewBp.workforceStudioSummary === "object"
+        ? interviewBp.workforceStudioSummary
+        : null,
   };
 }

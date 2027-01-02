@@ -17,8 +17,8 @@
 
 import { computeStableHash } from "../ai/workspaceContextBridge.ts";
 
-export type InterviewRoundMode = "avatar" | "coding" | "whiteboard" | "screen";
-export type SwitchableRoundMode = "avatar" | "coding" | "whiteboard";
+export type InterviewRoundMode = "avatar" | "coding" | "whiteboard" | "ai_collaboration" | "screen";
+export type SwitchableRoundMode = "avatar" | "coding" | "whiteboard" | "ai_collaboration";
 
 export interface CodingExampleSpec {
   input: string;
@@ -163,6 +163,7 @@ const ROUND_LABELS: Record<InterviewRoundMode, string> = {
   avatar: "Technical Interview",
   coding: "Coding Round",
   whiteboard: "System Design Round",
+  ai_collaboration: "AI Collaboration",
   screen: "Screen Share",
 };
 
@@ -299,6 +300,19 @@ export function normalizeRoundTarget(
     clean === "behavioral"
   ) {
     return "avatar";
+  }
+
+  if (
+    clean === "ai collaboration" ||
+    clean === "ai_collaboration" ||
+    clean === "ai workforce studio" ||
+    clean === "workforce studio" ||
+    clean === "workforce" ||
+    clean === "collaboration" ||
+    clean === "human ai collaboration" ||
+    clean === "fork"
+  ) {
+    return "ai_collaboration";
   }
 
   if (clean === "screen" || clean === "screen share") {
@@ -605,7 +619,7 @@ export function resolveRoundPolicyFromBlueprint(
     const out: SwitchableRoundMode[] = [];
     for (const item of arr) {
       const m = normalizeRoundTarget(String(item || ""));
-      if (m === "avatar" || m === "coding" || m === "whiteboard") {
+      if (m === "avatar" || m === "coding" || m === "whiteboard" || m === "ai_collaboration") {
         if (!out.includes(m)) out.push(m);
       }
     }
@@ -622,14 +636,23 @@ export function resolveRoundPolicyFromBlueprint(
       ? "coding"
       : typeUpper === "SYSTEM_DESIGN"
         ? "whiteboard"
-        : "avatar";
+        : String(blueprint?.integrityMode || "").toUpperCase() === "HUMAN_AI_COLLABORATION" &&
+            (blueprint?.enableWorkforceStudioRound || typeUpper === "FORK")
+          ? "ai_collaboration"
+          : "avatar";
+
+  const includeCollabRound =
+    String(blueprint?.integrityMode || "").toUpperCase() === "HUMAN_AI_COLLABORATION" ||
+    Boolean(blueprint?.enableWorkforceStudioRound);
 
   let allowedRounds: SwitchableRoundMode[] =
     explicitAllowed.length > 0
       ? explicitAllowed
       : lockedMode
         ? [initialRound]
-        : ["avatar", "coding", "whiteboard"];
+        : includeCollabRound
+          ? ["avatar", "coding", "whiteboard", "ai_collaboration"]
+          : ["avatar", "coding", "whiteboard"];
 
   if (explicitAllowed.length === 0) {
     for (const m of mandatoryRounds) {
@@ -1031,6 +1054,9 @@ export function applyRoundTransitionToBlueprint(
       input.forceNewProblem && prevMode === "whiteboard"
         ? `Sure, I've loaded a fresh system design challenge: "${state.systemDesignProblem?.title}" while keeping your existing diagram intact.`
         : `Absolutely, let's move to system design. I've opened the whiteboard for "${state.systemDesignProblem?.title}"—start by outlining the core components and bottlenecks.`;
+  } else if (normalizedTarget === "ai_collaboration") {
+    authoritativeSpokenPrompt =
+      "Switched to AI Collaboration (AI Workforce Studio). Voice and audio synthesis are intentionally muted in this round; complete tasks via the text AI Interaction Lab, visual workflow canvas, and BOUNDARY controls.";
   } else {
     authoritativeSpokenPrompt =
       "Sure, let's go back to the technical interview while keeping your code and architecture notes saved.";

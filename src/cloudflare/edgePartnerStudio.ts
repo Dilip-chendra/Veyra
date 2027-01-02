@@ -2336,12 +2336,24 @@ export async function handlePublicPortalLaunch(
     : undefined;
 
   const interviewId = generateId("ivw");
+  const isWorkforceStudioMode = tplRow?.mode === "AI_WORKFORCE_STUDIO";
   const interviewType =
     tplRow?.mode === "SYSTEM_DESIGN"
       ? "SYSTEM_DESIGN"
       : tplRow?.mode === "LIVE_CODING"
         ? "CODING"
-        : "TECHNICAL";
+        : isWorkforceStudioMode
+          ? "FORK"
+          : "TECHNICAL";
+  const resolvedIntegrityMode = isWorkforceStudioMode
+    ? "HUMAN_AI_COLLABORATION"
+    : (() => {
+        const parsedRubric = parseJsonSafe(tplRow?.rubricJson, {}) as Record<string, any>;
+        const pm = String(parsedRubric?.integrityMode || tplRow?.proctoringMode || "VERIFIED_ASSESSMENT").toUpperCase();
+        if (pm === "PRACTICE" || pm === "PRACTICE_MODE") return "PRACTICE";
+        if (pm === "HUMAN_AI_COLLABORATION" || pm === "COLLABORATIVE_AI" || pm === "FORK") return "HUMAN_AI_COLLABORATION";
+        return "VERIFIED_ASSESSMENT";
+      })();
   await sql(
     `INSERT INTO "Interview" (
       "id", "userId", "orgId", "title", "role", "interviewType", "durationMinutes",
@@ -2362,13 +2374,12 @@ export async function handlePublicPortalLaunch(
         assessmentTitle: tplRow?.title || org.displayName || org.name,
         mode: tplRow?.mode || "MIXED",
         proctoringMode: tplRow?.proctoringMode || "VERIFIED_ASSESSMENT",
-        integrityMode: (() => {
-          const parsedRubric = parseJsonSafe(tplRow?.rubricJson, {}) as Record<string, any>;
-          const pm = String(parsedRubric?.integrityMode || tplRow?.proctoringMode || "VERIFIED_ASSESSMENT").toUpperCase();
-          if (pm === "PRACTICE" || pm === "PRACTICE_MODE") return "PRACTICE";
-          if (pm === "HUMAN_AI_COLLABORATION" || pm === "COLLABORATIVE_AI" || pm === "FORK") return "HUMAN_AI_COLLABORATION";
-          return "VERIFIED_ASSESSMENT";
-        })(),
+        integrityMode: resolvedIntegrityMode,
+        enableWorkforceStudioRound: isWorkforceStudioMode || resolvedIntegrityMode === "HUMAN_AI_COLLABORATION",
+        requireVoice: !isWorkforceStudioMode && resolvedIntegrityMode !== "HUMAN_AI_COLLABORATION",
+        autoConnectVoice: !isWorkforceStudioMode && resolvedIntegrityMode !== "HUMAN_AI_COLLABORATION",
+        requireCamera: !isWorkforceStudioMode && resolvedIntegrityMode === "VERIFIED_ASSESSMENT",
+        initialRound: isWorkforceStudioMode ? "ai_collaboration" : undefined,
         orgSlug: org.slug,
         questions: parseJsonSafe(tplRow?.questionsJson, []),
         codingChallenges: parseJsonSafe(tplRow?.codingChallengesJson, []),

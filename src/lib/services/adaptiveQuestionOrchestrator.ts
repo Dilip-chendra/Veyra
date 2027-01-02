@@ -84,7 +84,7 @@ export interface AdaptiveInterviewContext {
   strengths?: string[];
   gaps?: string[];
   remainingTimeSeconds?: number;
-  currentRound?: "avatar" | "coding" | "whiteboard" | "screen";
+  currentRound?: "avatar" | "coding" | "whiteboard" | "ai_collaboration" | "screen";
   previousQuestions?: string[];
   recentGreetings?: string[];
   recentQuestionIds?: string[];

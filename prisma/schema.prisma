@@ -2406,6 +2406,148 @@ model ShiftScenarioSession {
   @@index([orgId, status])
 }
 
+model WorkforceScenarioTemplate {
+  id                String   @id @default(cuid())
+  slug              String   @unique
+  sector            String
+  title             String
+  difficulty        String   @default("INTERMEDIATE")
+  roleTarget        String
+  summary           String
+  provenance        String   @default("Original Veyrai scenario grounded in NIST AI RMF 600-1 & OWASP Agentic ASI01-ASI10 principles")
+  license           String   @default("Veyrai Original / Public Principles")
+  seedStateJson     String   @default("{}")
+  visibleCasesJson  String   @default("[]")
+  hiddenCasesJson   String   @default("[]")
+  rubricWeightsJson String   @default("{}")
+  isActive          Boolean  @default(true)
+  version           Int      @default(1)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @default(now()) @updatedAt
+
+  @@index([sector, difficulty])
+}
+
+model WorkforceWorkflow {
+  id                   String                      @id @default(cuid())
+  userId               String
+  orgId                String?
+  interviewId          String?
+  scenarioId           String
+  version              Int                         @default(1)
+  title                String
+  graphJson            String                      @default("{}")
+  boundaryPolicyJson   String                      @default("{}")
+  interactionStateJson String                      @default("{}")
+  executionMode        String                      @default("DETERMINISTIC_SIMULATION")
+  isDraft              Boolean                     @default(true)
+  createdAt            DateTime                    @default(now())
+  updatedAt            DateTime                    @default(now()) @updatedAt
+  revisions            WorkforceWorkflowRevision[]
+
+  @@index([userId, updatedAt])
+  @@index([interviewId])
+  @@index([orgId, updatedAt])
+}
+
+model WorkforceWorkflowRevision {
+  id                 String            @id @default(cuid())
+  workflowId         String
+  userId             String
+  version            Int
+  changeSummary      String            @default("")
+  graphJson          String            @default("{}")
+  boundaryPolicyJson String            @default("{}")
+  promptDeltasJson   String            @default("[]")
+  createdAt          DateTime          @default(now())
+  workflow           WorkforceWorkflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+
+  @@index([workflowId, version])
+  @@index([userId, createdAt])
+}
+
+model WorkforceSimulationRun {
+  id                   String                      @id @default(cuid())
+  workflowId           String
+  workflowVersion      Int                         @default(1)
+  scenarioId           String
+  scenarioVersion      Int                         @default(1)
+  userId               String
+  orgId                String?
+  interviewId          String?
+  assessmentMode       String                      @default("HUMAN_AI_COLLABORATION")
+  status               String                      @default("DRAFT")
+  idempotencyKey       String?                     @unique
+  workplaceStateJson   String                      @default("{}")
+  nodeTraceJson        String                      @default("[]")
+  toolCallsJson        String                      @default("[]")
+  boundaryEventsJson   String                      @default("[]")
+  testResultsJson      String                      @default("[]")
+  resourceMetricsJson  String                      @default("{}")
+  replayEventsJson     String                      @default("[]")
+  interactionLabJson   String                      @default("{}")
+  executionMethodLabel String                      @default("DETERMINISTIC_SIMULATION")
+  rubricScoreJson      String                      @default("{}")
+  startedAt            DateTime?
+  completedAt          DateTime?
+  createdAt            DateTime                    @default(now())
+  approvals            WorkforceApprovalRequest[]
+
+  @@index([userId, createdAt])
+  @@index([workflowId, createdAt])
+  @@index([interviewId])
+  @@index([orgId, status])
+}
+
+model WorkforceApprovalRequest {
+  id                String                 @id @default(cuid())
+  runId             String
+  userId            String
+  nodeId            String
+  agentName         String                 @default("Specialist Agent")
+  toolName          String
+  actionSummary     String
+  actionPayloadJson String                 @default("{}")
+  actionPayloadHash String
+  decision          String                 @default("PENDING")
+  decidedByUserId   String?
+  rationale         String?
+  expiresAt         DateTime
+  consumedAt        DateTime?
+  createdAt         DateTime               @default(now())
+  run               WorkforceSimulationRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@index([runId, decision])
+  @@index([userId, createdAt])
+}
+
+model WorkforceForkComparison {
+  id                     String    @id @default(cuid())
+  userId                 String
+  orgId                  String?
+  interviewId            String?
+  workflowId             String?
+  scenarioId             String
+  legacyForkExperimentId String?
+  evaluationVersion      String    @default("2.0")
+  modelConfigJson        String    @default("{}")
+  branchASnapshotJson    String    @default("{}")
+  branchBSnapshotJson    String    @default("{}")
+  deltasJson             String    @default("{}")
+  verdict                String    @default("PENDING")
+  attributionSummary     String    @default("")
+  uncertaintyNote        String    @default("")
+  rubricVersion          String    @default("2.0-workforce")
+  competencyScoresJson   String    @default("{}")
+  createdAt              DateTime  @default(now())
+  completedAt            DateTime?
+
+  @@index([userId, createdAt])
+  @@index([interviewId])
+  @@index([orgId, verdict])
+}
+
+
 model ForkExperiment {
   id                    String    @id @default(cuid())
   userId                String
@@ -2431,11 +2573,3 @@ model ForkExperiment {
   @@index([userId, createdAt])
   @@index([orgId, status])
 }
-
-
-
-
-
-
-
-

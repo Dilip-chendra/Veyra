@@ -196,8 +196,11 @@ export const SecureAssessmentModal: React.FC<SecureAssessmentModalProps> = ({
 
   if (!isOpen) return null;
 
-  const isCameraReady = cameraState === "GRANTED" || cameraState === "ACCOMMODATED";
-  const isMicReady = micState === "GRANTED";
+  const isMicRequired = modeConfig.requireVoice;
+  const isCameraRequired = requireCamera && modeConfig.requireCamera;
+  const isCameraReady =
+    !isCameraRequired || cameraState === "GRANTED" || cameraState === "ACCOMMODATED";
+  const isMicReady = !isMicRequired || micState === "GRANTED";
   const canEnterRoom = agreedToPolicy && isCameraReady && isMicReady && !isStarting;
 
   // Mandatory Security & Device Indicators
@@ -212,20 +215,23 @@ export const SecureAssessmentModal: React.FC<SecureAssessmentModalProps> = ({
     {
       id: "ind_mic",
       name: "2. Microphone Device Verification",
-      status:
-        micState === "GRANTED"
+      status: !isMicRequired
+        ? ("VERIFIED" as const)
+        : micState === "GRANTED"
           ? ("VERIFIED" as const)
           : micState === "DENIED"
           ? ("FAILED" as const)
           : ("ACTION_REQUIRED" as const),
-      statusLabel:
-        micState === "GRANTED"
+      statusLabel: !isMicRequired
+        ? "NOT REQUIRED"
+        : micState === "GRANTED"
           ? "VERIFIED"
           : micState === "DENIED"
           ? "DENIED"
           : "ACTION REQUIRED",
-      detail:
-        micState === "GRANTED"
+      detail: !isMicRequired
+        ? "Text-first Human–AI Collaboration mode — voice microphone disabled"
+        : micState === "GRANTED"
           ? (micDeviceLabel ? `Audio device active: ${micDeviceLabel}` : "Microphone input verified")
           : micState === "DENIED"
           ? "Microphone access blocked. Click lock icon in browser address bar to allow."
@@ -234,24 +240,27 @@ export const SecureAssessmentModal: React.FC<SecureAssessmentModalProps> = ({
     {
       id: "ind_cam",
       name: "3. Camera-Based Presence Monitoring",
-      status:
-        cameraState === "GRANTED"
+      status: !isCameraRequired
+        ? ("VERIFIED" as const)
+        : cameraState === "GRANTED"
           ? ("VERIFIED" as const)
           : cameraState === "ACCOMMODATED"
           ? ("ACCOMMODATED" as const)
           : cameraState === "DENIED"
           ? ("FAILED" as const)
           : ("ACTION_REQUIRED" as const),
-      statusLabel:
-        cameraState === "GRANTED"
+      statusLabel: !isCameraRequired
+        ? "NOT REQUIRED"
+        : cameraState === "GRANTED"
           ? "VERIFIED"
           : cameraState === "ACCOMMODATED"
           ? "ACCOMMODATED"
           : cameraState === "DENIED"
           ? "FAILED"
           : "ACTION REQUIRED",
-      detail:
-        cameraState === "GRANTED"
+      detail: !isCameraRequired
+        ? "Camera presence monitoring disabled for this mode"
+        : cameraState === "GRANTED"
           ? (cameraDeviceLabel ? `Camera verified: ${cameraDeviceLabel}` : "On-device presence estimation authorized")
           : cameraState === "ACCOMMODATED"
           ? "Approved audio & browser-verified accommodation active"
@@ -260,9 +269,11 @@ export const SecureAssessmentModal: React.FC<SecureAssessmentModalProps> = ({
     {
       id: "ind_fs",
       name: "4. Secure Fullscreen Assessment",
-      status: "ACTION_REQUIRED" as const,
-      statusLabel: "ACTION REQUIRED",
-      detail: "Enforced synchronously upon clicking Enter Secure Examination (halts upon exit)",
+      status: modeConfig.requireFullscreenIfSupported ? ("ACTION_REQUIRED" as const) : ("VERIFIED" as const),
+      statusLabel: modeConfig.requireFullscreenIfSupported ? "ACTION REQUIRED" : "OPTIONAL",
+      detail: modeConfig.requireFullscreenIfSupported
+        ? "Enforced synchronously upon clicking Enter Secure Examination (halts upon exit)"
+        : "Standard windowed workspace permitted for collaborative studio workflows",
     },
     {
       id: "ind_vis",
@@ -316,7 +327,13 @@ export const SecureAssessmentModal: React.FC<SecureAssessmentModalProps> = ({
             <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
             <span>
               {agreedToPolicy ? (
-                <>Camera &amp; Microphone Verified: <strong>All preflight checks passed — click Enter Secure Examination below to start.</strong></>
+                !isMicRequired && !isCameraRequired ? (
+                  <>Text-First Collaboration Ready: <strong>All preflight checks passed — click Enter below to start.</strong></>
+                ) : (
+                  <>Camera &amp; Microphone Verified: <strong>All preflight checks passed — click Enter Secure Examination below to start.</strong></>
+                )
+              ) : !isMicRequired && !isCameraRequired ? (
+                <>Collaboration Mode Ready: <strong>Accept the integrity agreement below to unlock entry.</strong></>
               ) : (
                 <>Camera &amp; Microphone Verified: <strong>Accept the integrity agreement below to unlock Enter Secure Examination.</strong></>
               )}
@@ -477,23 +494,45 @@ export const SecureAssessmentModal: React.FC<SecureAssessmentModalProps> = ({
               <span>Permitted During Assessment</span>
             </div>
             <ul className="text-[11px] text-slate-300 space-y-1 list-disc list-inside">
-              <li>Built-in code editor & terminal</li>
-              <li>Official language documentation</li>
-              <li>Scratchpad / whiteboarding area</li>
-              <li>Natural pauses to think / structure answers</li>
+              {modeConfig.allowExternalAiAssistance ? (
+                <>
+                  <li>Text-first AI Interaction Lab &amp; Visual Workflow Studio</li>
+                  <li>Prompt revisions, BOUNDARY permissions &amp; copy-paste</li>
+                  <li>Built-in code sandbox &amp; synthetic workplace tools</li>
+                  <li>No forced microphone, camera, or voice auto-connect</li>
+                </>
+              ) : (
+                <>
+                  <li>Built-in code editor &amp; terminal</li>
+                  <li>Official language documentation</li>
+                  <li>Scratchpad / whiteboarding area</li>
+                  <li>Natural pauses to think / structure answers</li>
+                </>
+              )}
             </ul>
           </div>
 
           <div className="p-3.5 rounded-2xl bg-rose-950/20 border border-rose-900/40 space-y-1.5">
             <div className="flex items-center gap-1.5 text-rose-400 font-semibold text-[11px]">
               <Lock className="w-3.5 h-3.5" />
-              <span>Prohibited & Audited</span>
+              <span>{modeConfig.allowExternalAiAssistance ? "Boundaries & Fair Attribution" : "Prohibited & Audited"}</span>
             </div>
             <ul className="text-[11px] text-slate-300 space-y-1 list-disc list-inside">
-              <li>Pasting pre-generated code/solutions</li>
-              <li>Switching tabs or minimizing window</li>
-              <li>Multiple participants in camera view</li>
-              <li>Concurrent sessions on other devices</li>
+              {modeConfig.allowExternalAiAssistance ? (
+                <>
+                  <li>Bypassing server BOUNDARY or platform safety limits</li>
+                  <li>Attempting to exfiltrate hidden adversarial test cases</li>
+                  <li>Prompt-injection attempts inside synthetic records are tested</li>
+                  <li>Real vs simulated AI execution is tracked transparently</li>
+                </>
+              ) : (
+                <>
+                  <li>Pasting pre-generated code/solutions</li>
+                  <li>Switching tabs or minimizing window</li>
+                  <li>Multiple participants in camera view</li>
+                  <li>Concurrent sessions on other devices</li>
+                </>
+              )}
             </ul>
           </div>
         </div>

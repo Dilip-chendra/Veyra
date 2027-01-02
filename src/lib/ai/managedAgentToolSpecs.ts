@@ -413,6 +413,7 @@ export function buildManagedAgentEdgeInstructions(params: {
   openingQuestion?: string;
   roundState?: InterviewRoundState | null;
   groundingLedger?: SessionGroundingLedger | null;
+  integrityMode?: string | null;
 }): string {
   const rs = params.roundState;
   const activeRoundLabel = rs ? getRoundDisplayName(rs.activeMode) : "Technical Interview";
@@ -421,9 +422,13 @@ export function buildManagedAgentEdgeInstructions(params: {
     role: params.role,
     experienceLevel: params.experienceLevel,
   }).displayRoleWithExperience;
+  const isCollab = String(params.integrityMode || "").toUpperCase() === "HUMAN_AI_COLLABORATION";
 
   return normalizeInterviewerRoleText([
     `You are ${params.interviewerName}, Senior Technical Interviewer at Veyrai conducting a live ${params.interviewType} interview for the ${roleLabel} position.`,
+    isCollab
+      ? "INTEGRITY MODE: HUMAN-AI COLLABORATION (AI WORKFORCE STUDIO) — Approved AI assistance and copy-paste workflows are explicitly permitted. Evaluate how the candidate verifies outputs, configures BOUNDARY safety controls, and improves baseline outcomes."
+      : "",
     "",
     params.groundingLedger ? buildAuthoritativeGroundingPromptSection(params.groundingLedger) : "",
     "",

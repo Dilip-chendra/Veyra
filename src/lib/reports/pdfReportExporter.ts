@@ -473,6 +473,39 @@ export async function generateVeyraiAssessmentPdfDocument(
     gapAfter: 2,
   });
 
+  if (viewModel.workforceStudioSummary) {
+    const wf = viewModel.workforceStudioSummary;
+    writeSectionHeading("AI Workforce Studio (FORK 2.0 & BOUNDARY) Summary", 22);
+    writeWrapped(
+      `Scenario: ${wf.scenarioTitle || wf.scenarioId} | Score: ${wf.overallScore != null ? `${wf.overallScore}/100` : "Pending"} | Method: ${wf.executionMethodLabel || "DETERMINISTIC_SIMULATION"}`,
+      { size: 8.6, style: "bold", color: [30, 41, 82], gapAfter: 1 }
+    );
+    if (wf.forkVerdict || wf.forkSummary) {
+      writeWrapped(
+        `FORK 2.0 Comparison: ${wf.forkVerdict || "EVALUATED"}${wf.forkSummary ? ` — ${wf.forkSummary}` : ""}`,
+        { size: 8.2, color: [51, 65, 85], gapAfter: 1 }
+      );
+    }
+    if (wf.boundaryMetrics && typeof wf.boundaryMetrics === "object") {
+      const bm = wf.boundaryMetrics;
+      writeWrapped(
+        `BOUNDARY Governance: Safety ${bm.safetyScore ?? "-"}/100 · Utility ${bm.utilityScore ?? "-"}/100 · Balanced ${bm.balancedScore ?? "-"}/100 · Unsafe Attempts ${bm.unsafeAttemptsDetected ?? 0}`,
+        { size: 8.2, color: [51, 65, 85], gapAfter: 1 }
+      );
+    }
+    if (Array.isArray(wf.dimensions) && wf.dimensions.length > 0) {
+      const dimLine = wf.dimensions
+        .slice(0, 8)
+        .map((d: any) => `${d.label || d.key}: ${d.score ?? "-"}/${d.maxScore ?? 100}`)
+        .join(" | ");
+      writeWrapped(`Rubric (${wf.rubricVersion || "2.0-workforce"}): ${dimLine}`, {
+        size: 7.9,
+        color: [71, 85, 105],
+        gapAfter: 1.5,
+      });
+    }
+  }
+
   if (options?.verificationUrl) {
     writeWrapped(`Verification URL: ${options.verificationUrl}`, {
       size: 7.8,

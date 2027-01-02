@@ -2157,7 +2157,7 @@ export default function NewInterviewPage() {
                     {m === "PRACTICE"
                       ? "RECALL learning & coaching allowed; AI notes permitted."
                       : m === "HUMAN_AI_COLLABORATION"
-                        ? "Veyrai FORK mode: explicit AI collaboration & contribution comparison."
+                        ? "AI Workforce Studio (Text-First · Zero Auto-Voice): interactive workflows, FORK 2.0 & BOUNDARY governance."
                         : "Independent evaluation; external copilots & automation disallowed."}
                   </p>
                 </button>

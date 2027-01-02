@@ -18,7 +18,9 @@ import type { AIPolicyRuntime } from "../ai/cartesiaAIGateway.ts";
 export type ForkContributionOutcome =
   | "IMPROVEMENT"
   | "REGRESSION"
+  | "NO_MATERIAL_CHANGE"
   | "INCONCLUSIVE"
+  | "INSUFFICIENT_EVIDENCE"
   | "UNAVAILABLE"
   | "PENDING";
 
@@ -175,11 +177,11 @@ export function createRealAiForkGenerators(params: {
     generateBaselineAiCode: async ({ task, modelConfig, seed }) => {
       const res = await executeMultiModelIntelligence({
         taskType: "CODING_GENERATION",
-        systemPrompt: `You are an autonomous AI coding agent completing Branch A (NO human guidance) in a controlled comparison.
-Return ONLY valid executable ${task.language} code implementing the requested function cleanly without markdown explanations.
+        systemPrompt: `You are an autonomous AI coding agent completing Branch A (Baseline AI WITHOUT human intervention) in a controlled comparison.
+Return ONLY valid executable ${task.language} code implementing the exact specification cleanly without markdown explanations.
 Pinned seed tag: ${seed}. Keep the exact function signature from starter code.`,
         userPrompt: `Task: ${task.title}
-Summary (high-level product request, before human code-review): Preserve existing working behavior on starter draft without changing core API signature:
+Requirement Specification (identical to Branch B, excluding human intervention): ${task.requirementSummary}
 Language: ${task.language}
 Starter Code:
 ${task.starterCode}
@@ -392,15 +394,22 @@ export async function runForkCounterfactualExperiment(params: {
   if (!branchA.sandboxAvailable || !branchB.sandboxAvailable) {
     outcome = "INCONCLUSIVE";
     summary = "Isolated execution sandbox was unavailable for one or both branches; outcome recorded as inconclusive rather than fabricated.";
+  } else if (
+    genA?.model &&
+    genB?.model &&
+    `${genA.provider || ""}::${genA.model}` !== `${genB.provider || ""}::${genB.model}`
+  ) {
+    outcome = "INCONCLUSIVE";
+    summary = `Paired model equivalence could not be maintained across Branch A (${genA.provider}/${genA.model}) and Branch B (${genB.provider}/${genB.model}); result recorded honestly as INCONCLUSIVE.`;
   } else if (passDelta > 0 || (passDelta === 0 && edgePassDelta > 0)) {
     outcome = "IMPROVEMENT";
-    summary = `Branch B (Human + AI) passed ${branchB.passedCount}/${branchB.totalCount} independent tests (${branchB.edgePassedCount}/${branchB.edgeTotalCount} edge cases) vs Branch A (AI alone) ${branchA.passedCount}/${branchA.totalCount} (+${passDelta} tests).`;
+    summary = `Branch B (Human + AI) passed ${branchB.passedCount}/${branchB.totalCount} independent tests (${branchB.edgePassedCount}/${branchB.edgeTotalCount} edge cases) vs Branch A (Baseline AI) ${branchA.passedCount}/${branchA.totalCount} (+${passDelta} tests).`;
   } else if (passDelta < 0 || (branchA.exitCode === 0 && branchB.exitCode !== 0)) {
     outcome = "REGRESSION";
-    summary = `Branch B (Human + AI) regressed to ${branchB.passedCount}/${branchB.totalCount} tests compared to Branch A (AI alone) ${branchA.passedCount}/${branchA.totalCount} (${passDelta} tests).`;
+    summary = `Branch B (Human + AI) regressed to ${branchB.passedCount}/${branchB.totalCount} tests compared to Branch A (Baseline AI) ${branchA.passedCount}/${branchA.totalCount} (${passDelta} tests).`;
   } else {
-    outcome = "INCONCLUSIVE";
-    summary = `Branch A (AI alone: ${branchA.passedCount}/${branchA.totalCount}) and Branch B (Human + AI: ${branchB.passedCount}/${branchB.totalCount}) produced identical pass outcomes under the bounded validation suite.`;
+    outcome = branchACode.trim() === branchBCode.trim() ? "NO_MATERIAL_CHANGE" : "INCONCLUSIVE";
+    summary = `Branch A (Baseline AI: ${branchA.passedCount}/${branchA.totalCount}) and Branch B (Human + AI: ${branchB.passedCount}/${branchB.totalCount}) produced identical pass outcomes under the equivalent validation suite.`;
   }
 
   return {

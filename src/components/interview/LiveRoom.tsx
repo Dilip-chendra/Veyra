@@ -103,6 +103,18 @@ import {
 import { resolveIntegrityModeConfig } from "@/lib/integrity/assessmentIntegrityModes";
 import { computeStableHash } from "@/lib/ai/workspaceContextBridge";
 
+const DynamicWorkforceStudio = dynamic(
+  () => import("@/components/workforce/WorkforceStudioWorkspace").then((mod) => mod.WorkforceStudioWorkspace),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex-1 flex items-center justify-center bg-[#06070d] text-xs text-slate-400">
+        Loading AI Workforce Studio...
+      </div>
+    ),
+  }
+);
+
 interface LiveRoomProps {
   interviewId: string;
   roleTitle: string;
@@ -1021,11 +1033,11 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
     setIsStartingAssessment(true);
     setStartError(null);
 
-    // 1. Synchronously request fullscreen from candidate click gesture (bounded timeout so headless/webview/OS blockers never hang entry)
+    // 1. Request fullscreen ONLY when integrity mode enforces fullscreen lock
     const root = fullscreenRootRef.current || document.documentElement;
     let fullscreenBlockedReason: string | null = null;
     try {
-      if (typeof document !== "undefined" && !document.fullscreenElement) {
+      if (integrityModeConfig.requireFullscreenIfSupported && typeof document !== "undefined" && !document.fullscreenElement) {
         const fsTarget =
           typeof root?.requestFullscreen === "function"
             ? root
@@ -1079,11 +1091,13 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
         throw new Error(data.error || "Failed to initialize examination session");
       }
 
-      // Resume WebAudio context on candidate click gesture
-      playWebAudioChime();
-      try {
-        (window as unknown as { __veyraResumeAudio?: () => Promise<void> }).__veyraResumeAudio?.();
-      } catch {}
+      // Resume WebAudio context on candidate click gesture ONLY when voice auto-connects
+      if (integrityModeConfig.autoConnectVoice && activeMode !== "ai_collaboration") {
+        playWebAudioChime();
+        try {
+          (window as unknown as { __veyraResumeAudio?: () => Promise<void> }).__veyraResumeAudio?.();
+        } catch {}
+      }
 
       const questionTextToUse =
         data.questionText ||
@@ -1128,8 +1142,8 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
       setHasStartedSession(true);
       trackAnalyticsEvent("interview_started", { mode: mode.toLowerCase() }, "session_started");
 
-      // Prevent duplicate greeting playback on reconnect or re-render
-      if (!greetingSpokenForSessionRef.current) {
+      // Prevent duplicate greeting playback; suppress speech auto-start in Human-AI Collaboration / AI Studio
+      if (!greetingSpokenForSessionRef.current && integrityModeConfig.autoConnectVoice && activeMode !== "ai_collaboration") {
         greetingSpokenForSessionRef.current = true;
         const initTurnId = `init_${Date.now()}`;
         activeTurnIdRef.current = initTurnId;
@@ -2153,6 +2167,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
                     { id: "avatar", label: "Technical Interview", shortLabel: "Technical", icon: User },
                     { id: "coding", label: "Coding Round", shortLabel: "Coding", icon: Code },
                     { id: "whiteboard", label: "System Design", shortLabel: "Design", icon: Layers },
+                    { id: "ai_collaboration", label: "AI Collaboration", shortLabel: "AI Studio", icon: Sparkles },
                   ] as const
                 ).map((tab) => {
                   const Icon = tab.icon;
@@ -2958,7 +2973,18 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
             </div>
           )}
 
-          {/* Mode 4: Screen Share Viewport */}
+          {/* Mode 4: AI Collaboration (Veyrai AI Workforce Studio — Zero Auto-Voice) */}
+          {activeMode === "ai_collaboration" && (
+            <div className="flex-1 flex flex-col min-h-0 overflow-hidden p-2 sm:p-3">
+              <DynamicWorkforceStudio
+                embeddedMode
+                interviewId={interviewId}
+                initialRole={roleTitle}
+              />
+            </div>
+          )}
+
+          {/* Mode 5: Screen Share Viewport */}
           {activeMode === "screen" && (
             <div className="flex-1 relative flex items-center justify-center p-4 min-h-0">
               <video
@@ -3345,8 +3371,8 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({
         </div>
       </footer>
 
-      {/* Cartesia Realtime Audio & Speech Recognition Engine */}
-      {hasStartedSession && (
+      {/* Cartesia Realtime Audio & Speech Recognition Engine (Disabled automatically in AI Collaboration / text-first mode) */}
+      {hasStartedSession && integrityModeConfig.autoConnectVoice && activeMode !== "ai_collaboration" && (
         <div className="px-3 sm:px-6 py-0.5 bg-slate-950/90 border-t border-slate-800/80 z-20">
           <VoiceController
             minimal={true}

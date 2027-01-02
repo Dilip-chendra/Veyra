@@ -680,6 +680,19 @@ export async function executeMultiModelIntelligence(params: {
     };
   }
 
+  if (params.policy && (params.policy.cartesiaOnlyMode || params.policy.allowExternalInference === false)) {
+    return {
+      ok: false,
+      provider: "PolicyGuard",
+      model: "cartesia-policy-guard",
+      latencyMs: 0,
+      failoverCount: 0,
+      attemptedProviders: [],
+      errorCode: "AI_POLICY_EXTERNAL_BLOCKED",
+      error: "External non-Cartesia LLM execution is disabled by Founder AI Control Policy.",
+    };
+  }
+
   // Deduplication check for identical repeated prompt within short window
   const dedupMs = params.deduplicateWindowMs ?? 15_000;
   const cacheKey = `${params.taskType}::${params.systemPrompt.slice(0, 120)}::${params.userPrompt.slice(0, 400)}`;

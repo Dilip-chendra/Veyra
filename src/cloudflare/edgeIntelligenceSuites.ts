@@ -868,9 +868,10 @@ export async function handleForkExperimentsGetOrPost(
 export async function handlePartnerV1IntelligenceGet(
   req: Request,
   env: EdgeEnv,
-  moduleName: "recall" | "shift" | "fork"
+  moduleName: "recall" | "shift" | "fork",
+  sqlOverride?: ReturnType<typeof getSql>
 ): Promise<Response> {
-  const sql = getSql(env);
+  const sql = sqlOverride ?? getSql(env);
   if (!sql) return jsonResponse({ error: "Database unavailable" }, 500, PRIVATE_NO_STORE_HEADERS);
 
   const auth = await authenticatePartnerBearerKey(req, sql, ["results:read", "interviews:read"]);

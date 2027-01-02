@@ -21,6 +21,9 @@ export interface IntegrityModeDefinition {
   requireFullscreenIfSupported: boolean;
   supportCameraControl: boolean;
   supportScreenShareControl: boolean;
+  requireVoice: boolean;
+  autoConnectVoice: boolean;
+  allowCodeAndWorkflowPaste: boolean;
   concealHiddenTests: boolean;
   studentDisclosure: string;
   limitationsDisclosure: string;
@@ -42,6 +45,9 @@ export const INTEGRITY_MODE_DEFINITIONS: Readonly<Record<AssessmentIntegrityMode
     requireFullscreenIfSupported: false,
     supportCameraControl: false,
     supportScreenShareControl: false,
+    requireVoice: true,
+    autoConnectVoice: true,
+    allowCodeAndWorkflowPaste: true,
     concealHiddenTests: false,
     studentDisclosure:
       "Practice Mode: AI tools, notes, and accessibility software are allowed. Server state validation remains active for session reliability.",
@@ -63,6 +69,9 @@ export const INTEGRITY_MODE_DEFINITIONS: Readonly<Record<AssessmentIntegrityMode
     requireFullscreenIfSupported: true,
     supportCameraControl: true,
     supportScreenShareControl: true,
+    requireVoice: true,
+    autoConnectVoice: true,
+    allowCodeAndWorkflowPaste: false,
     concealHiddenTests: true,
     studentDisclosure:
       "Verified Assessment Mode: Independent work only. External AI copilots, browser automation, and unauthorized outside help are prohibited. Approved screen readers and accessibility tools remain permitted. Fullscreen, tab changes, editor bulk insertions, and optional consented camera/screen checks are logged as supporting signals—never unrelated clipboard contents or OS processes.",
@@ -71,10 +80,10 @@ export const INTEGRITY_MODE_DEFINITIONS: Readonly<Record<AssessmentIntegrityMode
   },
   HUMAN_AI_COLLABORATION: {
     mode: "HUMAN_AI_COLLABORATION",
-    label: "Human-AI Collaboration Mode",
-    aiPolicyLabel: "Approved AI assistance explicitly allowed (Veyrai FORK)",
-    purpose: "Evaluating problem decomposition, AI verification, and net human engineering contribution",
-    mappedPolicyTier: "PROCTORED",
+    label: "Human-AI Collaboration Mode (AI Workforce Studio)",
+    aiPolicyLabel: "Approved AI assistance explicitly allowed (Veyrai FORK 2.0 + BOUNDARY)",
+    purpose: "Evaluating AI prompting, agent workflow orchestration, BOUNDARY governance, and net human contribution",
+    mappedPolicyTier: "CONTROLLED",
     assistancePolicy: "OPEN_RESOURCE",
     pastePolicy: "STANDARD",
     allowExternalAiAssistance: true,
@@ -83,12 +92,15 @@ export const INTEGRITY_MODE_DEFINITIONS: Readonly<Record<AssessmentIntegrityMode
     requireServerQuestionBinding: true,
     requireFullscreenIfSupported: false,
     supportCameraControl: false,
-    supportScreenShareControl: true,
+    supportScreenShareControl: false,
+    requireVoice: false,
+    autoConnectVoice: false,
+    allowCodeAndWorkflowPaste: true,
     concealHiddenTests: true,
     studentDisclosure:
-      "Human-AI Collaboration Mode (Veyrai FORK): Approved AI assistance is explicitly permitted and encouraged. Assessment evaluates your prompt direction, verification discipline, edge-case catches, and measurable counterfactual code improvement—AI usage will not be flagged as policy misconduct.",
+      "Human-AI Collaboration Mode (AI Workforce Studio): Text-first interactive workspace with approved AI models, prompt editing, workflow construction, and BOUNDARY governance. Voice/microphone is NOT required or auto-connected, and approved AI assistance is evaluated via FORK 2.0 rather than flagged as misconduct.",
     limitationsDisclosure:
-      "Author attribution focuses on measurable before/after test outcomes and human review decisions inside the workspace.",
+      "Assessment evaluates prompt quality, workflow architecture, BOUNDARY enforcement balance, deterministic outcomes, and paired FORK 2.0 baseline comparisons.",
   },
 };
 
@@ -147,6 +159,8 @@ export function resolveIntegrityModeConfig(input: {
   requireCamera: boolean;
   requireScreenShare: boolean;
   allowTextMode: boolean;
+  requireVoice: boolean;
+  autoConnectVoice: boolean;
 } {
   const bp = input.blueprint || {};
   const mode = normalizeIntegrityMode(

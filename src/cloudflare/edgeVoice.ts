@@ -775,6 +775,7 @@ export async function handleCartesiaAgentSessionPost(
     openingQuestion,
     roundState: safeRoundState,
     groundingLedger,
+    integrityMode: bp.integrityMode || "VERIFIED_ASSESSMENT",
   });
 
   const sessionCreatePayload = {
@@ -809,6 +810,7 @@ export async function handleCartesiaAgentSessionPost(
     verified_projects: groundingLedger.verifiedProjectNames.slice(0, 4).join(", ") || "none",
     rejected_topics: groundingLedger.rejectedTopics.join(", ") || "none",
     interview_type: interview.interviewType,
+    integrity_mode: bp.integrityMode || "VERIFIED_ASSESSMENT",
   };
 
   try {

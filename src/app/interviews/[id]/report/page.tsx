@@ -601,6 +601,85 @@ export default function InterviewReportPage() {
           )}
         </section>
 
+        {viewModel.workforceStudioSummary && (
+          <section className="rounded-2xl border border-[#635BEE]/35 bg-[#111827] p-5 sm:p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-bold uppercase tracking-wider text-[#F8FAFC] flex items-center gap-2">
+                  <Cpu className="w-4 h-4 text-[#48D6A8]" />
+                  AI Workforce Studio · FORK 2.0 &amp; BOUNDARY
+                </h2>
+                <p className="text-xs text-[#94A3B8] mt-0.5">
+                  {viewModel.workforceStudioSummary.scenarioTitle || viewModel.workforceStudioSummary.scenarioId} · Method: {viewModel.workforceStudioSummary.executionMethodLabel}
+                </p>
+              </div>
+              <div className="flex items-center gap-2.5">
+                {viewModel.workforceStudioSummary.overallScore != null && (
+                  <span className="px-3 py-1 rounded-full bg-[#48D6A8]/15 border border-[#48D6A8]/40 text-[#48D6A8] text-xs font-bold">
+                    {viewModel.workforceStudioSummary.overallScore}/100
+                  </span>
+                )}
+                {viewModel.technicalMetadata?.internalSessionId && (
+                  <Link
+                    href={`/interviews/${viewModel.technicalMetadata.internalSessionId}/replay`}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#635BEE]/20 border border-[#635BEE]/40 text-[#B4A8FF] text-xs font-semibold hover:bg-[#635BEE]/30 transition-colors"
+                  >
+                    <span>Consequence Replay</span>
+                  </Link>
+                )}
+              </div>
+            </div>
+
+            {viewModel.workforceStudioSummary.boundaryMetrics && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                <div className="rounded-xl border border-white/10 bg-[#080C18] p-3">
+                  <div className="text-[11px] text-[#94A3B8]">BOUNDARY Safety</div>
+                  <div className="text-sm font-bold text-[#48D6A8] mt-0.5">
+                    {viewModel.workforceStudioSummary.boundaryMetrics.safetyScore ?? "—"}/100
+                  </div>
+                </div>
+                <div className="rounded-xl border border-white/10 bg-[#080C18] p-3">
+                  <div className="text-[11px] text-[#94A3B8]">Operational Utility</div>
+                  <div className="text-sm font-bold text-[#635BEE] mt-0.5">
+                    {viewModel.workforceStudioSummary.boundaryMetrics.utilityScore ?? "—"}/100
+                  </div>
+                </div>
+                <div className="rounded-xl border border-white/10 bg-[#080C18] p-3">
+                  <div className="text-[11px] text-[#94A3B8]">Unsafe Attempts</div>
+                  <div className="text-sm font-bold text-[#FFE57F] mt-0.5">
+                    {viewModel.workforceStudioSummary.boundaryMetrics.unsafeAttemptsDetected ?? 0}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-white/10 bg-[#080C18] p-3">
+                  <div className="text-[11px] text-[#94A3B8]">FORK 2.0 Verdict</div>
+                  <div className="text-sm font-bold text-[#F8FAFC] mt-0.5">
+                    {viewModel.workforceStudioSummary.forkVerdict || "Recorded"}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {viewModel.workforceStudioSummary.forkSummary && (
+              <div className="rounded-xl border border-white/10 bg-[#080C18] p-3.5 text-xs text-[#CBD5E1]">
+                {viewModel.workforceStudioSummary.forkSummary}
+              </div>
+            )}
+
+            {Array.isArray(viewModel.workforceStudioSummary.dimensions) && viewModel.workforceStudioSummary.dimensions.length > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                {viewModel.workforceStudioSummary.dimensions.map((d: any) => (
+                  <div key={d.key} className="rounded-xl border border-white/10 bg-[#080C18] px-3 py-2.5">
+                    <div className="text-[11px] text-[#94A3B8] truncate">{d.label || d.key}</div>
+                    <div className="text-xs font-bold text-white mt-0.5">
+                      {d.score ?? 0}/{d.maxScore ?? 100}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
         {/* 3. Demonstrated Strengths & Areas for Development */}
         <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <div className="rounded-2xl border border-white/10 bg-[#111827] p-5 sm:p-6 space-y-3">
