@@ -11,16 +11,20 @@ import {
   type BoundaryPermissionLevel,
   type NodeBoundaryConfig,
 } from "@/lib/workforce/componentRegistry";
-import type { WorkforceNodeDef } from "@/lib/workforce/workflowValidator";
+import type { WorkforceEdgeDef, WorkforceNodeDef } from "@/lib/workforce/workflowValidator";
 import type { WorkforceScenarioSpec } from "@/lib/workforce/scenarioBank";
 
 interface NodeInspectorPanelProps {
   node: WorkforceNodeDef | null;
+  availableNodes?: WorkforceNodeDef[];
+  edges?: WorkforceEdgeDef[];
   scenario: ReturnType<typeof import("@/lib/workforce/scenarioBank").sanitizeScenarioForClient> | WorkforceScenarioSpec;
   externalModelAllowed: boolean;
   onUpdateNode: (nodeId: string, updater: (prev: WorkforceNodeDef) => WorkforceNodeDef, summary?: string) => void;
   onDuplicateNode: (nodeId: string) => void;
   onDeleteNode: (nodeId: string) => void;
+  onAddEdge?: (sourceId: string, targetId: string) => void;
+  onRemoveEdge?: (edgeId: string) => void;
   onTestPromptInLab?: (promptText: string, modelProfileId: string) => void;
 }
 
@@ -28,14 +32,19 @@ type InspectorTab = "config" | "prompt" | "boundary";
 
 export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
   node,
+  availableNodes = [],
+  edges = [],
   scenario,
   externalModelAllowed,
   onUpdateNode,
   onDuplicateNode,
   onDeleteNode,
+  onAddEdge,
+  onRemoveEdge,
   onTestPromptInLab,
 }) => {
   const [tab, setTab] = useState<InspectorTab>("config");
+  const [connectTargetId, setConnectTargetId] = useState<string>("");
 
   if (!node) {
     return (
@@ -248,22 +257,96 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                   <div className="p-2.5 rounded-lg bg-[#06070d] border border-[#1E293B] space-y-1 text-[11px]">
                     <div className="flex items-center justify-between">
                       <span className="font-mono text-[#B4A8FF]">{modelMeta.reasoningTier}</span>
-                      <span
-                        className={`px-1.5 py-0.5 rounded font-mono text-[10px] ${
-                          modelMeta.publicStatus === "PLANNED"
-                            ? "bg-amber-500/15 text-[#FFE57F]"
-                            : "bg-[#48D6A8]/15 text-[#48D6A8]"
-                        }`}
-                      >
-                        {modelMeta.publicStatus}
-                      </span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded font-mono text-[10px] ${
+                            modelMeta.publicStatus === "PLANNED"
+                              ? "bg-amber-500/15 text-[#FFE57F]"
+                              : "bg-[#48D6A8]/15 text-[#48D6A8]"
+                          }`}
+                        >
+                          {modelMeta.publicStatus}
+                        </span>
+                      </div>
+                      <div className="text-slate-400">
+                        Context: {modelMeta.contextWindow} · Tools: {modelMeta.supportsToolCalling ? "Yes" : "No"} · {modelMeta.latencyProfile}
+                      </div>
+                      <div className="text-slate-400">{modelMeta.privacyNote}</div>
                     </div>
-                    <div className="text-slate-400">
-                      Context: {modelMeta.contextWindow} · Tools: {modelMeta.supportsToolCalling ? "Yes" : "No"} · {modelMeta.latencyProfile}
-                    </div>
-                    <div className="text-slate-400">{modelMeta.privacyNote}</div>
-                  </div>
-                )}
+                  )}
+                </div>
+              )}
+
+            {/* Mobile & Keyboard Connections Editor */}
+            {onAddEdge && onRemoveEdge && (
+              <div className="p-2.5 rounded-lg bg-[#0B1020] border border-[#1E293B] space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-semibold text-slate-200">
+                    Connections (Tap / Keyboard Wiring)
+                  </span>
+                  <span className="text-[10px] font-mono text-slate-400">
+                    {edges.filter((e) => e.source === node.id || e.target === node.id).length} linked
+                  </span>
+                </div>
+                <div className="flex gap-1.5">
+                  <select
+                    aria-label="Connect outgoing target node"
+                    value={connectTargetId}
+                    onChange={(e) => setConnectTargetId(e.target.value)}
+                    className="flex-1 min-w-0 px-2 py-1 rounded bg-[#06070d] border border-[#1E293B] text-[11px] text-slate-100"
+                  >
+                    <option value="">Select target node to connect...</option>
+                    {availableNodes
+                      .filter(
+                        (cand) =>
+                          cand.id !== node.id &&
+                          !edges.some((e) => e.source === node.id && e.target === cand.id)
+                      )
+                      .map((cand) => (
+                        <option key={cand.id} value={cand.id}>
+                          {cand.label} ({cand.type})
+                        </option>
+                      ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={!connectTargetId}
+                    onClick={() => {
+                      if (connectTargetId) {
+                        onAddEdge(node.id, connectTargetId);
+                        setConnectTargetId("");
+                      }
+                    }}
+                    className="px-2.5 py-1 rounded bg-[#635BEE] text-white text-[11px] font-semibold disabled:opacity-40 cursor-pointer"
+                  >
+                    Connect
+                  </button>
+                </div>
+                <div className="space-y-1 max-h-28 overflow-y-auto">
+                  {edges
+                    .filter((e) => e.source === node.id || e.target === node.id)
+                    .map((edge) => {
+                      const isOutgoing = edge.source === node.id;
+                      const peerId = isOutgoing ? edge.target : edge.source;
+                      const peer = availableNodes.find((n) => n.id === peerId);
+                      return (
+                        <div
+                          key={edge.id}
+                          className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-[#06070d] border border-[#1E293B] text-[11px]"
+                        >
+                          <span className="truncate text-slate-300">
+                            {isOutgoing ? "→" : "←"} {peer?.label || peerId}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => onRemoveEdge(edge.id)}
+                            className="text-rose-400 hover:text-rose-300 text-[10px] font-mono cursor-pointer"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      );
+                    })}
+                </div>
               </div>
             )}
 

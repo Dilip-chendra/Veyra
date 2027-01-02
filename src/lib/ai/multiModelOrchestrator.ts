@@ -337,12 +337,39 @@ export function selectCapabilityModelChain(params: {
   attempt?: number;
   policy?: AIPolicyRuntime;
   env?: Record<string, string | undefined>;
+  preferredProvider?: IntelligenceProviderId;
+  preferredModel?: string;
+  strictPreferredProvider?: boolean;
 }): ModelCapabilitySpec[] {
   const env = params.env || {};
   const approvedList = params.policy?.approvedExternalProviders || [];
   const approvedSet = new Set(approvedList.map((p) => p.toLowerCase()));
   const allowAll = approvedSet.size === 0 || approvedSet.has("*");
   const attempt = params.attempt ?? 1;
+
+  if (params.preferredProvider && params.preferredModel) {
+    const exact = INTELLIGENCE_MODEL_CATALOG.find(
+      (m) => m.provider === params.preferredProvider && m.model === params.preferredModel
+    );
+    const providerAllowed = allowAll || approvedSet.has(params.preferredProvider);
+    const providerReady =
+      exact &&
+      providerAllowed &&
+      isProviderConfiguredInEnv(params.preferredProvider, env) &&
+      !isProviderCircuitOpen(params.preferredProvider);
+    if (params.strictPreferredProvider) {
+      return providerReady && exact ? [exact] : [];
+    }
+    if (providerReady && exact) {
+      const rest = selectCapabilityModelChain({
+        taskType: params.taskType,
+        attempt: params.attempt,
+        policy: params.policy,
+        env,
+      }).filter((m) => !(m.provider === exact.provider && m.model === exact.model));
+      return [exact, ...rest];
+    }
+  }
 
   const isHeavyReasoning =
     params.taskType === "CODING_GENERATION" ||
@@ -496,7 +523,7 @@ async function callSingleModelEndpoint(params: {
       };
       if (params.requireJson) body.response_format = { type: "json_object" };
       if (spec.model.startsWith("openai/gpt-oss")) {
-        body.reasoning_effort = spec.model.includes("120b") ? "medium" : "low";
+        body.reasoning_effort = params.maxTokens >= 1200 && spec.model.includes("120b") ? "medium" : "low";
       }
       const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
         method: "POST",
@@ -661,6 +688,9 @@ export async function executeMultiModelIntelligence(params: {
   deduplicateWindowMs?: number;
   policy?: AIPolicyRuntime;
   env?: Record<string, string | undefined>;
+  preferredProvider?: IntelligenceProviderId;
+  preferredModel?: string;
+  strictPreferredProvider?: boolean;
   customCaller?: (spec: ModelCapabilitySpec) => Promise<{ ok: boolean; content?: string; statusCode?: number; errorCode?: string; error?: string }>;
 }): Promise<MultiModelExecutionResult> {
   const env = params.env || {};
@@ -695,7 +725,7 @@ export async function executeMultiModelIntelligence(params: {
 
   // Deduplication check for identical repeated prompt within short window
   const dedupMs = params.deduplicateWindowMs ?? 15_000;
-  const cacheKey = `${params.taskType}::${params.systemPrompt.slice(0, 120)}::${params.userPrompt.slice(0, 400)}`;
+  const cacheKey = `${params.taskType}::${params.preferredProvider || ""}::${params.preferredModel || ""}::${Boolean(params.strictPreferredProvider)}::${params.systemPrompt.slice(0, 120)}::${params.userPrompt.slice(0, 400)}`;
   const dedupCache = getDedupCache();
   if (dedupMs > 0) {
     const hit = dedupCache.get(cacheKey);
@@ -709,13 +739,16 @@ export async function executeMultiModelIntelligence(params: {
     attempt: params.attempt,
     policy: params.policy,
     env,
+    preferredProvider: params.preferredProvider,
+    preferredModel: params.preferredModel,
+    strictPreferredProvider: params.strictPreferredProvider,
   });
 
   if (chain.length === 0) {
     return {
       ok: false,
-      provider: "none",
-      model: "unavailable",
+      provider: params.strictPreferredProvider && params.preferredProvider ? params.preferredProvider : "none",
+      model: params.strictPreferredProvider && params.preferredModel ? params.preferredModel : "unavailable",
       latencyMs: Date.now() - startMs,
       failoverCount: 0,
       attemptedProviders: [],

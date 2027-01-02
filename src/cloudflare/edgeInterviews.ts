@@ -2917,7 +2917,7 @@ export function buildEdgeReportPayload(params: {
       evidenceSufficiency: sufficiency,
       rubricVersion: EVALUATION_VERSION,
       evaluationVersion: EVALUATION_VERSION,
-      evaluationSource: "AI_PRIMARY",
+      evaluationSource: "DETERMINISTIC_RUBRIC",
       fallbackActivated: false,
       evaluationProvider: "EvidenceSufficiencyGate",
       evaluationModel: "deterministic-insufficiency-gate",

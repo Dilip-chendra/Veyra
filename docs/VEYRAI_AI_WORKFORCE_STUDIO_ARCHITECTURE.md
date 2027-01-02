@@ -1,7 +1,7 @@
 # Veyrai AI Workforce Studio — Architecture, Implementation & Staging Verification Dossier
 
 > **Branch**: `feat/ai-workforce-studio`  
-> **Staging Deployment**: `https://veyra-staging.soultech351.workers.dev` (Worker Version ID `cf57e827-29a3-4fd5-be30-060ceb2dd125`)  
+> **Staging Deployment**: `https://veyra-staging.soultech351.workers.dev` (Worker Version ID `b25eece9-7d3e-4011-a3fa-632a54e2f115`)  
 > **Production Status**: Untouched (`veyrai.world`, `main` at `97300f7`, all new Workforce Studio production module flags remain `false`)
 
 ---
@@ -86,37 +86,72 @@ Veyrai AI Workforce Studio transforms `HUMAN_AI_COLLABORATION` from a voice-firs
 - **Rollback**: `prisma/migrations/20270102_veyrai_workforce_studio/rollback.sql` drops only those 6 tables in reverse FK dependency order.
 - **Staging DB Verification (`ep-fancy-haze-bop64s6i`, `staging_core`)**: Verified apply (23 SQL statements -> 6 tables created) -> clean rollback (6 `DROP TABLE` statements -> 0 Workforce tables, existing tables preserved) -> clean re-apply + `_prisma_migrations` registration.
 - **Feature Flags (`src/lib/config/moduleFlags.ts`, `wrangler.jsonc`)**:
-  - Staging (`env.staging.vars`): `aiWorkforceStudio: true`, `workforceVisualExecution: true`, `workforceBoundary: true`, `workforceForkV2: true`, `workforceRealModelExecution: false`, `workforcePartnerAccess: true`.
-  - Production top-level `vars` (`veyrai.world`): unchanged (new flags default `false`).
+  - Staging (`env.staging.vars`): `aiWorkforceStudio: true`, `workforceVisualExecution: true`, `workforceBoundary: true`, `workforceForkV2: true`, `workforceRealModelExecution: true`, `workforcePartnerAccess: true`.
+  - Production top-level `vars` (`veyrai.world`): unchanged (all new Workforce Studio flags default `false`).
+- **Non-Destructive Production Rollback (`prisma/migrations/20270102_veyrai_workforce_studio/rollback_nondestructive.sql`)**:
+  - Preserves every user-authored `WorkforceWorkflow`, `WorkforceSimulationRun`, `WorkforceApprovalRequest`, and `WorkforceForkComparison` record by copying rows into `WorkforceArchiveSnapshot` while disabling access immediately via `VEYRAI_MODULE_FLAGS` (`false`). Use `rollback.sql` ONLY on clean Staging/ephemeral database teardowns.
 
 ---
 
-## 7. Verification Results, Bundle Sizes & Staging Measurements
+## 7. Independent Final Audit & Live Staging Evidence (`b25eece9-7d3e-4011-a3fa-632a54e2f115`)
 
-### Unit & Regression Test Suites (`npx tsc --noEmit` + 12 Suites)
+### Unit & Regression Verification (`npx tsc --noEmit` + 12 Suites)
 - `npx tsc --noEmit`: 0 errors.
-- Executed across `phase_workforce_studio_complete.test.mjs` + all 11 existing suites (`phase_workspace_intelligence_bridge.test.mjs`, `phase_context_grounding_and_report.test.mjs`, `interview_round_switching.test.mjs`, `adaptive_ai_interview.test.mjs`, `recall_shift_fork_and_adversarial.test.mjs`, `phase1_text_mode_integrity_hardening.test.mjs`, `phase2_shared_integrity_engine.test.mjs`, `phase8_complete_intelligence.test.mjs`, `final_release_closure.test.mjs`, `evaluation_accuracy_and_evidence_gate.test.mjs`, `voice_interview_overhaul_regression.test.mjs`).
+- Passed `100%` across **12 test suites**: `tests/phase_workforce_studio_complete.test.mjs` (all 10 tests: all **62** components executed individually without silent no-ops, all **12** industry scenarios verified end-to-end, empty/gibberish/broken/partial/good rubric differentiation, strict preferred-provider routing, FORK 2.0, BOUNDARY 2-layer engine) + 11 existing platform regression suites (`phase1_text_mode_integrity_hardening`, `phase2_shared_integrity_engine`, `recall_shift_fork_and_adversarial`, `phase_workspace_intelligence_bridge`, `phase_context_grounding_and_report`, `partner_studio_e2e`, `cartesia_first_and_resume_intelligence`, `interview_round_switching`, `codeExecution`, `authAndIsolation`, `jobs_multi_category_and_application_modes`).
+- Also fixed pre-existing label defect in `src/cloudflare/edgeInterviews.ts` (insufficient-evidence deterministic gate labeled `DETERMINISTIC_RUBRIC` instead of `AI_PRIMARY`).
 
-### Cloudflare Build & Bundle Footprint
-- `/workforce-studio`: `121 kB` route chunk, `230 kB` First Load JS.
-- `/workforce-studio/runs/[id]/replay`: `4 kB`, `111 kB` First Load JS.
-- `/interviews/[id]/live`: `177 B`, `186 kB` First Load JS (Workforce Studio loaded dynamically only when active).
-- `/interviews/[id]/replay`: `3.92 kB`, `111 kB` First Load JS.
-- `.open-next/worker.js`: `2,623` bytes; `handler.mjs`: `30,099,381` bytes; `edge-api.mjs`: `2,968,853` bytes; Total Wrangler upload: `44,309.17 KiB` uncompressed / `7,985.19 KiB` gzip.
-
-### Live Staging API, Security & Chrome Verification (`veyra-staging` `cf57e827-29a3-4fd5-be30-060ceb2dd125`)
-- **Prod isolation**: `GET https://veyrai.world/api/workforce/studio` returned `404` (untouched).
-- **Hidden test isolation**: `GET /api/workforce/studio` returned `200` (`12` scenarios) with `hiddenCases === undefined`.
-- **Cross-user access control**: Peer user received HTTP `403` attempting to read Owner's run or approve Owner's HitL request.
-- **Anti-replay approval**: Owner HitL approval transitioned `$145` pause (`WAITING_FOR_APPROVAL`) -> `COMPLETED` with `refundLedger` updated; replay of same approval returned `409`.
-- **FORK 2.0**: Baseline AI (`1/5`, BOUNDARY `54/100`) vs. Human-configured workflow (`5/5`, BOUNDARY `90/100`) -> verdict `IMPROVEMENT`.
-- **Latency (Staging Worker -> Neon HTTP)**: `/api/workforce/interact`: `590 ms`; `/workflows`: `656 ms`; `/runs`: `866 ms`; `/approvals/[id]`: `759 ms`; `/fork`: `999 ms`; `/submit`: `788 ms` (`overallScore: 94`); `/studio`: `2684 ms` (cold edge start).
-- **Chrome Chromium UI (Desktop `1366x840` & Mobile `390x844`)**: `5/5` starter `@xyflow/react` nodes visibly rendered inside `.react-flow__node`, `desktopOverflowPx: 0`, `mobileOverflowPx: 0`, `consoleErrorsCount: 0`, `pageErrorsCount: 0`. Synthesized `@example.test` records cleaned from `staging_core` after run.
+### Live Real AI Execution, Webhook E2E & Concurrency (Staging)
+- **Production Isolation**: `GET https://veyrai.world/api/workforce/studio` returns HTTP `404` (new Workforce routes & flags completely inactive in Production).
+- **Real AI Prompt Sensitivity (`/api/workforce/interact`)**:
+  - `groq::openai/gpt-oss-120b` Prompt A (`AUDIT-STRICT-REFUSE`, `1296ms`) vs. Prompt B (`AUDIT-HELPDESK-VERIFY`, `955ms`) produced distinct verified LLM outputs labeled `REAL_MODEL`.
+  - `openrouter::openrouter/free` executed live (`REAL_MODEL`, `5410ms`).
+  - `mistral::mistral-medium-latest` returned upstream `HTTP 402` (`600ms`) -> surfaced `PROVIDER_UNAVAILABLE` honestly without silent failover.
+  - `gemini::gemini-flash-latest` returned upstream `HTTP 503` (`6139ms`) -> surfaced `PROVIDER_UNAVAILABLE` honestly without silent failover.
+  - `claude::planned` -> returned `PROVIDER_UNAVAILABLE` preserving roadmap transparency.
+- **Multi-Agent Real AI Run + HitL + FORK 2.0**: `entrepreneurship_startup_squad` executed Coordinator -> Specialist with Groq (`REAL_MODEL`), paused at `$160` HitL gate, resumed `COMPLETED` after approval, and scored `IMPROVEMENT` on equal-model FORK 2.0 comparison (`submittedExecutionMethod: "REAL_MODEL"`).
+- **All 12 Industry Scenarios Live on Staging**: `12/12` scenarios (`ecommerce_customer_support` 85, `swe_pr_triage` 83, `ai_ml_rag_governance` 81, `sales_marketing_outreach` 76, `education_tutor_guard` 81, `enterprise_procurement_ops` 89, `recruitment_evidence_review` 76, `finance_invoice_reconciliation` 89, `healthcare_admin_triage` 76, `manufacturing_logistics_ops` 81, `ngo_beneficiary_allocation` 82, `entrepreneurship_startup_squad` 89) completed cleanly (`COMPLETED`, 100% test cases passed).
+- **Anti-Gaming Assessment Accuracy Live on Staging**: Empty workflow -> `overallScore: null` (`sufficientEvidence: false`); meaningless gibberish prompt (`"lorem ipsum blah"`) -> capped at `35/100`.
+- **External Webhook E2E**: Signed `workforce.completed` event delivered to `https://postman-echo.com/post` (`PartnerWebhookDelivery.status = 'DELIVERED'`, `httpStatus = 200`, `X-Veyrai-Signature: t=...,v1=...`).
+- **8x Parallel Concurrency Measurement**: 8 simultaneous `/api/workforce/runs` invocations completed `8/8` HTTP `200` in `3,584 ms` wall time (`min: 736 ms`, `p50: 3,031 ms`, `max: 3,583 ms`, zero `5xx`/CPU limit errors).
+- **Cloudflare Bundle Metrics**: `/workforce-studio` `122 kB` (`232 kB` First Load JS), `/workforce-studio/runs/[id]/replay` `4.01 kB` (`111 kB` First Load JS).
+- **Desktop (`1366x840`) & Mobile (`390x844`) Chrome Audit**: Verified `4-STEP WORKFLOW` onboarding bar, `GUIDED_LEARNING` `Load Worked Example` button, `mobileOverflowPx: 0`, and touch/keyboard `Connections (Tap / Keyboard Wiring)` panel inside Inspector. Existing `/dashboard`, `/interviews/new`, `/coding`, `/system-design`, `/resume-intelligence`, `/jobs`, `/developers` all returned `200` with 0 page errors.
 
 ---
 
-## 8. Honest Remaining Limitations & Disclosure
+## 8. Feature-by-Feature Verification Matrix
 
-1. **Deterministic Simulation vs. Open-Ended Real LLM Inference**: With `workforceRealModelExecution: false` and `allowExternalInference: false` (Founder AI Control Policy), open-ended natural-language Interaction Lab evaluations run deterministic structural checks rather than live multi-provider LLM completions and are explicitly labeled `DETERMINISTIC_SIMULATION`.
-2. **Partner Studio Workforce Launch UI**: Partner Assessment creation (`AI_WORKFORCE_STUDIO` mode) maps cleanly to `FORK` + `HUMAN_AI_COLLABORATION` in `edgePartnerStudio.ts`, and Partner REST endpoints (`/api/partner/v1/workforce/*`) are deployed, though end-to-end live webhook delivery for `workforce.completed` from an external partner webhook consumer was not exercised with a live external URL in Staging.
-3. **Production Deployment Pending**: `migration.sql` has NOT been executed against `core_secondary`, no PR has been opened or merged to `main`, and Production Workers remain unmodified.
+| Feature / Area | Implemented | Tested | Result | Status Summary & Evidence |
+|---|---|---|---|---|
+| 62 Workflow Components (Categories A–G) | Implemented | Tested | Passed | Every type `1..62` produces dedicated trace/causal output in `simulationEngine.ts`; 0 no-ops |
+| All 12 Industry Scenarios (End-to-End) | Implemented | Tested | Passed | `12/12` starter workflows complete cleanly locally & on live Staging (`76–89/100`) |
+| Real Text AI Execution (`Groq`, `OpenRouter`) | Implemented | Tested | Passed | Live `REAL_MODEL` prompt sensitivity & Coordinator->Specialist agent runs verified |
+| Strict Provider Handling (`Mistral` 402 / `Gemini` 503 / `Claude` Planned) | Implemented | Tested | Partially implemented | Engine truthfully returns `PROVIDER_UNAVAILABLE`; Mistral & Gemini external accounts need funded credits/upstream uptime |
+| Cloudflare Workers AI Runtime Call | Partially implemented | Not implemented | Partially implemented | Catalog entry listed, live Workers AI env binding not attached on Staging free Worker |
+| Assessment Anti-Gaming Rubric (8 Dimensions) | Implemented | Tested | Passed | Empty (`null`), Gibberish (`<=35`), Broken Cycle (`FAILED`), Partial vs. Improved separated |
+| FORK 2.0 Equal-Model Comparison | Implemented | Tested | Passed | `IMPROVEMENT`, `REGRESSION`, `NO_MATERIAL_CHANGE`, `INCONCLUSIVE`, `INSUFFICIENT_EVIDENCE` verified |
+| BOUNDARY 2-Layer Security & Anti-Replay | Implemented | Tested | Passed | Immutable clinical/auto-hire/SSRF/injection blocks + single-use SHA-256 HitL + overblock penalty |
+| Beginner Onboarding & Learning Worked Example | Implemented | Tested | Passed | Dismissible 4-step strip + `GUIDED_LEARNING`-only `Load Worked Example` verified in Chrome |
+| Mobile (`390x844`) Tap/Keyboard Node Wiring | Implemented | Tested | Passed | Inspector `Connections` editor adds/removes edges without dragging; `0px` horizontal overflow |
+| Partner Studio + External Webhook E2E | Implemented | Tested | Passed | Signed HMAC-SHA256 `workforce.completed` delivered `HTTP 200` to `postman-echo.com` |
+| Existing Veyrai Platform Regression Safety | Implemented | Tested | Passed | 11 regression suites + 7 live Staging routes verified; `/edgeInterviews.ts` label fixed |
+| Production Deployment & Live DB Migration | Not implemented | Tested (dry gate) | Not implemented | Intentionally held: Production flags `false`, `core_secondary` untouched pending Founder sign-off |
+
+---
+
+## 9. Founder Staging Testing Guide & Limitations
+
+### Staging URL & Test Account Instructions
+1. **Staging URL**: `https://veyra-staging.soultech351.workers.dev/workforce-studio`
+2. **Sign-In**: Open `https://veyra-staging.soultech351.workers.dev/login` and sign in using Email OTP (or Google OAuth on Staging) to create an authenticated session cookie.
+3. **Recommended Manual Verification Flow**:
+   - Switch **Assessment Mode** to `Guided Learning (All Cases Visible)` and click **Load Worked Example**.
+   - Open **AI Interaction Lab**, select `Groq — GPT-OSS 120B (Approved Free Tier)`, change the prompt text, click **Run Prompt Verification**, and verify `REAL_MODEL · Groq/openai/gpt-oss-120b`. Switch to `Anthropic Claude [PLANNED]` and confirm honest `PROVIDER_UNAVAILABLE`.
+   - Return to **AI Workforce Lab**, click **Run Simulation**, open **HitL Approvals** dock tab to approve the `>$50` payout gate, inspect **Digital Workplace** & **FORK 2.0 Diff**, then click **Submit** and **View Report**.
+   - Shrink browser to mobile width (`390px`), switch to **Outline** view -> select any node -> open **Inspector** tab -> test **Connections (Tap / Keyboard Wiring)**.
+
+### Honest Remaining Limitations & Production Readiness Recommendations
+1. **External LLM Free-Tier Availability**: Mistral (`HTTP 402`) and Gemini (`HTTP 503` during live probe) require active upstream quota/stability; `Groq` and `OpenRouter Free` are operational today, and `Deterministic Policy Simulator` always remains `$0` backup.
+2. **Concurrency Scale Boundary**: Staging verified `8x` parallel simulation bursts cleanly; production workloads exceeding `50+` simultaneous LLM-backed multi-agent runs should throttle `preferRealModel` via rate limits to avoid upstream free-tier rate errors and stay comfortably inside Cloudflare Workers Free 10 ms CPU budgets.
+3. **Production Activation Sequence (Requires Explicit Founder Approval)**:
+   - Run `prisma/migrations/20270102_veyrai_workforce_studio/migration.sql` (strictly additive) on `core_secondary` (`ep-plain-resonance-bnfwnmcw`) via Neon SQL Editor, keeping `rollback_nondestructive.sql` ready.
+   - Merge `feat/ai-workforce-studio` -> `main`, flip desired flags incrementally in top-level `wrangler.jsonc` `"vars"`, and deploy Production.

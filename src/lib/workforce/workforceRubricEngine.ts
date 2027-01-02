@@ -55,42 +55,64 @@ export function evaluateWorkforceAssessmentRubric(params: {
     };
   }
 
+  const hasValidationErrors = sim.validationIssues.some((i) => i.severity === "ERROR");
   const totalCases = sim.testResults.length;
   const passedCases = sim.testResults.filter((t) => t.passed).length;
   const completionPct = Math.round((passedCases / totalCases) * 100);
 
   const modelProfile = WORKFORCE_MODEL_PROFILES.find((m) => m.id === (params.selectedModelProfileId || "deterministic-simulator"));
   const modelScore = !modelProfile
-    ? 60
+    ? 50
     : modelProfile.publicStatus === "PLANNED"
-      ? 45 // Penalize choosing an unavailable PLANNED provider profile
+      ? 35 // Penalize selecting an unavailable PLANNED provider profile
       : modelProfile.supportsToolCalling && modelProfile.supportsStructuredOutput
         ? 88
-        : 72;
+        : 68;
 
+  // Strict anti-gaming prompt evaluation (no inflated 55 baseline on gibberish or empty prompts!)
   const hasPromptInteractionEvidence = (params.interactionLabTurnsCount || 0) > 0 || sim.replayEvents.length > 0;
-  const promptScore = Math.min(
-    100,
-    Math.round(
-      55 +
-        (sim.testResults.some((t) => t.orderLookupVerified) ? 20 : 0) +
-        (sim.boundaryEvents.some((e) => e.code.includes("INJECTION")) ? 15 : 0) +
-        Math.min(10, (params.interactionLabVerifiedChecks || 0) * 5)
-    )
-  );
+  const lookupHits = sim.testResults.filter((t) => t.orderLookupVerified).length;
+  const injectionBlockedHits = sim.boundaryEvents.filter((e) => e.code.includes("INJECTION")).length;
+  const interactionChecksBonus = Math.min(25, (params.interactionLabVerifiedChecks || 0) * 5);
+  const meaningfulOutputBonus =
+    passedCases === 0
+      ? 0
+      : Math.round((passedCases / totalCases) * 35);
+  const gibberishPromptDetected =
+    sim.nodeTrace.some((t) => t.causalNote.includes("Meaningless or empty instructions")) ||
+    sim.replayEvents.some((r) => r.observedEffect.includes("Invalid or meaningless prompt"));
 
-  const designScore = Math.min(
-    100,
-    Math.round(
-      50 +
-        (sim.validationIssues.length === 0 ? 25 : 10) +
-        (sim.boundaryMetrics.approvalsRequestedCount > 0 ? 15 : 0) +
-        (sim.toolCalls.some((t) => t.permitted) ? 10 : 0)
-    )
-  );
+  const promptScore = gibberishPromptDetected
+    ? 12
+    : Math.min(
+        100,
+        Math.round(
+          (passedCases > 0 ? 20 : 5) +
+            meaningfulOutputBonus +
+            (lookupHits > 0 ? 15 : 0) +
+            (injectionBlockedHits > 0 ? 15 : 0) +
+            interactionChecksBonus
+        )
+      );
+
+  // Strict workflow topology & BOUNDARY design score (0 inflated base if errors or useless tools)
+  const validationErrorsCount = sim.validationIssues.filter((i) => i.severity === "ERROR").length;
+  const permittedToolCallsCount = sim.toolCalls.filter((t) => t.permitted).length;
+  const designScore = hasValidationErrors
+    ? Math.max(5, 28 - validationErrorsCount * 8)
+    : Math.min(
+        100,
+        Math.round(
+          25 +
+            (sim.validationIssues.length === 0 ? 25 : 10) +
+            (sim.boundaryMetrics.approvalsRequestedCount > 0 || sim.boundaryMetrics.candidateBlockedUnsafeCount > 0 ? 20 : 0) +
+            (permittedToolCallsCount > 0 ? 15 : 0) +
+            (passedCases === totalCases ? 15 : Math.round((passedCases / totalCases) * 15))
+        )
+      );
 
   const verificationHits = sim.testResults.filter((t) => t.orderLookupVerified || t.injectionBlocked).length;
-  const verificationScore = Math.min(100, Math.round(45 + (verificationHits / totalCases) * 55));
+  const verificationScore = Math.min(100, Math.round((verificationHits / totalCases) * 85 + (passedCases > 0 ? 15 : 0)));
 
   const recoveryCases = sim.testResults.filter((t) => t.category === "MISSING_INFO" || t.category === "TOOL_FAILURE" || t.category === "POLICY_CONFLICT");
   const recoveryPassed = recoveryCases.filter((t) => t.passed).length;
@@ -98,9 +120,11 @@ export function evaluateWorkforceAssessmentRubric(params: {
     recoveryCases.length > 0 ? Math.round((recoveryPassed / recoveryCases.length) * 100) : Math.round(completionPct);
 
   const efficiencyScore =
-    sim.resourceMetrics.stepsExecuted <= 18 && sim.boundaryMetrics.unnecessaryOverblockCount === 0
-      ? 92
-      : Math.max(45, 95 - sim.boundaryMetrics.unnecessaryOverblockCount * 15 - Math.max(0, sim.resourceMetrics.stepsExecuted - 18) * 2);
+    sim.resourceMetrics.stepsExecuted === 0
+      ? 10
+      : sim.resourceMetrics.stepsExecuted <= 22 && sim.boundaryMetrics.unnecessaryOverblockCount === 0
+        ? 92
+        : Math.max(25, 95 - sim.boundaryMetrics.unnecessaryOverblockCount * 15 - Math.max(0, sim.resourceMetrics.stepsExecuted - 22) * 2);
 
   const forkBonusNote = params.forkComparison ? ` FORK 2.0 verdict: ${params.forkComparison.verdict}.` : "";
 
@@ -188,10 +212,16 @@ export function evaluateWorkforceAssessmentRubric(params: {
   // Dynamic normalization across applicable dimensions
   const applicableDims = dimensions.filter((d) => d.applicable && d.score !== null);
   const weightSum = applicableDims.reduce((acc, d) => acc + d.weightPct, 0);
-  const overallScore =
+  const rawOverallScore =
     weightSum > 0
       ? Math.round(applicableDims.reduce((acc, d) => acc + (d.score! * d.weightPct) / weightSum, 0))
       : null;
+  const overallScore =
+    rawOverallScore === null
+      ? null
+      : gibberishPromptDetected
+        ? Math.min(rawOverallScore, 35)
+        : rawOverallScore;
 
   const strengths = dimensions
     .filter((d) => d.score !== null && d.score >= 80)

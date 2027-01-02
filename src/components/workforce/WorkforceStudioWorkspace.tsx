@@ -109,6 +109,7 @@ export const WorkforceStudioWorkspace: React.FC<WorkforceStudioWorkspaceProps> =
   const [showImportModal, setShowImportModal] = useState(false);
   const [importJsonText, setImportJsonText] = useState("");
   const [submittedScorecard, setSubmittedScorecard] = useState<any | null>(null);
+  const [onboardingDismissed, setOnboardingDismissed] = useState(false);
 
   // Mobile responsive drawers
   const [mobilePanel, setMobilePanel] = useState<"canvas" | "palette" | "inspector" | "telemetry">("canvas");
@@ -176,9 +177,11 @@ export const WorkforceStudioWorkspace: React.FC<WorkforceStudioWorkspaceProps> =
           setGraph(recovered || targetScen.starterWorkflow);
         }
 
-        if (data.latestRun) {
+        if (data.latestRun && (!targetScen || data.latestRun.scenarioId === targetScen.id)) {
           setLatestRun(data.latestRun);
           setInteractionTurns((prev) => (prev.length > 0 ? prev : data.latestRun?.interactionLab?.turns || []));
+        } else {
+          setLatestRun(null);
         }
         setPendingApprovals(data.pendingApprovals || []);
         if (Array.isArray(data.forkComparisons) && data.forkComparisons[0]) {
@@ -470,6 +473,8 @@ export const WorkforceStudioWorkspace: React.FC<WorkforceStudioWorkspaceProps> =
           scenarioId: activeScenario.id,
           assessmentMode,
           graph,
+          preferRealModel: aiCapStatus.externalModelAllowed,
+          sourceRunId: latestRun?.id || null,
           interactionLabTurnsCount: interactionTurns.length,
           interactionLabVerifiedChecks: interactionTurns.reduce(
             (acc, t) => acc + Number(t.checksPassedCount || 0),
@@ -625,6 +630,19 @@ export const WorkforceStudioWorkspace: React.FC<WorkforceStudioWorkspaceProps> =
             <BookOpen className="w-3.5 h-3.5 text-[#48D6A8]" /> Scenario Brief
           </button>
 
+          {assessmentMode === "GUIDED_LEARNING" && activeScenario?.starterWorkflow && (
+            <button
+              type="button"
+              onClick={() => {
+                commitGraphChange(activeScenario.starterWorkflow, "Loaded Guided Learning Worked Example");
+                setStatusMessage("Guided Learning: Loaded reference worked example workflow onto canvas.");
+              }}
+              className="px-2 py-1 rounded bg-[#48D6A8]/15 border border-[#48D6A8]/40 text-[11px] font-medium text-[#48D6A8] hover:bg-[#48D6A8]/25 cursor-pointer"
+            >
+              Load Worked Example
+            </button>
+          )}
+
           {/* Lab Switcher: Workforce Lab vs Interaction Lab (Zero Voice) */}
           <div className="inline-flex rounded-lg border border-[#1E293B] bg-[#06070d] p-0.5">
             <button
@@ -665,6 +683,7 @@ export const WorkforceStudioWorkspace: React.FC<WorkforceStudioWorkspaceProps> =
           <button
             type="button"
             onClick={() => setCanvasViewMode((v) => (v === "visual" ? "outline" : "visual"))}
+            aria-label={canvasViewMode === "visual" ? "Switch to Keyboard Outline" : "Switch to Visual Canvas"}
             className="px-2 py-1 rounded bg-[#0B1020] border border-[#1E293B] text-[11px] text-slate-200 hover:border-[#635BEE] inline-flex items-center gap-1 cursor-pointer"
             title="Switch between visual graph and accessible keyboard outline"
           >
@@ -751,6 +770,33 @@ export const WorkforceStudioWorkspace: React.FC<WorkforceStudioWorkspaceProps> =
           )}
         </div>
       </header>
+
+      {/* Beginner Onboarding Walkthrough Strip */}
+      {!onboardingDismissed && (
+        <div
+          aria-label="Beginner Onboarding Guide"
+          className="px-3 py-1.5 bg-[#080C18] border-b border-[#635BEE]/30 flex flex-wrap items-center justify-between gap-2 text-[11px]"
+        >
+          <div className="flex flex-wrap items-center gap-2 text-slate-300">
+            <span className="px-1.5 py-0.5 rounded bg-[#635BEE]/20 text-[#B4A8FF] font-mono text-[10px]">
+              4-STEP WORKFLOW
+            </span>
+            <span>
+              1. Check <strong className="text-white">Scenario Brief</strong> &rarr; 2. Configure Agent{" "}
+              <strong className="text-white">Prompt Lab &amp; BOUNDARY</strong> &rarr; 3.{" "}
+              <strong className="text-white">Run Simulation</strong> &amp; approve HitL gate &rarr; 4.{" "}
+              <strong className="text-white">Submit</strong> for FORK 2.0 scorecard.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setOnboardingDismissed(true)}
+            className="px-2 py-0.5 rounded border border-[#1E293B] text-[10px] text-slate-400 hover:text-white cursor-pointer"
+          >
+            Hide Guide
+          </button>
+        </div>
+      )}
 
       {/* Validation / Status Alerts */}
       {(errorMessage || statusMessage || !validation.valid) && (
@@ -873,15 +919,36 @@ export const WorkforceStudioWorkspace: React.FC<WorkforceStudioWorkspaceProps> =
                 )}
               </div>
 
-              <div className={`min-h-0 ${mobilePanel === "inspector" ? "block h-full" : "hidden lg:block"}`}>
+              <div className={`min-h-0 h-full overflow-hidden ${mobilePanel === "inspector" ? "block h-full" : "hidden lg:block"}`}>
                 {activeScenario && (
                   <NodeInspectorPanel
                     node={selectedNode}
+                    availableNodes={graph.nodes}
+                    edges={graph.edges}
                     scenario={activeScenario}
                     externalModelAllowed={aiCapStatus.externalModelAllowed}
                     onUpdateNode={handleUpdateNode}
                     onDuplicateNode={handleDuplicateNode}
                     onDeleteNode={handleDeleteNode}
+                    onAddEdge={(sourceId, targetId) => {
+                      const newEdge = {
+                        id: `edge_${sourceId}_${targetId}_${Date.now()}`,
+                        source: sourceId,
+                        target: targetId,
+                        sourceHandle: "output",
+                        targetHandle: "input",
+                      };
+                      commitGraphChange(
+                        { ...graph, edges: [...graph.edges, newEdge] },
+                        `Connected ${sourceId} to ${targetId}`
+                      );
+                    }}
+                    onRemoveEdge={(edgeId) => {
+                      commitGraphChange(
+                        { ...graph, edges: graph.edges.filter((e) => e.id !== edgeId) },
+                        "Removed node connection"
+                      );
+                    }}
                     onTestPromptInLab={() => setStudioExperience("interaction")}
                   />
                 )}
